@@ -102,11 +102,26 @@ export function readPresenceCookie() {
     return null;
 }
 
+/** sessionStorage key that remembers a borrow, so a tab that crashed or reloaded can give the earlier pass back (#2423). */
+const BORROW_KEY = 'ihymns_sf_borrowed';
+
+function rememberBorrow(token, earlier) {
+    try { sessionStorage.setItem(BORROW_KEY, JSON.stringify({ token: token, earlier: earlier })); } catch (_e) { /* private window */ }
+}
+function forgetBorrow() {
+    try { sessionStorage.removeItem(BORROW_KEY); } catch (_e) { /* private window */ }
+}
+
 /**
  * Borrow the presence cookie: set it to `token` now, and get back a function that puts the EARLIER value
  * back (or clears it if there was none). The function can be called more than once; only the first call acts.
  * (#2423: the church service screen shows song words under its own pass while it is in "Words" mode, then gives
  * the browser's earlier pass back when words are switched off, the service ends or the page closes.)
+ *
+ * The earlier value is put back ONLY if the cookie still holds the screen's own token: if something else (another
+ * tab following a service, a fresh sign-in to a service) has set the cookie in the meantime, that newer pass is left
+ * alone. The borrow is also written to this tab's sessionStorage, so recoverBorrowedPresenceCookie() can undo it
+ * after a crash or a reload that never reached the restore.
  *
  * @param {string} token the presence token the screen was given when it joined
  * @returns {() => void} restore
@@ -114,10 +129,27 @@ export function readPresenceCookie() {
 export function swapPresenceCookie(token) {
     const earlier = readPresenceCookie();
     setPresenceCookie(token);
+    rememberBorrow(token, earlier);
     let done = false;
     return function restorePresenceCookie() {
         if (done) { return; }
         done = true;
+        forgetBorrow();
+        if (readPresenceCookie() !== token) { return; }   /* someone else owns the cookie now: leave it */
         if (earlier) { setPresenceCookie(earlier); } else { clearPresenceCookie(); }
     };
+}
+
+/**
+ * Call once when a page that borrows the cookie loads: if THIS tab borrowed it earlier and never gave it back (a crash,
+ * a reload, a back-forward-cache return), put the earlier value back now. Does nothing when the cookie no longer holds
+ * the borrowed token. Other tabs' borrows are never touched (sessionStorage is per tab).
+ */
+export function recoverBorrowedPresenceCookie() {
+    let rec = null;
+    try { rec = JSON.parse(sessionStorage.getItem(BORROW_KEY) || 'null'); } catch (_e) { rec = null; }
+    if (!rec || typeof rec.token !== 'string') { return; }
+    forgetBorrow();
+    if (readPresenceCookie() !== rec.token) { return; }
+    if (rec.earlier) { setPresenceCookie(rec.earlier); } else { clearPresenceCookie(); }
 }

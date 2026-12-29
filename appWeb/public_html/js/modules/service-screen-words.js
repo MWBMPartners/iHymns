@@ -13,6 +13,12 @@
  *  - The first statement of createScreenWords() removes any earlier instance in the same mount (rule #32), so
  *    switching words off and on, or a second start, can never leave two copies drawn on top of each other.
  *  - A late answer for an earlier song is ignored (a sequence number, plus a check of the song id).
+ *  - What counts as "this song can't be shown": ONLY a clear "no" (fetchSong resolves null: the server said 404/410, or the
+ *    song came back with no sections). A network blink, a 503 or a 429 makes fetchSong REJECT, and then the screen says
+ *    "Loading the words..." and tries again with a growing pause, so a flaky venue network never leaves a lasting false
+ *    "can't be shown" (review fix S4).
+ *  - Public domain (D-109): the words are public domain when song_detail says `lyricsPublicDomain: true` (the real field;
+ *    `isPublicDomain` belongs to songbooks). Such a song shows NO copyright line and NO licence claim.
  *  - Sections are counted by js/modules/service-sections.js — the SAME counting the leader's buttons use.
  *  - The cue step name comes from cueProjectorText() in service-run.js (D-038 item 5).
  *  - The licence line: when the church holds a CCLI Copyright Licence the line also says
@@ -34,6 +40,7 @@ export const SHOW_WORDS = 'words';
 
 export const MSG_WAITING = 'Waiting for the first song.';
 export const MSG_UNAVAILABLE = "This song can't be shown on this screen.";
+export const MSG_RETRYING = 'Loading the words\u2026';
 
 /** Remembered choice; anything unknown (or no storage) is "code only" — the safe default. */
 export function showPrefGet(storage) {
@@ -75,9 +82,10 @@ export function chooseFit(fits, opt) {
     return { size: min, columns: 2 };
 }
 
-/** The copyright line for the first section: writers and copyright owner; null for a public-domain song. */
+/** The copyright line for the first section: writers and copyright owner; null for a public-domain song (D-109). */
 export function copyrightLine(song, licenceNumber) {
-    if (!song || song.isPublicDomain === true) { return null; }
+    /* `lyricsPublicDomain` is what song_detail really sends (the words axis; the words are what this screen shows). */
+    if (!song || song.lyricsPublicDomain === true) { return null; }
     const names = [];
     for (const key of ['writers', 'composers']) {
         for (const n of (Array.isArray(song[key]) ? song[key] : [])) {
@@ -100,7 +108,8 @@ export function copyrightLine(song, licenceNumber) {
 function licenceLine(licenceNumber) {
     if (licenceNumber === null || licenceNumber === undefined) { return ''; }
     const n = String(licenceNumber).trim();
-    return 'Shown under your church\u2019s CCLI Copyright Licence' + (n !== '' ? ' #' + n : '');
+    if (n === '') { return ''; }   /* a blank number never prints "Licence" on its own (D-141) */
+    return 'Shown under your church\u2019s CCLI Copyright Licence #' + n;
 }
 
 let currentInstance = null;
@@ -110,7 +119,9 @@ let currentInstance = null;
  * @param {HTMLElement} cfg.mount  where the words are drawn (the screen's stage)
  * @param {(songId:string) => Promise<?object>} cfg.fetchSong  the song (components, arrangement, writers…) or null when it
  *                                 may not be shown / does not exist
- * @param {() => ?string} [cfg.getLicence]  the church's CCLI number ('' = licence with no number), or null/undefined for none
+ * @param {() => ?string} [cfg.getLicence]  the church's CCLI number; null, undefined or blank = no licence line
+ * @param {Function} [cfg.setTimer]  test hook (fn, ms) => handle
+ * @param {Function} [cfg.clearTimer]  test hook
  * @param {(state:string) => void} [cfg.onDisplayState]  'live' | 'blackout' | 'logo'
  * @param {(size:number, columns:number) => boolean} [cfg.measure]  test hook for the fit
  */
@@ -136,12 +147,22 @@ export function createScreenWords(cfg) {
     let song = null;
     let destroyed = false;
     let last = null;        /* the last update, kept so a re-draw (resize) can repeat it */
+    let retryTimer = null;
+    const setTimer = cfg.setTimer || ((fn, ms) => setTimeout(fn, ms));
+    const clearTimer = cfg.clearTimer || ((h) => clearTimeout(h));
 
-    function clear() { body.textContent = ''; body.className = 'svc-words-body'; body.style.fontSize = ''; body.style.columnCount = ''; credit.textContent = ''; credit.hidden = true; }
+    function clear() {
+        body.textContent = ''; body.className = 'svc-words-body'; body.style.fontSize = ''; body.style.columnCount = '';
+        body.removeAttribute('data-columns');
+        credit.textContent = ''; credit.hidden = true;
+    }
     function message(text) { clear(); body.classList.add('svc-words-message'); body.textContent = text; }
 
     function fit() {
         const measure = cfg.measure || ((size, columns) => {
+            /* Measure in the FINAL layout: the two-column look is switched on by data-columns (display:block), so it must be set
+               before measuring, not only after (review fix). */
+            body.setAttribute('data-columns', String(columns));
             body.style.fontSize = size + 'vmin';
             body.style.columnCount = columns === 2 ? '2' : '';
             return body.scrollHeight <= body.clientHeight + 1 && body.scrollWidth <= body.clientWidth + 1;
@@ -181,6 +202,7 @@ export function createScreenWords(cfg) {
         if (destroyed) { return; }
         last = d || {};
         const mySeq = ++seq;
+        clearTimer(retryTimer);
         const state = (last.state && typeof last.state === 'object') ? last.state : {};
         const display = (typeof state.displayState === 'string') ? state.displayState : (state.blank === true ? 'blackout' : 'live');
         if (typeof cfg.onDisplayState === 'function') { cfg.onDisplayState(display); }
@@ -203,14 +225,24 @@ export function createScreenWords(cfg) {
         /* A different song: the old words go NOW, so they can never sit under the new song. */
         songId = null; song = null;
         clear();
-        Promise.resolve(cfg.fetchSong(id)).then((s) => {
+        load(id, mySeq, 0);
+    }
+
+    /** Ask for the song. A clear "no" (null / no sections) is final; a failure (a blink, 503, 429) is tried again, slowly. */
+    function load(id, mySeq, attempt) {
+        let p;
+        try { p = Promise.resolve(cfg.fetchSong(id)); } catch (e) { p = Promise.reject(e); }
+        p.then((s) => {
             if (destroyed || mySeq !== seq) { return; }   /* a late answer for an earlier song */
             if (!s || projectSections(s).length === 0) { message(MSG_UNAVAILABLE); return; }
             songId = id; song = s;
             drawSection();
         }).catch(() => {
             if (destroyed || mySeq !== seq) { return; }
-            message(MSG_UNAVAILABLE);
+            message(MSG_RETRYING);
+            const wait = Math.min(15000, 2000 * Math.pow(2, Math.min(attempt, 3)));
+            clearTimer(retryTimer);
+            retryTimer = setTimer(() => { if (!destroyed && mySeq === seq) { load(id, mySeq, attempt + 1); } }, wait);
         });
     }
 
@@ -221,6 +253,7 @@ export function createScreenWords(cfg) {
         destroy() {
             destroyed = true;
             seq++;
+            clearTimer(retryTimer);
             if (root.parentNode) { root.parentNode.removeChild(root); }
         },
         element: root,

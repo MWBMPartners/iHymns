@@ -183,20 +183,8 @@ if ($schemaReady && $venues) {
     unset($v);
 }
 
-/* #2423: with the extras on, give each venue its church's CCLI licence number (or null) for the one small line on the
-   words screen. One lookup per distinct church; any trouble gives null (no licence line), never an error. */
-if ($extrasOn && $venues) {
-    require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'service_mode.php';
-    $ccliByOrg = [];
-    foreach ($venues as &$v) {
-        $vOrg = (int)$v['OrgId'];
-        if (!array_key_exists($vOrg, $ccliByOrg)) {
-            $ccliByOrg[$vOrg] = serviceMode_orgCcliNumber($db, $vOrg);
-        }
-        $v['CcliNumber'] = $ccliByOrg[$vOrg];
-    }
-    unset($v);
-}
+/* #2423 (D-141): the church's CCLI licence number is NOT put in this page's venue list. The screen asks for it from the
+   server (service_code_current&licence=1) only when it starts to show the words, and only for its own church. */
 
 /* Public join base — the host the congregant app lives on (same origin). */
 $joinBase = ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https://' : 'http://')
@@ -672,15 +660,20 @@ if ($driverKeysReady && $venues) {
         /** The words stage: draws what the service is on, from its OWN pass into the service. */
         function startWords() {
             if (!EXTRAS || showMode !== 'words' || !session || screenFeed) { return; }
-            const venue = currentVenueForLogo;
+            const myFeedSession = session;
+            let licence = null;   /* the church's CCLI number, asked for from the server now (D-141); null = no licence line */
             screenWords = EX.words.createScreenWords({
                 mount: stageEl,
                 fetchSong: function (id) {
-                    return apiCall('song_detail', { method: 'GET', query: '&id=' + encodeURIComponent(id) })
-                        .then(function (d) { return d && d.song ? d.song : null; })
-                        .catch(function () { return null; });
+                    /* Only a clear "no" (404, 410, or a song with nothing to show) is "can't be shown". A blink, a 503 or a
+                       429 rejects, and the words screen tries again with a pause (review fix S4). */
+                    return apiCallRaw('song_detail', { method: 'GET', query: '&id=' + encodeURIComponent(id) }).then(function (r) {
+                        if (r.status === 404 || r.status === 410) { return null; }
+                        if (r.status < 200 || r.status >= 300) { throw new Error('http ' + r.status); }
+                        return r.data && r.data.song ? r.data.song : null;
+                    });
                 },
-                getLicence: function () { return venue && venue.CcliNumber !== undefined ? venue.CcliNumber : null; },
+                getLicence: function () { return licence; },
                 onDisplayState: function (st) { overlay.setAttribute('data-display', st); },
             });
             screenFeed = EX.feed.createScreenFeed({
@@ -693,9 +686,18 @@ if ($driverKeysReady && $venues) {
                     restoreCookie = EX.ident.swapPresenceCookie(t);
                 },
                 onStatus: function (t) { if (wordsStatusEl) { wordsStatusEl.textContent = t; } },
-                onEnded: function () { stopWords(); },
+                onEnded: function () {
+                    stopWords();
+                    /* Say so, and offer to start again: never a silent blank screen (review fix M4). */
+                    if (wordsStatusEl) { wordsStatusEl.textContent = 'The words have stopped. Press Words to start them again.'; }
+                },
             });
-            screenFeed.start();
+            const feed = screenFeed;
+            /* The licence number first (one small ask), then the feed, so the first picture already has its licence line. */
+            apiCall('service_code_current', { method: 'GET', query: '&sessionId=' + encodeURIComponent(String(myFeedSession.sessionId)) + '&licence=1' })
+                .then(function (d) { if (d && d.ok && typeof d.ccliNumber === 'string') { licence = d.ccliNumber; } })
+                .catch(function () { /* no licence line */ })
+                .then(function () { if (screenFeed === feed) { feed.start(); } });
         }
         function stopWords() {
             if (!EXTRAS) { return; }
@@ -786,9 +788,19 @@ if ($driverKeysReady && $venues) {
             reflectShowControls();
             if (showRadios.code) { showRadios.code.addEventListener('change', function () { if (showRadios.code.checked) { setShowMode('code'); } }); }
             if (showRadios.words) { showRadios.words.addEventListener('change', function () { if (showRadios.words.checked) { setShowMode('words'); } }); }
-            if (showBtn) { showBtn.addEventListener('click', function () { setShowMode(showMode === 'words' ? 'code' : 'words'); }); }
-            /* The browser's earlier licence pass goes back if the page is closed or hidden for good. */
+            if (showBtn) {
+                showBtn.addEventListener('click', function () {
+                    /* In words mode with nothing running (the words stopped by themselves), the button starts them again. */
+                    if (showMode === 'words' && !screenFeed && session) { startWords(); return; }
+                    setShowMode(showMode === 'words' ? 'code' : 'words');
+                });
+            }
+            /* The browser's earlier licence pass goes back if this tab borrowed it and never gave it back (a crash, a reload). */
+            EX.ident.recoverBorrowedPresenceCookie();
+            /* The browser's earlier licence pass goes back if the page is closed or hidden for good, and the words start
+               again if the page comes back from the browser's back-forward cache. */
             window.addEventListener('pagehide', function () { stopWords(); });
+            window.addEventListener('pageshow', function (ev) { if (ev && ev.persisted && showMode === 'words' && session) { startWords(); } });
         }
 
         /* Default date = today (LOCAL, #1576). ELI5: `toISOString()` always
@@ -826,11 +838,18 @@ if ($driverKeysReady && $venues) {
 
         /* Shared call shape the ServiceBroadcaster expects: (action, {method,query,body}).
            Cookie-authed (same-origin); X-Requested-With satisfies the CSRF guard. */
-        function apiCall(action, opts) {
+        /* The same call, but the answer also says the HTTP status: { status, data }. (#2423: the words screen must tell a clear
+           "no" (404/410) from a blink (a network error, 503, 429), so it needs the status. A network failure rejects.) */
+        function apiCallRaw(action, opts) {
             opts = opts || {};
             const init = { method: opts.method || 'GET', headers: { 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin', cache: 'no-store' };
             if (opts.body) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(opts.body); }
-            return fetch('/api?action=' + action + (opts.query || ''), init).then(function (r) { return r.json().catch(function () { return {}; }); });
+            return fetch('/api?action=' + action + (opts.query || ''), init).then(function (r) {
+                return r.json().catch(function () { return {}; }).then(function (data) { return { status: r.status, data: data }; });
+            });
+        }
+        function apiCall(action, opts) {
+            return apiCallRaw(action, opts).then(function (r) { return r.data; });
         }
 
         /* #2073 — the SAME call shape as apiCall() above, wrapped so this page
@@ -844,6 +863,10 @@ if ($driverKeysReady && $venues) {
                 if (opts.body.songId) {
                     roundLastSongId = opts.body.songId;
                     onRoundDriverSongChanged(opts.body.songId);
+                } else if (!opts.body.state || !opts.body.state.round) {
+                    /* Moving to a step card (no song): stop any round that is still auto-playing (#2423, review fix M3). */
+                    roundLastSongId = null;
+                    onRoundDriverSongChanged(null);
                 }
             }
             return apiCall(action, opts);
@@ -961,6 +984,7 @@ if ($driverKeysReady && $venues) {
             roundActiveSongId = songId;
             hideRoundPanel();
             const myToken = ++roundFetchToken;
+            if (!songId) { return; }   /* a step card (Prayer...) or nothing showing: no round, and no auto-play left running (#2423) */
             fetch('/api?page=song&id=' + encodeURIComponent(songId), { credentials: 'same-origin' })
                 .then(function (r) { return r.text(); })
                 .then(function (html) {

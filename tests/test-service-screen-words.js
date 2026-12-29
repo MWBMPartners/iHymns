@@ -24,8 +24,11 @@ const imp = (f) => import(pathToFileURL(path.join(root, f)).href);
 const W = await imp('js/modules/service-screen-words.js');
 const P = await imp('js/utils/presence-identity.js');
 
+/* The shape of a REAL song_detail reply (SongData::_fetchSongRow / getSongById): lyricsPublicDomain and musicPublicDomain are
+   the public-domain fields; `isPublicDomain` is a SONGBOOK field and is never on a song. Section 0b below checks these names
+   against the PHP source so this fixture cannot drift into an invented shape. */
 const song = (over) => Object.assign({
-    id: 'CP-1', isPublicDomain: false, writers: ['A. Writer'], composers: ['B. Composer'], copyrightHolder: 'Some Publisher', copyrightYears: '1999',
+    id: 'CP-1', lyricsPublicDomain: false, musicPublicDomain: false, writers: ['A. Writer'], composers: ['B. Composer'], copyrightHolder: 'Some Publisher', copyrightYears: '1999',
     arrangement: [1, 0],
     components: [
         { type: 'verse', number: 1, lines: ['verse one'] },
@@ -36,6 +39,17 @@ const mount = () => { const m = document.getElementById('mount'); m.innerHTML = 
 const text = (w) => w.element.querySelector('.svc-words-body').textContent;
 const tick = () => new Promise((r) => setImmediate(r));
 const measure = () => true;
+
+// 0b. the fields the screen reads are the fields song_detail really has (found in the PHP source, not typed here)
+{
+    const src = fs.readFileSync(path.join(root, 'includes', 'SongData.php'), 'utf8');
+    for (const f of ['lyricsPublicDomain', 'musicPublicDomain', 'copyrightHolder', 'copyrightYears', 'writers', 'composers', 'arrangement']) {
+        ok(src.includes("'" + f + "'") || src.includes('AS ' + f), 'song_detail really has the field ' + f);
+    }
+    const wsrc = fs.readFileSync(path.join(root, 'js', 'modules', 'service-screen-words.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    ok(!/\.isPublicDomain\b/.test(wsrc), 'the screen never reads the songbook field isPublicDomain');
+    ok(/\.lyricsPublicDomain\b/.test(wsrc), 'the screen reads the real lyricsPublicDomain field');
+}
 
 // 1. arrangement order: the first shown section is the arrangement's first (Chorus), not the stored first (Verse)
 {
@@ -84,11 +98,15 @@ const measure = () => true;
     w.update({ currentSongId: 'CP-1', componentIndex: 1, state: {} }); await tick();
     ok(credit().hidden && credit().textContent === '', 'the second section has no copyright line');
     w.destroy();
-    const w2 = W.createScreenWords({ mount: mount(), fetchSong: async () => song({ isPublicDomain: true }), measure });
+    const w2 = W.createScreenWords({ mount: mount(), fetchSong: async () => song({ lyricsPublicDomain: true }), getLicence: () => '12345', measure });
     w2.update({ currentSongId: 'CP-1', componentIndex: 0, state: {} }); await tick();
-    ok(w2.element.querySelector('.svc-words-credit').hidden, 'no copyright line for a public-domain song');
+    ok(w2.element.querySelector('.svc-words-credit').hidden && w2.element.querySelector('.svc-words-credit').textContent === '', 'no copyright line and no licence claim for a public-domain song');
     w2.destroy();
+    ok(W.copyrightLine(song({ lyricsPublicDomain: true }), '12345') === null, 'copyrightLine is null for public-domain words, licence or not');
     ok(W.copyrightLine(song(), '12345').includes('CCLI Copyright Licence #12345'), 'the licence wording is added when the church has a licence');
+    ok(!W.copyrightLine(song(), '').includes('Licence'), 'a blank licence number prints no licence line');
+    ok(!W.copyrightLine(song(), '   ').includes('Licence'), 'a spaces-only licence number prints no licence line');
+    ok(W.copyrightLine(song({ writers: [], composers: [], copyrightHolder: '', copyrightYears: '' }), '') === null, 'nothing to say and a blank licence: no line at all');
 }
 // 5. blackout and logo show no words; words write with textContent only
 {
@@ -126,6 +144,78 @@ const measure = () => true;
     P.clearPresenceCookie();
     const r2 = P.swapPresenceCookie('screen-token'); r2();
     ok(P.readPresenceCookie() === null, 'no earlier cookie means it is cleared again');
+}
+// 8b. the borrowed cookie is put back only if it is still the screen's own, and a borrow that was never given back is undone on the next load
+{
+    globalThis.sessionStorage = dom.window.sessionStorage;
+    P.setPresenceCookie('earlier-token');
+    const restore = P.swapPresenceCookie('screen-token');
+    P.setPresenceCookie('someone-elses-newer-token');   /* another tab / a fresh pass took over meanwhile */
+    restore();
+    ok(P.readPresenceCookie() === 'someone-elses-newer-token', 'a newer pass set by someone else is left alone when the screen restores');
+    /* a crash: the borrow was never restored */
+    P.setPresenceCookie('earlier-token');
+    P.swapPresenceCookie('screen-token');
+    ok(P.readPresenceCookie() === 'screen-token', 'borrowed');
+    P.recoverBorrowedPresenceCookie();
+    ok(P.readPresenceCookie() === 'earlier-token', 'after a crash the next load gives the earlier pass back');
+    P.recoverBorrowedPresenceCookie();
+    ok(P.readPresenceCookie() === 'earlier-token', 'recovering twice does nothing more');
+    /* recovery must not touch a cookie that has moved on */
+    P.swapPresenceCookie('screen-token'); P.setPresenceCookie('fresh'); P.recoverBorrowedPresenceCookie();
+    ok(P.readPresenceCookie() === 'fresh', 'recovery leaves a cookie that has moved on alone');
+    P.clearPresenceCookie();
+}
+// 9. a blink while loading the words is NOT "can't be shown": it says it is loading and tries again; only a clear "no" is final
+{
+    const timers = [];
+    let calls = 0;
+    const fetchSong = () => { calls++; return calls < 3 ? Promise.reject(new Error('offline')) : Promise.resolve(song()); };
+    const w = W.createScreenWords({ mount: mount(), fetchSong, measure, setTimer: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimer: (h) => { if (timers[h - 1]) { timers[h - 1].dead = true; } } });
+    w.update({ currentSongId: 'CP-1', componentIndex: 0, state: {} }); await tick(); await tick();
+    ok(text(w) === W.MSG_RETRYING, 'a failed load says it is loading, never "can\'t be shown"');
+    ok(timers.length === 1 && timers[0].ms >= 1000, 'a retry is scheduled with a pause');
+    timers[0].fn(); await tick(); await tick();
+    ok(text(w) === W.MSG_RETRYING && timers.length === 2 && timers[1].ms > timers[0].ms, 'the second failure waits longer');
+    timers[1].fn(); await tick(); await tick();
+    ok(text(w).includes('chorus one'), 'when the connection is back the words appear');
+    w.destroy();
+    /* a retry that is overtaken by a newer song never lands */
+    const t2 = []; let n = 0;
+    const w2 = W.createScreenWords({ mount: mount(), fetchSong: (id) => { n++; return id === 'A-1' ? Promise.reject(new Error('x')) : Promise.resolve(song({ components: [{ type: 'verse', number: 1, lines: ['words of B'] }], arrangement: [] })); }, measure, setTimer: (fn) => { t2.push(fn); return t2.length; }, clearTimer: () => {} });
+    w2.update({ currentSongId: 'A-1', componentIndex: 0, state: {} }); await tick(); await tick();
+    w2.update({ currentSongId: 'B-2', componentIndex: 0, state: {} }); await tick();
+    const before = n; t2.forEach((f) => f()); await tick();
+    ok(n === before && text(w2).includes('words of B'), 'an old retry does nothing once a newer song has arrived');
+    w2.destroy();
+    /* a clear "no" (null) is final and never retried */
+    const t3 = [];
+    const w3 = W.createScreenWords({ mount: mount(), fetchSong: async () => null, measure, setTimer: (fn) => { t3.push(fn); return 1; }, clearTimer: () => {} });
+    w3.update({ currentSongId: 'X-1', componentIndex: 0, state: {} }); await tick();
+    ok(text(w3) === W.MSG_UNAVAILABLE && t3.length === 0, 'a clear "no" shows the message and is not retried');
+    w3.destroy();
+}
+// 10. the first-section line, the cue label and every lyric line are text, never markup; clearing removes the column marker
+{
+    const w = W.createScreenWords({ mount: mount(), fetchSong: async () => song({ writers: ['<img src=x onerror=1>'], copyrightHolder: '<b>Pub</b>' }), getLicence: () => '<i>9</i>', measure });
+    w.update({ currentSongId: 'CP-1', componentIndex: 0, state: {} }); await tick();
+    const cr = w.element.querySelector('.svc-words-credit');
+    ok(cr.querySelector('img, b, i') === null && cr.textContent.includes('<img src=x onerror=1>'), 'the credit line is written as text');
+    w.update({ currentSongId: null, state: { run: { current: { kind: 'cue', label: '<u>Prayer</u>' } } } });
+    ok(w.element.querySelector('u') === null && text(w).includes('<u>Prayer</u>'), 'the step label is written as text');
+    ok(!w.element.querySelector('.svc-words-body').hasAttribute('data-columns'), 'clearing removes the old column marker');
+    w.destroy();
+}
+// 11. the two-column fit is measured in its final layout (the marker is already set when the size is tried)
+{
+    const seen = [];
+    const w = W.createScreenWords({ mount: mount(), fetchSong: async () => song(), measure: undefined, getLicence: () => null });
+    const body = () => w.element.querySelector('.svc-words-body');
+    Object.defineProperty(dom.window.HTMLElement.prototype, 'scrollHeight', { configurable: true, get() { seen.push(this.getAttribute('data-columns')); return 0; } });
+    w.update({ currentSongId: 'CP-1', componentIndex: 0, state: {} }); await tick();
+    delete dom.window.HTMLElement.prototype.scrollHeight;
+    ok(seen.length > 0 && seen.every((v) => v === '1' || v === '2'), 'every fit measurement happens with data-columns already set');
+    w.destroy();
 }
 console.log(failed ? failed + ' FAILED' : 'service screen words: all passed');
 process.exit(failed ? 1 : 0);
