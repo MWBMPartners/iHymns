@@ -17,6 +17,7 @@
  *   }, ...]
  */
 
+/* global ClipboardItem -- a browser API, tested with typeof before use (https://developer.mozilla.org/docs/Web/API/ClipboardItem) */
 import { confirmDialog } from '../utils/confirm-dialog.js';
 import { toTitleCase } from '../utils/text.js';
 import { escapeHtml, verifiedBadge } from '../utils/html.js';
@@ -714,7 +715,7 @@ export class SetList {
         const prevById = new Map(
             (Array.isArray(prev) ? prev : []).filter((l) => l && l.id).map((l) => [l.id, l])
         );
-        const bare = (l) => { const { editedAt, ...rest } = l; return JSON.stringify(rest); };
+        const bare = (l) => { const { editedAt: _editedAt, ...rest } = l; return JSON.stringify(rest); };
         const now = Date.now();
         return lists.map((l) => {
             if (!l || typeof l !== 'object' || !l.id) return l;

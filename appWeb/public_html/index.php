@@ -1427,11 +1427,13 @@ if (!empty($breadcrumbItems)) {
             if (!privacy || !privacy.allows(<?= json_encode(USER_DNT) ?>)) { return; }
             privacy.markLoaded();
             var _paq = window._paq = window._paq || [];
-            _paq.push(['trackPageView']);
-            _paq.push(['enableLinkTracking']);
             <?php if (USER_DNT): ?>
+            /* Under Do Not Track: no cookies (the privacy page says so), queued before the first page view. */
+            _paq.push(['disableCookies']);
             _paq.push(['setDoNotTrack', true]);
             <?php endif; ?>
+            _paq.push(['trackPageView']);
+            _paq.push(['enableLinkTracking']);
             var u=<?= json_encode(rtrim(APP_CONFIG['analytics']['matomo_url'], '/') . '/') ?>;
             _paq.push(['setTrackerUrl', u+'matomo.php']);
             _paq.push(['setSiteId', <?= json_encode(APP_CONFIG['analytics']['matomo_site_id']) ?>]);

@@ -70,7 +70,7 @@ chk('the stamp call sits inside the sync-only branch, not on every write-back',
         return /if\s*\(\s*sync\s*\)/.test(back);
     })());
 chk('the content comparison excludes the stamp itself (a stamp alone is not an edit)',
-    /\{\s*editedAt\s*,\s*\.\.\.(\w+)\s*\}\s*=/.test(setlistSrc));
+    /\{\s*editedAt(\s*:\s*_\w+)?\s*,\s*\.\.\.(\w+)\s*\}\s*=/.test(setlistSrc));
 chk('an unchanged list carries its earlier stamp forward', /_stampEditedAt/.test(setlistSrc)
     && /prev(ious)?\w*\.?\w*editedAt|editedAt\s*:\s*prior|carry/i.test(setlistSrc));
 

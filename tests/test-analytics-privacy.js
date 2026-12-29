@@ -43,7 +43,7 @@ const { STORAGE_ANALYTICS_CONSENT } = await import(path.join(root, 'js/constants
 console.log('Secret addresses');
 const TOKEN = 'Ab3'.repeat(14) + 'x';
 for (const address of [`/setlist/shared/${TOKEN}`, `/setlist/shared%2F${TOKEN}`, `https://ihymns.app/setlist//shared/${TOKEN}`,
-    `/login?token=${TOKEN}`, `/?reset_token=${TOKEN}`, `/login#reset_token=${TOKEN}`, `/?svc_code=ABC123`, '/search?q=grace']) {
+    `/setlists/shared/${TOKEN}`, `/login?token=${TOKEN}`, `/?reset_token=${TOKEN}`, `/login#reset_token=${TOKEN}`, `/?svc_code=ABC123`, '/search?q=grace']) {
     check(`secret: ${address.slice(0, 34)}`, rules.isSecret(address) && !rules.safeAddress(address).includes(TOKEN)
         && !/token=|q=|svc_code=/.test(rules.safeAddress(address)));
 }
@@ -82,14 +82,11 @@ const analytics = new Analytics({ config: { analytics: { custom_endpoint: '/coll
 const everything = async () => JSON.stringify(sent) + (await Promise.all(beacons.map((b) => b.text()))).join();
 store.set(consentKey, 'granted');
 analytics.trackSearch('my private words', 3);
-analytics.trackFavoriteToggle('CP-0042', true);
-analytics.trackFavoriteToggle('CP-0042', false);
 analytics.trackSetlistAction('share', TOKEN);
 analytics.trackPageView(`/setlist/shared/${TOKEN}?x=secretvalue`, 'Set list');
 let out = await everything();
 check('events were sent', sent.length > 0 && beacons.length > 0);
 check('never the search words', !out.includes('my private words'));
-check('never the favourited song', !out.includes('CP-0042'));
 check('never a set-list secret or an address option', !out.includes(TOKEN) && !out.includes('secretvalue'));
 sent.length = 0; beacons.length = 0;
 store.set(consentKey, 'denied');
@@ -97,6 +94,11 @@ analytics.trackSearch('x', 1);
 analytics.trackPageView('/songbooks', 'Songbooks');
 analytics.trackEngagement();
 check('after Decline nothing at all is sent', sent.length === 0 && beacons.length === 0);
+
+console.log('Favourites send nothing at all (an event carries the page address, which names the song)');
+const jsFiles = fs.readdirSync(path.join(root, 'js'), { recursive: true }).filter((f) => String(f).endsWith('.js'));
+const senders = jsFiles.filter((f) => /trackFavou?rite|trackEvent\(\s*'favou?rite/.test(read(`js/${f}`).replace(/\/\*[\s\S]*?\*\//g, '')));
+check(`no script sends a favourite event (${jsFiles.length} files read)`, jsFiles.length > 20 && senders.length === 0);
 
 console.log('index.php: every service asks first');
 const index = read('index.php').replace(/<!--[\s\S]*?-->/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
@@ -111,6 +113,10 @@ loaders.forEach((s) => {
 check('no outside analytics file is loaded by a plain tag', !/<script\b[^>]*\ssrc="[^"]*(plausible|usefathom|clarity|googletagmanager|matomo)/.test(head));
 check('the rule book is written into the page before the first loader',
     head.indexOf('analytics-privacy.js') > -1 && head.indexOf('analytics-privacy.js') < head.search(HOSTS));
+const matomo = loaders.find((s) => s.includes('matomo.js')) || '';
+const cookiesOff = matomo.indexOf("['disableCookies']");
+check('Matomo under Do Not Track sets no cookies, asked before the first page view',
+    cookiesOff > matomo.indexOf('USER_DNT): ?>') && cookiesOff > -1 && cookiesOff < matomo.indexOf("['trackPageView']"));
 const router = read('js/modules/router.js');
 check('the router does a full page load into a secret address before changing it',
     router.indexOf('mustReload(path)') > -1 && router.indexOf('mustReload(path)') < router.indexOf('pushState(_state'));

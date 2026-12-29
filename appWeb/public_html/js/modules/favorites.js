@@ -673,7 +673,6 @@ export class Favorites {
                 /* Removing: the heart shows "not a favourite" at once, an Undo message stays for ten seconds, and
                    the removal is carried out after that. */
                 this.updateFavoriteButton(btn, false);
-                if (this.app.analytics) this.app.analytics.trackFavoriteToggle(songId, false);
                 const handle = deferAccountDelete(this.app, {
                     label: 'from favourites',
                     verb: 'Removed',
@@ -691,11 +690,6 @@ export class Favorites {
 
             this.add(songId, songTitle, songbook, number);
             this.updateFavoriteButton(btn, true);
-
-            /* Track favourite toggle analytics */
-            if (this.app.analytics) {
-                this.app.analytics.trackFavoriteToggle(songId, true);
-            }
 
             this.app.showToast('Added to favourites', 'success', 2000);
         });

@@ -83,6 +83,47 @@ try {
     $held = static fn(string $id): array => ['id' => $id, 'components' => [['lines' => ["Zebrawords $id first"]]]];
     ok(songPublicPreviewLines($held('CP-2'), 2) === [], 'the helper refuses the unconfirmed song');
     ok(songPublicPreviewLines($held('CP-1'), 2) === ['Zebrawords CP-1 first'], 'and quotes the confirmed one');
+    echo "4. Song of the Day quotes no locked words\n";
+    $db->query('UPDATE tblAccessTiers SET CanViewCopyrighted = 0 WHERE Name = \'public\'');
+    $db->query("UPDATE tblSongs SET LyricsText = CONCAT('Zebrawords ', SongId, ' first\nquaggaword') WHERE SongId IN ('CP-1', 'CP-2')");
+    $db->query("UPDATE tblSongs SET LyricsText = 'nothing here' WHERE SongId = 'CP-3'");
+    $setting('pd_scope_channels', 'none');
+    require_once $web . '/includes/SongData.php';
+    require_once $web . '/includes/SongOfTheDay.php';
+    $GLOBALS['_mysqliConnection'] = $db;
+    $firstLine = static function (string $id) use ($db): string {
+        $sotd = new SongOfTheDay($db);
+        $m = new ReflectionMethod($sotd, 'buildResult');
+        $card = $m->invoke($sotd, $id, 'x');
+        ok(is_array($card), "$id has a card (so an empty line below means something)");
+        return (string)($card['firstLine'] ?? '');
+    };
+    /* In this process the channel is production, the same as the web server above. */
+    $_SERVER['HTTP_HOST'] = 'ihymns.app';
+    unset($_SERVER['HTTP_X_IHYMNS_CONTENT_SCOPE']);   /* section 3 asked as a store app, which turns the rule on */
+    pdScopeReset();   /* ...and it is remembered */
+    $setting('content_gating_channels', ihymns_environment());
+    ok($firstLine('CP-2') === '', 'a locked song has no words on its card');
+    ok(str_contains($firstLine('CP-1'), 'Zebrawords'), 'a public-domain song still has them');
+
+    echo "5. lyrics search: a locked song is neither quoted nor found by its words\n";
+    $setting('content_gating_channels', 'production');
+    $search = static fn(string $q, array $o = []): array => lh_call($ctx, 'production', 'search', ['query' => '&lyrics=1&q=' . urlencode($q)] + $o);
+    $ids = static fn(array $r): array => array_column($r['data']['results'] ?? [], 'id');
+    foreach (['quaggaword', 'qu'] as $word) {
+        $r = $search($word);
+        ok($r['status'] === 200 && $ids($r) === ['CP-1'], "\"$word\": only the readable song is found (" . implode(',', $ids($r)) . ')');
+    }
+    $r = $search('quaggaword');
+    ok(!str_contains($r['raw'], 'CP-2'), 'no trace of the locked song');
+    $title = (string)$db->query("SELECT Title FROM tblSongs WHERE SongId = 'CP-2'")->fetch_row()[0];
+    $r = $search($title);
+    ok(in_array('CP-2', $ids($r), true), 'a locked song is still found by its title');
+    foreach ($r['data']['results'] as $row) {
+        if ($row['id'] === 'CP-2') { ok(empty($row['lyricsSnippet']), 'and carries no lyric line'); }
+    }
+    $setting('content_gating_channels', 'none');
+    ok(count($ids($search('quaggaword'))) === 2, 'with nothing locked both songs are found by their words');
 } finally {
     lh_stop($ctx);
 }

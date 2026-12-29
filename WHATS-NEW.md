@@ -12,6 +12,8 @@ with none of the behind-the-scenes technical detail.
 
 ## 1.4.0 — 28 September 2026
 
+- Locked songs no longer show a line of their words in search or Song of the Day.
+- For song editors: a song can no longer be saved without a title.
 - For song editors: the oldest entry in a song's history can now restore the version from before that change.
 - For song editors: the history of a song now keeps the original from before its first change, so you can go back to it.
 - Statistics services are now off until you accept them, Decline switches all of them off, and they never receive your search words or your favourites.

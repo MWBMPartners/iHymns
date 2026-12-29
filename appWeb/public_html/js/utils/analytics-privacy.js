@@ -24,7 +24,7 @@
     var CONSENT_KEY = 'ihymns_analytics_consent';
 
     /* A shared set list: the part after "shared/" is the key to the list. Encoded and doubled slashes count. */
-    var SHARED = /((?:\/|%2f)+setlist(?:\/|%2f)+shared(?:\/|%2f)+)[^?#]+/i;
+    var SHARED = /((?:\/|%2f)+setlists?(?:\/|%2f)+shared(?:\/|%2f)+)[^?#]+/i;
 
     var loaded = false;
 

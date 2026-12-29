@@ -281,13 +281,15 @@ if ($elseBody !== null) {
     );
 
     /* Also confirm the LIKE-arm call itself is inside the guarded if — i.e.
-       the predicate call and the _searchByLike( call it guards are close
+       the predicate call and the substring pass it guards ($likePass, the
+       lock-honouring wrapper built from _searchByLike()) are close
        together and both precede the FULLTEXT ladder, not merely present
        somewhere in the branch. */
-    $likeCallPos = strpos($elseBody, '_searchByLike(', $predicatePos !== false ? $predicatePos : 0);
+    $likeCallPos = strpos($elseBody, '$likePass()', $predicatePos !== false ? $predicatePos : 0);
     sss_ok(
-        'the space-less-script arm actually calls _searchByLike( after the predicate check (rule #22 — reuses the existing helper, no forked query)',
-        $predicatePos !== false && $likeCallPos !== false && $likeCallPos > $predicatePos
+        'the space-less-script arm runs the _searchByLike() pass after the predicate check (rule #22 — reuses the existing helper, no forked query)',
+        preg_match('/\$likePass\s*=[^;]*_searchByLike\(/', (string)file_get_contents($publicRoot . '/includes/SongData.php')) === 1
+            && $predicatePos !== false && $likeCallPos !== false && $likeCallPos > $predicatePos
             && $fulltextPos !== false && $likeCallPos < $fulltextPos
     );
 } else {

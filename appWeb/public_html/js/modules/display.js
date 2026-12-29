@@ -155,7 +155,8 @@ export class Display {
      */
     initSongPage() {
         const lyricsEl = document.querySelector('.song-lyrics');
-        if (!lyricsEl) return;
+        /* A locked song has no sections: no Present, auto-scroll or practice buttons that would do nothing. */
+        if (!lyricsEl || !lyricsEl.querySelector('.lyric-component')) return;
 
         /* Inject the display toolbar */
         this.renderToolbar(lyricsEl);

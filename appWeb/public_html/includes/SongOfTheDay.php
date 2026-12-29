@@ -259,9 +259,10 @@ final class SongOfTheDay
            a stale cached id must not hydrate one either. */
         require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_soft_delete.php';
         require_once __DIR__ . DIRECTORY_SEPARATOR . 'songbook_visibility.php';   /* #1765 */
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'public_preview.php';
         $sql = "SELECT s.SongId AS id, s.Number AS number, s.Title AS title,
                        s.SongbookAbbr AS songbook, sb.Name AS songbookName,
-                       s.Verified AS verified
+                       s.Verified AS verified, s.LyricsPublicDomain AS lyricsPublicDomain
                 FROM tblSongs s
                 LEFT JOIN tblSongbooks sb ON sb.Abbreviation = s.SongbookAbbr
                 WHERE s.SongId = ? AND " . songVisibleSql($this->db, 's') . "
@@ -287,7 +288,10 @@ final class SongOfTheDay
         return [
             'song'       => $song,
             'themeLabel' => $themeLabel,
-            'firstLine'  => $this->previewSnippet($songId),
+            /* The answer is the same for everyone (and cached), so it quotes only what a signed-out visitor may
+               read; a locked song has a card with no words. */
+            'firstLine'  => songPublicWordsAllowed(['id' => $songId, 'lyricsPublicDomain' => (bool)$row['lyricsPublicDomain']])
+                ? $this->previewSnippet($songId) : '',
         ];
     }
 

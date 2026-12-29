@@ -48,7 +48,7 @@ function activityLogScrubPath(string $path): string
     /* Starts at a fixed word (never a repeating part), so a long run of slashes cannot make it slow. Any slash between
        the words may be written %2F, including the one before the first word (m6 of the #2401 sixth check). Extra leading slashes are
        left where they are. */
-    $out = preg_replace('~((?:/|%2[fF])setlist(?:/|%2[fF])++shared(?:/|%2[fF])++)[^/?#\s]++~i', '$1[token]', $path);
+    $out = preg_replace('~((?:/|%2[fF])setlists?(?:/|%2[fF])++shared(?:/|%2[fF])++)[^/?#\s]++~i', '$1[token]', $path);
     /* null = the matcher gave up (never seen with the possessive repeats): drop the whole text rather than keep a possible secret */
     return $out ?? '[removed]';
 }

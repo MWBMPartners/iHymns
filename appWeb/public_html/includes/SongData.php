@@ -3780,6 +3780,17 @@ class SongData
            path below relies on substring matching. */
         $scriptureExpansion = self::expandScriptureReference($query);
 
+        /* Content locking: who may read which words. null = nothing is locked here, or words are not searched.
+           A song whose words this person may not read must not be FOUND by those words either. */
+        $judge = null;
+        if ($includeLyrics) {
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'public_preview.php';
+            $judge = songWordsJudge(
+                function_exists('getAuthenticatedUser') ? getAuthenticatedUser() : null,
+                pdScopeRequestPresenceToken()
+            );
+        }
+
         /* JSON fallback: simple substring search */
         if ($this->jsonMode) {
             $q = mb_strtolower($query);
@@ -3789,7 +3800,7 @@ class SongData
                 if (mb_stripos($song['title'] ?? '', $q) !== false) { $results[] = $song; continue; }
                 foreach ($song['writers'] ?? [] as $w) { if (mb_stripos($w, $q) !== false) { $results[] = $song; continue 2; } }
                 foreach ($song['composers'] ?? [] as $c) { if (mb_stripos($c, $q) !== false) { $results[] = $song; continue 2; } }
-                if ($includeLyrics) {
+                if ($includeLyrics && ($judge === null || $judge($song))) {
                     foreach ($song['components'] ?? [] as $comp) {
                         foreach ($comp['lines'] ?? [] as $line) {
                             if (mb_stripos($line, $q) !== false) { $results[] = $song; continue 3; }
@@ -3829,8 +3840,15 @@ class SongData
 
         /* Very short queries (< 3 chars) sit below InnoDB's FULLTEXT
            minimum token length, so a LIKE scan is the only option. */
+        /* The substring pass, honouring the lock (see _readableWordsPass()). */
+        $likePass = fn(): array => $this->_readableWordsPass(
+            $judge,
+            fn(int $l, int $o): array => $this->_searchByLike($query, $songbookId, $l, $o, $includeLyrics, $langSubtags, $sortSpec),
+            fn(int $l, int $o): array => $this->_searchByLike($query, $songbookId, $l, $o, false, $langSubtags, $sortSpec),
+            $limit, $offset
+        );
         if (mb_strlen($query) < 3 || empty($tokens)) {
-            $results = $this->_searchByLike($query, $songbookId, $limit, $offset, $includeLyrics, $langSubtags, $sortSpec);
+            $results = $likePass();
         } else {
             /* #1908 Commit 5 — space-less-script arm. MySQL's built-in
                FULLTEXT parser segments words on whitespace/punctuation, so a
@@ -3848,7 +3866,7 @@ class SongData
                the #1908 plan for why the heavier WITH PARSER ngram index
                upgrade is a deferred follow-up, not built here). */
             if (ihymns_contains_spaceless_script($query)) {
-                $results = $this->_searchByLike($query, $songbookId, $limit, $offset, $includeLyrics, $langSubtags, $sortSpec);
+                $results = $likePass();
             }
             if (empty($results)) {
                 /* D2 hybrid — step 1: relevance-ranked FULLTEXT with each
@@ -3884,14 +3902,22 @@ class SongData
                     }
                 }
 
-                $results = $this->_runFulltextSearch($primary, $matchCols, $songbookId, $limit, $offset, $langSubtags, $sortSpec, $foldedPrimary, $foldedCols);
+                /* One FULLTEXT pass, honouring the lock: the title-only twin finds locked songs by their titles. */
+                $titleFold = $judge !== null && $this->_searchFoldReady(false);
+                $ftPass = fn(string $expr, string $folded): array => $this->_readableWordsPass(
+                    $judge,
+                    fn(int $l, int $o): array => $this->_runFulltextSearch($expr, $matchCols, $songbookId, $l, $o, $langSubtags, $sortSpec, $folded, $foldedCols),
+                    fn(int $l, int $o): array => $this->_runFulltextSearch($expr, 's.Title', $songbookId, $l, $o, $langSubtags, $sortSpec, $titleFold ? $folded : '', 's.NormalizedTitle'),
+                    $limit, $offset
+                );
+                $results = $ftPass($primary, $foldedPrimary);
 
                 /* D2 hybrid — step 2: if requiring every term found nothing,
                    broaden to ANY term (drop the +) so a single mistyped
                    token doesn't sink the whole query. */
                 if (empty($results)) {
                     $loose   = self::_booleanPrefixExpr($tokens, false);
-                    $results = $this->_runFulltextSearch($loose, $matchCols, $songbookId, $limit, $offset, $langSubtags, $sortSpec, $foldedLoose, $foldedCols);
+                    $results = $ftPass($loose, $foldedLoose);
                 }
             }
         }
@@ -3904,7 +3930,7 @@ class SongData
            snippet) — only when lyrics search is on and the hit is in the
            body rather than the title. */
         if ($includeLyrics) {
-            $this->_attachLyricsSnippets($results, $tokens, $foldReady);
+            $this->_attachLyricsSnippets($results, $tokens, $foldReady, $judge);
         }
 
         /* D2 hybrid — step 3: writer/composer LIKE fallback when the
@@ -3929,6 +3955,42 @@ class SongData
         }
 
         return $results;
+    }
+
+    /**
+     * Run one search pass so that locked words cannot be searched.
+     *
+     * ELI5: when some songs' words are locked for this person, a locked song may only be found by its title.
+     *
+     * DETAIL: with nothing locked ($judge null) this is exactly `$run($limit, $offset)`. Otherwise the answer is
+     * (a) locked songs that the TITLE-ONLY search finds, then (b) songs the full search finds whose words may be
+     * read. Neither part depends on a locked word, so results, their order, "load more" and the "nothing found,
+     * try looser" step all behave the same whether or not a locked song holds the word. Rows are read in batches
+     * until the asked-for page is full (at most 25 batches each).
+     *
+     * @param (\Closure(array):bool)|null $judge from songWordsJudge()
+     * @param \Closure(int,int):array $run       the search over titles and words, given limit and offset
+     * @param \Closure(int,int):array $runTitles the same search over titles only
+     */
+    private function _readableWordsPass(?\Closure $judge, \Closure $run, \Closure $runTitles, int $limit, int $offset): array
+    {
+        if ($judge === null) {
+            return $run($limit, $offset);
+        }
+        $want = $limit > 0 ? $offset + $limit : PHP_INT_MAX;
+        $out  = [];
+        foreach ([[$runTitles, false], [$run, true]] as [$pass, $readable]) {
+            for ($batch = 0; $batch < 25 && count($out) < $want; $batch++) {
+                $rows = $pass(200, $batch * 200);
+                foreach ($rows as $row) {
+                    if ($judge($row) === $readable) {
+                        $out[$row['id']] = $row;
+                    }
+                }
+                if (count($rows) < 200) { break; }
+            }
+        }
+        return array_slice(array_values($out), $offset, $limit > 0 ? $limit : null);
     }
 
     /**
@@ -4362,7 +4424,7 @@ class SongData
      * @param string[] $tokens
      * @param bool     $foldReady whether the folded fallback should run
      */
-    private function _attachLyricsSnippets(array &$rows, array $tokens, bool $foldReady = false): void
+    private function _attachLyricsSnippets(array &$rows, array $tokens, bool $foldReady = false, ?\Closure $judge = null): void
     {
         if (empty($rows) || empty($tokens)) {
             return;
@@ -4402,6 +4464,8 @@ class SongData
                 }
             }
             if ($inTitle) continue;
+            /* Never quote a line of a song whose words are locked for this person. */
+            if ($judge !== null && !$judge($row)) continue;
 
             $found = false;
             foreach (($row['components'] ?? []) as $comp) {

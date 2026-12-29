@@ -244,7 +244,9 @@ $appUrl = $app["Application"]["Website"]["URL"];
 
             <h3 class="small fw-bold mt-3">2.4 Analytics Consent</h3>
             <p>
-                Analytics tracking is <strong>disabled by default</strong>. When you first visit
+                Unless your browser sends Do Not Track, <strong>no analytics service is loaded until you accept</strong>.
+                With Do Not Track you are not asked: the services this site has set up, except Microsoft Clarity, load
+                in the limited way described in section 3, unless you have declined. Otherwise, when you first visit
                 <?= htmlspecialchars($appName) ?>, you may be shown a consent banner asking whether
                 you wish to allow analytics. You can:
             </p>
@@ -257,10 +259,10 @@ $appUrl = $app["Application"]["Website"]["URL"];
                 section. Your consent choice is stored locally in your browser and is never sent to our servers.
             </p>
 
-            <h3 class="small fw-bold mt-3">2.5 Data Collected via Analytics (When Consented)</h3>
-            <p>If analytics services are enabled, we may collect:</p>
+            <h3 class="small fw-bold mt-3">2.5 Data Collected via Analytics</h3>
+            <p>When an analytics service is loaded (after you accept, or under Do Not Track), we may collect:</p>
             <ul>
-                <li>Pages visited and what you do on them, for example opening a song, running a search or adding a favourite</li>
+                <li>Pages visited and what you do on them, for example opening a song or running a search</li>
                 <li>Your network address, which the service receives with every request</li>
                 <li>Browser type and version</li>
                 <li>Device type (mobile, desktop, tablet)</li>
@@ -269,8 +271,8 @@ $appUrl = $app["Application"]["Website"]["URL"];
                 <li>Country/region (worked out from the IP address). Our own analytics events do not include it; our request log, described in 2.3, is separate and does keep a two-letter country code on each line</li>
             </ul>
             <p>
-                Our analytics events do <strong>not</strong> include your name, email, account contents, which songs
-                are in your favourites, or the words you search for. A service can still tell which pages you opened,
+                Our analytics events do <strong>not</strong> include your name, email, account contents, anything about
+                your favourites, or the words you search for. A service can still tell which pages you opened,
                 including song pages. A page whose address holds a secret (a shared set list, or a sign-in or
                 password link) loads no analytics service. This information is <strong>not anonymous</strong>: it
                 comes with your network address and browser details, and a service may set its own cookies to
@@ -429,7 +431,8 @@ $appUrl = $app["Application"]["Website"]["URL"];
             <h2 class="h6 mb-3">8. Third-Party Services</h2>
             <p>
                 <?= htmlspecialchars($appName) ?> may use the following third-party services,
-                each governed by their own privacy policies:
+                each governed by their own privacy policies. The analytics services among them are loaded only when
+                section 2.4 says:
             </p>
             <ul>
                 <li><strong>Address search</strong> (OpenStreetMap-based services) &mdash; when a church administrator or an iHymns editor types an address to find a place, what they typed is sent to OpenStreetMap-based search services (Photon and Nominatim) so they can suggest matches. It is sent <strong>without the person&rsquo;s name or email address</strong>.</li>
@@ -441,11 +444,11 @@ $appUrl = $app["Application"]["Website"]["URL"];
                     to your browser, which we then verify. See Apple's own privacy policy for how
                     Apple itself handles this. <a href="https://www.apple.com/legal/privacy/" target="_blank" rel="noopener noreferrer">Privacy policy</a>
                 </li>
-                <li><strong>Google Analytics 4</strong> (if enabled and consented) — usage statistics. It receives your network address and browser details and sets its own cookies. <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a></li>
+                <li><strong>Google Analytics 4</strong> (if enabled) — usage statistics. It receives your network address and browser details and sets its own cookies (it is asked not to store any under Do Not Track). <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a></li>
                 <li><strong>Microsoft Clarity</strong> (if enabled and consented) — records how pages are used (clicks, scrolling and pointer movement) and draws heatmaps. Words on screen are set to be hidden in the recording. It is not switched on under Do Not Track. <a href="https://privacy.microsoft.com/privacystatement" target="_blank" rel="noopener noreferrer">Privacy policy</a></li>
-                <li><strong>Plausible Analytics</strong> (if enabled and consented) — privacy-focused, cookieless analytics. <a href="https://plausible.io/data-policy" target="_blank" rel="noopener noreferrer">Data policy</a></li>
-                <li><strong>Matomo</strong> (if enabled and consented) — self-hosted analytics, which may set its own cookies</li>
-                <li><strong>Fathom Analytics</strong> (if enabled and consented) — privacy-focused analytics. <a href="https://usefathom.com/legal/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a></li>
+                <li><strong>Plausible Analytics</strong> (if enabled) — privacy-focused, cookieless analytics. <a href="https://plausible.io/data-policy" target="_blank" rel="noopener noreferrer">Data policy</a></li>
+                <li><strong>Matomo</strong> (if enabled) — self-hosted analytics, which may set its own cookies (none under Do Not Track)</li>
+                <li><strong>Fathom Analytics</strong> (if enabled) — privacy-focused analytics. <a href="https://usefathom.com/legal/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a></li>
                 <li>
                     <strong>Picture services</strong> (only if you choose one, signed-in users only) —
                     <strong>Gravatar</strong>, <strong>Libravatar</strong> and <strong>DiceBear</strong> are each sent

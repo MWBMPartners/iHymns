@@ -12,7 +12,8 @@
  * - All events funnel through trackEvent() which dispatches to each
  *   enabled platform.
  * - DNT mode strips labels from events.
- * - Search words and favourited songs are NEVER sent, and no web address is
+ * - Search words are NEVER sent; favourites send NO event at all (an event
+ *   carries the page address, which names the song); and no web address is
  *   sent with its options or a shared list's key (the privacy page says so).
  * - Nothing is sent after "Decline" (js/utils/analytics-privacy.js decides).
  * - Debug mode logs all events to the console for development.
@@ -199,16 +200,6 @@ export class Analytics {
      */
     trackSearch(query, resultCount) {
         this.trackEvent('search', 'search', undefined, resultCount);
-    }
-
-    /**
-     * Track when a song is favourited or unfavourited. Which song is never
-     * passed on: what somebody keeps is theirs.
-     * @param {string}  songId Song identifier (deliberately unused)
-     * @param {boolean} added  True if added, false if removed
-     */
-    trackFavoriteToggle(songId, added) {
-        this.trackEvent('favorite', added ? 'add' : 'remove');
     }
 
     /**

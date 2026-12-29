@@ -1,5 +1,8 @@
 ## [unreleased] — alpha
+- **Locked words, review fixes:** Song of the Day and lyrics search no longer quote locked words, a locked song is found only by its title, and a locked song page gets no display toolbar.
+- **Analytics, review fixes:** no favourite events at all; `/setlists/shared/` is treated as secret in analytics and logs; Matomo sets no cookies under Do Not Track; privacy page matches the Do Not Track behaviour.
 - **Analytics privacy:** search words and favourited song ids are never sent; no analytics service loads on an address that carries a secret; services load only after Accept (or in the limited Do Not Track mode), and Decline stops all of them, Plausible included; Clarity recordings hide page text; privacy page wording corrected.
+- fix(editor): **an empty song title is refused** (#1601, D-173) — `metadata_field_update` answers 422 and the editor shows the message beside the Title box.
 - feat(editor): **restore the version before a song's oldest edit** (#1601, D-173) — `revision_restore` takes `side` (`before`/`after`); `revision_list` marks the oldest row with `hasBefore`.
 - fix(editor): **the first change to a song with no history keeps a copy of the original** (#1601, D-173) — the new editor saved a song only after each change. It now writes a `baseline` history row first, and refuses the write (500 `baseline_copy_failed`) if that row cannot be saved.
 - fix(import): **Scan Import checks the book before showing saved results, and refuses more kinds of locked book** (#1766, D-172) — "view online only", place- or sign-in-limited items and unreadable details are refused; saved text is served only after a live check; an oversized "slow down" answer is still obeyed; the permission is now fixed to Admins and Global Admins.

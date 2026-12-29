@@ -239,7 +239,7 @@ function _activityLogRetentionJsonPaths(array $names): string
  * match the same text), and the repeats are possessive, so the work stays in step with the length of the text.
  * A slash between the words may be written %2F (m7). An extra slash in front is left in place.
  */
-const ACTIVITY_LOG_RETENTION_SETLIST_PATH_PATTERN = '#(?:/|%2f)setlist(?:/|%2f)++shared(?:/|%2f)++[A-Za-z0-9_.~%-]++#i';
+const ACTIVITY_LOG_RETENTION_SETLIST_PATH_PATTERN = '#(?:/|%2f)setlists?(?:/|%2f)++shared(?:/|%2f)++[A-Za-z0-9_.~%-]++#i';
 
 /** What replaces the whole matched path. */
 const ACTIVITY_LOG_RETENTION_SETLIST_PATH_REPLACEMENT = '/setlist/shared/[token]';

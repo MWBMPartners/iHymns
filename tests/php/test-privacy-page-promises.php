@@ -394,7 +394,9 @@ chk('the page says it is not anonymous', stripos($text, 'not anonymous') !== fal
 chk('the page says Decline stops every service, Plausible included', stripos($text, 'no analytics service is loaded') !== false && !preg_match('/Plausible may still run|runs regardless/i', $text . $settings));
 chk('the page says search words and favourites are not in analytics events', preg_match('/do not include[^.]*favourites[^.]*search/i', $text) === 1);
 $jsAn = (string)preg_replace('~/\*.*?\*/~s', '', (string)file_get_contents($web . '/js/modules/analytics.js'));
-chk('analytics.js passes neither the search words nor the favourited song on', preg_match("/trackEvent\('search', 'search', undefined, resultCount\)/", $jsAn) === 1 && preg_match("/trackEvent\('favorite', added \? 'add' : 'remove'\);/", $jsAn) === 1);
+chk('analytics.js does not pass the search words on, and has no favourite event', preg_match("/trackEvent\('search', 'search', undefined, resultCount\)/", $jsAn) === 1 && !preg_match('/favou?rite/i', (string)preg_replace('~//[^\n]*~', '', $jsAn)));
+chk('the page does not list favourites as something analytics collects', !preg_match('/adding a favourite/i', $text));
+chk('the page says that under Do Not Track services load without asking', stripos($text, 'With Do Not Track you are not asked') !== false && !preg_match('/if enabled and consented\) — (privacy-focused, cookieless|self-hosted|usage statistics|privacy-focused analytics)/i', $text));
 chk('the Clarity promise (words hidden in the recording) is kept by <body data-clarity-mask>', preg_match('/<body [^>]*data-clarity-mask="true"/', $index) === 1);
 
 exit($fail === 0 ? 0 : 1);

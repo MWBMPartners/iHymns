@@ -85,6 +85,7 @@ echo "\nA2. a set-list edit link (a 43-character secret) never reaches the log\n
 $tok = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
 chk('the test token has the real shape (43 characters)', strlen($tok) === 43);
 chk('a shared-list path loses its token', activityLogScrubPath('/setlist/shared/' . $tok) === '/setlist/shared/[token]');
+chk('the /setlists/shared/ spelling (the router accepts it) loses its token too', activityLogScrubPath('/setlists/shared/' . $tok) === '/setlists/shared/[token]' && !str_contains((string)preg_replace(ACTIVITY_LOG_RETENTION_SETLIST_PATH_PATTERN, ACTIVITY_LOG_RETENTION_SETLIST_PATH_REPLACEMENT, '/setlists/shared/' . $tok), $tok));
 chk('a short view link in the path is also hidden', activityLogScrubPath('/setlist/shared/a1b2c3d4') === '/setlist/shared/[token]');
 chk('other paths are unchanged', activityLogScrubPath('/song/CP-0117') === '/song/CP-0117');
 chk('a set-list API call keeps no id', !str_contains(activityLogScrubQuery('action=setlist_get&id=' . $tok), $tok) && str_contains(activityLogScrubQuery('action=setlist_get&id=' . $tok), 'action=setlist_get'));
