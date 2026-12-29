@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /**
- * iHymns — Internet Archive (archive.org) read client (#94 Phase 1)
+ * iHymns — Internet Archive (archive.org) read client (#1766)
  *
  * ELI5: this file asks the Internet Archive's public website for two things —
  * "what do you know about this scanned book?" (metadata) and "what did your
@@ -62,6 +62,11 @@ declare(strict_types=1);
  * fixture-injection seam described on `iaFetchFulltext()` below — never a
  * real fetch.
  *
+ * OPEN BOOKS ONLY (#1766, D-034, D-166): a book the Archive only lends, or
+ * has locked, is refused by `iaAccessRefusal()` before its text is asked for
+ * or read from our saved copy. There is deliberately no way round it: no
+ * setting, no admin override, no sign-in to the Archive.
+ *
  * @see .claude/ia-ocr-94-plan.md §1  (the full design this file implements)
  * @link https://archive.org/developers/metadata-schema/  archive.org metadata API docs
  * @link https://www.php.net/manual/en/book.curl.php
@@ -104,6 +109,16 @@ const IA_MAX_METADATA_BYTES = 2097152;
 /* 15 MiB — deliberately UNDER MEDIUMTEXT's 16,777,215-byte cap so a cached
    payload can never overflow tblIaFetchCache.Payload. */
 const IA_MAX_FULLTEXT_BYTES = 15728640;
+
+/* Collections the Archive puts its lending copies in. Any one of them refuses
+   the book (the safe reading: an open copy elsewhere can always be used). */
+const IA_LENDING_COLLECTIONS = ['inlibrary', 'printdisabled', 'lendinglibrary'];
+
+/* "Slow down" answers (HTTP 429 or 503). The time we may ask again is kept in
+   tblAppSettings so the next page load waits too. */
+const IA_SETTING_SLOW_DOWN_UNTIL   = 'ia_slow_down_until';
+const IA_SLOW_DOWN_DEFAULT_SECONDS = 300;   /* when the Archive names no time */
+const IA_SLOW_DOWN_MAX_SECONDS     = 86400;
 
 const IA_METADATA_TTL_SECONDS = 86400;    /* 24 h */
 const IA_FULLTEXT_TTL_SECONDS = 2592000;  /* 30 days — a finished scan's OCR is effectively immutable */
@@ -300,7 +315,7 @@ function _iaDatanodeUrl(string $server, string $dir, string $fileName): ?string
  * ELI5: strip a UTF-8 byte-order-mark and any stray non-UTF-8 / control
  * bytes out of a fetched text blob.
  * WHY: mysqli STRICT + utf8mb4 THROWS on the first malformed byte at
- * cache-INSERT time (#94 plan §8-G) — this step is load-bearing, not
+ * cache-INSERT time (plan .claude/ia-ocr-94-plan.md §8-G) — this step is load-bearing, not
  * cosmetic. Keeps `\n` `\t` `\f` (the segmenter's own structural markers);
  * strips every other C0 control byte + DEL.
  */
@@ -319,6 +334,131 @@ function _iaSanitizeText(string $raw): string
 }
 
 /**
+ * ELI5: does the Archive's "yes/no" mark say yes?
+ * WHY: the metadata writes it as "true", true or "1". Anything that is not a
+ * clear "no" counts as yes, so an unfamiliar value locks the book.
+ */
+function _iaFlagSet(mixed $value): bool
+{
+    return !in_array($value, [null, false, 0, '', '0', 'false'], true);
+}
+
+/**
+ * ELI5: may this book's words be taken? Null means yes; otherwise the sentence
+ * to show the curator.
+ * WHY (#1766, D-166): only openly downloadable items may be fetched. Refused:
+ * a restricted or lending item, an item taken down or with downloads off, any
+ * plain-text file marked private, and metadata too thin to tell.
+ *
+ * @param array<mixed> $metadata archive.org /metadata/<identifier> answer
+ * @return string|null plain text (NOT HTML — escape before printing)
+ * @link https://help.archive.org/help/borrowing-from-the-lending-library/
+ */
+function iaAccessRefusal(array $metadata): ?string
+{
+    $about  = is_array($metadata['metadata'] ?? null) ? $metadata['metadata'] : null;
+    $locked = $about === null
+        || _iaFlagSet($metadata['is_dark'] ?? null)
+        || _iaFlagSet($metadata['nodownload'] ?? null)
+        || _iaFlagSet($about['nodownload'] ?? null)
+        || _iaFlagSet($about['access-restricted-item'] ?? null);
+
+    foreach ((array)($about['collection'] ?? []) as $collection) {
+        if (in_array(strtolower((string)$collection), IA_LENDING_COLLECTIONS, true)) {
+            $locked = true;
+        }
+    }
+    foreach ((array)($metadata['files'] ?? []) as $file) {
+        if (!is_array($file) || !_iaFlagSet($file['private'] ?? null)) {
+            continue;
+        }
+        if (($file['format'] ?? '') === 'DjVuTXT' || str_ends_with((string)($file['name'] ?? ''), '_djvu.txt')) {
+            $locked = true;
+        }
+    }
+    if (!$locked) {
+        return null;
+    }
+
+    /* Public details only, so the curator knows which book was refused. */
+    $title = is_string($about['title'] ?? null) ? trim($about['title']) : '';
+    $date  = is_string($about['date'] ?? null) ? trim($about['date']) : '';
+    $book  = $title === '' ? 'This book' : '"' . $title . '"' . ($date === '' ? '' : ' (' . $date . ')');
+
+    return $book . ' can only be borrowed, or is locked, on the Internet Archive, so its words '
+        . 'cannot be imported. Look for an openly downloadable copy of the same book, or use '
+        . 'your own scan or a file the rights holder gave you.';
+}
+
+/**
+ * ELI5: how long did the Archive ask us to wait?
+ * WHY: Retry-After is either a number of seconds or a date.
+ * @link https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Retry-After
+ */
+function _iaRetryAfterSeconds(?string $header, int $now): int
+{
+    $header  = trim((string)$header);
+    $seconds = 0;
+    if (ctype_digit($header)) {
+        $seconds = (int)$header;
+    } elseif (str_contains($header, ',')) { /* HTTP date, e.g. "Thu, 01 Jan 1970 ..." */
+        $at = strtotime($header);
+        $seconds = $at === false ? 0 : $at - $now;
+    }
+    if ($seconds <= 0) {
+        return IA_SLOW_DOWN_DEFAULT_SECONDS;
+    }
+    return min($seconds, IA_SLOW_DOWN_MAX_SECONDS);
+}
+
+/**
+ * ELI5: are we still waiting? Returns the seconds left, or 0.
+ */
+function iaSlowDownSecondsLeft(): int
+{
+    return max(0, (int)(getAppSetting(IA_SETTING_SLOW_DOWN_UNTIL, '0') ?? '0') - time());
+}
+
+/**
+ * ELI5: write down when we may ask again.
+ * WHY: the in-request memory is set first, so this request stops even if the
+ * database cannot be written; saving it is best-effort.
+ */
+function _iaNoteSlowDown(?string $retryAfter): void
+{
+    $until = (string)(time() + _iaRetryAfterSeconds($retryAfter, time()));
+    try {
+        setAppSetting(getDbMysqli(), IA_SETTING_SLOW_DOWN_UNTIL, $until);
+    } catch (\Throwable $e) {
+        error_log('[ia_client] could not save the slow-down time: ' . $e->getMessage());
+    }
+    $memory = &appSettingMemory();
+    $memory[IA_SETTING_SLOW_DOWN_UNTIL] = $until;
+}
+
+/**
+ * ELI5: every request to the Archive goes through here: wait if we were told
+ * to, and remember it if we are told now.
+ * WHY: one door, so no caller can forget the slow-down rule.
+ * `$GLOBALS['ia_test_transport']` replaces the network in tests only; nothing a
+ * visitor sends can set it.
+ *
+ * @return array{status:int,bytes:string,retryAfter:?string}|null
+ */
+function _iaHttpGet(string $url, int $timeoutSeconds, int $maxBytes): ?array
+{
+    if (iaSlowDownSecondsLeft() > 0) {
+        return null;
+    }
+    $transport = $GLOBALS['ia_test_transport'] ?? null;
+    $response  = $transport !== null ? $transport($url) : _iaCurlGet($url, $timeoutSeconds, $maxBytes);
+    if ($response !== null && ($response['status'] === 429 || $response['status'] === 503)) {
+        _iaNoteSlowDown($response['retryAfter']);
+    }
+    return $response;
+}
+
+/**
  * ELI5: the one actual network round trip this whole file makes.
  * WHY: GET-only (this client has no mutating verb at all — the CI guard
  * asserts zero `CURLOPT_POST`/`CURLOPT_CUSTOMREQUEST`), no redirects
@@ -330,9 +470,9 @@ function _iaSanitizeText(string $raw): string
  * the raw status + bytes so callers can distinguish "404" from "timeout"
  * from "200 but empty".
  *
- * @return array{status:int,bytes:string}|null
+ * @return array{status:int,bytes:string,retryAfter:?string}|null
  */
-function _iaHttpGet(string $url, int $timeoutSeconds, int $maxBytes): ?array
+function _iaCurlGet(string $url, int $timeoutSeconds, int $maxBytes): ?array
 {
     if (!function_exists('curl_init')) {
         return null;
@@ -351,7 +491,16 @@ function _iaHttpGet(string $url, int $timeoutSeconds, int $maxBytes): ?array
         return strlen($chunk);
     };
 
+    $retryAfter = null;
+    $headerFn = static function ($handle, string $line) use (&$retryAfter): int {
+        if (stripos($line, 'Retry-After:') === 0) {
+            $retryAfter = trim(substr($line, strlen('Retry-After:')));
+        }
+        return strlen($line);
+    };
+
     curl_setopt_array($ch, [
+        CURLOPT_HEADERFUNCTION => $headerFn,
         CURLOPT_URL            => $url,
         CURLOPT_PROXY          => '',   /* never via a proxy (#2111): a server proxy variable must not bypass the host check */
         CURLOPT_NOPROXY        => '*',
@@ -375,7 +524,7 @@ function _iaHttpGet(string $url, int $timeoutSeconds, int $maxBytes): ?array
     if ($errno !== 0) {
         return null; /* transport failure, incl. CURLE_FILESIZE_EXCEEDED / write-callback abort */
     }
-    return ['status' => $httpStatus, 'bytes' => $buf];
+    return ['status' => $httpStatus, 'bytes' => $buf, 'retryAfter' => $retryAfter];
 }
 
 /**
@@ -505,6 +654,9 @@ function iaFetchFulltext(string $identifier, ?array $metadata = null): ?array
         if ($metadata === null) {
             return null;
         }
+    }
+    if (iaAccessRefusal($metadata) !== null) {
+        return null; /* borrow-only or locked: the text is never asked for (#1766) */
     }
     $picked = _iaPickFulltextFile($identifier, $metadata);
     if ($picked === null) {
@@ -684,11 +836,19 @@ function iaCachedMetadata(\mysqli $db, string $identifier, bool $forceRefresh = 
  * ELI5: same idea as `iaCachedMetadata()` but for the (much bigger) OCR
  * full-text file, with its own longer TTL.
  *
+ * The book is checked FIRST (#1766): a copy saved while it was open is not
+ * served once the Archive has locked it. Pass `$metadata` when the caller
+ * already has it, to avoid asking twice.
+ *
  * @return array{text:string,fileName:string,sha256:string,fetchedAt:?string}|null
  */
-function iaCachedFulltext(\mysqli $db, string $identifier, bool $forceRefresh = false): ?array
+function iaCachedFulltext(\mysqli $db, string $identifier, bool $forceRefresh = false, ?array $metadata = null): ?array
 {
     if (!iaIdentifierValid($identifier)) {
+        return null;
+    }
+    $metadata ??= iaCachedMetadata($db, $identifier, $forceRefresh);
+    if ($metadata === null || iaAccessRefusal($metadata) !== null) {
         return null;
     }
 
@@ -722,7 +882,7 @@ function iaCachedFulltext(\mysqli $db, string $identifier, bool $forceRefresh = 
         }
     }
 
-    $fresh = iaFetchFulltext($identifier);
+    $fresh = iaFetchFulltext($identifier, $metadata);
     if ($tableExists) {
         _iaCacheCommit(
             $db,

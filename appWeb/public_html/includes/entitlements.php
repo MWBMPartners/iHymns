@@ -100,6 +100,10 @@ const ENTITLEMENTS = [
        public domain. Admin+ by default: it is a legal judgement that decides what the store
        apps and signed-out visitors may see. Re-aimable at /manage/entitlements. */
     'confirm_public_domain' => ['admin', 'global_admin'],
+    /* `import_scanned_books` (#1766, D-166) — the Scan Import page and its API
+       twin. Admin+ only: bringing a book's words in is a copyright judgement.
+       Its own key so it can be changed without touching `edit_songs`. */
+    'import_scanned_books' => ['admin', 'global_admin'],
     'bulk_edit_songs'      => ['editor', 'admin', 'global_admin'],
     'verify_songs'         => ['editor', 'admin', 'global_admin'],
 

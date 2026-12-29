@@ -27581,10 +27581,10 @@ if ($action !== null) {
          * ZERO WRITES TO SONG CONTENT — the only write is audit
          * bookkeeping (iaRecPersistRun(), itself table-existence-gated and
          * best-effort: a pre-migration install still gets the report, just
-         * with `persisted: false`). Gate: edit_songs — identical to the
-         * page's own gate (curators who work the gap list can run audits
-         * themselves; there is no destructive action to gate more
-         * tightly, mirroring the page's own doc-block rationale).
+         * with `persisted: false`). Gate: import_scanned_books (Admins and
+         * Global Admins, #1766 / D-166) — identical to the page's own gate.
+         * A borrow-only or locked book answers 422 `reason: borrow_only`;
+         * an Archive "slow down" answers 429 `reason: slow_down`.
          *
          * POST body: { identifier (required — an archive.org item id or a
          *   details/download URL), songbook_abbr (required),
@@ -27596,8 +27596,8 @@ if ($action !== null) {
                 break;
             }
             $authUser = getAuthenticatedUser();
-            if (!$authUser || !userHasEntitlement('edit_songs', $authUser['Role'] ?? null)) {
-                sendJson(['error' => 'The edit_songs entitlement is required.'], 403);
+            if (!$authUser || !userHasEntitlement('import_scanned_books', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The import_scanned_books entitlement is required.'], 403);
                 break;
             }
 
@@ -27653,7 +27653,18 @@ if ($action !== null) {
                 @set_time_limit(300);
 
                 $metadata = iaCachedMetadata($db, $identifier, $forceRefresh);
-                $fulltext = $metadata !== null ? iaCachedFulltext($db, $identifier, $forceRefresh) : null;
+                /* Borrow-only and locked books are refused (#1766, D-166). */
+                $refusal = $metadata !== null ? iaAccessRefusal($metadata) : null;
+                if ($refusal !== null) {
+                    sendJson(['error' => $refusal, 'reason' => 'borrow_only'], 422);
+                    break;
+                }
+                $fulltext = $metadata !== null ? iaCachedFulltext($db, $identifier, $forceRefresh, $metadata) : null;
+                if ($fulltext === null && iaSlowDownSecondsLeft() > 0) {
+                    header('Retry-After: ' . iaSlowDownSecondsLeft());
+                    sendJson(['error' => 'The Internet Archive asked us to slow down. Try again later.', 'reason' => 'slow_down'], 429);
+                    break;
+                }
                 if ($metadata === null || $fulltext === null) {
                     sendJson(['error' => 'archive.org did not answer for "' . $identifier . '", the item has no OCR '
                         . 'text file (_djvu.txt), or the response exceeded the size cap.'], 502);

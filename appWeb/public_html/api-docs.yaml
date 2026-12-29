@@ -21183,7 +21183,7 @@ paths:
           description: Webhook tables are not migrated on this environment, or the delivery is not in a retryable state
 
   # ===========================================================================
-  # ADMIN — INTERNET ARCHIVE OCR RECONCILE  (#94 Phase 1, API-coverage
+  # ADMIN — INTERNET ARCHIVE OCR RECONCILE  (#1766, API-coverage
   # batch 6b — §4.3 A17, owner-confirmed native-curator surface)
   #
   # A single run mirrors manage/ia-reconcile.php's POST 'run' handler:
@@ -21191,7 +21191,8 @@ paths:
   # segments + scores it against an existing songbook's songs
   # (includes/ia_reconcile.php), and persists the run for later re-fetch.
   # Read-only w.r.t. song content — the only write is audit bookkeeping.
-  # Gated on the edit_songs entitlement — same as /manage/ia-reconcile.
+  # Gated on the import_scanned_books entitlement (Admins and Global Admins)
+  # — same as /manage/ia-reconcile. Borrow-only books are refused.
   # Assessed alongside the MARCXML imports above as one of A17's
   # "genuinely multi-step / interactive tools"; unlike the deferred
   # bulk-promote and family_manifest wizards (both stay web-only — see
@@ -21211,6 +21212,9 @@ paths:
         stored wizard state to manage. `persisted: false` in the response
         means the audit-bookkeeping tables aren't migrated yet on this
         environment; the report itself is still returned in full.
+
+        Only openly downloadable items are read. A borrow-only or locked
+        item answers 422 with `reason: borrow_only`.
       security:
         - bearerAuth: []
       parameters:
@@ -21261,9 +21265,11 @@ paths:
         "400":
           description: Invalid/missing identifier or songbook_abbr, or an unknown songbook_abbr
         "403":
-          description: The edit_songs entitlement is required
+          description: The import_scanned_books entitlement is required
         "422":
-          description: OCR text fetched but could not be segmented into any hymn-shaped candidates
+          description: "`reason: borrow_only`: the book is lent or locked, so nothing was read. Without a reason: the OCR text could not be segmented into any hymn-shaped candidates."
+        "429":
+          description: "`reason: slow_down`: the Internet Archive asked us to wait; see the Retry-After header"
         "502":
           description: archive.org did not answer, the item has no OCR text file, or the response exceeded the size cap
 

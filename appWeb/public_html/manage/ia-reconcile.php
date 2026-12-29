@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /**
- * iHymns — Admin: Internet Archive OCR reconcile audit (#94 Phase 1) — edit_songs
+ * iHymns — Admin: Internet Archive OCR reconcile audit (#1766) — import_scanned_books
  *
  * ELI5: pick a songbook and an archive.org scan, click "Run reconcile", and
  * this page shows you a report — which hymns in the scan look like an exact
@@ -23,10 +23,10 @@ declare(strict_types=1);
  * in `<head>`, `admin-nav.php` at the top of `<body>`, `admin-footer.php`
  * at the bottom.
  *
- * Gate: `edit_songs` (#94 Phase 1 plan D2, resolved by the owner
- * 2026-08-11) — curators, the people who will actually work the gap list,
- * can run audits themselves; no destructive action exists in Phase 1 at
- * all, so there is nothing to gate more tightly. The `admin-links.php` nav
+ * Gate: `import_scanned_books` (#1766 step 1, D-166) — Admins and Global
+ * Admins only, checked on every request. It replaces the earlier
+ * `edit_songs` gate. Books the Archive only lends are refused
+ * (`iaAccessRefusal()`). The `admin-links.php` nav
  * row for `ia-reconcile` uses the SAME entitlement (rule #1587;
  * `tests/php/test-admin-gate-parity.php` derives + enforces the pairing).
  *
@@ -60,8 +60,8 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
 
 adminRequireSignedIn();
 $currentUser = getCurrentUser();
-if (!$currentUser || !userHasEntitlement('edit_songs', $currentUser['role'] ?? null)) {
-    adminDenyEntitlement('edit_songs');
+if (!$currentUser || !userHasEntitlement('import_scanned_books', $currentUser['role'] ?? null)) {
+    adminDenyEntitlement('import_scanned_books');
 }
 $activePage = 'ia-reconcile';
 
@@ -186,9 +186,18 @@ if ($method === 'POST' && (string)($_POST['action'] ?? '') === 'run') {
             @set_time_limit(300);
 
             $metadata = iaCachedMetadata($db, $identifier, $forceRefresh);
-            $fulltext = $metadata !== null ? iaCachedFulltext($db, $identifier, $forceRefresh) : null;
+            $refusal  = $metadata !== null ? iaAccessRefusal($metadata) : null;
+            $fulltext = $metadata !== null && $refusal === null
+                ? iaCachedFulltext($db, $identifier, $forceRefresh, $metadata)
+                : null;
 
-            if ($metadata === null || $fulltext === null) {
+            if ($refusal !== null) {
+                /* The title comes from archive.org, so it is escaped here: the alert prints as HTML. */
+                $errorMessage = htmlspecialchars($refusal, ENT_QUOTES, 'UTF-8');
+            } elseif ($fulltext === null && iaSlowDownSecondsLeft() > 0) {
+                $errorMessage = 'The Internet Archive asked us to slow down. Try again in about '
+                    . (int)ceil(iaSlowDownSecondsLeft() / 60) . ' minute(s). Nothing was changed.';
+            } elseif ($metadata === null || $fulltext === null) {
                 $errorMessage = 'archive.org did not answer for "' . $identifier . '", the item has no OCR '
                     . 'text file (<code>_djvu.txt</code>), or the response exceeded the size cap. '
                     . 'Nothing was changed.';
@@ -441,7 +450,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
 
     </div>
 
-    <!-- Songbook -> IA identifier prefill (#94 Phase 1). Admin pages are NOT
+    <!-- Songbook -> IA identifier prefill (#1766 Phase 1). Admin pages are NOT
          under the public nonce CSP (rule #30 governs SPA fragments, not
          /manage) — the inline module convention here matches
          manage/songbooks.php's own <script type="module"> blocks. -->

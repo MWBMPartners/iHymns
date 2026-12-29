@@ -80,7 +80,7 @@ $effective = effectiveEntitlements();
 /* Group entitlements for readability. Anything not in a listed group
    falls into "Other" so newly-added entitlements still appear. */
 $groups = [
-    'Song data' => ['edit_songs', 'delete_songs', 'purge_songs', 'bulk_edit_songs', 'verify_songs', 'confirm_public_domain'],
+    'Song data' => ['edit_songs', 'delete_songs', 'purge_songs', 'bulk_edit_songs', 'verify_songs', 'confirm_public_domain', 'import_scanned_books'],
     'User management' => ['view_users', 'edit_users', 'change_user_roles', 'assign_global_admin', 'delete_users'],
     'Database & operations' => ['view_admin_dashboard', 'view_analytics', 'run_db_install', 'run_db_migrate', 'run_db_backup', 'run_db_restore', 'drop_legacy_tables', 'manage_configuration', 'manage_notifications', 'view_diagnostics', 'view_activity_log'],
     'Content moderation' => ['review_song_requests'],
@@ -129,6 +129,7 @@ $ENTITLEMENT_LABELS = [
        whole batch is fixing. */
     'bulk_edit_songs'           => ['Bulk-edit songs',               'Tag or verify many songs at once from a multi-select'],
     'confirm_public_domain'     => ['Confirm public domain',          'Confirm that a song\'s words or music are public domain (decides what signed-out visitors and store apps may see)'],
+    'import_scanned_books'      => ['Import scanned books',           'Use Scan Import on Internet Archive books (openly downloadable ones only)'],
     'verify_songs'              => ['Verify songs',                  'Mark a song as editorially reviewed'],
     'view_users'                => ['View users',                    'Open the Users page'],
     'edit_users'                => ['Edit users',                    'Change a user\'s profile, username, password or active state'],

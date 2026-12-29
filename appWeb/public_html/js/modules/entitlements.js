@@ -40,6 +40,8 @@ export const ENTITLEMENTS = {
     purge_songs:          ['admin', 'global_admin'],
     bulk_edit_songs:      ['editor', 'admin', 'global_admin'],
     confirm_public_domain: ['admin', 'global_admin'],
+    /* #1766 — Scan Import (mirror of includes/entitlements.php). */
+    import_scanned_books: ['admin', 'global_admin'],
     verify_songs:         ['editor', 'admin', 'global_admin'],
 
     /* User management */

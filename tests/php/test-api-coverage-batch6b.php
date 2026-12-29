@@ -276,7 +276,7 @@ $entitlementByAction = [
     'admin_songbook_marcxml_import'        => 'manage_songbooks',
     'admin_catalogue_marcxml_import'       => 'manage_songbooks',
     'admin_songbook_series_marcxml_import' => 'manage_songbooks',
-    'admin_ia_reconcile_run'               => 'edit_songs',
+    'admin_ia_reconcile_run'               => 'import_scanned_books',
 ];
 foreach ($entitlementByAction as $name => $entKey) {
     $body = caseBodyFor($api, '$action', $name);
@@ -289,8 +289,8 @@ ok('manage/catalogues.php really does gate on userHasEntitlement(\'manage_songbo
     strpos($cataloguesPageSrc, "userHasEntitlement('manage_songbooks'") !== false);
 ok('manage/songbook-series.php really does gate on userHasEntitlement(\'manage_songbooks\' (API gate matches the page\'s OWN gate)',
     strpos($seriesPageSrc, "userHasEntitlement('manage_songbooks'") !== false);
-ok('manage/ia-reconcile.php really does gate on userHasEntitlement(\'edit_songs\' (API gate matches the page\'s OWN gate)',
-    strpos($iaReconcilePageSrc, "userHasEntitlement('edit_songs'") !== false);
+ok('manage/ia-reconcile.php really does gate on userHasEntitlement(\'import_scanned_books\' (API gate matches the page\'s OWN gate)',
+    strpos($iaReconcilePageSrc, "userHasEntitlement('import_scanned_books'") !== false);
 
 /* ---- D. The three MARCXML-import actions all delegate to the ONE shared
    parse/wiring core — manage/includes/marcxml_admin.php — never a

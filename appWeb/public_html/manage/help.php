@@ -103,7 +103,7 @@ $sections = [
         'title' => 'Songbooks',
         'group' => 'Content',
     ],
-    /* #94 IA-reconcile: a read-only audit tool that fetches an archive.org
+    /* #1766 IA-reconcile: a read-only audit tool that fetches an archive.org
        item's OCR text and scores it against a songbook. Icon mirrors the
        admin-links.php nav entry ('bi-archive', Catalogue group). */
     [
@@ -1139,7 +1139,6 @@ foreach ($sections as $s) {
                 <section id="ia-reconcile" class="help-section card-admin mb-4">
                     <h2><i aria-hidden="true" class="bi bi-archive me-2"></i>Scan Import</h2>
                     <p class="role-badges">
-                        <span class="badge bg-primary">editor</span>
                         <span class="badge bg-warning text-dark">admin</span>
                         <span class="badge bg-danger">Global Admin</span>
                     </p>
@@ -1148,7 +1147,10 @@ foreach ($sections as $s) {
                         <strong>Read-only.</strong> This tool <em>never</em> adds, edits, or deletes a song. It only produces a report you read. A curator-approved import path is a separate, later phase.
                     </div>
                     <p>
-                        Pick a songbook and an <a href="https://archive.org" target="_blank" rel="noopener noreferrer">archive.org</a> scan, then <strong>Run reconcile</strong>. iHymns fetches the item's scanned-text version, segments it into likely hymns, and scores each against the songs already in that songbook. Available to editors and above — the curators who work the gap list.
+                        Pick a songbook and an <a href="https://archive.org" target="_blank" rel="noopener noreferrer">archive.org</a> scan, then <strong>Run reconcile</strong>. iHymns fetches the item's scanned-text version, segments it into likely hymns, and scores each against the songs already in that songbook. Available to Admins and Global Admins only.
+                    </p>
+                    <p>
+                        <strong>Open books only.</strong> A book the Internet Archive only lends, or has locked, is refused: its words cannot be imported. Look for an openly downloadable copy of the same book, or use your own scan or a file the rights holder gave you. If the Archive asks iHymns to slow down, wait the time shown and run it again.
                     </p>
                     <h3 class="h6">What the report shows</h3>
                     <dl class="actions">
