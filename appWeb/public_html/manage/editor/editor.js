@@ -3722,6 +3722,7 @@ function creditEntryAsString(entry) {
 /* A copy of a song with every credit as plain text, for the file exporters.
    Drawing the credits form turns each name into {first, surname, suffix},
    and an exporter that joins those writes "[object Object]" (#2296). */
+// eslint-disable-next-line no-unused-vars -- called from index.php
 function songWithTextCredits(song) {
     var copy = Object.assign({}, song);
     ['writers', 'composers', 'arrangers', 'adaptors', 'translators', 'artists'].forEach(function (key) {
