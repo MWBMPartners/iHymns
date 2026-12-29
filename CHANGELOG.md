@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+- fix(export): ProPresenter 7+ exports no longer open as empty slides (checked against
+  ProPresenter 22.2). The exporter and its protobuf schema are copied from `beta`: Cocoa RTF
+  slide text, a real text box and default text styling, and a `.probundle` with its `.pro` files
+  at the top level.
 - change(account): changing your email address now asks you to confirm it is you (your current
   password, or a code sent to your current address). Your account keeps the current address until
   you open the link sent to the new one, while signed in, and confirm. A notice goes to the current
