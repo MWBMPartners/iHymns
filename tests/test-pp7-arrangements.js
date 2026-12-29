@@ -20,7 +20,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { JSDOM } from 'jsdom';
 import protobuf from 'protobufjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -146,6 +147,35 @@ await test('title and blank slides lead every arrangement', async () => {
     const { arr } = await run({ arrangement: [1] }, { preSlideOrder: 'title-blank' });
     assert.deepEqual(arr[0].names, ['Title', 'Blank', 'Chorus']);
     assert.deepEqual(arr[1].names.slice(0, 3), ['Title', 'Blank', 'Verse 1']);
+});
+
+/* Song Editor v2's Export menu: the open song's own order (the stored ArrangementJson text) must reach the file. */
+await test('the v2 editor Export menu passes the song\'s running order to ProPresenter', async () => {
+    const dom = new JSDOM('<!doctype html><ul id="m"></ul>');
+    const saved = { window: globalThis.window, document: globalThis.document };
+    globalThis.window = dom.window;
+    globalThis.document = dom.window.document;
+    try {
+        let got = null;
+        window.iHymnsFormatExport = {};
+        window.iHymnsProPresenter = { exportSong: async (song) => { got = song; return { filename: 'a.pro' }; } };
+        const { mountExportMenu } = await import(pathToFileURL(path.join(ED, 'v2', 'export.js')).href);
+        const slices = {
+            /* sections are given out of order: positions refer to the SORTED list */
+            song: { Title: 'Invented', ArrangementJson: '[0,1,2,1]' },
+            components: COMPONENTS.slice(0, 3).map((c, i) => ({ ...c, sortOrder: i })).reverse(),
+            credits: {},
+        };
+        const menu = document.getElementById('m');
+        mountExportMenu(menu, { store: { get: (k) => slices[k] }, songId: 'T-1' });
+        [...menu.querySelectorAll('button')].find((b) => b.textContent === 'ProPresenter 7').click();
+        await new Promise((r) => setTimeout(r, 10));
+        assert.ok(got, 'the exporter was called');
+        const { arr } = await run({ components: got.components, arrangement: got.arrangement });
+        assert.deepEqual(arr[0].names, ['Verse 1', 'Chorus', 'Verse 2', 'Chorus']);
+    } finally {
+        Object.assign(globalThis, saved);
+    }
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -64,10 +64,21 @@ export async function downloadIHymnsExport(api, params, toast, filename) {
     toast('Exported ' + a.download, 'success');
 }
 
+/* The song's own running order (positions into the sorted sections), which the store holds as the raw
+   ArrangementJson text. null when none is set. */
+function runningOrder(json) {
+    try {
+        const parsed = JSON.parse(json || 'null');
+        return Array.isArray(parsed) ? parsed : null;
+    } catch (_e) {
+        return null;
+    }
+}
+
 /* v2 store slices -> the flat song object the legacy serializers expect:
    {title, number, songbook, songbookName, language, copyright, ccli, tuneName,
     writers:[name], composers:[name], arrangers:[name], artists:[name],
-    components:[{type, number, lines[], chords[]|null}]}. */
+    components:[{type, number, lines[], chords[]|null}], arrangement:[int]|null}. */
 function buildExportSong(store) {
     const s = store.get('song') || {};
     const credits = store.get('credits') || {};
@@ -107,6 +118,7 @@ function buildExportSong(store) {
         arrangers:    names('arrangers'),
         artists:      names('artists'),
         components:   components,
+        arrangement:  runningOrder(s.ArrangementJson),
     };
 }
 
