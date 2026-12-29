@@ -997,7 +997,16 @@
     /* One credit entry as plain text. The old editor turns each name into
        {first, surname, suffix} when it draws its form, and some reads give
        {name}; joining those directly printed "[object Object]" (#2296). */
-    function creditName(entry) {
+    function creditName(entry) { return cleanName(rawCreditName(entry)); }
+
+    /* One cleaning for the Author box and the Notes, or the importer cannot match
+       them: ';' separates names in the Notes, and a tab or line break would be
+       written differently in each. */
+    function cleanName(n) {
+        return n.replace(/;/g, ',').replace(/\s+/g, ' ').trim();
+    }
+
+    function rawCreditName(entry) {
         if (entry == null) return '';
         if (typeof entry === 'string') return entry.trim();
         if (typeof entry !== 'object') return String(entry).trim();
@@ -1035,11 +1044,13 @@
 
     /* The same choice as PHP's ihymns_copyright_statement(): years + holder(s),
        else the old copyright text (tests/test-pp7-rights.js keeps them in step). */
+    function holderText(song) {
+        return (Array.isArray(song.copyrightHolders) ? song.copyrightHolders : [])
+            .map(creditName).filter(Boolean).join(' / ') || String(song.copyrightHolder || '').trim();
+    }
+
     function copyrightStatement(song) {
-        var holders = (Array.isArray(song.copyrightHolders) ? song.copyrightHolders : [])
-            .map(creditName).filter(Boolean).join(' / ');
-        var split = (String(song.copyrightYears || '').trim() + ' '
-            + (holders || String(song.copyrightHolder || '').trim())).trim();
+        var split = (String(song.copyrightYears || '').trim() + ' ' + holderText(song)).trim();
         return split || String(song.copyright || '').trim();
     }
 
@@ -1064,6 +1075,46 @@
         };
     }
 
+    /* The Publisher and Year boxes when nothing is public domain. With the
+       separate year and holder boxes filled in, a number inside the holder's
+       name ("Studio 2000") is never taken for a year. */
+    function yearAndPublisher(song, statement) {
+        var holder = holderText(song);
+        var years = String(song.copyrightYears || '').trim();
+        if (holder && !years) return { publisher: statement, year: null };
+        if (holder && /^(?:1[5-9]|20)\d{2}$/.test(years)) return { publisher: holder, year: parseInt(years, 10) };
+        return splitYear(statement);
+    }
+
+    /* The Publisher text when a public-domain box is ticked. It claims only what
+       is ticked, never repeats a "Words:" label, and keeps an arrangement's
+       copyright. */
+    function publicDomainText(song, statement, words, music) {
+        var rest = statement;
+        if (/public domain/i.test(rest)) {
+            /* The phrase in free text may claim more than the ticks do. */
+            rest = rest.replace(/(?:\b(?:words?|lyrics|music)\s*(?:(?:and|&)\s*music\s*)?:\s*)?\bpublic domain\b/gi, '')
+                .replace(/^[\s,.;:&()-]+|[\s,.;:&(-]+$/g, '');
+            if (!/[a-z]/i.test(rest)) rest = '';
+        }
+        var arrangement = /\barr(?:\.|anged|angement)/i.test(rest);
+        var musicAt = rest.search(/\bmusic\s*:/i);
+        var hasWords = /\b(?:words|lyrics)\s*:/i.test(rest);
+        if (words && music) {
+            return rest && (arrangement || creditNames(song.arrangers).length) ? 'Public Domain, ' + rest : 'Public Domain';
+        }
+        if (words) {
+            if (!rest) return 'Words: Public Domain';
+            if (musicAt >= 0) return 'Words: Public Domain, ' + rest.slice(musicAt);
+            if (hasWords) return rest;
+            return 'Words: Public Domain, ' + (arrangement ? '' : 'Music: ') + rest;
+        }
+        if (!rest) return 'Music: Public Domain';
+        if (arrangement) return 'Music: Public Domain, ' + rest;
+        if (musicAt >= 0) return rest;
+        return (hasWords ? rest : 'Words: ' + rest) + ', Music: Public Domain';
+    }
+
     /* What goes in each credit box, and the title slide's copyright line. */
     function rightsForExport(song) {
         var people = [];
@@ -1079,14 +1130,10 @@
         var statement = copyrightStatement(song);
         var words = ticked(song.lyricsPublicDomain);
         var music = ticked(song.musicPublicDomain);
-        if (words && music) {
-            out.publisher = 'Public Domain';
-        } else if (words) {
-            out.publisher = 'Words: Public Domain' + (statement ? ', Music: ' + statement : '');
-        } else if (music) {
-            out.publisher = (statement ? 'Words: ' + statement + ', ' : '') + 'Music: Public Domain';
+        if (words || music) {
+            out.publisher = publicDomainText(song, statement, words, music);
         } else {
-            var parts = splitYear(statement);
+            var parts = yearAndPublisher(song, statement);
             out.publisher = parts.publisher;
             out.year = parts.year;
         }
@@ -1114,9 +1161,7 @@
             value = String(value == null ? '' : value).replace(/[\r\n\t\u2028\u2029]+/g, ' ').trim();
             if (value) lines.push(label + ': ' + value);
         }
-        function names(list) {
-            return list.map(function (n) { return n.replace(/;/g, ','); }).join('; ');
-        }
+        function names(list) { return list.join('; '); }
         function awkward(list) { return list.some(function (n) { return SPLITTABLE.test(n); }); }
         var writers = creditNames(song.writers);
         var composers = creditNames(song.composers);
@@ -1130,9 +1175,11 @@
         if (awkward(translators)) add('Translated by', names(translators));
         add('Arranged by', names(creditNames(song.arrangers)));
         if (artists.length > 1) add('Artists', names(artists));
+        add('Subtitle', song.subtitle);
         add('Tune', getTuneTitle(song));
         add('Metre', song.tuneMeter);
         add('Key', song.songKey);
+        add('ISWC', song.iswc);
         if (parseInt(song.firstPublishedYear, 10) > 0) add('First published', parseInt(song.firstPublishedYear, 10));
         return lines.length ? [DETAILS_HEADING].concat(lines).join('\n') : '';
     }

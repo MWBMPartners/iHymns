@@ -2118,7 +2118,7 @@ switch ($action) {
                 'SongsCreated'          => (int)($summary['songs_created'] ?? 0),
                 'SongsSkippedExisting'  => (int)($summary['songs_skipped_existing'] ?? 0),
                 'SongsFailed'           => (int)($summary['songs_failed'] ?? 0),
-                'ErrorsJson'            => json_encode($summary['errors'] ?? [], JSON_UNESCAPED_UNICODE),
+                'ErrorsJson'            => json_encode(_bulkImport_jobMessages($summary), JSON_UNESCAPED_UNICODE),
                 'SkippedSongIdsJson'    => json_encode($summary['skipped_song_ids'] ?? [], JSON_UNESCAPED_UNICODE),
                 'PerSongbookJson'       => json_encode($summary['per_songbook'] ?? [], JSON_UNESCAPED_UNICODE),
                 'PhaseLabel'            => 'completed',
@@ -3332,7 +3332,8 @@ switch ($action) {
                     'songs_failed'            => (int)$row['SongsFailed'],
                     'songbooks_created'       => $decode($row['SongbooksCreatedJson'])  ?? [],
                     'songbooks_existing'      => $decode($row['SongbooksExistingJson']) ?? [],
-                    'errors'                  => $decode($row['ErrorsJson'])            ?? [],
+                    'errors'                  => _bulkImport_splitJobMessages($decode($row['ErrorsJson']) ?? [])[0],
+                    'warnings'                => _bulkImport_splitJobMessages($decode($row['ErrorsJson']) ?? [])[1],
                     /* #906 — per-songbook breakdown of created / skipped /
                        failed counts so the frontend can render a per-book
                        table without re-deriving from `errors[]` heuristics.

@@ -799,6 +799,72 @@ function _bulkImport_normaliseLanguages(array $song): array
 }
 
 /**
+ * Says so when the tune already has a different metre from the one a file brings (#2296).
+ * Reads only, so a preview says the same as the real import.
+ *
+ * @return list<string>
+ */
+function _bulkImport_tuneMetreWarnings(\mysqli $db, ?string $tuneName, string $metre): array
+{
+    $metre = trim($metre);
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'places.php';
+    if ($tuneName === null || $metre === '' || !placeColumnExists($db, 'tblTunes', 'MeterCode')) { return []; }
+    $stmt = $db->prepare('SELECT `MeterCode` FROM `tblTunes` WHERE `Name` = ? LIMIT 1');
+    $stmt->bind_param('s', $tuneName);
+    $stmt->execute();
+    $has = trim((string)($stmt->get_result()->fetch_row()[0] ?? ''));
+    $stmt->close();
+    if ($has === '' || strcasecmp($has, $metre) === 0) { return []; }
+    return ["the tune {$tuneName} already has the metre {$has}; the file says {$metre}, which was not imported"];
+}
+
+/**
+ * Warnings as lines, each different one once. A pair is [file, warning]; a plain
+ * line passes through.
+ *
+ * @param list<string|array{0:string,1:string}> $rows
+ * @return list<string>
+ */
+function _bulkImport_summariseWarnings(array $rows): array
+{
+    $lines = [];
+    $files = [];
+    foreach ($rows as $row) {
+        if (is_array($row)) { $files[$row[1]][] = $row[0]; }
+        else { $lines[] = $row; }
+    }
+    foreach ($files as $warning => $names) {
+        $names = array_values(array_unique($names));
+        $lines[] = count($names) === 1
+            ? "{$names[0]}: {$warning}"
+            : "{$warning} (" . count($names) . ' files: ' . implode(', ', array_slice($names, 0, 3))
+                . (count($names) > 3 ? ' and others' : '') . ')';
+    }
+    return $lines;
+}
+
+/** A finished zip job has one message column: its warnings go in it, marked. */
+function _bulkImport_jobMessages(array $summary): array
+{
+    $out = $summary['errors'] ?? [];
+    foreach ($summary['warnings'] ?? [] as $warning) {
+        $out[] = ['entry' => 'Note', 'error' => $warning, 'warning' => true];
+    }
+    return $out;
+}
+
+/** @return array{0: list<mixed>, 1: list<string>} the errors and the warnings of a stored job */
+function _bulkImport_splitJobMessages(array $messages): array
+{
+    $errors = $warnings = [];
+    foreach ($messages as $m) {
+        if (is_array($m) && !empty($m['warning'])) { $warnings[] = (string)($m['error'] ?? ''); }
+        else { $errors[] = $m; }
+    }
+    return [$errors, $warnings];
+}
+
+/**
  * Persist one parsed song — INSERT-ONLY. If a row with the same
  * SongId already exists, the existing row is left untouched and the
  * call returns 'skipped'. This is the explicit user requirement for
@@ -944,7 +1010,8 @@ function _bulkImport_saveSong(\mysqli $db, array $song): array
            static set is what makes the second occurrence report 'skipped'
            too instead of a phantom second 'create'. */
         if (_bulkImport_dryRun()) {
-            return _bulkImport_dryRunSeen($songId) ? ['skipped', null] : ['create', null];
+            return _bulkImport_dryRunSeen($songId) ? ['skipped', null]
+                : ['create', null, _bulkImport_tuneMetreWarnings($db, $tuneName, (string)($song['tuneMeter'] ?? ''))];
         }
 
         /* #2137 — report any language value the file reader could not read
@@ -1022,6 +1089,18 @@ function _bulkImport_saveSong(\mysqli $db, array $song): array
             $vals[] = songPublicId_mintUnique($db);
         }
 
+        /* #2296 — details a ProPresenter file brings back, each only where its column exists. */
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'places.php';
+        foreach ([
+            'Subtitle'           => ['s', trim((string)($song['subtitle'] ?? ''))],
+            'FirstPublishedYear' => ['i', (int)($song['firstPublishedYear'] ?? 0)],
+        ] as $col => [$type, $value]) {
+            if (($value === '' || $value === 0) || !placeColumnExists($db, 'tblSongs', $col)) { continue; }
+            $cols[] = $col;
+            $types .= $type;
+            $vals[] = $value;
+        }
+
         $ph     = implode(', ', array_fill(0, count($cols), '?'));
         $insert = $db->prepare(
             'INSERT INTO tblSongs (' . implode(', ', $cols) . ') VALUES (' . $ph . ')'
@@ -1067,6 +1146,25 @@ function _bulkImport_saveSong(\mysqli $db, array $song): array
             $tuneStmt->bind_param('is', $tuneIdVal, $songId);
             $tuneStmt->execute();
             $tuneStmt->close();
+        }
+
+        /* #2296 — the metre fills an empty tune only; a different one already there is kept
+           and reported. The key goes where the editor keeps it. */
+        $warnings = [];
+        $metre = mb_substr(trim((string)($song['tuneMeter'] ?? '')), 0, 60);
+        if ($metre !== '' && !empty($tuneIdVal) && placeColumnExists($db, 'tblTunes', 'MeterCode')) {
+            $metreStmt = $db->prepare("UPDATE `tblTunes` SET `MeterCode` = ? WHERE `Id` = ? AND (`MeterCode` IS NULL OR `MeterCode` = '')");
+            $metreStmt->bind_param('si', $metre, $tuneIdVal);
+            $metreStmt->execute();
+            $metreStmt->close();
+            $warnings = _bulkImport_tuneMetreWarnings($db, $tuneName, $metre);
+        }
+        $songKey = (string)($song['songKey'] ?? '');
+        if ($songKey !== '' && placeColumnExists($db, 'tblSongKeys', 'OriginalKey')) {
+            $keyStmt = $db->prepare('INSERT IGNORE INTO `tblSongKeys` (`SongId`, `OriginalKey`) VALUES (?, ?)');
+            $keyStmt->bind_param('ss', $songId, $songKey);
+            $keyStmt->execute();
+            $keyStmt->close();
         }
 
         /* #1039 Part A — maintain the diacritic-folded search mirror
@@ -1278,7 +1376,7 @@ function _bulkImport_saveSong(\mysqli $db, array $song): array
             );
         }
 
-        return [$action, null];
+        return [$action, null, $warnings];
     } catch (\Throwable $e) {
         try { $db->rollback(); } catch (\Throwable $_e) {}
         return ['fail', $e->getMessage()];
@@ -1751,6 +1849,7 @@ function _bulkImport_processZip(string $zipPath, ?\mysqli $jobDb = null, ?int $j
     $songbooksExisting        = [];
     $songsCreated             = 0;
     $songsSkippedExisting     = 0;
+    $zipWarnings = [];   /* [file, warning], summarised at the end */
     $songsFailed              = 0;
     $errors                   = [];
 
@@ -2178,7 +2277,10 @@ function _bulkImport_processZip(string $zipPath, ?\mysqli $jobDb = null, ?int $j
             $p7Number = $songbookCounters[$p7Abbr];
             $songbookCounters[$p7Abbr] = $p7Number + 1;
             $p7Song = _bulkImport_assembleSong($p7Parsed, $p7Abbr, $p7Name, $p7Number);
-            [$p7Action, $p7Err] = _bulkImport_saveSong($db, $p7Song);
+            [$p7Action, $p7Err, $p7SaveWarnings] = _bulkImport_saveSong($db, $p7Song) + [2 => []];
+            foreach (array_merge((array)($p7Parsed['warnings'] ?? []), $p7SaveWarnings) as $p7Warning) {
+                $zipWarnings[] = [basename($name), $p7Warning];
+            }
             if ($p7Action === 'create') {
                 _bulkImport_pp7SaveArrangements($db, (string)$p7Song['id'], $p7Arrangements);
                 $songsCreated++;
@@ -2498,6 +2600,7 @@ function _bulkImport_processZip(string $zipPath, ?\mysqli $jobDb = null, ?int $j
         'songs_created'          => $songsCreated,
         'songs_skipped_existing' => $songsSkippedExisting,
         'songs_failed'           => $songsFailed,
+        'warnings'               => _bulkImport_summariseWarnings($zipWarnings),
         'parsed_by_format'       => $songsParsedByKind,
         'errors'                 => $errors,
         /* #906 — per-songbook breakdown so the import summary can
@@ -4077,7 +4180,11 @@ function _bulkImport_assembleSong(array $parsed, string $abbr, string $songbookN
         /* #2132 — what the file says, or empty (the saver stores `und`); never a guessed 'en'. */
         'language'           => (string)($parsed['language'] ?? ''),
         'ccli'               => (string)($parsed['ccli'] ?? ''),
-        'iswc'               => '',
+        'iswc'               => (string)($parsed['iswc'] ?? ''),
+        'subtitle'           => (string)($parsed['subtitle'] ?? ''),
+        'firstPublishedYear' => (int)($parsed['firstPublishedYear'] ?? 0),
+        'songKey'            => (string)($parsed['songKey'] ?? ''),
+        'tuneMeter'          => (string)($parsed['tuneMeter'] ?? ''),
         'tuneName'           => (string)($parsed['tuneName'] ?? ''),
         'copyright'          => (string)($parsed['copyright'] ?? ''),
         'verified'           => 0,
@@ -6210,11 +6317,9 @@ function _bulkImport_parsePro7(string $body, ?array &$namedArrangements = null):
     // (the filename-stem fallback rung is the PROCESSOR's job — only it has the upload filename.)
 
     $details = _bulkImport_pro7Details((string)($decoded['notes'] ?? ''));
+    $restored = _bulkImport_pro7Restored($details, $warnings);
     $credits = _bulkImport_pro7Credits(trim((string)($ccli['author'] ?? '')), trim((string)($ccli['artistCredits'] ?? '')), $details);
     $writers = $credits['writers'];
-    if (isset($details['Key']) || isset($details['Metre']) || isset($details['First published'])) {
-        $warnings[] = 'the key, metre and first published year in the notes were not imported';
-    }
 
     $publisher = trim((string)($ccli['publisher'] ?? ''));
     $year      = $ccli['copyrightYear'] !== null ? (string)$ccli['copyrightYear'] : '';
@@ -6265,7 +6370,7 @@ function _bulkImport_parsePro7(string $body, ?array &$namedArrangements = null):
     + ($credits['artists'] !== [] ? ['artists' => $credits['artists']] : [])
     /* Only the roles and tune the file carries (D-169); nothing here ticks public domain. */
     + array_filter(array_intersect_key($credits, ['composers' => 1, 'arrangers' => 1, 'adaptors' => 1, 'translators' => 1]))
-    + (isset($details['Tune']) ? ['tuneName' => mb_substr($details['Tune'], 0, 120)] : [])
+    + $restored
     + [
         'components'   => $components,
         'arrangement'  => $arrangement,
@@ -6310,10 +6415,54 @@ function _bulkImport_pro7Details(string $notes): array
     $out = [];
     if ($start === null) { return $out; }
     foreach (array_slice($lines, $start + 1, 40) as $line) {
-        if (preg_match('/^(Words|Music|Adapted by|Translated by|Arranged by|Artists|Tune|Metre|Key|First published): (.+)$/u', trim($line), $m) !== 1) {
+        if (preg_match('/^(Words|Music|Adapted by|Translated by|Arranged by|Artists|Subtitle|Tune|Metre|Key|ISWC|First published): (.+)$/u', trim($line), $m) !== 1) {
             break;
         }
         $out[$m[1]] = mb_substr(trim($m[2]), 0, 2000);
+    }
+    return $out;
+}
+
+/**
+ * The values in our Notes block that go back into a place of their own (#2296).
+ * The notes are anybody's text: a value that cannot be read is left out and reported.
+ *
+ * @param array<string,string> $details
+ * @param list<string>         $warnings
+ * @return array<string,string|int> sparse: tuneName, tuneMeter, songKey, firstPublishedYear, subtitle, iswc
+ */
+function _bulkImport_pro7Restored(array $details, array &$warnings): array
+{
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_key.php';
+    $out = [];
+    if (isset($details['Tune'])) { $out['tuneName'] = mb_substr($details['Tune'], 0, 120); }
+    if (isset($details['Metre'])) {
+        if (isset($out['tuneName'])) {
+            $out['tuneMeter'] = mb_substr($details['Metre'], 0, 60);
+        } else {
+            $warnings[] = 'the metre was not imported: the file names no tune';
+        }
+    }
+    if (isset($details['Key'])) {
+        $key = songKeyNormaliseKey($details['Key']);
+        if ($key !== null) { $out['songKey'] = $key; }
+        else { $warnings[] = 'the key in the notes could not be read and was not imported'; }
+    }
+    if (isset($details['First published'])) {
+        $year = $details['First published'];
+        if (preg_match('/^\d{4}$/', $year) === 1 && (int)$year >= 1000 && (int)$year <= (int)date('Y') + 1) {
+            $out['firstPublishedYear'] = (int)$year;
+        } else {
+            $warnings[] = 'the first published year in the notes could not be read and was not imported';
+        }
+    }
+    if (isset($details['Subtitle'])) { $out['subtitle'] = mb_substr($details['Subtitle'], 0, 500); }
+    if (isset($details['ISWC'])) {
+        if (preg_match('/^T-?\d{3}\.?\d{3}\.?\d{3}[-.]?\d$/i', $details['ISWC']) === 1) {
+            $out['iswc'] = strtoupper($details['ISWC']);
+        } else {
+            $warnings[] = 'the ISWC in the notes could not be read and was not imported';
+        }
     }
     return $out;
 }
@@ -6583,7 +6732,7 @@ function _bulkImport_processPro7(string $body, ?string $filenameHint = null, boo
     $songsSkipped = 0;
     $songsFailed  = 0;
     $errors       = [];
-    [$action, $saveErr] = _bulkImport_saveSong($db, $song);
+    [$action, $saveErr, $saveWarnings] = _bulkImport_saveSong($db, $song) + [2 => []];
     if ($action === 'create')       { $songsCreated = 1; _bulkImport_pp7SaveArrangements($db, (string)$song['id'], $namedArrangements); }
     elseif ($action === 'skipped')  { $songsSkipped = 1; }
     else {
@@ -6607,7 +6756,7 @@ function _bulkImport_processPro7(string $body, ?string $filenameHint = null, boo
         'songs_failed'           => $songsFailed,
         'parsed_by_format'       => ['propresenter7' => $songsCreated + $songsSkipped],
         'errors'                 => $errors,
-        'warnings'               => array_merge($parsed['warnings'] ?? [], $choice['warnings']),
+        'warnings'               => array_merge($parsed['warnings'] ?? [], $choice['warnings'], $saveWarnings),
         /* #1968 PR-3 — see this function's doc-block @return note. */
         'song_id'                => $song['id'] ?? null,
         'title'                  => $song['title'] ?? '',
@@ -6826,7 +6975,7 @@ function _bulkImport_probundleFoldInnerSummary(array $agg, string $entryName, ar
     // presentation they came from, same as the errors[] entries
     // _bulkImport_processPro7() itself already labels via filenameHint.
     foreach ((array)($inner['warnings'] ?? []) as $w) {
-        $agg['warnings'][] = "{$entryName}: {$w}";
+        $agg['warnings'][] = [$entryName, (string)$w];
     }
     return $agg;
 }
@@ -6888,7 +7037,7 @@ function _bulkImport_pp7MediaDeferredWarning(int $mediaCount, array $mediaNames)
  */
 function _bulkImport_probundleFinishSummary(array $agg, int $mediaCount, array $mediaNames, ?array $mediaIngest = null, bool $ingestActive = false): array
 {
-    $warnings = $agg['warnings'];
+    $warnings = _bulkImport_summariseWarnings($agg['warnings']);
 
     /* Keep the deferred-media warning UNLESS ingest actually ran on this env
        (owner flipped pp7_media_ingest_enabled) — then real counts speak for it. */
@@ -8164,7 +8313,7 @@ function _bulkImport_processProplaylist(int $userId, string $bytes, ?string $fil
                     }
                 }
                 foreach ($res['warnings'] as $w) {
-                    $warnings[] = _bulkImport_pp7Basename($entry['entryName']) . ": {$w}";
+                    $warnings[] = [_bulkImport_pp7Basename($entry['entryName']), (string)$w];
                 }
                 if ($res['ok']) {
                     $songs[] = $res['songRef'];
@@ -8294,7 +8443,7 @@ function _bulkImport_processProplaylist(int $userId, string $bytes, ?string $fil
         'setlists_created'       => $setlistsCreated,
         'setlist'                => $setlistInfo,
         'errors'                 => $errors,
-        'warnings'               => $warnings,
+        'warnings'               => _bulkImport_summariseWarnings($warnings),
         'media_present'          => $mediaCount,
         'media_files'            => $mediaShown,
     ];

@@ -491,7 +491,7 @@ declare(strict_types=1);
                     <p>
                         In a <strong>ProPresenter 7+</strong> file, the Author box names the writers
                         and composers, then any translators in brackets. Other details (such as
-                        arrangers, tune and key) are in the presentation's notes. Tick
+                        arrangers, subtitle, tune, key and ISWC) are in the presentation's notes. Tick
                         <em>&ldquo;put songbook and number in Album&rdquo;</em> in the Export menu if
                         you want those in the Album box; it is left blank otherwise.
                     </p>

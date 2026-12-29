@@ -34,7 +34,7 @@ Tap **Export ▾** and pick a format from the dropdown. Your browser downloads a
 | **Proclaim** | A file for Faithlife Proclaim. |
 | **ChordPro** | A plain-text chord-sheet file (`.cho`), readable by any ChordPro-compatible app or a text editor. |
 
-**Credits in a ProPresenter 7+ file.** Author holds the writers and composers, Artist the performers. Publisher holds the copyright holder (or "Public Domain"), and Year is filled when there is a single copyright year. Adaptors, translators and arrangers are not yet included.
+**Credits in a ProPresenter 7+ file.** Author holds the writers and composers, then any translators in brackets; Artist holds the performers. Publisher holds the copyright holder (or "Public Domain"), and Year is filled when there is a single copyright year. The presentation's notes list composers, adaptors, arrangers, subtitle, tune, metre, key, ISWC (the song's international work number) and first-published year. The Album box stays blank unless you tick *put songbook and number in Album*. Importing such a file into iHymns brings these details back.
 
 Exact formatting (verse/chorus labels, chords, metadata) follows each program's own file layout as closely as possible — you may still want to skim through the imported song once before using it live.
 

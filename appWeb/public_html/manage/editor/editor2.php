@@ -1641,7 +1641,8 @@ $pdSuggestForJs = [
             byId('v2-book-export-progress').textContent = '';
             byId('v2-book-export-err').textContent = '';
             /* The ProPresenter choices, under the format list (#2296). */
-            mountPp7Options(byId('v2-book-export-format').parentElement);
+            const formatList = byId('v2-book-export-format');
+            mountPp7Options(formatList.parentElement, { showFor: { select: formatList, value: 'proPresenter7' } });
             if (bookExportModal) { bookExportModal.show(); }
         });
         byId('v2-book-export-go').addEventListener('click', async () => {

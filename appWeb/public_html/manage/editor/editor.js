@@ -4443,12 +4443,23 @@ function importSingleFileFormat(file, opts) {
             );
             try { console.warn('[' + opts.consoleTag + '] errors:', d.errors); } catch (_e) {}
         }
+        showImportWarnings(d);
         if (typeof loadSongsFromURL === 'function' && typeof SONGS_URL_CANDIDATES !== 'undefined') {
             loadSongsFromURL(SONGS_URL_CANDIDATES[0]);
         }
     }).catch(function (err) {
         showToast('Import failed: ' + (err && err.message ? err.message : err), 'danger');
     });
+}
+
+/* What an import said it could not keep: the first three, then how many more.
+   All of them are in the browser console. */
+function showImportWarnings(d) {
+    var list = (d && d.warnings) || [];
+    if (!list.length) { return; }
+    list.slice(0, 3).forEach(function (w) { showToast(w, 'warning'); });
+    if (list.length > 3) { showToast((list.length - 3) + ' more import notes: see the browser console.', 'warning'); }
+    console.warn('[import] notes:', list);
 }
 
 /**
@@ -4761,6 +4772,7 @@ function importBulkZip(file) {
             );
             try { console.warn('[bulk_import_zip] errors:', d.errors); } catch (_e) {}
         }
+        showImportWarnings(d);
         if (typeof loadSongsFromURL === 'function' && typeof SONGS_URL_CANDIDATES !== 'undefined') {
             loadSongsFromURL(SONGS_URL_CANDIDATES[0]);
         }

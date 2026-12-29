@@ -247,6 +247,17 @@ $formats = [
                 });
                 resultEl.appendChild(ul);
             }
+            const warns = (data.warnings || []);
+            if (warns.length) {
+                const ul = document.createElement('ul');
+                ul.className = 'small text-warning-emphasis';
+                warns.slice(0, 50).forEach((w) => {
+                    const li = document.createElement('li');
+                    li.textContent = String(w);
+                    ul.appendChild(li);
+                });
+                resultEl.appendChild(ul);
+            }
         }
 
         function showError(msg) {

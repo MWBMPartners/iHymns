@@ -56,6 +56,21 @@ await test('not checked (admin, or the rule is off): the songs are used exactly 
     assert.equal(dialogs.length, 0);
 });
 
+/* #2296 — a key saved, a book renumbered or a tune changed since the screen loaded must be what the
+   file gets, whoever is exporting. */
+for (const checked of [true, false]) {
+    await test('the file takes the key, number width, book name and tune metre from the server (checked: ' + checked + ')', async () => {
+        const theirs = { id: 'A', songbook: 'ZZ', songbookName: 'Zed Book', songbookMaxNumber: 1200, tuneName: 'TUNE', tuneMeter: 'CM', songKey: 'D' };
+        reply = answer({ checked: checked, songs: [theirs] });
+        const screen = Object.assign(song('A'), { songbook: 'ZZ', songbookName: 'ZZ', songbookMaxNumber: 90, songKey: 'C', tuneMeter: '' });
+        const [got] = await allowedScreenSongs([screen]);
+        assert.deepEqual([got.songKey, got.songbookMaxNumber, got.songbookName, got.tuneMeter], ['D', 1200, 'Zed Book', 'CM']);
+        /* An unsaved change of tune or book is not given the saved one's details. */
+        const [moved] = await allowedScreenSongs([Object.assign({}, screen, { tuneName: 'OTHER', tuneMeter: '87.87', songbook: 'QQ', songbookName: 'Q Book', songbookMaxNumber: 5 })]);
+        assert.deepEqual([moved.tuneMeter, moved.songbookName, moved.songbookMaxNumber], ['', 'Q Book', 5]);
+    });
+}
+
 await test('a left-out song is told to the person and not kept; a words-only song loses its music only', async () => {
     reply = answer({ leftOut: { count: 1, songs: [{ id: 'B', reason: 'not_licensed' }] }, wordsOnly: ['A'] });
     const got = await allowedScreenSongs([song('A'), song('B')]);

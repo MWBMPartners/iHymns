@@ -27,7 +27,7 @@ export function mountPp7Options(parent, where = {}) {
     const registry = window.iHymnsPP7Looks;
     if (!registry || !parent || typeof parent.insertBefore !== 'function') { return null; }
     const existing = parent.querySelector('.pp7-options');
-    if (existing) { return existing; }
+    if (existing) { followFormat(existing, where.showFor); return existing; }
 
     const doc = parent.ownerDocument || document;
     const panel = doc.createElement(parent.tagName === 'UL' ? 'li' : 'div');
@@ -78,5 +78,14 @@ export function mountPp7Options(parent, where = {}) {
     panel.appendChild(tickLabel);
 
     parent.insertBefore(panel, where.before || null);
+    if (where.showFor) {
+        where.showFor.select.addEventListener('change', () => followFormat(panel, where.showFor));
+        followFormat(panel, where.showFor);
+    }
     return panel;
+}
+
+/* Where one list offers several formats, the choices show only for ProPresenter 7. */
+function followFormat(panel, showFor) {
+    if (showFor) { panel.hidden = showFor.select.value !== showFor.value; }
 }

@@ -196,6 +196,7 @@ function ensureWidget() {
              the SkippedSongIdsJson column. Pre-migration deploys
              skip this section entirely so no UX regression. -->
         <div class="ihymns-bulk-import-detail mt-2" data-detail style="display:none;">
+            <div data-warnings style="font-size:0.7rem; max-height:6rem; overflow:auto; margin-bottom:0.35rem;"></div>
             <div data-perbook-table style="font-size:0.7rem; max-height:9rem; overflow:auto;
                  border:1px solid var(--card-border,#374151); border-radius:0.25rem;
                  padding:0.25rem 0.4rem; margin-bottom:0.35rem;"></div>
@@ -377,7 +378,12 @@ function render(job) {
     if (detail && perBook && csvLink) {
         const perBookData = Array.isArray(job.per_songbook) ? job.per_songbook : [];
         const csvUrl      = typeof job.skipped_csv_url === 'string' ? job.skipped_csv_url : '';
-        if (status === 'completed' && (perBookData.length > 0 || csvUrl !== '')) {
+        const warnings = Array.isArray(job.warnings) ? job.warnings : [];
+        const warnBox  = widgetEl.querySelector('[data-warnings]');
+        if (warnBox) {
+            warnBox.innerHTML = warnings.map(w => `<div>${escapeHtml(String(w))}</div>`).join('');
+        }
+        if (status === 'completed' && (perBookData.length > 0 || csvUrl !== '' || warnings.length > 0)) {
             if (perBookData.length > 0) {
                 /* One row per songbook: "<abbr> (<name>) — N new / M already in DB / F failed".
                    Books with zero activity are dropped to keep the panel readable. */
@@ -416,7 +422,7 @@ function render(job) {
        button (which was only visible after completion anyway).
        Auto-dismiss runs after a generous delay and pauses on hover. */
     if (status === 'completed' && !autoDismissTimer && !autoDismissPaused) {
-        scheduleAutoDismiss(failed > 0 ? AUTO_DISMISS_FAILURE_MS : AUTO_DISMISS_SUCCESS_MS);
+        scheduleAutoDismiss(failed > 0 || (job.warnings || []).length > 0 ? AUTO_DISMISS_FAILURE_MS : AUTO_DISMISS_SUCCESS_MS);
     } else if (status === 'failed' && !autoDismissTimer && !autoDismissPaused) {
         scheduleAutoDismiss(AUTO_DISMISS_FAILURE_MS);
     }

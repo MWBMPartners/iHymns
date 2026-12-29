@@ -181,6 +181,26 @@ await test('the panel builds two labelled choices and the Album tick box and sav
     selects[1].value = 'left';
     selects[1].listeners.change();
     assert.equal(looks.read().look, 'left');
+
+    /* Beside a list of formats, the choices show only while ProPresenter 7 is the one picked. */
+    let built = null;
+    const box = Object.assign(make('div'), {
+        ownerDocument: { createElement: make },
+        querySelector: () => built,
+        insertBefore(c) { built = c; },
+    });
+    const list = Object.assign(make('select'), { value: 'openSong' });
+    const only = { showFor: { select: list, value: 'proPresenter7' } };
+    const p = mountPp7Options(box, only);
+    assert.equal(p.hidden, true);
+    list.value = 'proPresenter7'; list.listeners.change();
+    assert.equal(p.hidden, false);
+    list.value = 'openSong'; list.listeners.change();
+    assert.equal(p.hidden, true);
+    list.value = 'proPresenter7';
+    assert.equal(mountPp7Options(box, only).hidden, false, 'opening the box again follows the list');
+    assert.ok(fs.readFileSync(path.join(PUB, 'manage/editor/editor2.php'), 'utf8').includes("value: 'proPresenter7'"),
+        'the whole-book box asks for it');
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

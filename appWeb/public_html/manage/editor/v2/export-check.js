@@ -111,13 +111,38 @@ export function withoutMusic(song, musicKeys) {
 }
 
 /**
+ * The on-screen song with what only the server knows as of now (#2296): the key, the book's name and
+ * highest number (the width of the file name's number) and the tune's metre. They may have changed
+ * since the screen loaded. A book or tune changed on screen and not saved keeps the screen's own.
+ */
+function withSavedDetails(song, saved) {
+    if (!saved) { return song; }
+    const copy = Object.assign({}, song);
+    if (saved.songKey || 'songKey' in copy) { copy.songKey = saved.songKey || ''; }
+    if ((saved.songbook || '') === (copy.songbook || '')) {
+        if (saved.songbookName) { copy.songbookName = saved.songbookName; }
+        if (saved.songbookMaxNumber) { copy.songbookMaxNumber = saved.songbookMaxNumber; }
+    }
+    if (saved.tuneMeter || 'tuneMeter' in copy) {
+        copy.tuneMeter = (saved.tuneName || '') === (copy.tuneName || '') ? (saved.tuneMeter || '') : '';
+    }
+    return copy;
+}
+
+/**
  * Which of these on-screen songs may go into a file, ready to use.
  * Returns null when nothing should be made (the person has been told why).
  */
 export async function allowedScreenSongs(songs) {
     const ids = songs.map((s) => String(s.id || ''));
     const r = await exportSongsFor(ids.filter((id) => id !== '' && !isDraftId(id)));
-    if (!r.checked) { return songs; }
+    const theirs = {};
+    r.songs.forEach((s) => { theirs[s.redirectedFrom || s.id] = s; });
+    const fresh = (s) => withSavedDetails(s, theirs[String(s.id || '')]);
+    if (!r.checked) {
+        const refreshed = songs.map(fresh);
+        return refreshed.every((s, i) => s === songs[i]) ? songs : refreshed;
+    }
     if (ids.some((id) => id === '' || isDraftId(id))) {
         throw new Error('Save this song first, then export it.');
     }
@@ -129,11 +154,9 @@ export async function allowedScreenSongs(songs) {
         if (!(await showLeftOut(r.leftOut, { total: songs.length, kept: kept.length, titles: titles }))) { return null; }
     }
     const wordsOnly = new Set(r.wordsOnly);
-    const theirs = {};
-    r.songs.forEach((s) => { theirs[s.redirectedFrom || s.id] = s; });
     return kept.map((s) => {
         const id = String(s.id);
-        const trimmed = withoutRestricted(s, theirs[id], r.restricted[id]);
+        const trimmed = withoutRestricted(fresh(s), theirs[id], r.restricted[id]);
         return wordsOnly.has(id) ? withoutMusic(trimmed, r.musicKeys) : trimmed;
     });
 }

@@ -112,7 +112,16 @@ $tuned = roundTrip(['tuneName' => 'ZED TUNE', 'tuneMeter' => '87.87', 'songKey' 
 ok('the tune comes back', ($tuned['tuneName'] ?? null) === 'ZED TUNE');
 ok('public domain is text only, never a tick', ($tuned['copyright'] ?? null) === 'Public Domain'
     && !isset($tuned['lyricsPublicDomain']) && !isset($tuned['musicPublicDomain']));
-ok('the report says what was not kept', in_array('the key, metre and first published year in the notes were not imported', $tuned['warnings'], true));
+ok('key, metre, first published year come back', [$tuned['songKey'] ?? null, $tuned['tuneMeter'] ?? null, $tuned['firstPublishedYear'] ?? null] === ['G', '87.87', 1901]);
+$named = roundTrip(['subtitle' => 'A second name', 'iswc' => 'T-034.524.680-1'] + $base);
+ok('subtitle and ISWC come back', [$named['subtitle'] ?? null, $named['iswc'] ?? null] === ['A second name', 'T-034.524.680-1']);
+$odd = roundTrip(['writers' => ["Ann;\tOne"], 'composers' => ['Cy Three']] + $base);
+ok('a ; or tab in a name does not make the composer a writer', [$odd['writers'] ?? null, $odd['composers'] ?? null] === [['Ann, One'], ['Cy Three']]);
+$real = (string)file_get_contents(dirname(__DIR__) . '/fixtures/propresenter/bussnet-test.pro');
+/* rv.data.Presentation.notes = 7. */
+[$bad] = _bulkImport_parsePro7($real . pbText(7, "iHymns song details\nKey: H sharp\nMetre: 87.87\nISWC: nonsense\nFirst published: 19"));
+ok('unreadable values are not stored and are reported', !isset($bad['songKey'], $bad['tuneMeter'], $bad['iswc'], $bad['firstPublishedYear'])
+    && count(preg_grep('/was not imported/', $bad['warnings'])) === 4);
 
 /* The Notes are anybody's text, and a changed box wins over them. */
 $d = _bulkImport_pro7Details("my own note\niHymns song details\nWords: Old Name\nMusic: Old Tune\nTranslated by: Old, One\n"
@@ -143,7 +152,9 @@ if ($ctx === null) {
         define('DB_NAME', $ctx['dbName']);
         require_once dirname(__DIR__, 2) . '/appWeb/public_html/includes/db_mysql.php';
         $hard['artists'] = ['Third Choir'];
-        $song = _bulkImport_assembleSong(roundTrip(['tuneName' => 'ZED TUNE'] + $hard + $base), 'CP', 'Zed Book', 777);
+        $full = ['tuneName' => 'ZED TUNE', 'tuneMeter' => '87.87', 'songKey' => 'Bb', 'firstPublishedYear' => 1901,
+            'subtitle' => 'A second name', 'iswc' => 'T-034.524.680-1'];
+        $song = _bulkImport_assembleSong(roundTrip($full + $hard + $base), 'CP', 'Zed Book', 777);
         [$action, $error] = _bulkImport_saveSong($db, $song);
         ok('saved: ' . $action . ' ' . $error, $action === 'create');
         $col = static function (string $sql) use ($db, $song): array {
@@ -157,6 +168,41 @@ if ($ctx === null) {
         foreach (['Writers' => 'writers', 'Composers' => 'composers', 'Adaptors' => 'adaptors', 'Translators' => 'translators', 'Arrangers' => 'arrangers'] as $t => $k) {
             ok("saved {$k}", $col("SELECT `Name` FROM `tblSong{$t}` WHERE `SongId` = ? ORDER BY `Id`") === $hard[$k]);
         }
+        ok('the key is saved', $col('SELECT `OriginalKey` FROM `tblSongKeys` WHERE `SongId` = ?') === ['Bb']);
+        ok('first published, subtitle and ISWC are saved', $col("SELECT CONCAT_WS('|', `FirstPublishedYear`, `Subtitle`, `Iswc`) FROM `tblSongs` WHERE `SongId` = ?")
+            === ['1901|A second name|T-034.524.680-1']);
+        $metre = 'SELECT t.`MeterCode` FROM `tblSongs` s JOIN `tblTunes` t ON t.`Id` = s.`TuneId` WHERE s.`SongId` = ?';
+        ok('the metre is saved on the new tune', $col($metre) === ['87.87']);
+        $other = _bulkImport_assembleSong(roundTrip(['title' => 'Another Song', 'tuneName' => 'ZED TUNE', 'tuneMeter' => 'CM'] + $base), 'CP', 'Zed Book', 778);
+        [, , $said] = _bulkImport_saveSong($db, $other) + [2 => []];
+        ok('a different metre never overwrites, and says so', $col($metre) === ['87.87']
+            && count($said) === 1 && str_contains($said[0], 'ZED TUNE') && str_contains($said[0], 'CM'));
+        _bulkImport_dryRun(true);
+        [, , $preview] = _bulkImport_saveSong($db, ['id' => 'CP-0779', 'number' => 779] + $other) + [2 => []];
+        _bulkImport_dryRun(false);
+        ok('a preview says so too', $preview === $said);
+
+        /* The .zip and single-file routes carry the warnings, repeated ones once. */
+        $in = tempnam(sys_get_temp_dir(), 'pp7s');
+        file_put_contents($in, json_encode(['title' => 'Zip Song', 'tuneName' => 'ZED TUNE', 'tuneMeter' => 'CM'] + $base));
+        exec('node ' . escapeshellarg(dirname(__DIR__, 2) . '/tools/pp7-gen-roundtrip-sample.js') . ' ' . escapeshellarg($in . '.pro') . ' 0 ' . escapeshellarg($in));
+        $body = (string)file_get_contents($in . '.pro');
+        $zip = new ZipArchive();
+        $zip->open($in . '.zip', ZipArchive::CREATE);
+        $zip->addFromString('one.pro', $body);
+        $zip->addFromString('two.pro', str_replace('Zip Song', 'Zip Sang', $body));
+        $zip->close();
+        $summary = _bulkImport_processZip($in . '.zip');
+        $said = $summary['warnings'] ?? [];
+        ok('the zip route reports, once for both files: ' . json_encode($said), $summary['songs_created'] === 2
+            && count(preg_grep('/ZED TUNE/', $said)) === 1 && count(preg_grep('/2 files.*one\.pro.*two\.pro/', $said)) === 1);
+        [$errs, $warns] = _bulkImport_splitJobMessages(_bulkImport_jobMessages($summary));
+        ok('a finished zip job keeps them apart from errors', $errs === [] && $warns === $said);
+        $one = _bulkImport_processPro7(str_replace('Zip Song', 'One Song', $body), 'single.pro');
+        ok('the single-file route reports it', count(preg_grep('/ZED TUNE/', $one['warnings'])) === 1);
+        @unlink($in);
+        @unlink($in . '.pro');
+        @unlink($in . '.zip');
         ok('not public domain', array_map('intval', $col('SELECT `LyricsPublicDomain` + `MusicPublicDomain` FROM `tblSongs` WHERE `SongId` = ?')) === [0]);
     } finally {
         lh_stop($ctx);

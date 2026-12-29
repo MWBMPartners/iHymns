@@ -79,6 +79,27 @@ assert.equal(people.author, 'Ann One, Bo Both, Cy Three (translators: Tam, Ula)'
 assert.equal(rightsForExport({ translators: ['Tam'] }).author, '(translators: Tam)');
 assert.equal(people.artist, 'First Choir, Second Choir');
 
+/* Public domain: never a claim the ticks do not make, no doubled label, no arrangement copyright lost. */
+const pub = (song) => rightsForExport(song).publisher;
+for (const [label, song, expected] of [
+    ['words ticked, old text says public domain', { lyricsPublicDomain: true, copyright: 'Public Domain' }, 'Words: Public Domain'],
+    ['words ticked, public domain and a holder', { lyricsPublicDomain: true, copyright: 'Public Domain; 2001 Zed' }, 'Words: Public Domain, Music: 2001 Zed'],
+    ['words ticked, text labels the music', { lyricsPublicDomain: true, copyright: 'Words: old, Music: 1990 Zed' }, 'Words: Public Domain, Music: 1990 Zed'],
+    ['words ticked, arrangement', { lyricsPublicDomain: true, copyright: 'Arr. 2001 Zed' }, 'Words: Public Domain, Arr. 2001 Zed'],
+    ['music ticked, text already labelled', { musicPublicDomain: true, copyright: 'Words: 1990 Zed' }, 'Words: 1990 Zed, Music: Public Domain'],
+    ['music ticked, arrangement', { musicPublicDomain: true, copyright: 'Arrangement 2001 Zed' }, 'Music: Public Domain, Arrangement 2001 Zed'],
+    ['both ticked, arrangement text', { lyricsPublicDomain: true, musicPublicDomain: true, copyright: 'Arr. 2001 Zed' }, 'Public Domain, Arr. 2001 Zed'],
+    ['both ticked, arranger holds it', { lyricsPublicDomain: true, musicPublicDomain: true, arrangers: ['Zed'], copyrightYears: '2001', copyrightHolder: 'Zed' }, 'Public Domain, 2001 Zed'],
+]) assert.equal(pub(song), expected, label);
+
+/* A year inside a holder's name is part of the name. */
+assert.deepEqual(box({ copyrightHolder: 'Studio 2000' }), ['Studio 2000', null, '© Studio 2000']);
+assert.deepEqual(box({ copyrightYears: '1978', copyrightHolder: 'Studio 2000' }), ['Studio 2000', 1978, '© 1978 Studio 2000']);
+
+/* A ';' or a tab inside a name is cleaned the same way for the Author box and the Notes. */
+const odd = rightsForExport({ writers: ['Ann;\tOne'], composers: ['Cy\nThree'] });
+assert.equal(odd.author, 'Ann, One, Cy Three');
+
 /* ---- the file itself, read back with the protos ---- */
 await pp7.init({ protobuf, bundle });
 const Presentation = protobuf.Root.fromJSON(bundle).lookupType('rv.data.Presentation');
@@ -101,11 +122,15 @@ for (const wanted of ['Invented Song', 'First Choir', 'Ann One, Cy Three', '1978
 assert.equal(doc.notes, ['iHymns song details', 'Words: Ann One', 'Music: Cy Three', 'Tune: MADE UP'].join('\n'));
 assert.equal(doc.ccli.album, '');
 const full = { ...song, songbookName: 'Zed Book', adaptors: ['Ada Four'], translators: ['Tam Five'], arrangers: ['Arr Six'],
-    songKey: 'G', tuneMeter: '87.87', firstPublishedYear: 1901 };
+    songKey: 'G', tuneMeter: '87.87', firstPublishedYear: 1901,
+    subtitle: 'A second name', iswc: 'T-034.524.680-1' };
 const fullDoc = Presentation.decode(await pp7.buildPresentation(full, {}));
 assert.equal(fullDoc.ccli.author, 'Ann One, Cy Three (translators: Tam Five)');
 assert.equal(fullDoc.notes, ['iHymns song details', 'Words: Ann One', 'Music: Cy Three', 'Adapted by: Ada Four', 'Arranged by: Arr Six',
-    'Tune: MADE UP', 'Metre: 87.87', 'Key: G', 'First published: 1901'].join('\n'));
+    'Subtitle: A second name', 'Tune: MADE UP', 'Metre: 87.87', 'Key: G', 'ISWC: T-034.524.680-1', 'First published: 1901'].join('\n'));
+const oddDoc = Presentation.decode(await pp7.buildPresentation({ ...song, writers: ['Ann;\tOne'] }, {}));
+assert.ok(oddDoc.notes.includes('Words: Ann, One\n'), oddDoc.notes);
+assert.equal(oddDoc.ccli.author, 'Ann, One, Cy Three');
 assert.equal(fullDoc.ccli.album, '', 'Album stays blank unless ticked');
 assert.equal(Presentation.decode(await pp7.buildPresentation(full, { albumSongbook: true })).ccli.album, 'Zed Book, no. 42');
 /* A words-only song as the server sends it (no tune, metre or key) has no line for them. */
