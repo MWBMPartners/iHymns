@@ -1357,6 +1357,9 @@ function _bulkImport_saveSong(\mysqli $db, array $song): array
         } catch (\Throwable $_e) { if (songRelocateIsTransactionFatal($_e)) { throw $_e; } /* #2137 review round 7: never swallow an error that has ended the transaction */ /* revisions are best-effort */ }
 
         $db->commit();
+        /* #2441 — look for this song's counterparts after the response has gone. */
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_match_index.php';
+        songMatchQueueRefresh($songId);
 
         /* #1862 — the credit inserts above just established this song's
            contributor set; recompute the PD-suggestion denorm post-commit,

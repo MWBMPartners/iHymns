@@ -3644,6 +3644,8 @@ try {
                JOIN tblSongs a ON a.SongId = s.SongIdA AND ' . songVisibleSql($db, 'a') . '
                JOIN tblSongs b ON b.SongId = s.SongIdB AND ' . songVisibleSql($db, 'b') . '
               WHERE (s.SongIdA = ? OR s.SongIdB = ?)
+                /* Weaker pairs are stored for a later "Possible" list (#2441). */
+                AND s.Score >= 0.800
                 AND NOT EXISTS (
                     SELECT 1 FROM tblSongLinkSuggestionsDismissed d
                      WHERE d.SongIdA = s.SongIdA AND d.SongIdB = s.SongIdB

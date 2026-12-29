@@ -50,6 +50,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'lyric_lines_sync.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'arrangement.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'pd_suggest.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_media_flags.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_match_index.php';
 
 /** Credit role -> child table. The only valid roles; anything else 400s. */
 const ED2_CREDIT_TABLES = [
@@ -1454,6 +1455,9 @@ function ed2_restoreNoteOnce(array &$notRestored, string $field, string $reason)
  * "this is the initial create, there is nothing to restore back to").
  */
 function ed2_touchRevision(\mysqli $db, string $songId, ?int $userId, string $actionTag, bool $force = false, bool $strict = false): ?int {
+    /* #2441 — every editor save passes here: compare the song with others once the
+       response has gone. Cheap when nothing it is compared on changed. */
+    if (function_exists('songMatchQueueRefresh')) { songMatchQueueRefresh($songId); }
     try {
         if (!$force) {
             $chk = $db->prepare(

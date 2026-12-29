@@ -1,0 +1,166 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * iHymns — match keys and the suggestion rebuild (#2441 step 6)
+ *
+ * Copyright (c) 2026 iHymns. All rights reserved.
+ *
+ * ELI5: songs that are the same hymn are found even when their titles start
+ * differently; a rebuild that fails leaves the old list alone.
+ *
+ * DETAILED: pure checks on the keys and a search of the tree for other writers,
+ * then, against a real database built from schema.sql, a rebuild, a forced
+ * failure (a trigger that refuses one insert), and one-song refreshes.
+ *
+ * Without IHYMNS_TEST_DSN the database half prints SKIP loudly: NOT RUN.
+ *   IHYMNS_TEST_DSN="host=127.0.0.1;port=43811;user=root;pass=" php tests/php/test-song-match-index.php
+ */
+
+$repo = dirname(__DIR__, 2);
+$web  = $repo . '/appWeb/public_html';
+$fail = 0; $pass = 0;
+function chk(string $label, bool $cond, string $detail = ''): void
+{
+    global $fail, $pass;
+    if ($cond) { $pass++; } else { $fail++; }
+    echo ($cond ? '  PASS  ' : '  FAIL  ') . $label . ($cond || $detail === '' ? '' : " - $detail") . "\n";
+}
+if (!is_file($web . '/includes/song_match_index.php')) { chk('includes/song_match_index.php exists', false); exit(1); }
+$_SERVER['HTTP_HOST'] = 'example.test'; $_SERVER['SCRIPT_FILENAME'] = 'test';
+require_once $web . '/includes/song_match_index.php';
+
+echo "keys\n";
+$has = static fn(array $a, array $b, string $type): bool => array_intersect(
+    array_map(static fn($k) => $k[0] . $k[1], array_filter(songMatchKeysFor($a), static fn($k) => $k[0] === $type)),
+    array_map(static fn($k) => $k[0] . $k[1], songMatchKeysFor($b))
+) !== [];
+chk('a title that is another song\'s first line shares an opening key', $has(['title' => 'When peace like a river'],
+    ['title' => 'It is well', 'firstLine' => 'When peace like a river attendeth my way'], 'opening'));
+chk('a short title gives no opening key', !in_array('opening', array_column(songMatchKeysFor(['title' => 'It is well']), 0), true));
+chk('an alternative title is a title key', $has(['title' => 'A'], ['title' => 'B', 'altTitles' => ['The A']], 'title'));
+chk('identifiers ignore case', $has(['title' => 'x', 'iswc' => 't-1'], ['title' => 'y', 'iswc' => 'T-1'], 'iswc'));
+$lines = [];
+for ($i = 0; $i < 30; $i++) { $lines[] = "line{$i} alpha{$i} beta{$i} gamma{$i}"; }
+chk('at most 24 phrase keys', count(array_filter(songMatchKeysFor(['title' => 'x', 'lines' => $lines]), static fn($k) => $k[0] === 'phrase')) === 24);
+
+echo "\none writer\n";
+$writers = [];
+foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($web, FilesystemIterator::SKIP_DOTS)) as $f) {
+    if ($f->getExtension() !== 'php') { continue; }
+    $src = (string)file_get_contents($f->getPathname());
+    if (preg_match('/(INSERT\s+(IGNORE\s+)?INTO|UPDATE|TRUNCATE\s+TABLE|DELETE\s+\w*\s*FROM)\s+(tblSongMatchKeys|tblSongMatchState)\b|INSERT\s+(IGNORE\s+)?INTO\s+tblSongLinkSuggestions\b|TRUNCATE\s+TABLE\s+tblSongLinkSuggestions\b/i', $src)) {
+        $writers[] = str_replace($web . '/', '', $f->getPathname());
+    }
+}
+chk('only song_match_index.php writes match keys and suggestions', $writers === ['includes/song_match_index.php'], implode(', ', $writers));
+foreach (['manage/duplicate-songs.php', 'manage/editor/api2.php'] as $reader) {
+    $src = (string)file_get_contents($web . '/' . $reader);
+    $reads = preg_match_all('/FROM tblSongLinkSuggestions s\b/', $src) - preg_match_all('/DELETE FROM tblSongLinkSuggestions s\b/', $src);
+    chk("{$reader} does not show the weak pairs yet (step 8)", $reads > 0 && substr_count($src, 's.Score >= 0.800') === $reads);
+}
+foreach (['includes/song_editor_core.php', 'manage/editor/save_song_core.php', 'includes/song_importers.php', 'includes/lyrics_ingest.php'] as $hook) {
+    chk("{$hook} queues a refresh", str_contains((string)file_get_contents($web . '/' . $hook), 'songMatchQueueRefresh($'));
+}
+
+$dsn = getenv('IHYMNS_TEST_DSN') ?: '';
+if ($dsn === '') {
+    echo "  SKIP  no database - NOT RUN. Set IHYMNS_TEST_DSN; this is a gap, not a pass.\n";
+    echo "\n{$pass} passed, {$fail} failed\n";
+    exit($fail ? 1 : 0);
+}
+$o = ['host' => '127.0.0.1', 'port' => '3306', 'user' => 'root', 'pass' => ''];
+foreach (explode(';', $dsn) as $kv) { [$k, $v] = array_pad(explode('=', $kv, 2), 2, ''); $o[$k] = $v; }
+define('DB_HOST', $o['host']); define('DB_PORT', $o['port']); define('DB_USER', $o['user']);
+define('DB_PASS', $o['pass']); define('DB_NAME', 'ihymns_t2441_match');
+mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+$db = new mysqli(DB_HOST, DB_USER, DB_PASS, '', (int)DB_PORT);
+$db->query('DROP DATABASE IF EXISTS `' . DB_NAME . '`');
+$db->query('CREATE DATABASE `' . DB_NAME . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
+$db->select_db(DB_NAME);
+$db->multi_query((string)file_get_contents($repo . '/appWeb/.sql/schema.sql'));
+do { if ($r = $db->store_result()) { $r->free(); } } while ($db->more_results() && $db->next_result());
+require_once $web . '/includes/db_mysql.php';
+require_once $web . '/includes/lyric_lines_sync.php';
+
+foreach (['AAA', 'BBB'] as $book) {
+    $db->query("INSERT IGNORE INTO tblSongbooks (Abbreviation, Name, IsOfficial, SongCount) VALUES ('{$book}', '{$book}', 1, 0)");
+}
+$verse = static fn(string $first): array => [$first, 'when sorrows like sea billows roll over the darkest night',
+    'whatever my lot thou hast taught me to say this', 'it is well it is well with my soul today', 'and lord haste the day when the faith shall be sight'];
+$song = static function (string $id, string $title, array $lines, string $writer = '') use ($db): void {
+    $book = substr($id, 0, 3);
+    $db->query("INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, Language) VALUES ('{$id}', " . (int)substr($id, 4) . ", '{$title}', '{$book}', 'en')");
+    if ($writer !== '') { $db->query("INSERT INTO tblSongWriters (SongId, Name) VALUES ('{$id}', '{$writer}')"); }
+    if ($lines !== []) { lyricLinesWriteComponents($db, $id, [['type' => 'verse', 'number' => 1, 'lines' => $lines]]); }
+};
+$song('AAA-1', 'It is well', $verse('when peace like a river attendeth my way'), 'Horatio Spafford');
+$song('BBB-1', 'When peace like a river', $verse('when peace like a river attendeth my way'), 'Spafford, Horatio');
+$song('AAA-2', 'Morning light', ['the sun comes up over the eastern hill today'], 'Ann One');
+$song('BBB-2', 'Morning light', [], 'Ann One');
+$song('AAA-3', 'Same book twin', ['a line that only this pair of songs will share']);
+$song('AAA-4', 'Same book twin', ['a line that only this pair of songs will share']);
+$song('AAA-5', 'Dismissed pair here', ['one more line for the pair a curator refused']);
+$song('BBB-5', 'Dismissed pair here', ['one more line for the pair a curator refused']);
+$db->query("INSERT INTO tblSongLinkSuggestionsDismissed (SongIdA, SongIdB) VALUES ('AAA-5', 'BBB-5')");
+$db->query("INSERT INTO tblSongLinkSuggestions (SongIdA, SongIdB, Score) VALUES ('AAA-3', 'BBB-2', 0.9)");
+
+$all = static fn(): array => $db->query('SELECT CONCAT(SongIdA, \'|\', SongIdB) AS p, Score, Confidence, WordsMatch, ReasonsJson, RunId FROM tblSongLinkSuggestions ORDER BY SongIdA, SongIdB')->fetch_all(MYSQLI_ASSOC);
+$pairs = static fn(): array => array_column($all(), 'p');
+
+echo "\nfull rebuild\n";
+chk('the site is ready', songMatchReady($db));
+$report = songMatchRebuild($db);
+chk('the run finishes and reports', $report['ran'] && $report['songs'] === 8 && $report['refreshed'] === 8 && $report['removed'] === 1, json_encode($report));
+chk('different first letters are matched; same book, dismissed and stale pairs are not listed', $pairs() === ['AAA-1|BBB-1', 'AAA-2|BBB-2'], implode(',', $pairs()));
+$row = $all()[0];
+chk('the pair carries words, reasons and a run id', $row['WordsMatch'] === 'same' && str_contains((string)$row['ReasonsJson'], 'Same words') && strlen((string)$row['RunId']) === 32);
+chk('a second run rebuilds no keys', songMatchRebuild($db)['refreshed'] === 0);
+
+echo "\na failed rebuild\n";
+$before = $all();
+$db->query("CREATE TRIGGER t_fail BEFORE UPDATE ON tblSongLinkSuggestions FOR EACH ROW
+    BEGIN IF NEW.SongIdA = 'AAA-2' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'forced'; END IF; END");
+$threw = false;
+try { songMatchRebuild($db); } catch (\Throwable $e) { $threw = true; }
+chk('a forced failure is reported', $threw);
+chk('and leaves the earlier suggestions in place', array_column($all(), 'p') === array_column($before, 'p'));
+$db->query('DROP TRIGGER t_fail');
+$other = new mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME, (int)DB_PORT);
+$lock = "CONCAT('songmatch:', MD5(DATABASE()))";
+chk('the lock is free after a failed run', (int)$other->query("SELECT IS_FREE_LOCK({$lock})")->fetch_row()[0] === 1);
+$other->query("SELECT GET_LOCK({$lock}, 0)");
+chk('while another run holds it, a rebuild does nothing', songMatchRebuild($db)['ran'] === false);
+$other->close();
+usleep(200000);
+chk('and runs again afterwards', songMatchRebuild($db)['ran']);
+
+echo "\ncommon keys\n";
+for ($i = 100; $i <= 160; $i++) { $song(($i % 2 ? 'AAA-' : 'BBB-') . $i, 'Alleluia', []); }
+$report = songMatchRebuild($db);
+chk('a key held by more than 60 songs is skipped and counted', $report['skippedKeys'] === 1 && count($pairs()) === 2, json_encode($report));
+
+echo "\none song\n";
+$db->query("UPDATE tblSongs SET Title = 'Something else entirely' WHERE SongId = 'BBB-2'");
+$db->query("UPDATE tblSongWriters SET Name = 'Nobody' WHERE SongId = 'BBB-2'");
+songMatchRefreshSong($db, 'BBB-2');
+chk('a saved song loses a pair that no longer holds, and others stay', $pairs() === ['AAA-1|BBB-1'], implode(',', $pairs()));
+$db->query("UPDATE tblSongs SET Title = 'Morning light' WHERE SongId = 'BBB-2'");
+$db->query("UPDATE tblSongWriters SET Name = 'Ann One' WHERE SongId = 'BBB-2'");
+songMatchQueueRefresh('BBB-2');
+songMatchFlushQueue($db);
+chk('a queued song gets its pair back', $pairs() === ['AAA-1|BBB-1', 'AAA-2|BBB-2'], implode(',', $pairs()));
+
+echo "\nan unfinished save\n";
+$db->query("UPDATE tblSongs SET Title = 'Changed again' WHERE SongId = 'BBB-2'");
+$db->begin_transaction();
+$db->query("UPDATE tblSongs SET Title = 'Half written' WHERE SongId = 'AAA-2'");
+songMatchRefreshSong($db, 'BBB-2');
+$db->rollback();
+chk('a refresh never commits a transaction somebody else left open',
+    $db->query("SELECT Title FROM tblSongs WHERE SongId = 'AAA-2'")->fetch_row()[0] === 'Morning light');
+
+$db->query('DROP DATABASE `' . DB_NAME . '`');
+echo "\n{$pass} passed, {$fail} failed\n";
+exit($fail ? 1 : 0);

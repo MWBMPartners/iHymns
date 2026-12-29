@@ -257,6 +257,7 @@ function songLinkMembership(\mysqli $db, array $ids): array
     $ph    = implode(',', array_fill(0, count($ids), '?'));
     $types = str_repeat('s', count($ids));
 
+    /* @disabled-visible: admin surface (#1765) — songs in a disabled songbook can still be linked. */
     $chk = $db->prepare("SELECT SongId FROM tblSongs WHERE SongId IN ($ph) AND " . songVisibleSql($db, ''));
     $chk->bind_param($types, ...$ids);
     $chk->execute();

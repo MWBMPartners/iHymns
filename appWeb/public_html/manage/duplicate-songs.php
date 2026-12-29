@@ -471,6 +471,7 @@ if ($extLinksTableExists) {
 }
 
 /* (d) Pre-scored fuzzy cross-book pairs (not dismissed, not already linked).
+   Weaker pairs (under 0.80, #2441) are stored but wait for a list of their own.
    The NOT EXISTS pre-filter joins the dismissed table, so it is dropped when
    that table is unmigrated (dismissal suppression then has nothing to filter,
    and $dismissedPairs is empty anyway). */
@@ -479,11 +480,12 @@ if ($suggTableExists) {
         $dismissedTableExists
             ? 'SELECT s.SongIdA, s.SongIdB
                  FROM tblSongLinkSuggestions s
-                WHERE NOT EXISTS (
+                WHERE s.Score >= 0.800
+                  AND NOT EXISTS (
                         SELECT 1 FROM tblSongLinkSuggestionsDismissed d
                          WHERE d.SongIdA = s.SongIdA AND d.SongIdB = s.SongIdB)
                 LIMIT 5000'
-            : 'SELECT s.SongIdA, s.SongIdB FROM tblSongLinkSuggestions s LIMIT 5000'
+            : 'SELECT s.SongIdA, s.SongIdB FROM tblSongLinkSuggestions s WHERE s.Score >= 0.800 LIMIT 5000'
     );
     if ($sr) {
         while ($row = $sr->fetch_assoc()) {

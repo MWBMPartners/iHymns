@@ -1655,6 +1655,9 @@ function editorSaveSongCore(): array
                un-migrated (no-mirror) branch has no mirror to sync. */
 
             $db->commit();
+            /* #2441 — look for this song's counterparts after the response has gone. */
+            require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_match_index.php';
+            songMatchQueueRefresh($songId);
 
             /* #1862 — the credits loop above just replaced the whole
                contributor set (and the identity block above may have changed

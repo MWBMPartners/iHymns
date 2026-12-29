@@ -176,6 +176,12 @@ const TCA_ENTRY_FILES = [
  * not here: give it the guard.
  */
 const TCA_ALLOWED = [
+    /* Run after the response (#2441). The refresh works only when dbTransactionIsOpen() answers false, so nothing
+       these catches walk past can have ended a save. Proven by test-song-match-index.php. */
+    ['appWeb/public_html/includes/song_match_index.php', 'songMatchRefreshSong', 1,
+        'Best effort by design: it starts only with no transaction open, and a save must not fail for it.'],
+    ['appWeb/public_html/includes/song_match_index.php', '{closure 1 in songMatchQueueRefresh}', 1,
+        'The shutdown step around getDbMysqli() and the flush: there is no save left to protect.'],
     /* Pass the error back already, in their own way. */
     ['appWeb/public_html/includes/work_admin.php', 'workFindOrLinkByIdentifier', 1,
         'Re-throws every database error except a duplicate key (1062), which it answers by finding the row that '

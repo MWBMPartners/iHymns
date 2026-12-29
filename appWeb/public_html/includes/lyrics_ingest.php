@@ -1384,6 +1384,9 @@ function lyricsIngest_createSong(\mysqli $db, array $payload, string $lyricsText
         }
 
         $db->commit();
+        /* #2441 — look for this song's counterparts after the response has gone. */
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_match_index.php';
+        songMatchQueueRefresh($songId);
         /* #2410 S1 — the new song is in 'Misc'; refresh that book's stored count
            now (after the commit, best-effort: a failure here must not undo a
            song that already exists, and getSongbook() checks live anyway). */

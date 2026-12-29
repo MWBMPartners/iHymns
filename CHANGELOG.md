@@ -1,4 +1,5 @@
 ## [unreleased] — alpha
+- feat(links): copies of a hymn are found by an index of opening phrases, first lines and titles, kept up to date after each save; the suggestion rebuild uses it, keeps the old list if it fails, and needs the "linked song details" card. The duplicate page and editor still show only scores of 0.80 and over (#2441 step 6).
 - fix(lock): every swallowed database error on the path that decides whether words are shown or a saved copy removed now notes the failure or says why it need not; a failed read of the licence types, song flags, redirects or visibility columns no longer clears saved songs (D-178). New guard `tests/php/test-lock-check-catches.php`.
 - feat(links): a second scorer that says whether two copies of a hymn have the same words and the same music, and why they look like a match. The old score is unchanged and no screen uses the new one yet (#2441 step 5).
 - feat(db): a new migration card, "linked song details", adds the tables and columns for matching copies of a hymn and applying details between them. Nothing changes until it is used (#2441 step 4).
