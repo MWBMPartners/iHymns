@@ -1137,6 +1137,8 @@ $pdSuggestForJs = [
                 /* #2287 — each tab's waiting list, plus the policy the lists obey. */
                 registerPending: (pw) => { if (pw && typeof pw.size === 'function') { pendings.push(pw); } },
                 pendingOptions: { policy: savePolicy, onChange: onPendingChange, onAutoSave: autoSave },
+                /* #1601 / D-144 — the revisions tab asks Save / Discard / Stay before a restore replaces the song. */
+                guardAction,
             };
             setPendingHost(ctx);   // #2287 P8: alternative titles and recording IDs (mounted from the Metadata tab) join the Save list
             teardowns = [

@@ -1947,7 +1947,11 @@ function ed2_buildSongSnapshot(\mysqli $db, string $songId): ?array {
  * as re-typing the name would (re-resolving via find-or-create, never trusting
  * a snapshot's stale id).
  */
-function ed2_applySongSnapshot(\mysqli $db, string $songId, array $snap): void {
+function ed2_applySongSnapshot(\mysqli $db, string $songId, array $snap): array {
+    /* #1601 / D-144 — what this call kept, cleared or could not carry over, in plain
+       words, for revision_restore to hand back. The other callers (duplicate_song,
+       create_song_from_draft) ignore it. */
+    $report = ['kept' => [], 'cleared' => [], 'skipped' => []];
     /* A v2 full snapshot has a 'song' key; an old scalar-only snapshot IS the row. */
     $songRow = is_array($snap['song'] ?? null) ? $snap['song'] : $snap;
 
@@ -2064,6 +2068,23 @@ function ed2_applySongSnapshot(\mysqli $db, string $songId, array $snap): void {
     if (isset($snap['components']) && is_array($snap['components'])) {
         $snapComps = array_values(array_filter($snap['components'], 'is_array'));
         usort($snapComps, static fn($a, $b) => ((int)($a['sortOrder'] ?? 0)) <=> ((int)($b['sortOrder'] ?? 0)));
+
+        /* #1601 / D-144 — a section name or "taken from work" mark the snapshot never
+           mentioned is CLEARED, with an explicit null. Leaving the key out would keep
+           whatever the section in that position had, which can be a different section
+           by now (rule #51). Say so, so nobody is surprised. */
+        $hadLabels = false;
+        foreach (ed2_currentComponents($db, $songId) as $cur) {
+            if (($cur['label'] ?? null) !== null || ($cur['sourceWorkId'] ?? null) !== null) { $hadLabels = true; break; }
+        }
+        $omitted = false;
+        foreach ($snapComps as $k => $sc) {
+            if (!array_key_exists('label', $sc))        { $snapComps[$k]['label'] = null;        $omitted = true; }
+            if (!array_key_exists('sourceWorkId', $sc)) { $snapComps[$k]['sourceWorkId'] = null; $omitted = true; }
+        }
+        if ($hadLabels && $omitted) {
+            $report['cleared'][] = 'Section names (and any "taken from another work" marks) were not in that version, so they were cleared.';
+        }
         ed2_persistComponents($db, $songId, $snapComps);
 
         /* ArrangementJson — restore it TOO (#1627).
@@ -2084,22 +2105,55 @@ function ed2_applySongSnapshot(\mysqli $db, string $songId, array $snap): void {
          * the snapshot's own component count through the shared rule rather
          * than trusted — an old revision may predate a section being deleted,
          * and an out-of-range ordinal must clear to NULL, never be written back
-         * for gate G4 to find later. */
+         * for gate G4 to find later.
+         *
+         * #1601 / D-144 — WRITTEN ONLY WHEN THE SNAPSHOT MENTIONS IT. A copy made by
+         * the old editor, or any older copy, may never have carried a running order;
+         * "never mentioned" is not "no running order", so the current one is kept when
+         * it still fits the restored sections and cleared (with a plain note — the
+         * safety copy taken just before holds it) only when it would point past the
+         * last section. */
         if (arrangementColumnExists($db)) {
             require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'arrangement.php';
-            $arrRaw = $songRow['ArrangementJson'] ?? null;
-            $arrOrd = is_string($arrRaw) ? json_decode($arrRaw, true) : $arrRaw;
-            $arrJson = arrangementSanitise($arrOrd, count($snapComps));
-            $ua = $db->prepare('UPDATE tblSongs SET ArrangementJson = ? WHERE SongId = ?');
-            $ua->bind_param('ss', $arrJson, $songId);
-            $ua->execute();
-            $ua->close();
+            if (array_key_exists('ArrangementJson', $songRow)) {
+                $arrRaw = $songRow['ArrangementJson'];
+                $arrOrd = is_string($arrRaw) ? json_decode($arrRaw, true) : $arrRaw;
+                $arrJson = arrangementSanitise($arrOrd, count($snapComps));
+                $ua = $db->prepare('UPDATE tblSongs SET ArrangementJson = ? WHERE SongId = ?');
+                $ua->bind_param('ss', $arrJson, $songId);
+                $ua->execute();
+                $ua->close();
+            } else {
+                /* @deleted-visible: restore of a song by direct id (#1694), same posture as ed2_songExists(). */
+                /* @disabled-visible: same reasoning, one predicate over (#1765). */
+                $ca = $db->prepare('SELECT ArrangementJson FROM tblSongs WHERE SongId = ? LIMIT 1');
+                $ca->bind_param('s', $songId);
+                $ca->execute();
+                $caRow = $ca->get_result()->fetch_row();
+                $ca->close();
+                $curArrRaw = $caRow !== null ? $caRow[0] : null;
+                if ($curArrRaw !== null && $curArrRaw !== '') {
+                    $curArr = json_decode((string)$curArrRaw, true);
+                    if (is_array($curArr) && arrangementViolations(array_map('intval', $curArr), count($snapComps)) === []) {
+                        $report['kept'][] = 'The running order was not in that version. The current one was kept: please check it.';
+                    } else {
+                        $uc = $db->prepare('UPDATE tblSongs SET ArrangementJson = NULL WHERE SongId = ?');
+                        $uc->bind_param('s', $songId);
+                        $uc->execute();
+                        $uc->close();
+                        $report['cleared'][] = 'The running order was not in that version and no longer fitted the restored sections, so it was cleared. The copy saved just before this restore still holds it.';
+                    }
+                }
+            }
         }
     }
 
     /* Credits — replace each role table from the snapshot. */
     if (isset($snap['credits']) && is_array($snap['credits'])) {
         foreach (ED2_CREDIT_TABLES as $role => $table) {
+            /* #1601 / D-144 — only the roles the snapshot MENTIONS are replaced; a role it
+               never listed keeps the song's current names (a partial list used to wipe the rest). */
+            if (!array_key_exists($role, $snap['credits'])) { continue; }
             $d = $db->prepare("DELETE FROM `{$table}` WHERE SongId = ?");
             $d->bind_param('s', $songId);
             $d->execute();
@@ -2129,21 +2183,60 @@ function ed2_applySongSnapshot(\mysqli $db, string $songId, array $snap): void {
         }
     }
 
-    /* Tags — replace the map from the snapshot's tag ids (the tags themselves
-       are global registry rows; INSERT IGNORE skips any since-deleted tag). */
+    /* Tags — replace the map from the snapshot's tags (the tags themselves are
+       global registry rows).
+       #1601 / D-144 — each entry is resolved to a tag that STILL exists: by its id when
+       it has one and that tag is still there, otherwise by its slug (the old editor's
+       tags arrive as {id,name,slug}, some with no id). An entry that cannot be found is
+       reported. If a list was given but NOTHING in it can be found, the song's current
+       tags are left alone (never wiped on a guess); an explicitly empty list does clear. */
     if (isset($snap['tags']) && is_array($snap['tags'])) {
-        $dt = $db->prepare('DELETE FROM tblSongTagMap WHERE SongId = ?');
-        $dt->bind_param('s', $songId);
-        $dt->execute();
-        $dt->close();
-        $it = $db->prepare('INSERT IGNORE INTO tblSongTagMap (SongId, TagId) VALUES (?, ?)');
+        $wantTagIds = [];
+        $lostTags   = [];
+        $byId = $db->prepare('SELECT Id FROM tblSongTags WHERE Id = ? LIMIT 1');
+        $bySlug = $db->prepare('SELECT Id FROM tblSongTags WHERE Slug = ? LIMIT 1');
         foreach ($snap['tags'] as $tag) {
+            if (!is_array($tag)) { continue; }
+            $found = 0;
             $tid = (int)($tag['id'] ?? 0);
-            if ($tid <= 0) { continue; }
-            $it->bind_param('si', $songId, $tid);
-            $it->execute();
+            if ($tid > 0) {
+                $byId->bind_param('i', $tid);
+                $byId->execute();
+                $r = $byId->get_result()->fetch_row();
+                if ($r !== null) { $found = (int)$r[0]; }
+            }
+            if ($found === 0) {
+                $slug = trim((string)($tag['slug'] ?? ''));
+                if ($slug !== '') {
+                    $bySlug->bind_param('s', $slug);
+                    $bySlug->execute();
+                    $r = $bySlug->get_result()->fetch_row();
+                    if ($r !== null) { $found = (int)$r[0]; }
+                }
+            }
+            if ($found > 0) { $wantTagIds[$found] = true; }
+            else { $lostTags[] = (string)($tag['name'] ?? $tag['slug'] ?? ('#' . $tid)); }
         }
-        $it->close();
+        $byId->close();
+        $bySlug->close();
+        if ($lostTags !== []) {
+            $report['skipped'][] = ['field' => 'tags', 'reason' => 'These tags no longer exist, so they were not put back: ' . implode(', ', array_slice($lostTags, 0, 10)) . '.'];
+        }
+        if ($snap['tags'] !== [] && $wantTagIds === []) {
+            $report['kept'][] = 'None of the tags in that version exist any more, so the current tags were kept.';
+        } else {
+            $dt = $db->prepare('DELETE FROM tblSongTagMap WHERE SongId = ?');
+            $dt->bind_param('s', $songId);
+            $dt->execute();
+            $dt->close();
+            $it = $db->prepare('INSERT IGNORE INTO tblSongTagMap (SongId, TagId) VALUES (?, ?)');
+            foreach (array_keys($wantTagIds) as $tid) {
+                $tid = (int)$tid;
+                $it->bind_param('si', $songId, $tid);
+                $it->execute();
+            }
+            $it->close();
+        }
     }
 
     /* Links — reconcile via the shared helper (DELETE-then-INSERT). */
@@ -2158,6 +2251,7 @@ function ed2_applySongSnapshot(\mysqli $db, string $songId, array $snap): void {
         }
         saveExternalLinksForRow($db, 'tblSongExternalLinks', 'SongId', $songId, $typeIds, $urls, $notes, $verified);
     }
+    return $report;
 }
 
 /**
@@ -2187,7 +2281,7 @@ function ed2_applySongSnapshot(\mysqli $db, string $songId, array $snap): void {
  * meaningful downstream (api.php's restore_revision reads a NULL PreviousData as
  * "this is the initial create, there is nothing to restore back to").
  */
-function ed2_touchRevision(\mysqli $db, string $songId, ?int $userId, string $actionTag, bool $force = false): void {
+function ed2_touchRevision(\mysqli $db, string $songId, ?int $userId, string $actionTag, bool $force = false, bool $strict = false): ?int {
     try {
         if (!$force) {
             $chk = $db->prepare(
@@ -2199,7 +2293,7 @@ function ed2_touchRevision(\mysqli $db, string $songId, ?int $userId, string $ac
             $chk->execute();
             $recent = (bool)$chk->get_result()->fetch_row();
             $chk->close();
-            if ($recent) { return; }
+            if ($recent) { return null; }
         }
 
         /* #1743 — chain PreviousData from the immediately preceding revision row's
@@ -2228,8 +2322,13 @@ function ed2_touchRevision(\mysqli $db, string $songId, ?int $userId, string $ac
         );
         $rev->bind_param('sisss', $songId, $userId, $actionTag, $previousData, $newData);
         $rev->execute();
+        $newRevId = (int)$db->insert_id;
         $rev->close();
+        return $newRevId;
     } catch (\Throwable $_e) {
+        /* #1601 / D-144 — a caller that needs the copy to EXIST (the safety copy a restore
+           takes first) passes $strict and gets the error instead of a quiet nothing. */
+        if ($strict) { throw $_e; }
         /* #1679 A1 — the ONE exception this must NOT swallow. Every caller runs
            this INSIDE its own transaction, immediately before commit(); a MySQL
            error that already rolled that transaction back (deadlock victim) turns
@@ -2241,6 +2340,7 @@ function ed2_touchRevision(\mysqli $db, string $songId, ?int $userId, string $ac
            a copy of the code list (rule #35). */
         if (songRelocateIsTransactionFatal($_e)) { throw $_e; }
         /* swallow — auditing must not break the edit */
+        return null;
     }
 }
 
@@ -7364,13 +7464,49 @@ try {
         if (!is_array($snap)) { ed2_respond(['ok' => false, 'error' => 'This revision has no snapshot to restore.'], 409); }
         if (!ed2_songExists($db, $songId)) { ed2_respond(['ok' => false, 'error' => 'Song not found.'], 404); }
 
+        /* #1601 / D-144 — three kinds of copy are stored (the new editor's whole-song
+           form, a bare database row, the old editor's own form). The ONE normaliser
+           turns each into the shape the apply code understands and lists what it could
+           not carry over; a copy of none of those kinds is refused and nothing changes. */
+        require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_snapshot.php';
+        $norm = songSnapshotNormalise($snap, ED2_META_FIELDS);
+        if ($norm['shape'] === 'unknown') {
+            ed2_respond(['ok' => false, 'reason' => 'snapshot_unrecognised', 'error' => 'This saved copy is in a form this editor cannot read, so nothing was changed.'], 422);
+        }
+        $normSnap = $norm['snapshot'];
+
+        $report = ['kept' => [], 'cleared' => [], 'skipped' => []];
+        $safetyRevisionId = null;
         $db->begin_transaction();
         try {
-            ed2_applySongSnapshot($db, $songId, $snap);
+            /* Lock the song so two restores (or a restore and a save) cannot interleave. */
+            /* @deleted-visible: restore of a song by direct id (#1694), same posture as ed2_songExists(). */
+            /* @disabled-visible: same reasoning, one predicate over (#1765). */
+            $lock = $db->prepare('SELECT Title, SongbookAbbr, Number FROM tblSongs WHERE SongId = ? LIMIT 1 FOR UPDATE');
+            $lock->bind_param('s', $songId);
+            $lock->execute();
+            $before = $lock->get_result()->fetch_assoc();
+            $lock->close();
+            if (!$before) { $db->rollback(); ed2_respond(['ok' => false, 'error' => 'Song not found.'], 404); }
+
+            /* A copy of the CURRENT song first, forced past the 15-second rule and with
+               errors let through: if it cannot be saved, nothing is restored. */
+            try {
+                $safetyRevisionId = ed2_touchRevision($db, $songId, $ed2UserId, 'before-restore', true, true);
+            } catch (\Throwable $_safety) {
+                $db->rollback();
+                ed2_respond(['ok' => false, 'reason' => 'safety_copy_failed', 'error' => 'A copy of the current song could not be saved first, so nothing was restored.'], 500);
+            }
+            if ($safetyRevisionId === null) {
+                $db->rollback();
+                ed2_respond(['ok' => false, 'reason' => 'safety_copy_failed', 'error' => 'A copy of the current song could not be saved first, so nothing was restored.'], 500);
+            }
+
+            $report = ed2_applySongSnapshot($db, $songId, $normSnap);
             ed2_touchRevision($db, $songId, $ed2UserId, 'restore', true);   // force — always audit a restore
             $db->commit();
         } catch (\Throwable $e) {
-            $db->rollback();
+            try { $db->rollback(); } catch (\Throwable $_r) { /* already closed */ }
             throw $e;
         }
 
@@ -7407,8 +7543,49 @@ try {
         songMediaRecomputeFlags($db, $songId);
         pdRecomputeForSong($db, $songId);
 
-        logActivity('song.revision.restore', 'song', $songId, ['fromRevisionId' => $revisionId]);
-        ed2_respond(['ok' => true, 'songId' => $songId]);
+        logActivity('song.revision.restore', 'song', $songId, ['fromRevisionId' => $revisionId, 'safetyRevisionId' => $safetyRevisionId]);
+
+        /* Read the song back and say what happened, in plain words. The answer comes
+           from the stored song, not from what was asked for (rule #35). */
+        $restored = [];
+        $notRestored = array_merge($norm['notRestorable'], $report['skipped']);
+        $after = ed2_buildSongSnapshot($db, $songId);
+        $songPart = is_array($normSnap['song'] ?? null) ? $normSnap['song'] : [];
+        $colToField = [];
+        foreach (ED2_META_FIELDS as $field => [$column, $_t]) { $colToField[$column] = $field; }
+        $fieldNames = [];
+        foreach ($songPart as $column => $_v) {
+            if ($column === 'SongbookAbbr' || !isset($colToField[$column])) { continue; }
+            $fieldNames[] = $colToField[$column];
+        }
+        if ($fieldNames !== []) { $restored[] = 'Details: ' . implode(', ', $fieldNames); }
+        if (array_key_exists('components', $normSnap)) {
+            $wantCount = count($normSnap['components']);
+            $gotCount  = is_array($after['components'] ?? null) ? count($after['components']) : -1;
+            if ($wantCount === $gotCount) { $restored[] = 'Sections (' . $wantCount . ')'; }
+            else { $notRestored[] = ['field' => 'sections', 'reason' => 'The song now has ' . $gotCount . ' sections, but that version had ' . $wantCount . '. Please check the song.']; }
+        }
+        if (array_key_exists('ArrangementJson', $songPart) && !array_key_exists('components', $normSnap)) {
+            $notRestored[] = ['field' => 'running order', 'reason' => 'That version has no sections to match the running order to, so the running order was not changed.'];
+        }
+        if (is_array($normSnap['credits'] ?? null)) { $restored[] = 'Credits: ' . implode(', ', array_keys($normSnap['credits'])); }
+        if (is_array($normSnap['tags'] ?? null))    { $restored[] = 'Tags'; }
+        if (is_array($normSnap['links'] ?? null))   { $restored[] = 'Links'; }
+        /* A move to another songbook is never part of a restore; say so when it would have been one. */
+        if (isset($songPart['SongbookAbbr']) && (string)$songPart['SongbookAbbr'] !== (string)$before['SongbookAbbr']) {
+            $notRestored[] = ['field' => 'songbook', 'reason' => 'That version was in songbook ' . (string)$songPart['SongbookAbbr'] . '. A restore never moves a song to another songbook, so it stays in ' . (string)$before['SongbookAbbr'] . '.'];
+        }
+        $notRestored[] = ['field' => 'translation links', 'reason' => 'Links to the same hymn in other languages are not changed by a restore.'];
+        ed2_respond([
+            'ok'               => true,
+            'songId'           => $songId,
+            'shape'            => $norm['shape'],
+            'restored'         => $restored,
+            'kept'             => $report['kept'],
+            'cleared'          => $report['cleared'],
+            'notRestored'      => $notRestored,
+            'safetyRevisionId' => $safetyRevisionId,
+        ]);
         break;
     }
 

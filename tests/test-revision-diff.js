@@ -20,7 +20,8 @@
  */
 import assert from 'node:assert/strict';
 
-import { diffSnapshots } from '../appWeb/public_html/manage/editor/v2/revisions-tab.js';
+import fs from 'node:fs';
+import { diffSnapshots, restoreSummary } from '../appWeb/public_html/manage/editor/v2/revisions-tab.js';
 
 let passed = 0, failed = 0;
 const failures = [];
@@ -212,6 +213,31 @@ test('null/undefined snapshots do not throw', () => {
     const diff = diffSnapshots(null, null);
     assert.equal(diff.legacy, true);
     assert.equal(diff.hasChanges, false);
+});
+
+/* ---- #1601 / D-144: what the person is told after a restore ---- */
+test('restoreSummary lists what was restored, what to check and what was not restored', () => {
+    const s = restoreSummary({
+        restored: ['Details: title'], kept: ['The running order was not in that version.'], cleared: ['Section names were cleared.'],
+        notRestored: [{ field: 'songbook', reason: 'stays put' }], safetyRevisionId: 7,
+    });
+    assert.match(s.body, /Restored:\n• Details: title/);
+    assert.match(s.body, /Please check:\n• The running order[\s\S]*• Section names/);
+    assert.match(s.body, /Not restored:\n• songbook: stays put/);
+    assert.match(s.body, /copy of the song as it was just before/);
+});
+test('restoreSummary copes with an empty or odd answer', () => {
+    assert.equal(restoreSummary(null).body, 'The song was restored.');
+    assert.equal(restoreSummary({ notRestored: 'x' }).body, 'The song was restored.');
+});
+test('the message is shown BEFORE the page reloads, and unsaved edits are asked about first', () => {
+    const src = fs.readFileSync(new URL('../appWeb/public_html/manage/editor/v2/revisions-tab.js', import.meta.url), 'utf8')
+        .replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    const iCall = src.indexOf('api.restoreRevision(');
+    const iDlg = src.indexOf('await chooseDialog(', iCall);
+    const iReload = src.indexOf('window.location.reload()', iCall);
+    assert.ok(iCall > 0 && iDlg > iCall && iReload > iDlg, 'restore call, then the message, then the reload');
+    assert.match(src, /if \(typeof opts\.guardAction === 'function'\) \{ await opts\.guardAction\(proceed\); \}/);
 });
 
 console.log(`\nRevision diff view: ${passed} passed, ${failed} failed`);

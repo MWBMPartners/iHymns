@@ -21,12 +21,44 @@
 
 import { formatInstant, timeElement } from '../../../js/utils/datetime.js';
 import { straightAwayNote } from './pending-host.js';
-import { confirmDialog } from '../../../js/utils/confirm-dialog.js';
+import { confirmDialog, chooseDialog } from '../../../js/utils/confirm-dialog.js';
 
 /* #2290 — plain text of an instant in the viewer's own zone (D-026). */
 function localWhen(v) {
     const f = formatInstant(v, { style: 'readable' });
     return f ? f.text : (v || '');
+}
+
+/* ==========================================================================
+ *  restoreSummary(res) — the plain words shown after a restore (#1601, D-144).
+ *
+ *  ELI5: a restore used to say "Restored" and reload, even when it had skipped
+ *  things. The server now says what it put back, what it kept or cleared and
+ *  what it could not carry over; this turns that answer into the message the
+ *  person reads BEFORE the page reloads. Pure (no page needed), so Node tests it.
+ *
+ *  @param {{restored?:string[], kept?:string[], cleared?:string[], notRestored?:Array<{field:string,reason:string}>}} res
+ *  @returns {{title:string, body:string}}
+ * ========================================================================== */
+export function restoreSummary(res) {
+    const r = res && typeof res === 'object' ? res : {};
+    const list = (a) => (Array.isArray(a) ? a : []);
+    const parts = [];
+    if (list(r.restored).length) {
+        parts.push('Restored:\n' + list(r.restored).map((x) => '• ' + x).join('\n'));
+    }
+    const notes = list(r.kept).concat(list(r.cleared));
+    if (notes.length) {
+        parts.push('Please check:\n' + notes.map((x) => '• ' + x).join('\n'));
+    }
+    const not = list(r.notRestored);
+    if (not.length) {
+        parts.push('Not restored:\n' + not.map((x) => '• ' + (x && x.field ? x.field + ': ' : '') + (x && x.reason ? x.reason : '')).join('\n'));
+    }
+    if (r.safetyRevisionId) {
+        parts.push('A copy of the song as it was just before this restore is in the history, in case you want to go back.');
+    }
+    return { title: 'Restore finished', body: parts.join('\n\n') || 'The song was restored.' };
 }
 
 export function mountRevisionsTab(container, opts) {
@@ -141,13 +173,22 @@ export function mountRevisionsTab(container, opts) {
         }))) {
             return;
         }
-        try {
-            await api.restoreRevision(rev.id, songId);
-            toast('Restored — reloading…', 'success');
-            window.location.reload();   // re-hydrate every tab from the restored state
-        } catch (e) {
-            toast('Restore failed: ' + e.message, 'danger');
-        }
+        /* Edits still waiting for Save are not thrown away behind the person's back:
+           ask Save / Discard / Stay first (the shell's own question). Without a shell
+           (a test page) there is nothing waiting. */
+        const proceed = async () => {
+            try {
+                const res = await api.restoreRevision(rev.id, songId);
+                const sum = restoreSummary(res);
+                /* Say what happened BEFORE the page reloads, so nothing is lost in a toast. */
+                await chooseDialog({ title: sum.title, body: sum.body, choices: [{ id: 'ok', label: 'OK', primary: true }] });
+                window.location.reload();   // re-hydrate every tab from the restored state
+            } catch (e) {
+                toast('Restore failed: ' + e.message, 'danger');
+            }
+        };
+        if (typeof opts.guardAction === 'function') { await opts.guardAction(proceed); }
+        else { await proceed(); }
     }
 
     /**
