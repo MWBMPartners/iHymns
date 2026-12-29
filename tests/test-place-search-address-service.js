@@ -44,6 +44,10 @@ async function main() {
         if (mode === 'down') return { ok: true, status: 200, json: async () => ({ results: [], unavailable: true }) };
         if (mode === 'empty') return { ok: true, status: 200, json: async () => ({ results: [] }) };
         if (mode === 'limited') return { ok: false, status: 429, json: async () => ({ error: 'rate' }) };
+        if (mode === 'busy') return { ok: false, status: 429, json: async () => ({ error: 'running', reason: 'find_in_progress' }) };
+        if (mode === 'err500') return { ok: false, status: 500, json: async () => ({ error: 'Internal error.' }) };
+        if (mode === 'err403') return { ok: false, status: 403, json: async () => ({ error: 'Editor access required.' }) };
+        if (mode === 'nodata') return { ok: true, status: 200, json: async () => ({ nothing: true }) };
         if (mode === 'slow') await new Promise((r) => { release = r; });
         return { ok: true, status: 200, json: async () => ({ results: [{ display_name: 'Belfast, UK', type: 'city', address: { country: 'UK' } }] }) };
     };
@@ -175,6 +179,97 @@ async function main() {
     a.dispatchEvent(new window.Event('input', { bubbles: true }));
     await flush();
     assert(/unavailable/i.test(panel.textContent) && !/No matching/i.test(panel.textContent), 'unavailable answer shows "unavailable", not "No matching places"');
+
+    console.log('--- keyboard: the button never disables, moves focus to the box, and Tab does not commit a guess ---');
+    mode = 'ok';
+    const kb = window.document.createElement('input'); kb.id = 'kb'; kb.setAttribute('aria-label', 'Church address');
+    window.document.body.appendChild(kb);
+    const kbHidden = window.document.createElement('input'); kbHidden.type = 'hidden'; window.document.body.appendChild(kbHidden);
+    window.iHymnsPlaceSearch.attach(kb, { minChars: 3, debounceMs: 0, hiddenIdInput: kbHidden });
+    const kbLive = Array.from(window.document.querySelectorAll('[aria-live]')).pop();
+    const kbBtn = kb.nextElementSibling.nextElementSibling;
+    assert(kbBtn.tagName === 'BUTTON' && !kbBtn.disabled, 'with an empty box the button is still NOT disabled');
+    kbBtn.focus();
+    kbBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+    await flush();
+    assert(/Type at least 3 characters/.test(kbLive.textContent), 'too little text is announced: ' + kbLive.textContent);
+    assert(/^Search more thoroughly/.test(kbBtn.getAttribute('aria-label') || '') && /Church address/.test(kbBtn.getAttribute('aria-label') || ''), 'the button name starts with the visible words and includes the field label: ' + kbBtn.getAttribute('aria-label'));
+    assert(kbBtn.style.minHeight === '24px' && kbBtn.style.minWidth === '24px', 'the button is at least 24 x 24 px (WCAG 2.5.8)');
+    assert(kb.nextElementSibling.style.display === 'inline-block' && kbBtn.style.display === 'inline-flex', 'the button sits beside the credit line, not under it');
+    kb.value = 'Belfast Hall';
+    kbBtn.focus();
+    assert(window.document.activeElement === kbBtn, 'focus starts on the button');
+    kbBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+    assert(window.document.activeElement === kb, 'clicking the button (as a keyboard does) moves focus into the box first');
+    await flush();
+    const kbPanel = window.document.getElementById(kb.getAttribute('aria-controls'));
+    assert(kbPanel.style.display === 'block', 'the thorough results are showing');
+    const kbUrls = urls.length;
+    kb.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    await flush();
+    assert(kb.value === 'Belfast Hall' && kbHidden.value === '' && !urls.slice(kbUrls).some((u) => u.includes('action=upsert')), 'Tab with nobody having moved the highlight does NOT commit the first suggestion');
+    kb.value = 'Belfast Hal'; kb.dispatchEvent(new window.Event('input', { bubbles: true })); await flush();
+    kb.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+    kb.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    assert(kb.value === 'Belfast, UK', 'Tab after the person moved the highlight commits that suggestion (#1594 behaviour kept)');
+    kb.value = 'Belfast Hal2'; kb.dispatchEvent(new window.Event('input', { bubbles: true })); await flush();
+    assert(kbPanel.style.display === 'block', 'the list is open again');
+    const esc = new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    kb.dispatchEvent(esc); assert(kbPanel.style.display === 'none', 'Escape closes the list (focus is in the box, so it works)');
+    kb.value = 'Belfast Hal3'; kb.dispatchEvent(new window.Event('input', { bubbles: true })); await flush();
+    kbBtn.focus();
+    kbBtn.dispatchEvent(new window.FocusEvent('blur', { relatedTarget: null }));
+    assert(kbPanel.style.display === 'none', 'leaving from the button to elsewhere closes the list at once');
+    kb.value = 'Belfast Hal4'; kb.dispatchEvent(new window.Event('input', { bubbles: true })); await flush();
+    kbBtn.dispatchEvent(new window.FocusEvent('blur', { relatedTarget: kb }));
+    assert(kbPanel.style.display === 'block', 'moving from the button into the box keeps the list');
+
+    console.log('--- typing search waiting is cancelled on blur; clearing the box cancels a running search ---');
+    const db1 = window.document.createElement('input'); window.document.body.appendChild(db1);
+    window.iHymnsPlaceSearch.attach(db1, { minChars: 1, debounceMs: 100 });
+    mode = 'ok';
+    const nb = urls.length;
+    db1.value = 'Derry'; db1.dispatchEvent(new window.Event('input', { bubbles: true }));
+    db1.dispatchEvent(new window.Event('blur'));
+    await flush(250);
+    assert(urls.length === nb, 'a typing search still waiting its turn is cancelled when focus leaves (nothing sent)');
+    const pd = window.document.createElement('input'); window.document.body.appendChild(pd);
+    window.iHymnsPlaceSearch.attach(pd, { minChars: 1, debounceMs: 100, pickMode: 'value' });
+    const pdPanel = window.document.getElementById(pd.getAttribute('aria-controls'));
+    pd.value = 'Newry'; pd.dispatchEvent(new window.Event('input', { bubbles: true })); await flush(180);
+    pd.value = 'Newry2'; pd.dispatchEvent(new window.Event('input', { bubbles: true }));   // a search is now waiting its turn
+    const npd = urls.length;
+    pd.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));   // pick the old result
+    await flush(250);
+    assert(urls.length === npd && pdPanel.style.display === 'none', 'picking a result also cancels a typing search still waiting (nothing sent, list stays closed)');
+    const cl = window.document.createElement('input'); window.document.body.appendChild(cl);
+    window.iHymnsPlaceSearch.attach(cl, { minChars: 1, debounceMs: 0 });
+    const clPanel = window.document.getElementById(cl.getAttribute('aria-controls'));
+    mode = 'slow';
+    cl.value = 'Down'; cl.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true, cancelable: true }));
+    await flush();
+    cl.value = ''; cl.dispatchEvent(new window.Event('input', { bubbles: true }));
+    if (release) release();
+    await flush(50);
+    assert(clPanel.style.display === 'none', 'clearing the box cancels the running search: its late answer does not open the list');
+    mode = 'ok';
+    cl.value = 'Down2'; cl.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true, cancelable: true }));
+    await flush();
+    assert(clPanel.style.display === 'block', 'and a new thorough search can start straight afterwards');
+
+    console.log('--- plain messages: already running, 500, 403, no data (and the stale "Searching more thoroughly" is cleared) ---');
+    for (const [m, want, label] of [['busy', /thorough search is already running/i, 'already running'], ['err500', /unavailable/i, 'HTTP 500'], ['err403', /unavailable/i, 'HTTP 403'], ['nodata', /no data/i, 'no data']]) {
+        const e1 = window.document.createElement('input'); window.document.body.appendChild(e1);
+        window.iHymnsPlaceSearch.attach(e1, { minChars: 1, debounceMs: 0 });
+        const live1 = Array.from(window.document.querySelectorAll('[aria-live]')).pop();
+        const pn = window.document.getElementById(e1.getAttribute('aria-controls'));
+        mode = m;
+        e1.value = 'Msg ' + m; e1.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true, cancelable: true }));
+        await flush();
+        assert(want.test(live1.textContent) && !/Searching more thoroughly/.test(live1.textContent), label + ' is announced and the stale searching message is gone: ' + live1.textContent);
+        assert(m !== 'busy' || (!/wait a minute/i.test(pn.textContent) && !/wait a minute/i.test(live1.textContent)), label + ': does not tell the person to wait a minute');
+    }
+    mode = 'ok';
 
     console.log('--- other consumers (own searchUrl) get no credit or button ---');
     mode = 'ok';

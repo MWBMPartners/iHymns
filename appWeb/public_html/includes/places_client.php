@@ -73,6 +73,21 @@ function placesUrlAllowed(string $url): bool
 }
 
 /**
+ * TEST ONLY: the base of a local HTTP test server (http://127.0.0.1:PORT) that the real transport uses INSTEAD of the
+ * two fixed hosts, so a test can run the real curl path (including the size cap). It is honoured ONLY when BOTH
+ * constants are defined by the test: IHYMNS_PLACES_ALLOW_TEST_BASE === true and IHYMNS_PLACES_TEST_BASE matching
+ * exactly http://127.0.0.1:<port>. Production never defines them (tests/php/test-places-outbound-guard.php fails the
+ * build if any file outside tests/ does), so there the answer is always null and the fixed https hosts rule stands.
+ */
+function placesTestBase(): ?string
+{
+    if (!defined('IHYMNS_PLACES_ALLOW_TEST_BASE') || constant('IHYMNS_PLACES_ALLOW_TEST_BASE') !== true) { return null; }
+    if (!defined('IHYMNS_PLACES_TEST_BASE')) { return null; }
+    $b = constant('IHYMNS_PLACES_TEST_BASE');
+    return (is_string($b) && preg_match('~^http://127\.0\.0\.1:[0-9]{2,5}$~', $b) === 1) ? $b : null;
+}
+
+/**
  * GET one fixed address. NULL on any failure (never throws), so callers can tell
  * "the service did not answer" (null) apart from "it answered: nothing found".
  */
@@ -86,14 +101,21 @@ function placesHttpGet(string $url, string $userAgent): ?string
         return is_string($r) ? $r : null;
     }
     $host = strtolower((string)parse_url($url, PHP_URL_HOST));
-    if (ihymnsHostResolvesPrivate($host)) { return null; }   /* the ONE shared range check (rule #49) */
+    /* Tests only: a local HTTP test server stands in for the two hosts (see placesTestBase()). Null in production. */
+    $testBase = placesTestBase();
+    $target   = $url;
+    if ($testBase === null) {
+        if (ihymnsHostResolvesPrivate($host)) { return null; }   /* the ONE shared range check (rule #49) */
+    } else {
+        $target = $testBase . (string)parse_url($url, PHP_URL_PATH) . '?' . (string)parse_url($url, PHP_URL_QUERY);
+    }
     if (!function_exists('curl_init')) { return null; }
     $ch = curl_init();
     if ($ch === false) { return null; }
     $buf = '';
     $cap = PLACES_MAX_BODY_BYTES;
     curl_setopt_array($ch, [
-        CURLOPT_URL            => $url,
+        CURLOPT_URL            => $target,
         CURLOPT_PROXY          => '',
         CURLOPT_NOPROXY        => '*',
         CURLOPT_HTTPHEADER     => ['Accept: application/json'],
@@ -103,7 +125,7 @@ function placesHttpGet(string $url, string $userAgent): ?string
         CURLOPT_SSL_VERIFYPEER => true,
         CURLOPT_SSL_VERIFYHOST => 2,
         CURLOPT_FOLLOWLOCATION => false,   /* never follow a redirect (SSRF) */
-        CURLOPT_PROTOCOLS      => CURLPROTO_HTTPS,
+        CURLOPT_PROTOCOLS      => $testBase === null ? CURLPROTO_HTTPS : CURLPROTO_HTTP,
         /* Must be a closure that captures $buf BY REFERENCE: an arrow function copies it, so the body stayed empty and
            every real search came back "unavailable" (found by the Opus re-check of 413270b2). */
         CURLOPT_WRITEFUNCTION  => static function ($h, string $chunk) use (&$buf, $cap): int {
@@ -114,6 +136,7 @@ function placesHttpGet(string $url, string $userAgent): ?string
     $errno = curl_errno($ch);
     $code  = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
     $GLOBALS['IHYMNS_PLACES_LAST_STATUS'] = $code;
+    $GLOBALS['IHYMNS_PLACES_LAST_ERRNO']  = $errno;   /* 23 = our own size cap stopped the reply */
     return ($errno === 0 && $code === 200) ? $buf : null;
 }
 
@@ -289,29 +312,70 @@ function placesNominatimGate(\mysqli $db, callable $call, int $waitS = PLACES_NO
     }
 }
 
+/** ELI5: one thorough search at a time per person. True = you hold the person's turn (call placesFindLockRelease() after). */
+function placesFindLockAcquire(\mysqli $db, int $userId): bool
+{
+    $name = 'ihymns_find_u' . $userId;
+    $st = $db->prepare('SELECT GET_LOCK(?, 0)');
+    $st->bind_param('s', $name);
+    $st->execute();
+    $got = (int)($st->get_result()->fetch_row()[0] ?? 0) === 1;
+    $st->close();
+    return $got;
+}
+
+function placesFindLockRelease(\mysqli $db, int $userId): void
+{
+    $name = 'ihymns_find_u' . $userId;
+    try {
+        $st = $db->prepare('SELECT RELEASE_LOCK(?)');
+        $st->bind_param('s', $name);
+        $st->execute();
+        $st->get_result()?->free();
+        $st->close();
+    } catch (\Throwable $e) { /* released when the connection closes */ }
+}
+
 /** The little marker file that says "Nominatim told us to slow down" (kept in the existing cache folder). */
 function placesNominatimBackoffFile(string $cacheDir): string
 {
     return $cacheDir . DIRECTORY_SEPARATOR . 'nominatim-backoff.flag';
 }
 
+/** The "slow down" marker is kept in the cache folder, or (if that cannot be written) in APCu. */
 function placesNominatimBackedOff(string $cacheDir): bool
 {
     $f = placesNominatimBackoffFile($cacheDir);
-    return is_file($f) && (int)filemtime($f) + PLACES_NOMINATIM_BACKOFF_S > time();
+    if (is_file($f) && (int)filemtime($f) + PLACES_NOMINATIM_BACKOFF_S > time()) { return true; }
+    return placesApcuAvailable() && apcu_exists('ihymns_nominatim_backoff');
+}
+
+/** Can a back-off be remembered at all? If not, a thorough search is refused rather than risk hammering Nominatim. */
+function placesNominatimCanRememberBackoff(string $cacheDir): bool
+{
+    if (!is_dir($cacheDir)) { @mkdir($cacheDir, 0775, true); }
+    return (is_dir($cacheDir) && is_writable($cacheDir)) || placesApcuAvailable();
+}
+
+function placesNominatimStartBackoff(string $cacheDir): void
+{
+    if (!is_dir($cacheDir)) { @mkdir($cacheDir, 0775, true); }
+    if (is_dir($cacheDir) && @touch(placesNominatimBackoffFile($cacheDir))) { return; }
+    if (placesApcuAvailable()) { apcu_store('ihymns_nominatim_backoff', time(), PLACES_NOMINATIM_BACKOFF_S); }
 }
 
 /** The one Nominatim call: refuses while backed off, and starts a back-off if Nominatim says 403 or 429. */
 function placesNominatimCall(string $query, int $limit, string $userAgent, string $cacheDir): ?array
 {
     if (placesNominatimBackedOff($cacheDir)) { return null; }
+    if (!placesNominatimCanRememberBackoff($cacheDir)) {
+        error_log('[places_client] no writable cache folder and no APCu: refusing the thorough search (a back-off could not be remembered)');
+        return null;
+    }
     $r = placesFetchNominatim($query, $limit, $userAgent);
     if ($r === null) {
         $status = (int)($GLOBALS['IHYMNS_PLACES_LAST_STATUS'] ?? 0);
-        if ($status === 403 || $status === 429) {
-            if (!is_dir($cacheDir)) { @mkdir($cacheDir, 0775, true); }
-            @touch(placesNominatimBackoffFile($cacheDir));
-        }
+        if ($status === 403 || $status === 429) { placesNominatimStartBackoff($cacheDir); }
     }
     return $r;
 }
@@ -343,6 +407,8 @@ function placesSearch(string $query, int $limit, string $cacheDir, string $userA
         if (!$db instanceof \mysqli) {
             try { $db = getDbMysqli(); } catch (\Throwable $e) { $db = null; }
         }
+        /* Backed off already? Say so BEFORE queueing for the one-a-second turn, so a refused request holds no turn. */
+        if (placesNominatimBackedOff($cacheDir)) { return ['results' => [], 'ok' => false]; }
         $results = $db instanceof \mysqli
             ? placesNominatimGate($db, static fn() => placesNominatimCall($query, $limit, $userAgent, $cacheDir), (int)($opts['lockWait'] ?? PLACES_NOMINATIM_WAIT_S))
             : null;

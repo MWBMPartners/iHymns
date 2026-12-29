@@ -1566,7 +1566,10 @@ paths:
         Typing (`mode` absent or `suggest`) asks Photon only. `mode=find` is the person pressing "Search more thoroughly":
         it asks Nominatim, which allows one request a second, so calls are spaced across all sites. A failed search is
         reported as `unavailable: true` and is never remembered as "no results". Limits per signed-in person: 30 searches
-        a minute, and 5 a minute for `mode=find` (one running at a time). Data is from OpenStreetMap contributors.
+        a minute, and 5 a minute for `mode=find` (one running at a time; a second thorough search while one is running is
+        refused with 429 `find_in_progress` BEFORE it uses up one of the 5). After Nominatim answers 403 or 429 it is left
+        alone for 60 seconds, and a `mode=find` in that time (or with nowhere to remember the pause) answers
+        `unavailable: true` at once. Data is from OpenStreetMap contributors.
       security:
         - bearerAuth: []
         - cookieAuth: []
@@ -1605,7 +1608,7 @@ paths:
                     items: { type: object }
         "401": { description: Authentication required }
         "403": { description: Editor or church-admin access required }
-        "429": { description: Too many searches (wait a minute), or a thorough search is already running (`reason` is `find_in_progress`) }
+        "429": { description: "Too many searches (wait a minute), or a thorough search is already running (`reason` is `find_in_progress`; that refusal does not use one of the 5 a minute)" }
 
   /api.php?action=print_templates:
     get:

@@ -189,36 +189,23 @@ try {
         /* Per-person limit (a 429 and exit when exceeded; fails open if the limiter table is absent). */
         enforceReadRateLimit('places_search', PLACES_USER_PER_MIN, 0, placesLimiterKey($placesUid));
         $mode = placesRequestMode($_GET['mode'] ?? null);
-        $findLock = null;
+        $findDb = null;
         if ($mode === 'find') {
-            /* The slow search: its own small limit, and only one at a time per person, so one person cannot
-               tie up the web workers waiting for Nominatim's one-a-second turn. */
-            enforceReadRateLimit('places_find', PLACES_FIND_PER_MIN, 0, placesLimiterKey($placesUid));
-            $lockDb = getDbMysqli();
-            $findLock = 'ihymns_find_u' . $placesUid;
-            $st = $lockDb->prepare('SELECT GET_LOCK(?, 0)');
-            $st->bind_param('s', $findLock);
-            $st->execute();
-            $got = (int)($st->get_result()->fetch_row()[0] ?? 0) === 1;
-            $st->close();
-            if (!$got) {
+            /* The slow search: only one at a time per person (so one person cannot tie up the web workers waiting
+               for Nominatim's one-a-second turn), and its own small limit. The "already running" check comes FIRST,
+               so a refused second click does not use up one of the person's 5 thorough searches a minute. */
+            $findDb = getDbMysqli();
+            if (!placesFindLockAcquire($findDb, $placesUid)) {
                 http_response_code(429);
                 echo json_encode(['error' => 'A thorough search is already running.', 'reason' => 'find_in_progress']);
                 exit;
             }
+            enforceReadRateLimit('places_find', PLACES_FIND_PER_MIN, 0, placesLimiterKey($placesUid));
         }
         try {
             $found = placesSearch($query, $limit, $placesCacheDir, _placesUserAgent($currentUser), $mode);
         } finally {
-            if ($findLock !== null) {
-                try {
-                    $st = $lockDb->prepare('SELECT RELEASE_LOCK(?)');
-                    $st->bind_param('s', $findLock);
-                    $st->execute();
-                    $st->get_result()?->free();
-                    $st->close();
-                } catch (\Throwable $e) { /* released when the connection closes */ }
-            }
+            if ($findDb !== null) { placesFindLockRelease($findDb, $placesUid); }
         }
         echo json_encode(placesSearchResponse($query, $mode, $found));
         exit;

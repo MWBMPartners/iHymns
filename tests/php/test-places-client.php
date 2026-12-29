@@ -113,6 +113,58 @@ ok(placesLimiterKey(5) !== placesLimiterKey(6) && placesLimiterKey(5) === 'uid:5
 $b = ''; ok(placesCapWrite($b, str_repeat('a', 10), 20) === 10 && $b === str_repeat('a', 10), 'a chunk under the cap is taken');
 ok(placesCapWrite($b, str_repeat('a', 11), 20) === -1, 'a chunk that takes the reply over the cap makes curl stop (-1)');
 
+/* 11. the REAL transport (curl + the size cap) against a local test server: a stub cannot catch a broken real path.
+   The test base is honoured only because THIS test defines both constants; production never does. */
+ok(placesTestBase() === null, 'with no test constants defined the test base is off (production)');
+define('IHYMNS_PLACES_TEST_BASE', 'http://127.0.0.1:41999');
+ok(placesTestBase() === null, 'a test base without the explicit allow constant is still refused');
+define('IHYMNS_PLACES_ALLOW_TEST_BASE', false);
+ok(placesTestBase() === null, 'an allow constant that is not exactly true is still refused');
+$sock = @stream_socket_server('tcp://127.0.0.1:0', $en, $es); $addr = $sock ? stream_socket_get_name($sock, false) : ''; $port = (int)substr((string)strrchr($addr, ':'), 1); if ($sock) { fclose($sock); }
+$router = sys_get_temp_dir() . '/ihymns-places-router-' . getmypid() . '.php';
+file_put_contents($router, '<?php
+$q = (string)($_GET["q"] ?? "");
+if ($q === "big") { header("Content-Type: application/json"); echo str_repeat("a", 3 * 1024 * 1024); return; }
+if ($q === "denied") { http_response_code(403); echo "{}"; return; }
+header("Content-Type: application/json");
+echo json_encode(["features" => [["properties" => ["name" => "Real Hall", "city" => "Belfast"], "geometry" => ["coordinates" => [-5.9, 54.6]]]]]);');
+$srv = ($port > 0 && function_exists('curl_init')) ? proc_open([PHP_BINARY, '-S', '127.0.0.1:' . $port, $router], [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $sp) : false;
+$up = false;
+if ($srv) { for ($i = 0; $i < 50 && !$up; $i++) { $c = @fsockopen('127.0.0.1', $port, $e1, $e2, 0.2); if ($c) { fclose($c); $up = true; } else { usleep(100000); } } }
+if (!$up) {
+    echo "NOT RUN: could not start a local test server (or no curl) - the real-transport checks did not run.\n";
+} 
+if ($up) { /* constants cannot be redefined here: the real transport runs in a child process that defines its own */
+    $child = sys_get_temp_dir() . '/ihymns-places-real-' . getmypid() . '.php';
+    file_put_contents($child, '<?php
+require_once ' . var_export(dirname(__DIR__, 2) . '/appWeb/public_html/includes/places_client.php', true) . ';
+define("IHYMNS_PLACES_ALLOW_TEST_BASE", true);
+define("IHYMNS_PLACES_TEST_BASE", "http://127.0.0.1:' . $port . '");
+$out = [];
+$out["base"] = placesTestBase();
+$small = placesFetchPhoton("hall", 5, "ua");
+$out["small"] = is_array($small) && count($small) === 1 ? ($small[0]["name"] ?? "") : null;
+$out["big"] = placesHttpGet(PLACES_PHOTON_URL . "?q=big", "ua");
+$out["bigErrno"] = $GLOBALS["IHYMNS_PLACES_LAST_ERRNO"] ?? null;
+$out["denied"] = placesHttpGet(PLACES_NOMINATIM_URL . "?q=denied", "ua");
+$out["deniedStatus"] = $GLOBALS["IHYMNS_PLACES_LAST_STATUS"] ?? null;
+$out["refused"] = placesHttpGet("https://evil.example/x?q=hall", "ua");
+echo json_encode($out);');
+    $o = []; exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($child) . ' 2>&1', $o);
+    $r = json_decode(implode("\n", $o), true);
+    ok(is_array($r), 'the real-transport child ran: ' . implode(' ', $o));
+    if (is_array($r)) {
+        ok(($r['base'] ?? '') === 'http://127.0.0.1:' . $port, 'with both test constants the local server is the base');
+        ok(($r['small'] ?? null) === 'Real Hall', 'REAL transport: a small reply comes back with its body intact (an empty transport fails here)');
+        ok((array_key_exists('big', $r) && $r['big'] === null) && ($r['bigErrno'] ?? 0) === 23, 'REAL transport: a 3 MB reply is aborted by the size cap (null, curl error 23): errno ' . json_encode($r['bigErrno'] ?? null));
+        ok((array_key_exists('denied', $r) && $r['denied'] === null) && ($r['deniedStatus'] ?? 0) === 403, 'REAL transport: a 403 gives null and the status 403 is recorded');
+        ok((array_key_exists('refused', $r) && $r['refused'] === null), 'REAL transport: a host that is not one of the two fixed ones is still refused');
+    }
+    @unlink($child);
+}
+if ($srv) { proc_terminate($srv); proc_close($srv); }
+@unlink($router);
+
 /* 9. an error object from Nominatim is a failure, not "nothing found", and is not remembered */
 $dsnAll = getenv('IHYMNS_TEST_DSN') ?: '';
 $connect = static function () use ($dsnAll): ?mysqli {
@@ -158,6 +210,29 @@ if ($dbA === null) {
     $r = placesSearch('another', 5, $c2, 'ua', 'find', ['db' => $dbB, 'lockWait' => 2]);
     ok($r['ok'] === true && $tr === 2, 'after the back-off period Nominatim is called again');
     exec('rm -rf ' . escapeshellarg($c2));
+
+    /* the one-thorough-search-at-a-time lock for a person */
+    ok(placesFindLockAcquire($dbA, 9001) === true, 'a person gets their thorough-search turn');
+    ok(placesFindLockAcquire($dbB, 9001) === false, 'a second thorough search by the same person (another request) is refused');
+    ok(placesFindLockAcquire($dbB, 9002) === true, 'a different person is not held up');
+    placesFindLockRelease($dbA, 9001);
+    ok(placesFindLockAcquire($dbB, 9001) === true, 'after the turn is released the person can search again (a lock never released would fail here)');
+    placesFindLockRelease($dbB, 9001); placesFindLockRelease($dbB, 9002);
+
+    /* a 403 starts the back-off just as a 429 does; a refused request holds no turn; no writable cache means no call */
+    $c3 = sys_get_temp_dir() . '/ihymns-places-test3-' . getmypid();
+    $tr = 0; $status = 403; $body = '';
+    placesSetTransport(static function (string $url, string $ua) use (&$tr, &$status, &$body): ?string { $tr++; $GLOBALS['IHYMNS_PLACES_LAST_STATUS'] = $status; return $body === '' ? null : $body; });
+    $r = placesSearch('forbidden', 5, $c3, 'ua', 'find', ['db' => $dbB, 'lockWait' => 2]);
+    ok($r['ok'] === false && $tr === 1 && placesNominatimBackedOff($c3), 'a 403 from Nominatim starts a back-off');
+    $dbA->query("SELECT GET_LOCK('" . PLACES_NOMINATIM_LOCK . "', 0)")->free();
+    $t0 = microtime(true);
+    $r = placesSearch('while held', 5, $c3, 'ua', 'find', ['db' => $dbB, 'lockWait' => 2]);
+    ok($r['ok'] === false && (microtime(true) - $t0) < 1.0 && $tr === 1, 'while backing off, a refused request does not even queue for the one-second turn (' . round(microtime(true) - $t0, 2) . ' s)');
+    $dbA->query("SELECT RELEASE_LOCK('" . PLACES_NOMINATIM_LOCK . "')")->free();
+    $tr = 0; $status = 200; $body = '[]';
+    ok(placesNominatimCall('x', 5, 'ua', '/dev/null/cannot-write') === null && $tr === 0, 'no writable cache folder (and no APCu): the thorough search is refused, Nominatim is not called');
+    exec('rm -rf ' . escapeshellarg($c3));
 }
 exec('rm -rf ' . escapeshellarg($cache));
 echo "places client: $pass passed, $fail failed\n";

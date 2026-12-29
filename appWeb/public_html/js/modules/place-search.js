@@ -285,7 +285,23 @@
             thoroughBtn.className = 'btn btn-link btn-sm p-0 ms-2 ihymns-place-search-thorough';
             thoroughBtn.textContent = 'Search more thoroughly';
             thoroughBtn.setAttribute('aria-keyshortcuts', 'Shift+Enter');
-            thoroughBtn.disabled = true;   /* until there is enough text to search for */
+            /* NEVER disabled: a disabled button drops out of the Tab order and a screen reader may skip it. Too little
+               text is said aloud instead (see runThorough). Beside the credit line (both inline), and at least 24 x 24
+               CSS pixels so it is easy to hit (WCAG 2.5.8). */
+            creditEl.style.display = 'inline-block';
+            thoroughBtn.style.display = 'inline-flex';
+            thoroughBtn.style.alignItems = 'center';
+            thoroughBtn.style.minHeight = '24px';
+            thoroughBtn.style.minWidth = '24px';
+            thoroughBtn.style.padding = '0 0.25rem';
+            thoroughBtn.style.verticalAlign = 'baseline';
+            const fieldLabel = (function () {
+                const lab = inputEl.labels && inputEl.labels[0] ? inputEl.labels[0].textContent : (inputEl.getAttribute('aria-label') || '');
+                return String(lab || '').replace(/\s+/g, ' ').trim();
+            })();
+            /* With two address boxes on one page the buttons must not sound identical: the name still STARTS with the
+               visible words (WCAG 2.5.3). */
+            if (fieldLabel) { thoroughBtn.setAttribute('aria-label', 'Search more thoroughly: ' + fieldLabel); }
             creditEl.insertAdjacentElement('afterend', thoroughBtn);
             thoroughHint = document.createElement('span');
             thoroughHint.id = 'ihymns-place-thorough-hint-' + (++placeSearchSeq);
@@ -467,6 +483,8 @@
         let currentRequest = 0;
         let candidates = [];
         let highlight = -1;
+        let navigated = false;      /* the person themselves moved the highlight (arrows, Home, End, pointer) */
+        let blurCloseTimer = null;
         let debounceTimer = null;
         let lastQuery = '';
         let inflight = null;        /* AbortController of the request now in flight */
@@ -474,14 +492,11 @@
 
         /* Cancel whatever request is in flight and make any late answer harmless. */
         function cancelInFlight() {
+            if (debounceTimer) { clearTimeout(debounceTimer); debounceTimer = null; }   /* a typing search still waiting must not fire later */
             currentRequest++;
             if (inflight) { try { inflight.abort(); } catch (_e) { /* no-op */ } inflight = null; }
             findInFlight = false;
             setStatus('idle');
-        }
-
-        function syncThoroughBtn() {
-            if (thoroughBtn) { thoroughBtn.disabled = lastQuery.length < settings.minChars; }
         }
 
         function setHiddenId(value) {
@@ -629,6 +644,7 @@
                    @link https://developer.mozilla.org/en-US/docs/Web/API/Element/mousemove_event */
                 item.addEventListener('mousemove', () => {
                     if (highlight === i) return;
+                    navigated = true;
                     highlight = i;
                     renderPanel();
                 });
@@ -714,7 +730,16 @@
             }
             if (requestId !== currentRequest) return; /* superseded — the newer request owns the status icon */
             if (resp.status === 429) {
+                /* Two different 429s: one thorough search is already running (not a rate limit at all), or too many. */
+                let reason = '';
+                try { const b429 = await resp.json(); reason = b429 && b429.reason ? String(b429.reason) : ''; } catch (_e) { /* no body */ }
+                if (requestId !== currentRequest) return;
                 setStatus('idle');
+                if (reason === 'find_in_progress') {
+                    renderHint('A thorough search is already running. Your text is saved as typed.');
+                    announce('A thorough search is already running.');
+                    return;
+                }
                 renderHint('Too many searches \u2014 wait a minute and try again. Your text is saved as typed.');
                 announce('Too many searches. Wait a minute and try again.');
                 return;
@@ -729,6 +754,7 @@
                 } catch (_e) { /* no JSON body */ }
                 setStatus('idle');
                 renderHint(capitalise(noun.singular) + ' lookup unavailable' + detail + '. Your text is saved as typed.');
+                announce(capitalise(noun.singular) + ' lookup unavailable.');   /* also clears the stale "Searching more thoroughly" */
                 return;
             }
             const data = await resp.json().catch(() => null);
@@ -750,10 +776,12 @@
             if (!results) {
                 setStatus('idle');
                 renderHint(capitalise(noun.singular) + ' lookup returned no data. Your text is saved as typed.');
+                announce(capitalise(noun.singular) + ' lookup returned no data.');
                 return;
             }
             candidates = results;
             highlight = candidates.length ? 0 : -1;
+            navigated = false;
             if (!candidates.length) {
                 setStatus('idle');
                 renderHint('No matching ' + noun.plural + ' — your text is saved as typed.');
@@ -831,6 +859,7 @@
         function closePanel() {
             candidates = [];
             highlight = -1;
+            navigated = false;
             panel.style.display = 'none';
             inputEl.setAttribute('aria-expanded', 'false');
             /* #1594 — no panel means no valid active option; drop the
@@ -848,9 +877,11 @@
             const q = inputEl.value.trim();
             if (q === lastQuery) return;
             lastQuery = q;
-            syncThoroughBtn();
             if (debounceTimer) clearTimeout(debounceTimer);
             if (q.length < settings.minChars) {
+                /* Emptied or too short: stop any search still running so its late answer cannot appear. */
+                cancelInFlight();
+                announce('');
                 closePanel();
                 return;
             }
@@ -860,9 +891,11 @@
         /* Search the text that is in the box RIGHT NOW (not what was last typed a moment ago). */
         function runThorough() {
             const q = inputEl.value.trim();
-            if (q.length < settings.minChars) return;
+            if (q.length < settings.minChars) {
+                announce('Type at least ' + settings.minChars + ' characters');
+                return;
+            }
             lastQuery = q;
-            syncThoroughBtn();
             runSearch(q, 'find');
         }
 
@@ -876,11 +909,13 @@
             if (panel.style.display === 'none') return;
             if (ev.key === 'ArrowDown') {
                 ev.preventDefault();
+                navigated = true;
                 highlight = Math.min(candidates.length - 1, highlight + 1);
                 renderPanel();
                 scrollActiveIntoView();
             } else if (ev.key === 'ArrowUp') {
                 ev.preventDefault();
+                navigated = true;
                 highlight = Math.max(0, highlight - 1);
                 renderPanel();
                 scrollActiveIntoView();
@@ -891,11 +926,13 @@
                    spares a keyboard user N presses of ArrowUp on a long
                    result list. */
                 ev.preventDefault();
+                navigated = true;
                 highlight = 0;
                 renderPanel();
                 scrollActiveIntoView();
             } else if (ev.key === 'End') {
                 ev.preventDefault();
+                navigated = true;
                 highlight = candidates.length - 1;
                 renderPanel();
                 scrollActiveIntoView();
@@ -921,7 +958,10 @@
                    focus lands on the next field.
                    @link https://www.w3.org/WAI/ARIA/apg/patterns/combobox/
                    @link https://www.w3.org/WAI/WCAG21/Understanding/no-keyboard-trap.html */
-                if (highlight >= 0 && highlight < candidates.length) {
+                /* ...but only when the person has moved the highlight themselves. The first suggestion is merely
+                   pre-highlighted, not chosen: tabbing past a box must not quietly fill it with a guess (a wrong
+                   address saved without the person ever choosing it). Applies to every box using this module. */
+                if (navigated && highlight >= 0 && highlight < candidates.length) {
                     pickCandidate(highlight);
                 }
             } else if (ev.key === 'Escape') {
@@ -949,11 +989,31 @@
                registers before the panel disappears. */
             if (debounceTimer) { clearTimeout(debounceTimer); debounceTimer = null; }
             cancelInFlight();   /* a late answer must not reopen the panel over another field */
-            setTimeout(closePanel, 150);
+            if (blurCloseTimer) clearTimeout(blurCloseTimer);
+            blurCloseTimer = setTimeout(() => { blurCloseTimer = null; closePanel(); }, 150);
+        }
+
+        /* Focus came back into the box (for example after the button): a pending close must not shut a new list. */
+        function onFocus() {
+            if (blurCloseTimer) { clearTimeout(blurCloseTimer); blurCloseTimer = null; }
+        }
+
+        /* Leaving the button for anywhere except the box itself leaves the whole widget: close the list at once. */
+        function onThoroughBlur(ev) {
+            if (ev && ev.relatedTarget === inputEl) return;
+            cancelInFlight();
+            closePanel();
         }
 
         function onThoroughMouseDown(ev) { ev.preventDefault(); }
-        function onThoroughClick(ev) { ev.preventDefault(); runThorough(); }
+        function onThoroughClick(ev) {
+            ev.preventDefault();
+            /* A keyboard or screen-reader click arrives with focus on the BUTTON. Put focus back in the box first, so
+               the arrow keys, Escape and leaving the box all work on the results that are about to appear. */
+            if (blurCloseTimer) { clearTimeout(blurCloseTimer); blurCloseTimer = null; }
+            if (typeof inputEl.focus === 'function') inputEl.focus();
+            runThorough();
+        }
 
         function onWindow() {
             if (panel.style.display !== 'none') positionPanel();
@@ -966,7 +1026,9 @@
         inputEl.addEventListener('input', onInput);
         inputEl.addEventListener('keydown', onKeydown);
         inputEl.addEventListener('blur', onBlur);
+        inputEl.addEventListener('focus', onFocus);
         if (thoroughBtn) {
+            thoroughBtn.addEventListener('blur', onThoroughBlur);
             /* mousedown only keeps focus in the box (so the panel is not closed); the search itself runs on click,
                which is what a keyboard (Enter / Space) or a screen reader sends. */
             thoroughBtn.addEventListener('mousedown', onThoroughMouseDown);
@@ -979,8 +1041,11 @@
             inputEl.removeEventListener('input', onInput);
             inputEl.removeEventListener('keydown', onKeydown);
             inputEl.removeEventListener('blur', onBlur);
+            inputEl.removeEventListener('focus', onFocus);
+            if (blurCloseTimer) { clearTimeout(blurCloseTimer); blurCloseTimer = null; }
             cancelInFlight();
             if (thoroughBtn) {
+                thoroughBtn.removeEventListener('blur', onThoroughBlur);
                 thoroughBtn.removeEventListener('mousedown', onThoroughMouseDown);
                 thoroughBtn.removeEventListener('click', onThoroughClick);
                 if (thoroughBtn.parentNode) thoroughBtn.parentNode.removeChild(thoroughBtn);

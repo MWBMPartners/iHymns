@@ -44,7 +44,22 @@ ok(str_contains($api, 'placesSearchResponse($query, $mode, $found)'), 'the endpo
 ok(substr_count($api, 'placesLimiterKey($placesUid)') === 2, 'both limits (search and find) use the per-person bucket key');
 ok(preg_match('/session_write_close\(\).*enforceReadRateLimit\(\'places_search\'/s', $api) === 1, 'the session is released before the (possibly slow) search');
 ok(str_contains($api, "enforceReadRateLimit('places_find'") && preg_match('/PLACES_FIND_PER_MIN\s*=\s*5\b/', $api) === 1, 'the thorough search has its own limit of 5 a minute');
-ok(str_contains($api, 'GET_LOCK(?, 0)'), 'only one thorough search at a time per person');
+ok(preg_match('/if \(!placesFindLockAcquire\(\$findDb, \$placesUid\)\) \{\s*http_response_code\(429\);[^}]*find_in_progress[^}]*exit;\s*\}/s', $api) === 1, 'only one thorough search at a time per person: a refused turn answers 429 find_in_progress and stops (the result of the lock is acted on)');
+ok(preg_match('/\} finally \{\s*if \(\$findDb !== null\) \{ placesFindLockRelease\(\$findDb, \$placesUid\); \}/s', $api) === 1, 'the person\'s thorough-search turn is always released (in a finally)');
+ok(strpos($api, 'placesFindLockAcquire(') < strpos($api, "enforceReadRateLimit('places_find'"), 'an "already running" refusal is decided BEFORE the 5-a-minute limit is used');
+ok(preg_match('/GET_LOCK\(\?, 0\)/', $cc) === 1, 'the per-person lock never waits (GET_LOCK with 0 seconds)');
+ok(preg_match('/if \(placesNominatimBackedOff\(\$cacheDir\)\) \{ return \[\x27results\x27 => \[\], \x27ok\x27 => false\]; \}\s*\$results = \$db instanceof/s', $cc) === 1, 'the back-off is checked BEFORE queueing for the one-a-second turn');
+/* the test-only local-server base must never be switched on by any file of the product */
+$defs = [];
+$it2 = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(dirname($web), FilesystemIterator::SKIP_DOTS));
+foreach ($it2 as $fi) {
+    $p = $fi->getPathname();
+    if (!$fi->isFile() || !preg_match('/\.php$/', $p) || str_contains($p, '/vendor/') || str_contains($p, '/node_modules/')) { continue; }
+    $code = $strip((string)file_get_contents($p));
+    if (preg_match('/\bdefine\(\s*[\x27"]IHYMNS_PLACES_(ALLOW_)?TEST_BASE|\bconst\s+IHYMNS_PLACES_(ALLOW_)?TEST_BASE/', $code)) { $defs[] = substr($p, strlen(dirname($web)) + 1); }
+}
+ok($defs === [], 'no file of the product defines the test-only address-service base: ' . implode(', ', $defs));
+ok(preg_match('/function placesTestBase\(\): \?string\s*\{\s*if \(!defined\(\x27IHYMNS_PLACES_ALLOW_TEST_BASE\x27\) \|\| constant\(\x27IHYMNS_PLACES_ALLOW_TEST_BASE\x27\) !== true\) \{ return null; \}/s', $cc) === 1 && str_contains($cc, '127\\.0\\.0\\.1'), 'the test-only base needs the explicit allow constant and only ever points at 127.0.0.1');
 /* the real transport: the private-address answer is acted on, and the size cap function is the one curl uses */
 ok(preg_match('/if \(ihymnsHostResolvesPrivate\(\$host\)\) \{ return null; \}.*curl_init\(\)/s', $cc) === 1, 'a private address stops the call before curl is even opened');
 ok(str_contains($cc, 'placesCapWrite($buf, $chunk, $cap)'), 'the real transport uses the tested size-cap function');
