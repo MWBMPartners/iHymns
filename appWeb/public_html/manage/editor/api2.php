@@ -2463,8 +2463,11 @@ function ed2_touchRevision(\mysqli $db, string $songId, ?int $userId, string $ac
     try {
         if (!$force) {
             $chk = $db->prepare(
+                /* `baseline` is the copy from BEFORE the first change, so it must not make
+                   that change's own row look like part of a burst (#1601). */
                 'SELECT 1 FROM tblSongRevisions
                   WHERE SongId = ? AND CreatedAt > (NOW() - INTERVAL 15 SECOND)
+                    AND COALESCE(Action, \'\') <> \'baseline\'
                   LIMIT 1'
             );
             $chk->bind_param('s', $songId);
@@ -2501,6 +2504,8 @@ function ed2_touchRevision(\mysqli $db, string $songId, ?int $userId, string $ac
             );
         }
         $newData  = $snapshot !== null ? json_encode($snapshot, JSON_UNESCAPED_UNICODE) : null;
+        /* A caller that needs the copy to exist must not get an empty one. */
+        if ($strict && !is_string($newData)) { throw new \RuntimeException('No copy of the song could be made.'); }
 
         $rev = $db->prepare(
             'INSERT INTO tblSongRevisions (SongId, UserId, Action, PreviousData, NewData, Status)
@@ -2531,11 +2536,99 @@ function ed2_touchRevision(\mysqli $db, string $songId, ?int $userId, string $ac
     }
 }
 
+/**
+ * Keep a copy of a song as it was before its FIRST change (#1601, D-173).
+ *
+ * ELI5: the history list saves a song AFTER each change. A song nobody had ever edited therefore
+ * had no copy of its original words once you changed it. This saves that copy first.
+ *
+ * DETAILED: the old editor stored the pre-edit song in `PreviousData`; ed2_touchRevision() leaves
+ * that NULL when there is no earlier row. So, for a song with no history, one forced and strict
+ * `baseline` row is written and COMMITTED before the action runs (a spare copy left behind by a
+ * write that then fails is harmless; a change with no copy is not). UserId is NULL: nobody made
+ * that state, so it must not count as anybody's edit. The song row is locked while we look, so
+ * two first edits at once cannot save the second person's copy after the first one's change.
+ * Throws when the copy cannot be saved.
+ */
+function ed2_ensureBaselineRevision(\mysqli $db, string $songId): void
+{
+    $has = static function () use ($db, $songId): bool {
+        $q = $db->prepare('SELECT 1 FROM tblSongRevisions WHERE SongId = ? LIMIT 1');
+        $q->bind_param('s', $songId);
+        $q->execute();
+        $found = (bool)$q->get_result()->fetch_row();
+        $q->close();
+        return $found;
+    };
+    if ($has() || !ed2_songExists($db, $songId)) { return; }
+    $db->begin_transaction();
+    try {
+        /* @deleted-visible: a write by direct id (#1694), same posture as ed2_songExists(). */
+        /* @disabled-visible: same reasoning, one predicate over (#1765). */
+        $lock = $db->prepare('SELECT SongId FROM tblSongs WHERE SongId = ? LIMIT 1 FOR UPDATE');
+        $lock->bind_param('s', $songId);
+        $lock->execute();
+        $lock->get_result()->fetch_row();
+        $lock->close();
+        if (!$has()) { ed2_touchRevision($db, $songId, null, 'baseline', true, true); }
+        $db->commit();
+    } catch (\Throwable $e) {
+        try { $db->rollback(); } catch (\Throwable $_r) { /* already closed */ }
+        throw $e;
+    }
+}
+
+/**
+ * The ONE place every write asks for that copy, before the action switch (#1601).
+ *
+ * ELI5: rather than each of the forty-odd save actions remembering, the front door does it.
+ *
+ * DETAILED: a write names its song as `songId` (most), `songIds` (bulk), `id` (delete_song only;
+ * elsewhere `id` is a section or credit number), `song.id` (save_song), or only a media file's
+ * `mediaId`. Read-only POSTs (export_songs sends `ids`) name none of these. Ids of songs that do
+ * not exist yet are skipped.
+ *
+ * @param array<string,mixed> $body The decoded JSON body.
+ * @param array<string,mixed> $form The multipart fields (media_upload).
+ */
+function ed2_baselineBeforeWrite(\mysqli $db, string $action, array $body, array $form): void
+{
+    $ids = [$body['songId'] ?? $form['songId'] ?? null];
+    if (is_array($body['songIds'] ?? null)) { $ids = array_merge($ids, $body['songIds']); }
+    if ($action === 'delete_song') { $ids[] = $body['id'] ?? null; }
+    if ($action === 'save_song' && is_array($body['song'] ?? null)) { $ids[] = $body['song']['id'] ?? null; }
+    $mediaId = (int)($body['mediaId'] ?? 0);
+    if ($mediaId > 0 && ed2_songMediaTableExists($db)) {
+        $q = $db->prepare('SELECT SongId FROM tblSongMedia WHERE Id = ? LIMIT 1');
+        $q->bind_param('i', $mediaId);
+        $q->execute();
+        $ids[] = $q->get_result()->fetch_row()[0] ?? null;
+        $q->close();
+    }
+    $done = [];
+    foreach ($ids as $id) {
+        $id = is_string($id) ? trim($id) : '';
+        if ($id === '' || isset($done[$id])) { continue; }
+        $done[$id] = true;
+        ed2_ensureBaselineRevision($db, $id);
+    }
+}
+
 /* -------------------------------------------------------------- Dispatch --- */
 
 $db = getDbMysqli();
 
 try {
+    /* #1601 — before any write: a song with no history gets its original saved first. */
+    if ($method === 'POST') {
+        try {
+            ed2_baselineBeforeWrite($db, $action, $body, $_POST);
+        } catch (\Throwable $e) {
+            logActivityError('song.revision.baseline', 'song', (string)($body['songId'] ?? ''), $e);
+            ed2_respond(['ok' => false, 'reason' => 'baseline_copy_failed', 'error' => 'A copy of the song as it is now could not be saved first, so nothing was changed.'], 500);
+        }
+    }
+
     switch ($action) {
 
     /* ---- load_song (GET) — purpose-built v2 payload, DB-direct. Returns the

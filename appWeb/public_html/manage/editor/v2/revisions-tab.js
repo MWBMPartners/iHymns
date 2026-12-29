@@ -120,6 +120,8 @@ export function mountRevisionsTab(container, opts) {
     fieldHistoryBtn.addEventListener('click', () => setMode('field'));
 
     function fmtAction(a) {
+        /* #1601 — the copy saved before a song's first change. */
+        if (a === 'baseline') return 'Original copy';
         return String(a || 'edit').replace(/[_.]/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
     }
 
@@ -162,15 +164,17 @@ export function mountRevisionsTab(container, opts) {
     async function restore(rev) {
         const when = rev.createdAt ? localWhen(rev.createdAt) : 'this version';
         if (!(await confirmDialog({
-            body: 'Restore the song to how it looked AFTER the ' + fmtAction(rev.action)
-                + ' on ' + when + '?\n\n'
+            body: (rev.action === 'baseline'
+                ? 'Restore the song to how it was before its first change (copy saved on ' + when + ')?\n\n'
+                : 'Restore the song to how it looked AFTER the ' + fmtAction(rev.action)
+                    + ' on ' + when + '?\n\n')
                 + 'This replaces the current sections, metadata, credits, tags and links '
                 + 'with that version. (Media files are not affected.)\n\n'
                 + 'Line translations, notes on lines, voice parts and timing attached to any line that goes are removed with it. '
                 + 'The saved copies do not hold them; a record is kept in the activity log.\n\n'
-                + 'Note: this restores the state AFTER that edit. The legacy editor\'s '
-                + 'Restore went back to the state BEFORE it — so if you are used to the '
-                + 'old editor, you may want the entry one row below this one.',
+                + (rev.action === 'baseline' ? '' : 'Note: this restores the state AFTER that edit. The legacy editor\'s '
+                    + 'Restore went back to the state BEFORE it — so if you are used to the '
+                    + 'old editor, you may want the entry one row below this one.'),
             confirmLabel: 'Restore',
         }))) {
             return;
