@@ -24874,6 +24874,49 @@ paths:
                         abbr: { type: string, description: "tblSongbooks.Abbreviation — the value to POST back as `songbook`." }
                         name: { type: string }
 
+  /manage/editor/api2.php?action=export_songs:
+    post:
+      operationId: editorExportSongs
+      tags: [Editor API v2]
+      summary: Which of these songs may this staff member put in a file (#2439)
+      description: |
+        POST, editor role only. Both editors ask this before making a file.
+        Send `ids` (at most 50) or `abbr` (a songbook; counts only). When
+        `checked` is false (an admin, or the export rule is off) use the songs
+        as they are. Anything but a 200 with `ok` true means make no file.
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [export_songs] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ids: { type: array, maxItems: 50, items: { type: string } }
+                abbr: { type: string }
+      responses:
+        "200":
+          description: The answer
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  checked: { type: boolean }
+                  songs: { type: array, items: { type: object }, description: Empty when `abbr` was sent. }
+                  kept: { type: integer }
+                  leftOut: { type: object, description: "`count` and `songs` ({id, reason})." }
+                  wordsOnly: { type: array, items: { type: string }, description: Kept songs whose music must be taken off. }
+                  musicKeys: { type: array, items: { type: string } }
+        "400": { description: Neither up to 50 ids nor a songbook }
+        "405": { description: Not a POST }
+        "500": { description: The songs could not be checked }
+
   /manage/editor/api2.php?action=easyworship_export:
     get:
       operationId: editorEasyworshipExport
