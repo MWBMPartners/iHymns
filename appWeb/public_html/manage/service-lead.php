@@ -31,6 +31,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'db_mysql.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'entitlements.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'service_mode.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'church_service_extras_gate.php';
 
 adminRequireSignedIn();
 $currentUser = getCurrentUser();
@@ -303,6 +304,7 @@ $joinBase = ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https
                     apiCall: apiCall,
                     sessionId: sid,
                     mount: consoleEl,
+                    runEnabled: <?= json_encode(churchServiceExtrasEnabledHere()) ?>,   /* #2423: off unless the per-site switch is on */
                     onSessionEnded: function () { teardown('The service has ended.'); },
                 });
                 broadcaster.init();

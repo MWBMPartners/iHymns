@@ -63,6 +63,16 @@ _srfAssert(!str_contains(json_encode([$noTitle, $withTitle]), 'MP-1008') && !str
 _srfAssert(serviceMode_followerRunShape(['position' => 1, 'total' => 2, 'next' => ['kind' => 'cue', 'label' => 'Sermon']], 'ignored')['next'] === ['kind' => 'cue', 'label' => 'Sermon'], 'cue next passes its label');
 _srfAssert(serviceMode_followerRunShape(['position' => 2, 'total' => 2], 'x') === ['position' => 2, 'total' => 2, 'showOrder' => true], 'last step has no next');
 
+
+/* ---- 2b. #2423: what a leader's set-list controls send reaches followers as position + total, never the next id ---- */
+$leaderBody = ['displayState' => 'live', 'run' => ['position' => 4, 'total' => 7, 'showOrder' => true,
+    'current' => ['kind' => 'song'], 'next' => ['kind' => 'song', 'songId' => 'CP-0099']]];
+$stored2 = serviceMode_cleanState($leaderBody);
+$view2 = serviceMode_followerState($unconnectedEarly = new mysqli(), $stored2);
+_srfAssert($view2['run']['position'] === 4 && $view2['run']['total'] === 7, 'followers get the position and the total');
+_srfAssert(!str_contains(json_encode($view2), 'CP-0099'), "followers never get the next song's id");
+_srfAssert($view2['run']['next'] === ['kind' => 'song', 'available' => false], 'a title that cannot be shown leaves only "available: false", which the app words as "Next: song 5 of 7"');
+
 /* ---- 3. followerState ------------------------------------------------- */
 $unconnected = new mysqli();   // a database object that cannot run anything
 _srfAssert(serviceMode_followerState($unconnected, null) === null, 'null state -> null');

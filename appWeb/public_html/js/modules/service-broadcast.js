@@ -48,6 +48,11 @@
 import './combobox-a11y.js';
 /* #2423 — the ONE place a section number is turned into a section (shared with the big screen's words). */
 import { projectSections, sectionLabel } from './service-sections.js';
+/* #2423 — running a service from a set list: the ONE set of pure rules the set-list screen already uses. */
+import {
+    buildServiceSequence, buildRunningOrder, buildRunBlock, findPlace, stepPlace, describePlace,
+    serviceCountNoun, unplacedWarning,
+} from './service-run.js';
 
 /* Max search rows rendered at once — keeps the picker snappy on a ~14k-row index
    without a virtual list (the operator types to narrow long before this bites). */
@@ -68,6 +73,8 @@ export class ServiceBroadcaster {
      * @param {HTMLElement} cfg.mount   container the console renders into.
      * @param {Function} [cfg.onSessionEnded]  called when the server reports the
      *                                 session is gone (404/ended) so the page can tear down.
+     * @param {boolean}  [cfg.runEnabled=false]  #2423: offer "Choose a set list" and run the service from it.
+     *                                 False (the default) leaves the console exactly as it was.
      */
     constructor(cfg) {
         this.apiCall   = cfg.apiCall;
@@ -79,9 +86,26 @@ export class ServiceBroadcaster {
         this.currentSong  = null;   // {id, title, components:[…], arrangement:[…]} being broadcast
         this.sections     = [];     // components in RENDER order (arrangement-projected) — see service-sections.js
         this.currentIndex = 0;      // index INTO this.sections that is broadcast
-        this._lastKey     = '';     // "songId|idx" de-dupe — don't re-POST an unchanged state
+        this._lastKey     = '';     // "songId|idx|state" de-dupe — don't re-POST an unchanged state (#2423: the state is part of the key)
         this._els         = {};     // cached DOM handles
         this._destroyed   = false;
+
+        /* #2423 — running from a set list. `place` is a SLOT NUMBER in `order` (never a song id: the same song can be
+           in the list twice, rule #51). -1 = the list is chosen but the service has not started. `offList` = the song
+           now showing was found by search and is not in the list; Next carries on from the last place. */
+        this.runEnabled = cfg.runEnabled === true;
+        this.setlists   = null;     // the leader's set lists [{id,name,songs,plan}], once loaded
+        this.runList    = null;     // the chosen list
+        this.order      = [];       // buildRunningOrder() of the chosen list (songs and cue steps)
+        this.unplaced   = [];
+        this.place      = -1;
+        this.offList    = false;
+        this.showOrder  = true;     // the "Show the order" switch: followers get an Order button
+        this._round     = null;     // #2073 round step (set by the page through setRound)
+        this._lastSongId = null;    // what was last broadcast, so a state-only change (round, show order) can resend it
+        this._lastIndex  = null;
+        this._seq       = 0;        // order of queued changes
+        this._selTok    = 0;        // an answer for an earlier song pick is ignored
 
         /* #1594 part 2 — picker keyboard-highlight state (-1 = none).
            NOT auto-highlighted on render/open — see the module doc-comment
@@ -106,6 +130,7 @@ export class ServiceBroadcaster {
                 ? ('Search ' + this.index.length + ' songs…')
                 : 'Song list unavailable';
         }
+        if (this.runEnabled) { await this._loadSetlists(); }
     }
 
     /** Tear down timers/handlers + clear the DOM (host calls on end / unload). */
@@ -118,14 +143,21 @@ export class ServiceBroadcaster {
 
     /* ----------------------------------------------------------------- drive -- */
 
-    /** Pick a song: fetch its components (for the section list), broadcast section 0. */
-    async selectSong(songId) {
+    /**
+     * Pick a song: fetch its components (for the section list), broadcast section 0.
+     * #2423: `opts.slot` (a set-list slot number) says which place in the chosen list this pick is. A song found by
+     * search is looked up in the list by the PLACE rules (findPlace); if it is not in the list the place stays where it
+     * was and the leader is told it is off the list.
+     */
+    async selectSong(songId, opts) {
         if (!songId) { return; }
+        const tok = ++this._selTok;
         let song = null;
         try {
             const d = await this.apiCall('song_detail', { method: 'GET', query: '&id=' + encodeURIComponent(songId) });
             song = d && d.song ? d.song : null;
         } catch (_e) { /* fall through to a title-only entry */ }
+        if (tok !== this._selTok || this._destroyed) { return; }   // a newer pick arrived while this one was loading
 
         if (!song) {
             /* Detail fetch failed — still broadcast by id with a single section so
@@ -136,7 +168,17 @@ export class ServiceBroadcaster {
         this.currentSong  = song;
         this.sections     = projectSections(song);
         this.currentIndex = 0;
+        this._round       = null;   // a new song starts with no round (the page offers it again if the song has one)
+        if (this.runEnabled && this.order.length) {
+            if (opts && Number.isInteger(opts.slot) && this.order[opts.slot]) {
+                this.place = opts.slot; this.offList = false;
+            } else {
+                const hit = findPlace(this.order, String(song.id || songId), this.place);
+                if (hit >= 0) { this.place = hit; this.offList = false; } else { this.offList = true; }
+            }
+        }
         this._renderNowPlaying();
+        this._renderRun();
         this._closePicker();
         await this.broadcast(song.id || songId, 0);
     }
@@ -146,7 +188,7 @@ export class ServiceBroadcaster {
     prevSection() { this._goSection(this.currentIndex - 1); }
 
     _goSection(idx) {
-        if (!this.currentSong) { return; }
+        if (!this.currentSong || !this.currentSong.id) { return; }   // nothing to move within on a step card
         const count = this.sections.length;
         const max = count > 0 ? count - 1 : 0;
         const next = Math.max(0, Math.min(max, idx));
@@ -165,13 +207,60 @@ export class ServiceBroadcaster {
      * controls open, says so in plain words in the status line, and — for the failures
      * that can pass — tries again, newest change only. Nothing is decided from the
      * server's sentence (rule #35); the reason word is the contract.
+     *
+     * #2423 (run from a set list): a change with NO song is allowed when a set-list place exists (a cue step such
+     * as Prayer has no song); the body's `state` is built at the moment of sending by the ONE builder _buildState(),
+     * so a retry carries the newest place, not the one from when the change was first queued.
      */
     async broadcast(songId, componentIndex) {
-        if (this._destroyed || !songId) { return; }
-        const key = songId + '|' + componentIndex;
+        if (this._destroyed) { return; }
+        if (!songId && !this._buildState().run) { return; }
+        this._lastSongId = songId || null;
+        this._lastIndex  = (componentIndex === undefined) ? null : componentIndex;
+        const key = this._keyFor(songId || null, this._lastIndex);
         if (key === this._lastKey && !this._pending) { return; }
-        this._pending = { songId: songId, componentIndex: componentIndex, key: key };
+        this._pending = { songId: songId || null, componentIndex: this._lastIndex, seq: ++this._seq };
         await this._flush();
+    }
+
+    /**
+     * What the service state holds besides the song: where the leader is in the set list (`run`) and the round step
+     * (`round`). The ONE builder every send goes through (the server replaces the whole state on each send, so a
+     * second, partial builder would silently drop the other half).
+     * @returns {{run: ?object, round: ?object}}
+     */
+    _buildState() {
+        let run = null;
+        if (this.runEnabled && this.order.length && this.place >= 0 && !this.offList) {
+            run = buildRunBlock(this.order, this.place, this.showOrder);
+        }
+        return { run: run || null, round: this._round || null };
+    }
+
+    /** The `state` for the request body, or undefined when there is nothing to carry (the body is then byte-for-byte the old one). */
+    _stateBody() {
+        const st = this._buildState();
+        if (!st.run && !st.round) { return undefined; }
+        const out = {};
+        if (st.run) { out.run = st.run; }
+        if (st.round) { out.round = st.round; }
+        return out;
+    }
+
+    _keyFor(songId, componentIndex) {
+        const st = this._stateBody();
+        return songId + '|' + componentIndex + (st ? '|' + JSON.stringify(st) : '');
+    }
+
+    /** The round step changed (null clears it): resend the SAME song and section with the new state. */
+    setRound(round) {
+        this._round = round || null;
+        return this.resend();
+    }
+
+    /** Send the current song and section again because only the state changed (round, "Show the order"). */
+    resend() {
+        return this.broadcast(this._lastSongId, this._lastIndex);
     }
 
     /** Send the newest waiting change; on a passable failure schedule another try. */
@@ -180,13 +269,14 @@ export class ServiceBroadcaster {
         this._sending = true;
         clearTimeout(this._retryTimer);
         const sent = this._pending;
+        const state = this._stateBody();              // built NOW, so a retry carries the newest place
+        const key = this._keyFor(sent.songId, sent.componentIndex);
+        const body = { sessionId: this.sessionId, songId: sent.songId, componentIndex: sent.componentIndex };
+        if (state) { body.state = state; }
         let verdict = 'retry';
         let reason = '';
         try {
-            const d = await this.apiCall('service_broadcast', {
-                method: 'POST',
-                body: { sessionId: this.sessionId, songId: sent.songId, componentIndex: sent.componentIndex },
-            });
+            const d = await this.apiCall('service_broadcast', { method: 'POST', body: body });
             if (d && d.ok) { verdict = 'ok'; }
             else if (d && d.reason === 'session_ended') { verdict = 'ended'; }
             else {
@@ -197,9 +287,10 @@ export class ServiceBroadcaster {
         this._sending = false;
         if (this._destroyed) { return; }
 
+        const stillNewest = () => !!this._pending && this._pending.seq === sent.seq;
         if (verdict === 'ok') {
-            this._lastKey = sent.key;
-            if (this._pending && this._pending.key === sent.key) { this._pending = null; }
+            this._lastKey = key;
+            if (stillNewest()) { this._pending = null; }
             this._retryCount = 0;
             this._setStatus('');
         } else if (verdict === 'ended') {
@@ -208,7 +299,7 @@ export class ServiceBroadcaster {
             this.onSessionEnded();
             return;
         } else if (verdict === 'stop') {
-            if (this._pending && this._pending.key === sent.key) { this._pending = null; }
+            if (stillNewest()) { this._pending = null; }
             this._setStatus(reason === 'not_authorised'
                 ? 'This device cannot control the service. Sign in again, or ask a church admin.'
                 : 'That song could not be sent. Choose another.');
@@ -223,7 +314,104 @@ export class ServiceBroadcaster {
             }
         }
         /* A newer change that arrived while this one was in flight goes straight out. */
-        if (this._pending && this._pending.key !== sent.key) { await this._flush(); }
+        if (this._pending && this._pending.seq !== sent.seq) { await this._flush(); }
+    }
+
+    /* ------------------------------------------------------------- set list -- */
+
+    /** Load the leader's set lists for "Choose a set list". Failure is told in plain words and never blocks song search. */
+    async _loadSetlists() {
+        let lists = null;
+        try {
+            const d = await this.apiCall('user_setlists', { method: 'GET' });
+            lists = (d && Array.isArray(d.setlists)) ? d.setlists : null;
+        } catch (_e) { lists = null; }
+        if (this._destroyed) { return; }
+        this.setlists = lists || [];
+        const sel = this._els.runSelect;
+        if (sel) {
+            while (sel.options.length > 1) { sel.remove(1); }
+            this.setlists.forEach((l) => {
+                const o = document.createElement('option');
+                o.value = String(l.id);
+                o.textContent = String(l.name || 'Set list') + (Array.isArray(l.songs) ? ' (' + l.songs.length + ')' : '');
+                sel.appendChild(o);
+            });
+        }
+        this._setRunNote(lists === null
+            ? 'Your set lists could not be loaded. You can still search for songs.'
+            : (this.setlists.length === 0 ? 'You have no set lists yet. Make one in iHymns, then choose it here.' : ''));
+    }
+
+    /** Choose (or, with an empty id, drop) the set list the service runs from. Nothing is sent until a song is chosen. */
+    chooseSetList(id) {
+        const list = (id && this.setlists) ? this.setlists.find((l) => String(l.id) === String(id)) : null;
+        if (!list) {
+            this.runList = null; this.order = []; this.unplaced = []; this.place = -1; this.offList = false;
+        } else {
+            const seq = buildServiceSequence(list.songs, list.plan);
+            this.runList = list;
+            this.order = buildRunningOrder(seq.ids, seq.titles);
+            this.unplaced = seq.unplaced;
+            this.place = -1;
+            this.offList = false;
+            /* A song already showing that is in the list gives the place (rule #51: the slot, by the place rules). */
+            const cur = this.currentSong && this.currentSong.id ? findPlace(this.order, String(this.currentSong.id), -1) : -1;
+            if (cur >= 0) { this.place = cur; }
+        }
+        this._renderRun();
+        if (this._lastSongId || (this._buildState().run)) { this.resend(); }
+    }
+
+    /** Previous song / Next song, from the place the leader is at (a song found by search does not move the place). */
+    async stepSong(direction) {
+        if (!this.order.length) { return; }
+        this._setRunNote('');
+        if (this.place < 0) {
+            if (direction === 'next') { await this.goToSlot(0); } else { this._setRunNote('The service has not started. Press Next song to begin.'); }
+            return;
+        }
+        const r = stepPlace(this.order, this.place, direction);
+        if (r.status === 'moved') { await this.goToSlot(r.index); return; }
+        this._setRunNote(direction === 'next' ? 'This is the last one in the set list.' : 'This is the first one in the set list.');
+    }
+
+    /** Go to a numbered place in the set list: a song is sent like any pick; a step card (Prayer…) is sent with no song. */
+    async goToSlot(i) {
+        const slot = this.order[i];
+        if (!slot) { return; }
+        this._setRunNote('');
+        if (slot.kind === 'cue') {
+            ++this._selTok;
+            this.currentSong = null; this.sections = []; this.currentIndex = 0;
+            this.place = i; this.offList = false; this._round = null;
+            this._renderNowPlaying();
+            this._renderRun();
+            await this.broadcast(null, null);
+            return;
+        }
+        await this.selectSong(slot.id, { slot: i });
+    }
+
+    /** The "Show the order" switch. */
+    setShowOrder(on) {
+        this.showOrder = on !== false;
+        return this.resend();
+    }
+
+    /** The one line under the set-list controls: where the leader is, and what is next. */
+    runLine() {
+        if (!this.order.length) { return ''; }
+        const noun = serviceCountNoun(this.order);
+        if (this.place < 0) { return 'Not started. ' + this.order.length + (this.order.length === 1 ? ' step' : ' steps') + ' in the order.'; }
+        if (this.offList) { return 'Not in your set list. Next carries on from ' + noun.toLowerCase() + ' ' + (this.place + 1) + '.'; }
+        const here = describePlace(this.order, this.place);
+        if (!here) { return ''; }
+        let next;
+        if (!here.next) { next = 'Last ' + noun.toLowerCase(); }
+        else if (here.next.kind === 'cue') { next = 'Next: ' + (here.next.title || 'next step'); }
+        else { next = 'Next: ' + (here.next.title || here.next.id); }
+        return noun + ' ' + here.position + ' of ' + here.total + ' \u00B7 ' + next;
     }
 
     /** A short plain-words line under the controls; empty hides it. Announced politely to screen readers. */
@@ -325,6 +513,8 @@ export class ServiceBroadcaster {
 
         this.mount.appendChild(now);
         this.mount.appendChild(controls);
+        const runEls = this.runEnabled ? this._buildRunBlock() : {};
+        if (runEls.wrap) { this.mount.appendChild(runEls.wrap); }
         this.mount.appendChild(picker);
 
         const status = document.createElement('div');
@@ -333,7 +523,114 @@ export class ServiceBroadcaster {
         status.setAttribute('aria-live', 'polite');
         status.hidden = true;
         this.mount.insertBefore(status, picker);
-        this._els = { title, sections, picker, search, results, status };
+        this._els = Object.assign({ title, sections, picker, search, results, status }, runEls.els || {});
+    }
+
+    /**
+     * #2423 — the "Choose a set list" block: the list picker, Previous song / Next song, the "Song 3 of 7 · Next: …"
+     * line, the "Show the order" switch and the numbered order. Only built when the page asks for it (runEnabled).
+     * Text goes in with textContent only.
+     */
+    _buildRunBlock() {
+        const wrap = document.createElement('div');
+        wrap.className = 'sb-run mt-2 pt-2 border-top';
+        const idSuffix = this._idPrefix;
+
+        const label = document.createElement('label');
+        label.className = 'form-label small fw-semibold mb-1';
+        label.setAttribute('for', idSuffix + '-list');
+        label.textContent = 'Choose a set list';
+        const select = document.createElement('select');
+        select.id = idSuffix + '-list';
+        select.className = 'form-select form-select-sm';
+        const none = document.createElement('option');
+        none.value = '';
+        none.textContent = 'No set list (search for songs)';
+        select.appendChild(none);
+        select.addEventListener('change', () => this.chooseSetList(select.value));
+
+        const warn = document.createElement('div');
+        warn.className = 'small text-warning-emphasis mt-1';
+        warn.hidden = true;
+
+        const line = document.createElement('div');
+        line.className = 'sb-run-line small fw-semibold mt-2';
+        line.setAttribute('role', 'status');
+        line.setAttribute('aria-live', 'polite');
+
+        const note = document.createElement('div');
+        note.className = 'sb-run-note small text-secondary';
+        note.hidden = true;
+
+        const row = document.createElement('div');
+        row.className = 'd-flex flex-wrap gap-2 align-items-center mt-1';
+        const prev = this._btn('btn-outline-secondary', '<i class="bi bi-skip-backward-fill me-1" aria-hidden="true"></i>Previous song', () => this.stepSong('prev'));
+        const next = this._btn('btn-amber-solid', 'Next song<i class="bi bi-skip-forward-fill ms-1" aria-hidden="true"></i>', () => this.stepSong('next'));
+        const sw = document.createElement('div');
+        sw.className = 'form-check form-switch ms-1 mb-0';
+        const swIn = document.createElement('input');
+        swIn.type = 'checkbox';
+        swIn.className = 'form-check-input';
+        swIn.id = idSuffix + '-show-order';
+        swIn.checked = this.showOrder;
+        swIn.setAttribute('role', 'switch');
+        swIn.addEventListener('change', () => this.setShowOrder(swIn.checked));
+        const swLab = document.createElement('label');
+        swLab.className = 'form-check-label small';
+        swLab.setAttribute('for', swIn.id);
+        swLab.textContent = 'Show the order';
+        sw.appendChild(swIn);
+        sw.appendChild(swLab);
+        row.appendChild(prev);
+        row.appendChild(next);
+        row.appendChild(sw);
+
+        const ol = document.createElement('ol');
+        ol.className = 'sb-run-order list-group list-group-numbered mt-2';
+        ol.style.cssText = 'max-height: 26vh; overflow-y: auto;';
+
+        wrap.appendChild(label);
+        wrap.appendChild(select);
+        wrap.appendChild(warn);
+        wrap.appendChild(line);
+        wrap.appendChild(row);
+        wrap.appendChild(note);
+        wrap.appendChild(ol);
+        return { wrap, els: { runWrap: wrap, runSelect: select, runWarn: warn, runLine: line, runNote: note, runPrev: prev, runNext: next, runOrder: ol, runShowOrder: swIn } };
+    }
+
+    /** Repaint the set-list block: the warning, the "Song 3 of 7" line, the buttons and the numbered order. */
+    _renderRun() {
+        const e = this._els;
+        if (!this.runEnabled || !e.runLine) { return; }
+        const warning = unplacedWarning(this.unplaced);
+        e.runWarn.textContent = warning || '';
+        e.runWarn.hidden = !warning;
+        e.runLine.textContent = this.runLine();
+        const has = this.order.length > 0;
+        e.runPrev.disabled = !has;
+        e.runNext.disabled = !has;
+        e.runOrder.innerHTML = '';
+        this.order.forEach((slot, i) => {
+            const li = document.createElement('li');
+            li.className = 'list-group-item p-0';
+            const b = document.createElement('button');
+            b.type = 'button';
+            const here = (i === this.place && !this.offList);
+            b.className = 'btn btn-sm w-100 text-start ' + (here ? 'btn-amber-solid' : 'btn-link text-decoration-none');
+            if (here) { b.setAttribute('aria-current', 'step'); }
+            b.textContent = slot.title || slot.id;
+            b.addEventListener('click', () => this.goToSlot(i));
+            li.appendChild(b);
+            e.runOrder.appendChild(li);
+        });
+    }
+
+    _setRunNote(text) {
+        const el = this._els && this._els.runNote;
+        if (!el) { return; }
+        el.textContent = text || '';
+        el.hidden = !text;
     }
 
     _btn(variant, html, onClick) {
@@ -423,9 +720,11 @@ export class ServiceBroadcaster {
 
     _renderNowPlaying() {
         if (!this._els.title) { return; }
+        const cue = (!this.currentSong && this.runEnabled && this.place >= 0 && this.order[this.place] && this.order[this.place].kind === 'cue')
+            ? this.order[this.place] : null;
         this._els.title.textContent = this.currentSong
             ? (this.currentSong.title || this.currentSong.id)
-            : 'No song selected';
+            : (cue ? (cue.title || 'Next step') : 'No song selected');
         const wrap = this._els.sections;
         wrap.innerHTML = '';
         const comps = this.sections || [];

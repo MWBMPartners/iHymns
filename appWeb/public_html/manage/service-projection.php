@@ -49,6 +49,11 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
    the overlay's ground is fixed dark, rule #16 does not even arise). */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'org_logo_helpers.php';
 
+/* #2423 (D-135): the church service extras (words on the big screen, run from a set list) are OFF until an admin ticks
+   this site on /manage/configuration; while off, this page is exactly what it was. */
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'church_service_extras_gate.php';
+$extrasOn = churchServiceExtrasEnabledHere();
+
 adminRequireSignedIn();
 $currentUser = getCurrentUser();
 $role   = (string)($currentUser['role'] ?? '');
@@ -178,6 +183,21 @@ if ($schemaReady && $venues) {
     unset($v);
 }
 
+/* #2423: with the extras on, give each venue its church's CCLI licence number (or null) for the one small line on the
+   words screen. One lookup per distinct church; any trouble gives null (no licence line), never an error. */
+if ($extrasOn && $venues) {
+    require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'service_mode.php';
+    $ccliByOrg = [];
+    foreach ($venues as &$v) {
+        $vOrg = (int)$v['OrgId'];
+        if (!array_key_exists($vOrg, $ccliByOrg)) {
+            $ccliByOrg[$vOrg] = serviceMode_orgCcliNumber($db, $vOrg);
+        }
+        $v['CcliNumber'] = $ccliByOrg[$vOrg];
+    }
+    unset($v);
+}
+
 /* Public join base — the host the congregant app lives on (same origin). */
 $joinBase = ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https://' : 'http://')
           . preg_replace('/[^a-zA-Z0-9.\-:]/', '', (string)($_SERVER['HTTP_HOST'] ?? 'ihymns.app'));
@@ -271,6 +291,32 @@ if ($driverKeysReady && $venues) {
         #svc-op-console .svc-op-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
         #svc-op-console .svc-op-title { font-weight: 600; font-size: .95rem; }
         .sb-now-title { font-size: 1.05rem; }
+        /* #2423 (D-135 answer 5): "Words" mode. Only used when the church service extras are on. The joining code and
+           its QR picture stay on screen in BOTH modes; in words mode they shrink to the bottom-right corner. */
+        #svc-words-stage { display: none; }
+        #svc-projection.svc-words-mode { justify-content: flex-start; align-items: stretch; }
+        #svc-projection.svc-words-mode #svc-words-stage { display: block; position: absolute; inset: 3vmin 3vmin 17vmin 3vmin; }
+        #svc-projection.svc-words-mode .svc-proj-venue,
+        #svc-projection.svc-words-mode .svc-proj-instr,
+        #svc-projection.svc-words-mode .svc-proj-url,
+        #svc-projection.svc-words-mode #svc-foot-note,
+        #svc-projection.svc-words-mode #svc-proj-qr-fallback { display: none; }
+        #svc-projection.svc-words-mode .svc-proj-join { position: absolute; right: 3vmin; bottom: 3vmin; gap: 1.5vmin; flex-wrap: nowrap; }
+        #svc-projection.svc-words-mode .svc-proj-code { font-size: 5vmin; letter-spacing: .05em; }
+        #svc-projection.svc-words-mode #svc-proj-qr-wrap { width: 12vmin; height: 12vmin; min-width: 80px; min-height: 80px; padding: 1vmin; }
+        .svc-words { position: relative; width: 100%; height: 100%; }
+        .svc-words-body { width: 100%; height: 100%; overflow: hidden; font-weight: 700; line-height: 1.22; text-align: center;
+            display: flex; flex-direction: column; justify-content: center; column-gap: 6vmin; }
+        .svc-words-body[data-columns="2"] { display: block; text-align: left; }
+        .svc-words-line { break-inside: avoid; }
+        .svc-words-message { font-size: 4.2vmin; font-weight: 400; opacity: .8; }
+        .svc-words-cue { font-size: 12vmin; }
+        .svc-words-credit { position: absolute; left: 0; bottom: -1vmin; max-width: 70%; font-size: 2vmin; opacity: .7; text-align: left; }
+        #svc-projection[data-display="blackout"] #svc-words-stage { visibility: hidden; }
+        #svc-projection[data-display="logo"] #svc-words-stage { visibility: hidden; }
+        #svc-projection[data-display="logo"] #svc-proj-logo { max-height: 40vmin; max-width: 60vmin; opacity: 1; top: 50%; left: 50%; transform: translate(-50%, -50%); }
+        #svc-words-status { position: absolute; left: 3vmin; bottom: 1vmin; font-size: 1.8vmin; opacity: .6; }
+        #svc-op-console.collapsed #svc-op-extra { display: none; }
     </style>
 </head>
 <body>
@@ -318,6 +364,20 @@ if ($driverKeysReady && $venues) {
                             Show your organisation's logo on the projection
                         </label>
                     </div>
+                    <?php if ($extrasOn): ?>
+                    <!-- #2423 (D-135 answer 5): what the big screen shows. Per-device, like the logo switch. -->
+                    <fieldset class="mb-3">
+                        <legend class="form-label small fw-semibold">What this screen shows</legend>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="svc-show" id="svc-show-code" value="code">
+                            <label class="form-check-label small" for="svc-show-code">Code only</label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="svc-show" id="svc-show-words" value="words">
+                            <label class="form-check-label small" for="svc-show-words">Words, with a small code in the corner</label>
+                        </div>
+                    </fieldset>
+                    <?php endif; ?>
                     <!-- #2423 (D-135 answer 5, step 0): say plainly what the screen shows. Hidden by the page script
                          only while the optional "Words" choice is selected (church service extras, off by default). -->
                     <p id="svc-codeonly-note" class="small text-secondary">This screen shows the joining code only. It does not show the words of the songs.</p>
@@ -418,6 +478,11 @@ if ($driverKeysReady && $venues) {
              default (d-none) until a src is set AND loads successfully — never a
              broken-image glyph on a wall (§6.2/§A "Projector <img> failure"). -->
         <img id="svc-proj-logo" class="d-none" alt="" aria-hidden="true">
+        <?php if ($extrasOn): ?>
+        <!-- #2423: the words (filled in by js/modules/service-screen-words.js, textContent only). -->
+        <div id="svc-words-stage"></div>
+        <div id="svc-words-status" role="status" aria-live="polite"></div>
+        <?php endif; ?>
         <div class="svc-proj-venue" id="svc-proj-venue"></div>
         <div class="svc-proj-instr">Scan the QR, or in iHymns tap <strong>Join live</strong> and enter:</div>
         <div class="svc-proj-join">
@@ -433,7 +498,7 @@ if ($driverKeysReady && $venues) {
         <!-- Shown only when QR generation fails (both CDN + vendored copy) —
              the typed code above keeps working on its own either way. -->
         <div id="svc-proj-qr-fallback" class="svc-proj-qr-fallback d-none" role="status"></div>
-        <div class="svc-proj-foot">The code changes regularly — the latest one always works.</div>
+        <div id="svc-foot-note" class="svc-proj-foot">The code changes regularly — the latest one always works.</div>
         <!-- #2423 (D-135): when this service ends, with Add time. Server-owned; shown to the operator only. -->
         <div id="svc-end-bar-mount" class="svc-proj-foot"></div>
         <div id="svc-end-err" class="svc-proj-foot" role="alert"></div>
@@ -452,8 +517,13 @@ if ($driverKeysReady && $venues) {
                      ending the session. Drives the SAME localStorage state as the
                      setup-card checkbox above. -->
                 <button type="button" id="svc-op-logo-toggle" class="btn btn-sm btn-outline-dark">Logo</button>
+                <?php if ($extrasOn): ?>
+                <button type="button" id="svc-op-show" class="btn btn-sm btn-outline-dark" aria-pressed="false">Words</button>
+                <?php endif; ?>
                 <button type="button" id="svc-op-toggle" class="btn btn-sm btn-outline-dark">Hide</button>
             </div>
+            <!-- #2423: in Words mode the end-time bar moves in here, so the screen stays clean. -->
+            <div id="svc-op-extra"></div>
             <div id="svc-op-body"></div>
             <!-- #2073 — rounds/canon "drive a round" strip. Additive to the
                  shared ServiceBroadcaster console above it, never a fork of
@@ -509,6 +579,8 @@ if ($driverKeysReady && $venues) {
            owner directive 2026-08-05) — no client-side QR library is loaded here
            any more; renderQr() below just points an <img> at it. */
         const ROTATE_MS = 30000;
+        /* #2423: the church service extras (words on this screen, run from a set list). false = exactly the old page. */
+        const EXTRAS = <?= json_encode($extrasOn) ?>;
         let session = null, rotateTimer = null, broadcaster = null;
 
         /* #2073 — round-driver state. `service-broadcast.js` (untouched by
@@ -549,6 +621,101 @@ if ($driverKeysReady && $venues) {
         }
         function logoPrefSet(on) {
             try { localStorage.setItem(LOGO_PREF_KEY, on ? '1' : '0'); } catch (_e) { /* private window — no-op */ }
+        }
+
+        /* #2423 (D-135 answer 5): "Words" mode. The modules are loaded only when the extras are on, so with them off
+           this page loads and runs exactly as before. */
+        let EX = null;
+        let showMode = 'code', screenWords = null, screenFeed = null, restoreCookie = null;
+        if (EXTRAS) {
+            const mods = await Promise.all([
+                import('/js/modules/service-screen-words.js'),
+                import('/js/modules/service-screen-feed.js'),
+                import('/js/utils/presence-identity.js'),
+            ]);
+            EX = { words: mods[0], feed: mods[1], ident: mods[2] };
+            showMode = EX.words.showPrefGet();
+        }
+        const stageEl = document.getElementById('svc-words-stage');
+        const wordsStatusEl = document.getElementById('svc-words-status');
+        const showBtn = document.getElementById('svc-op-show');
+        const showRadios = { code: document.getElementById('svc-show-code'), words: document.getElementById('svc-show-words') };
+        const codeOnlyNote = document.getElementById('svc-codeonly-note');
+        const endBarMountEl = document.getElementById('svc-end-bar-mount');
+        const endErrEl = document.getElementById('svc-end-err');
+        const opExtraEl = document.getElementById('svc-op-extra');
+
+        /** Where the end-time bar lives: on the screen in code mode, inside the (collapsed) console in words mode. */
+        function placeEndBar() {
+            if (!EXTRAS || !opExtraEl) { return; }
+            if (showMode === 'words') {
+                opExtraEl.appendChild(endBarMountEl);
+                opExtraEl.appendChild(endErrEl);
+            } else {
+                overlay.appendChild(endBarMountEl);
+                overlay.appendChild(endErrEl);
+            }
+        }
+        function reflectShowControls() {
+            if (!EXTRAS) { return; }
+            if (showRadios.code) { showRadios.code.checked = showMode === 'code'; }
+            if (showRadios.words) { showRadios.words.checked = showMode === 'words'; }
+            if (showBtn) {
+                showBtn.classList.toggle('active', showMode === 'words');
+                showBtn.setAttribute('aria-pressed', showMode === 'words' ? 'true' : 'false');
+            }
+            /* Step 0: the "code only" sentence is shown whenever the words are not (always, with the extras off). */
+            if (codeOnlyNote) { codeOnlyNote.hidden = showMode === 'words'; }
+            EX.words.applyShowMode(overlay, showMode);
+            placeEndBar();
+        }
+        /** The words stage: draws what the service is on, from its OWN pass into the service. */
+        function startWords() {
+            if (!EXTRAS || showMode !== 'words' || !session || screenFeed) { return; }
+            const venue = currentVenueForLogo;
+            screenWords = EX.words.createScreenWords({
+                mount: stageEl,
+                fetchSong: function (id) {
+                    return apiCall('song_detail', { method: 'GET', query: '&id=' + encodeURIComponent(id) })
+                        .then(function (d) { return d && d.song ? d.song : null; })
+                        .catch(function () { return null; });
+                },
+                getLicence: function () { return venue && venue.CcliNumber !== undefined ? venue.CcliNumber : null; },
+                onDisplayState: function (st) { overlay.setAttribute('data-display', st); },
+            });
+            screenFeed = EX.feed.createScreenFeed({
+                getCode: function () { const c = document.getElementById('svc-proj-code').textContent; return /^[A-Z0-9]{4,12}$/.test(c) ? c : ''; },
+                onUpdate: function (d) { if (screenWords) { screenWords.update(d); } },
+                onToken: function (t) {
+                    /* The licence pass: the song reader looks at this one cookie. Borrow it for the screen's pass, and give the
+                       browser's earlier value back when words stop (switch-off, service end, page close). */
+                    if (restoreCookie) { restoreCookie(); }
+                    restoreCookie = EX.ident.swapPresenceCookie(t);
+                },
+                onStatus: function (t) { if (wordsStatusEl) { wordsStatusEl.textContent = t; } },
+                onEnded: function () { stopWords(); },
+            });
+            screenFeed.start();
+        }
+        function stopWords() {
+            if (!EXTRAS) { return; }
+            if (screenFeed) { screenFeed.stop(); screenFeed = null; }
+            if (restoreCookie) { restoreCookie(); restoreCookie = null; }
+            if (screenWords) { screenWords.destroy(); screenWords = null; }
+            if (wordsStatusEl) { wordsStatusEl.textContent = ''; }
+            overlay.removeAttribute('data-display');
+        }
+        function setShowMode(mode) {
+            if (!EXTRAS) { return; }
+            showMode = mode === 'words' ? 'words' : 'code';
+            EX.words.showPrefSet(showMode);
+            reflectShowControls();
+            if (showMode === 'words') {
+                if (session) { console_.classList.add('collapsed'); toggleBtn.textContent = 'Drive songs'; }
+                startWords();
+            } else {
+                stopWords();
+            }
         }
 
         const logoImg = document.getElementById('svc-proj-logo');
@@ -612,6 +779,16 @@ if ($driverKeysReady && $venues) {
                 logoPrefReflectControls();
                 logoApplyForVenue(currentVenueForLogo);
             });
+        }
+
+        /* #2423: the "what this screen shows" choice, from the set-up card and from the operator console. */
+        if (EXTRAS) {
+            reflectShowControls();
+            if (showRadios.code) { showRadios.code.addEventListener('change', function () { if (showRadios.code.checked) { setShowMode('code'); } }); }
+            if (showRadios.words) { showRadios.words.addEventListener('change', function () { if (showRadios.words.checked) { setShowMode('words'); } }); }
+            if (showBtn) { showBtn.addEventListener('click', function () { setShowMode(showMode === 'words' ? 'code' : 'words'); }); }
+            /* The browser's earlier licence pass goes back if the page is closed or hidden for good. */
+            window.addEventListener('pagehide', function () { stopWords(); });
         }
 
         /* Default date = today (LOCAL, #1576). ELI5: `toISOString()` always
@@ -735,18 +912,11 @@ if ($driverKeysReady && $venues) {
         }
 
         function broadcastRoundStep() {
-            if (!session || !roundActiveRound) { return; }
-            /* includes/service_mode.php's own doc-block on this shape: a
-               round-step broadcast MUST resend the session's current
-               songId/componentIndex, or it silently blanks them for every
-               congregant — both are tracked from apiCallForBroadcaster()
-               above precisely so this call can do that correctly. */
-            apiCall('service_broadcast', { method: 'POST', body: {
-                sessionId: session.sessionId,
-                songId: roundLastSongId,
-                componentIndex: (typeof roundLastComponentIndex === 'number') ? roundLastComponentIndex : null,
-                state: { round: { id: roundActiveRound.id, step: roundStep, playing: !!roundPlayer, startedAt: null, layout: 'split' } },
-            } });
+            if (!session || !roundActiveRound || !broadcaster) { return; }
+            /* #2423: the round goes through the broadcaster's ONE state builder (setRound), which resends the SAME
+               song and section with it and queues behind any change already waiting. The page no longer posts its own
+               state, which used to replace everything else the service state held (the set-list place). */
+            broadcaster.setRound({ id: roundActiveRound.id, step: roundStep, playing: !!roundPlayer, startedAt: null, layout: 'split' });
             updateRoundCounter();
         }
 
@@ -937,6 +1107,7 @@ if ($driverKeysReady && $venues) {
                call more times than acquire was — the count never drops
                below zero, so this is a genuine no-op in that case. */
             releaseWakeLock();
+            stopWords();
             if (rotateTimer) { clearInterval(rotateTimer); rotateTimer = null; }
             if (broadcaster) { broadcaster.destroy(); broadcaster = null; }
             /* #2073 — the round panel's own auto-advance timer is the OTHER
@@ -993,8 +1164,14 @@ if ($driverKeysReady && $venues) {
                     sessionId: session.sessionId,
                     mount: consoleBody,
                     onSessionEnded: function () { teardown(); },
+                    runEnabled: EXTRAS,   /* #2423: "Choose a set list" (off until the extras are switched on) */
                 });
                 broadcaster.init();
+                if (EXTRAS) {
+                    reflectShowControls();
+                    /* Words mode starts with the console folded away, so the screen is clean for the room. */
+                    if (showMode === 'words') { console_.classList.add('collapsed'); toggleBtn.textContent = 'Drive songs'; startWords(); }
+                }
             }).catch(function () { startBtn.disabled = false; startErr.textContent = 'Network error.'; });
         });
 

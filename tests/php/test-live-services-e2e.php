@@ -68,6 +68,26 @@ try {
     $other = lh_call($ctx, 'alpha', 'service_poll', ['query' => '&presenceToken=' . $tokB . '&since=0', 'ip' => '10.2.2.2']);
     ok($sawLimit && $other['status'] === 200, 'Service: polling limit is per phone, not per network address');
 
+    /* ---- #2423: the big screen (a projector) joins on its own pass and sees a change made by a second leader ---- */
+    $pj = lh_call($ctx, 'alpha', 'service_join', ['body' => ['code' => $svcCode, 'presenceDeviceId' => 'dev-aaaaaaaa-0100-screen', 'role' => 'projector'], 'ip' => '10.6.6.6']);
+    $tokP = (string)($pj['data']['presenceToken'] ?? '');
+    ok($pj['status'] === 200 && strlen($tokP) === 43, 'Screen: a projector joins with the code and gets its own pass');
+    ok(($pj['data']['currentSongId'] ?? '') === 'CP-3', 'Screen: it starts on the song the service is on');
+    $rev0 = (int)($pj['data']['revision'] ?? 0);
+    /* a second leader's device (the same signed-in person, a different device) moves the service on, with the set-list place */
+    $lead2 = lh_call($ctx, 'alpha', 'service_broadcast', ['bearer' => $T, 'body' => ['sessionId' => $sid, 'songId' => 'CP-2', 'componentIndex' => 0,
+        'state' => ['run' => ['position' => 2, 'total' => 5, 'showOrder' => true, 'current' => ['kind' => 'song'], 'next' => ['kind' => 'song', 'songId' => 'CP-1']]]]]);
+    ok($lead2['status'] === 200, 'Screen: the second leader changes song with a set-list place');
+    $pp2 = lh_call($ctx, 'alpha', 'service_poll', ['query' => '&presenceToken=' . $tokP . '&since=' . $rev0, 'ip' => '10.6.6.6']);
+    ok(($pp2['data']['changed'] ?? false) === true && ($pp2['data']['currentSongId'] ?? '') === 'CP-2', 'Screen: the projector sees the second leader\'s change');
+    ok((($pp2['data']['state']['run']['position'] ?? 0) === 2) && (($pp2['data']['state']['run']['total'] ?? 0) === 5), 'Screen: and the place (song 2 of 5)');
+    ok(!str_contains(json_encode($pp2['data']['state'] ?? []), 'CP-1'), 'Screen: the next song\'s id is never sent to a screen');
+    $cue = lh_call($ctx, 'alpha', 'service_broadcast', ['bearer' => $T, 'body' => ['sessionId' => $sid, 'songId' => null, 'componentIndex' => null,
+        'state' => ['run' => ['position' => 3, 'total' => 5, 'current' => ['kind' => 'cue', 'label' => 'Prayer']]]]]);
+    $pp3 = lh_call($ctx, 'alpha', 'service_poll', ['query' => '&presenceToken=' . $tokP . '&since=' . (int)($pp2['data']['revision'] ?? 0), 'ip' => '10.6.6.6']);
+    ok($cue['status'] === 200 && ($pp3['data']['changed'] ?? false) === true && array_key_exists('currentSongId', $pp3['data']) && $pp3['data']['currentSongId'] === null && ($pp3['data']['state']['run']['current']['label'] ?? '') === 'Prayer', 'Screen: a step card (no song) reaches the projector');
+    $bcBack = lh_call($ctx, 'alpha', 'service_broadcast', ['bearer' => $T, 'body' => ['sessionId' => $sid, 'songId' => 'CP-3']]);
+
     /* ---- wrong turns ---- */
     $cases = [
         ['', 400, 'empty'], ['ABC', 400, 'wrong_length'], ['ABCDEFG', 400, 'wrong_length'], ['AB1OIL', 400, 'bad_characters'],
