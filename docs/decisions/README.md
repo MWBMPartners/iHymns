@@ -208,3 +208,4 @@ machine-detectable:
 | [D-162](162-fix-the-old-editor-ccli-wipe-everywhere.md) | 2026-12-29 | The old editor's CCLI wipe on restore is fixed on all three sites | In force |
 | [D-163](163-skip-existing-songs-needs-the-same-title.md) | 2026-12-29 | Skip songs already there needs the same title | In force, not built |
 | [D-164](164-a-personal-licence-lets-its-holder-view-the-words.md) | 2026-12-29 | A valid personal licence lets its holder view the words | In force, not built |
+| [D-165](165-no-pull-request-before-the-local-check.md) | 2026-12-29 | No pull request until the independent check has finished locally | In force |
