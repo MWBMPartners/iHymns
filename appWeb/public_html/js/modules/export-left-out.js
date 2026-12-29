@@ -32,6 +32,19 @@ export function leftOutCount(leftOut) {
 }
 
 /**
+ * The left-out songs that must not be named anywhere (screen, paper or text): hidden ones, and ones the
+ * server could not check (we cannot tell they may be named, so we take the safest reading).
+ *
+ * @param {{songs?:Array<{id:string,reason:string}>}|undefined} leftOut
+ * @returns {Set<string>} song ids
+ */
+export function unnameableSongIds(leftOut) {
+    return new Set(leftOutSongs(leftOut)
+        .filter((s) => s && (s.reason === 'not_available' || s.reason === 'check_failed'))
+        .map((s) => s.id));
+}
+
+/**
  * The words for what was left out.
  *
  * @param {{count?:number,songs?:Array<{id:string,reason:string}>}|undefined} leftOut
@@ -71,9 +84,10 @@ export function describeLeftOut(leftOut, opts = {}) {
     }
 
     if (opts.titles) {
+        const unnameable = unnameableSongIds(leftOut);
         const names = songs.slice(0, MAX_NAMES).map((s) => (
-            /* A hidden or missing song is never named: the answer must not say it exists. */
-            s.reason === 'not_available' ? 'Song not available' : (opts.titles[s.id] || s.id || 'Song not available')
+            /* A hidden, missing or unchecked song is never named: the answer must not say it exists. */
+            unnameable.has(s.id) ? 'Song not available' : (opts.titles[s.id] || s.id || 'Song not available')
         ));
         if (songs.length > MAX_NAMES) { names.push('and ' + (songs.length - MAX_NAMES).toLocaleString() + ' more'); }
         if (names.length) { lines.push(names.map((n) => '• ' + n).join('\n')); }

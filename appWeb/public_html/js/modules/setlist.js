@@ -21,7 +21,7 @@ import { confirmDialog } from '../utils/confirm-dialog.js';
 import { toTitleCase } from '../utils/text.js';
 import { escapeHtml, verifiedBadge } from '../utils/html.js';
 import { shortTag, fullLabel, typeColor, typeTextColor } from '../utils/components.js';
-import { STORAGE_SETLISTS, STORAGE_SETLISTS_DELETED, STORAGE_SETLISTS_UNSENT, STORAGE_OWNER_ID, STORAGE_AUTH_TOKEN, STORAGE_PLAYLIST_CONTEXT, STORAGE_SERVICE_MODE, SHARE_ID_RE, songbookLabel, songbookFullName, SONGBOOK_NAMES, EVT_AUTH_CHANGED, EVT_SETLISTS_CHANGED } from '../constants.js';
+import { STORAGE_SETLISTS, STORAGE_SETLISTS_DELETED, STORAGE_SETLISTS_UNSENT, STORAGE_OWNER_ID, STORAGE_AUTH_TOKEN, STORAGE_PLAYLIST_CONTEXT, STORAGE_SERVICE_MODE, SHARE_ID_RE, songbookLabel, songbookFullName, SONGBOOK_NAMES, EVT_AUTH_CHANGED, EVT_SETLISTS_CHANGED, STORAGE_CONTENT_SCOPE } from '../constants.js';
 import { apiFetch } from '../utils/api-client.js';
 import { deferAccountDelete } from './account-undo.js';
 import { readUnsent, markUnsent, clearUnsentIf } from './unsent-edits.js';
@@ -47,7 +47,8 @@ import { entryNote, withNote } from './leader-notes.js';
 import { buildOnePageDoc } from './service-onepage.js';
 import { prefersReducedMotion } from '../utils/motion.js';
 import { loadTemplates, pickPrintTemplate, fetchSongsForPrint, exportFetchFailedMessage, renderTemplateBodyHtml, printCss, applyCustomLayout, downloadPrintPdf, printUsageContextFor, promptForCopies, pdfFilenameFor, hideBrokenPrintImages } from './print.js';
-import { showLeftOut } from './export-left-out.js';
+import { showLeftOut, unnameableSongIds } from './export-left-out.js';
+import { fetchSongsForExport } from './export-songs.js';
 /* #2073 commit 8 — "who sings this line" (voice parts + echo). The song_detail
    payload already carries each component's sparse `voices`/`voiceSpans` keys
    (includes/lyric_lines_read.php, commit 4) with no extra fetch/include needed
@@ -3999,8 +4000,8 @@ export class SetList {
         if (!got) return;
         const songs = {};
         ids.forEach((id) => { songs[id] = got.byId[id] || null; });
-        /* A hidden or missing song is not named on the page either. */
-        const hidden = new Set(got.leftOut.songs.filter((s) => s.reason === 'not_available').map((s) => s.id));
+        /* A hidden, missing or unchecked song is not named on the page either. */
+        const hidden = unnameableSongIds(got.leftOut);
         const w = window.open('', '_blank', 'width=800,height=600');
         if (!w) { this.app.showToast('Pop-up blocked. Please allow pop-ups for printing.', 'danger'); return; }
         /* Printed-at moment, in the viewer's own time zone with the zone named (rule #59). */
@@ -5644,8 +5645,10 @@ export class SetList {
      * Export a set list as formatted text.
      * @param {object} list Set list object
      */
-    exportAsText(list) {
-        const text = this.formatSetListText(list);
+    async exportAsText(list) {
+        const hidden = await this._hiddenSongsForText(list);
+        if (!hidden) return;
+        const text = this.formatSetListText(list, hidden);
         const blob = new Blob([text], { type: 'text/plain' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -5722,7 +5725,27 @@ export class SetList {
      * @param {object} list Set list object
      */
     async copyToClipboard(list) {
-        const text = this.formatSetListText(list);
+        /* The check is a server request, and Safari only lets a click write the clipboard if the write
+           STARTS during the click: so hand it a promise of the text where ClipboardItem exists.
+           https://webkit.org/blog/10855/async-clipboard-api/ */
+        const wanted = this._hiddenSongsForText(list)
+            .then((hidden) => (hidden ? this.formatSetListText(list, hidden) : null));
+        if (typeof ClipboardItem === 'function' && navigator.clipboard?.write) {
+            try {
+                await navigator.clipboard.write([new ClipboardItem({
+                    'text/plain': wanted.then((t) => {
+                        if (t === null) throw new Error('not checked');
+                        return new Blob([t], { type: 'text/plain' });
+                    }),
+                })]);
+                this.app.showToast('Set list copied to clipboard', 'success', 2000);
+                return;
+            } catch {
+                /* Fall through to the plain write. */
+            }
+        }
+        const text = await wanted;
+        if (text === null) return;
         try {
             await navigator.clipboard.writeText(text);
             this.app.showToast('Set list copied to clipboard', 'success', 2000);
@@ -5739,13 +5762,41 @@ export class SetList {
     }
 
     /**
+     * Which songs of this set list must not be named in a text copy: the same
+     * server check print uses (#2439). If the server cannot be asked, names are
+     * kept unless this browser was last told it sees public-domain songs only
+     * (#2280), in which case nothing is made. @private
+     * @param {object} list
+     * @returns {Promise<?Set<string>>} null = stop (the person has been told why)
+     */
+    async _hiddenSongsForText(list) {
+        const ids = list.songs.filter((s) => s && s.id && !s.unavailable).map((s) => s.id);
+        try {
+            return unnameableSongIds((await fetchSongsForExport(ids)).leftOut);
+        } catch (err) {
+            let scope = null;
+            try { scope = localStorage.getItem(STORAGE_CONTENT_SCOPE); } catch { /* blocked storage */ }
+            if (scope !== 'public-domain') return new Set();
+            this.app.showToast(exportFetchFailedMessage(err), 'danger', 4000);
+            return null;
+        }
+    }
+
+    /**
      * Format a set list as plain text for export/copy.
      * @param {object} list
+     * @param {Set<string>} [hidden] ids that must not be named
      * @returns {string}
      */
-    formatSetListText(list) {
+    formatSetListText(list, hidden = new Set()) {
         let text = `${list.name}\n${'='.repeat(list.name.length)}\n\n`;
         list.songs.forEach((song, i) => {
+            /* A hidden song, or a shared list's placeholder with no title, keeps its
+               place but is never named and never a blank line (#2280). */
+            if (song.unavailable || !song.title || hidden.has(song.id)) {
+                text += `${i + 1}. ${SONG_NOT_AVAILABLE_TEXT}\n`;
+                return;
+            }
             /* Only add "#N" for a real number — an unnumbered song would
                otherwise read "#null" or "#0". */
             const num = Number(song.number) > 0 ? ` #${Number(song.number)}` : '';
@@ -6242,7 +6293,7 @@ export class SetList {
            `songs` array), so a song whose structured-data fetch failed still
            appears in the order. A HIDDEN song keeps its place but is not named
            (#2280), as on the screen and the one-page service sheet. */
-        const hidden = new Set(got.leftOut.songs.filter((s) => s.reason === 'not_available').map((s) => s.id));
+        const hidden = unnameableSongIds(got.leftOut);
         const orderSummary = list.songs.map((song, i) => (song.unavailable || hidden.has(song.id))
             ? `<tr><td class="pe-3 text-muted">${i + 1}.</td><td>Song not available</td><td class="text-muted"></td></tr>`
             : `<tr><td class="pe-3 text-muted">${i + 1}.</td><td>${escapeHtml(toTitleCase(song.title))}</td><td class="text-muted">${escapeHtml(SONGBOOK_NAMES[song.songbook] || song.songbook)}${Number(song.number) > 0 ? ' #' + Number(song.number) : ''}</td></tr>`).join('');
