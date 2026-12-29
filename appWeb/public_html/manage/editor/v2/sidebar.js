@@ -104,7 +104,12 @@ export function mountSidebar(container, opts) {
     noneBtn.className = 'btn btn-sm btn-outline-secondary py-0 d-none';
     noneBtn.textContent = 'None';
     controls.append(count, allBtn, noneBtn, selBtn);
-    head.append(bookSel, search, sortSel, controls);
+    /* #1601 — the old editor's "Find missing numbers" is a page of its own. */
+    const missing = document.createElement('a');
+    missing.href = '/manage/missing-numbers';
+    missing.className = 'd-block small mt-1';
+    missing.textContent = 'Find missing numbers';
+    head.append(bookSel, search, sortSel, controls, missing);
 
     const listEl = document.createElement('div');
     listEl.className = 'list-group list-group-flush flex-grow-1 overflow-auto';

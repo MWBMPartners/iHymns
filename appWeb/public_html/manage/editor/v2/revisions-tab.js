@@ -174,9 +174,8 @@ export function mountRevisionsTab(container, opts) {
                 + 'with that version. (Media files are not affected.)\n\n'
                 + 'Line translations, notes on lines, voice parts and timing attached to any line that goes are removed with it. '
                 + 'The saved copies do not hold them; a record is kept in the activity log.\n\n'
-                + (side === 'before' || rev.action === 'baseline' ? '' : 'Note: this restores the state AFTER that edit. The legacy editor\'s '
-                    + 'Restore went back to the state BEFORE it — so if you are used to the '
-                    + 'old editor, you may want the entry one row below this one.'),
+                + (side === 'before' || rev.action === 'baseline' ? '' : 'Note: this restores the state AFTER that edit. '
+                    + 'To undo that edit instead, restore the entry one row below this one.'),
             confirmLabel: 'Restore',
         }))) {
             return;
@@ -397,8 +396,8 @@ export function mountRevisionsTab(container, opts) {
         const intro = document.createElement('p');
         intro.className = 'text-muted small';
         intro.textContent = 'Each entry is a snapshot of the whole song taken just after that edit. '
-            + 'Restore brings the song back to that state — not to the state before the edit, '
-            + 'which is what the legacy editor\'s Restore did. Use "Changes" to see exactly what '
+            + 'Restore brings the song back to that state — not to the state before the edit. '
+            + 'Use "Changes" to see exactly what '
             + 'this entry altered before you restore it.';
         contentEl.appendChild(intro);
 

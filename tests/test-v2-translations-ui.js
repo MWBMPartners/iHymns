@@ -228,6 +228,7 @@ function shellFor(r) {
         let saveChain = Promise.resolve(), lastFailed = 0, lastSavedAt = null;
         const currentDraft = null, currentSongId = 'SELF';
         const byId = () => null, showSaveState = () => {}, refreshSaveState = () => {}, dropDraft = () => {}, saveDraft = () => true;
+        const saveNotes = () => [], store = { get: () => null }, toast = () => {};
         ${SAVE_SRC}
         return { saveNow, autoSave };`);
     return Object.assign(env, make(env, pressMark));

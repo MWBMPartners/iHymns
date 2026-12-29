@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 - **Locked words, review fixes:** Song of the Day and lyrics search no longer quote locked words, a locked song is found only by its title, and a locked song page gets no display toolbar.
+- feat(editor): small things the old editor did (#1601, D-173) — a reminder after Save for a song with no sections or an official-book song with no number, a "Find missing numbers" link, and a clear answer for `.ppt` files.
 - feat(editor): **Paste & Reflow can merge and split sections** (#1601, D-173), and its boxes have accessible names.
 - fix(editor): **the new editor's Preview follows the running order** (#1601, D-173) — repeats included, choruses indented, writers and copyright underneath.
 - **Analytics, review fixes:** no favourite events at all; `/setlists/shared/` is treated as secret in analytics and logs; Matomo sets no cookies under Do Not Track; privacy page matches the Do Not Track behaviour.

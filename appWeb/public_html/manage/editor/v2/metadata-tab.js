@@ -381,7 +381,8 @@ export function mountMetadataTab(container, opts) {
     }
     /** #1601 — put the server's refusal of a title beside the box; '' takes it away. */
     function showTitleRefusal(message) {
-        const input = document.getElementById('meta-title');
+        const key = 'title';   // the box's id is built as 'meta-' + field
+        const input = document.getElementById('meta-' + key);
         if (!input) return;
         let note = document.getElementById('meta-title-error');
         if (!message) {

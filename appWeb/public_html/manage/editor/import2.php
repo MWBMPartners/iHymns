@@ -149,7 +149,7 @@ $formats = [
             <div class="card-body">
                 <div class="mb-3">
                     <label class="form-label small mb-1" for="imp-file">File</label>
-                    <input type="file" id="imp-file" class="form-control" accept=".json,.xml,.opensong,.pro6,.show,.txt,.rtf,.cho,.chopro,.crd,.chord,.pro,.probundle,.proplaylist,.pptx,.db,.zip" aria-describedby="imp-limits">
+                    <input type="file" id="imp-file" class="form-control" accept=".json,.xml,.opensong,.pro6,.show,.txt,.rtf,.cho,.chopro,.crd,.chord,.pro,.probundle,.proplaylist,.pptx,.ppt,.db,.zip" aria-describedby="imp-limits">
                     <div id="imp-limits" class="form-text">
                         Largest file: <?= htmlspecialchars(implode(' · ', $limitParts), ENT_QUOTES, 'UTF-8') ?>.
                         <?php if ($serverIsSmaller): ?>Some of these are smaller than usual because of this server's own upload limit.<?php endif; ?>

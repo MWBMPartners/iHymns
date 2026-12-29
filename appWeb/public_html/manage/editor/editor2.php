@@ -747,6 +747,7 @@ $pdSuggestForJs = [
         import { mountPreviewTab }   from './v2/preview-tab.js';
         import { mountReflowModal }  from './v2/reflow-modal.js';
         import { mountExportMenu, experimentalLabel }   from './v2/export.js';
+        import { saveNotes } from './v2/ui-helpers.js';
         import { bookExportFormats, exportWholeSongbook } from './v2/book-export.js';   // #1601 D
         import { exportSongsFor }          from './v2/export-check.js';   // #2439
         import { showLeftOut }             from '/js/modules/export-left-out.js';
@@ -802,7 +803,7 @@ $pdSuggestForJs = [
            is separate from the song scalars. structure-tab.js's per-component
            enrichment panel (enrichment-panel.js) reads + writes these two
            slices directly. */
-        const store = createStore({ song: {}, components: [], credits: {}, tags: [], links: [], media: [], lineTranslations: [], lineAnnotations: [], vocalParts: null, songbookRightsDefaults: null, pdConfirmation: null, pendingDuplicate: false, copyrightHolders: [], songbookMaxNumber: 0, musicDetails: null });
+        const store = createStore({ song: {}, components: [], credits: {}, tags: [], links: [], media: [], lineTranslations: [], lineAnnotations: [], vocalParts: null, songbookRightsDefaults: null, pdConfirmation: null, pendingDuplicate: false, copyrightHolders: [], songbookMaxNumber: 0, songbookIsOfficial: false, musicDetails: null });
         let teardowns = [];
         /* #1846 — flush functions registered by whichever mounted tabs hold a
            pending DEBOUNCED save (metadata / structure / credits / links /
@@ -937,6 +938,8 @@ $pdSuggestForJs = [
                     lastSavedAt = Date.now();
                     if (forSong === currentSongId) { dropDraft(forSong); }
                     status('All changes saved.', 'success');
+                    /* #1601 — reminders only: the save has already happened. */
+                    for (const note of saveNotes(store.get('song'), store.get('components'), store.get('songbookIsOfficial'))) { toast(note, 'warning'); }
                 }
                 refreshSaveState();
                 return failed === 0;
@@ -1233,6 +1236,7 @@ $pdSuggestForJs = [
                 store.set('credits', data.credits || {});
                 store.set('copyrightHolders', data.copyrightHolders || []);
                 store.set('songbookMaxNumber', data.songbookMaxNumber || 0);
+                store.set('songbookIsOfficial', !!data.songbookIsOfficial);
                 store.set('musicDetails', data.musicDetails || null);
                 store.set('tags', data.tags || []);
                 store.set('links', data.links || []);

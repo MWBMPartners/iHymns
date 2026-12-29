@@ -2688,7 +2688,16 @@ try {
            vocalPartsForSong() never throws (see its own doc-block). */
         $vocalParts = vocalPartsForSong($db, $songId);
 
+        /* #1601 — so a Save can remind the curator that a song in an official book has no number.
+           @disabled-visible: editor admin read (#1765), a disabled book's songs are still edited. */
+        $ob = $db->prepare('SELECT IsOfficial FROM tblSongbooks WHERE Abbreviation = ? LIMIT 1');
+        $ob->bind_param('s', $songbookAbbr);
+        $ob->execute();
+        $songbookIsOfficial = (bool)($ob->get_result()->fetch_row()[0] ?? false);
+        $ob->close();
+
         ed2_respond(array_merge(['ok' => true], $snapshot, [
+            'songbookIsOfficial' => $songbookIsOfficial,
             'media'            => $media,
             'lineTranslations' => $enrichment['translations'],
             'lineAnnotations'  => $enrichment['annotations'],
@@ -6379,6 +6388,11 @@ try {
            `.json` content sniff below can fill it and the import re-use it rather
            than reading a 25 MB upload off disk twice (#1633). */
         $content = null;
+
+        /* #1601 — the old binary PowerPoint format: say what to do, not just "unknown". */
+        if ($ext === 'ppt' && in_array($format, ['auto', ''], true)) {
+            ed2_respond(['ok' => false, 'error' => 'Legacy .ppt files aren’t supported. Re-save the deck as .pptx (PowerPoint / Keynote / Google Slides → export as .pptx) and try again.'], 422);
+        }
 
         if ($format === 'auto' || $format === '') {
             $format = match ($ext) {

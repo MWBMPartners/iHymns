@@ -64,3 +64,17 @@ export function iconBtn(icon, title, disabled, onClick, opts = {}) {
     b.addEventListener('click', onClick);
     return b;
 }
+
+/**
+ * Things worth a reminder after a Save that never stop it (#1601, as the old editor warned).
+ * @param {?object}  song       the `song` slice
+ * @param {object[]} components the `components` slice
+ * @param {boolean}  official   is the song's book an official songbook
+ * @returns {string[]} plain sentences, empty when there is nothing to say
+ */
+export function saveNotes(song, components, official) {
+    const notes = [];
+    if (!(components || []).length) notes.push('This song has no sections yet.');
+    if (official && !String((song && song.Number) ?? '').trim()) notes.push('This song is in an official songbook but has no number.');
+    return notes;
+}
