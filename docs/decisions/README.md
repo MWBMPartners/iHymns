@@ -216,3 +216,4 @@ machine-detectable:
 | [D-170](170-propresenter-album-box-is-a-choice-off-by-default.md) | 2026-12-29 | ProPresenter Album box is a choice, blank by default | In force, being built |
 | [D-171](171-fix-old-editor-delete-message-if-on-live-sites.md) | 2026-12-29 | Old editor delete message: fix where live (not on live sites) | In force |
 | [D-172](172-book-import-is-for-system-admins-only.md) | 2026-12-29 | Book import is for system admins only | In force |
+| [D-173](173-old-editor-removed-from-alpha-in-this-set-of-work.md) | 2026-12-29 | Old Song Editor removed from alpha in this set of work | In force, not built |

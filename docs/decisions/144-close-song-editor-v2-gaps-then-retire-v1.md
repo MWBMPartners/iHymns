@@ -13,3 +13,5 @@
 **Supersedes:** Nothing.
 
 **Related:** #1601, rules #33, #34.
+
+**Superseded in part by:** D-173.
