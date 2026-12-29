@@ -240,6 +240,23 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST'
     exit;
 }
 
+/**
+ * The CCLI number a saved copy of a song holds, for restore_revision.
+ *
+ * A saved copy is a tblSongs row, so the key is spelled as the column was when it was saved
+ * (`Ccli`, or `ccli` on an older install). Reading only 'CCLI' blanked the number on every
+ * restore. null means the copy holds no number, and the restore leaves the current one alone.
+ */
+function ed1_snapshotCcli(array $payload): ?string
+{
+    foreach ($payload as $key => $value) {
+        if (strcasecmp((string)$key, 'ccli') === 0) {
+            return $value === null ? null : (string)$value;
+        }
+    }
+    return null;
+}
+
 switch ($action) {
 
     /* -----------------------------------------------------------------
@@ -1489,7 +1506,7 @@ switch ($action) {
                 $hasSheet = (int)($restorePayload['HasSheetMusic']      ?? 0);
                 $lyrics   = (string)($restorePayload['LyricsText']      ?? '');
                 $copyr    = (string)($restorePayload['Copyright']       ?? '');
-                $ccli     = (string)($restorePayload['CCLI']            ?? '');
+                $ccli     = ed1_snapshotCcli($restorePayload);
                 /* #1679 — SongbookAbbr is NOT restored (the v2 restore path,
                    ed2_applySongSnapshot(), makes the same exclusion for the same
                    reason).
@@ -1512,7 +1529,7 @@ switch ($action) {
                 $upd = $db->prepare(
                     'UPDATE tblSongs SET Title=?, Number=?, Verified=?,
                         LyricsPublicDomain=?, MusicPublicDomain=?, HasAudio=?,
-                        HasSheetMusic=?, LyricsText=?, Copyright=?, CCLI=?
+                        HasSheetMusic=?, LyricsText=?, Copyright=?, CCLI=COALESCE(?, CCLI)
                      WHERE SongId=?'
                 );
                 $upd->bind_param(
