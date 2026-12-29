@@ -4214,10 +4214,12 @@ paths:
                   example: "456"
                 language:
                   type: string
-                  description: Language code
-                  maxLength: 10
-                  default: en
-                  example: en
+                  description: |
+                    The song's language: a BCP 47 code (stored in its standard form) or a few words
+                    (stored as typed). Left out or blank is stored as `und` (not known), never guessed.
+                    Never cut short: more than 35 characters is stored as `und` with the words added to `details`.
+                  default: und
+                  example: cy
                 details:
                   type: string
                   description: Additional details or notes

@@ -8816,9 +8816,15 @@ if ($action !== null) {
             $reqTitle    = mb_substr(trim($body['title'] ?? ''), 0, 500);
             $reqSongbook = mb_substr(trim($body['songbook'] ?? ''), 0, 100);
             $reqNumber   = mb_substr(trim($body['song_number'] ?? ''), 0, 20);
-            $reqLanguage = mb_substr(trim($body['language'] ?? 'en'), 0, 10);   /* #2134 — known: still defaults to 'en' and cuts to 10 characters; filed separately, not part of #2132 */
             $reqDetails  = mb_substr(trim($body['details'] ?? ''), 0, 2000);
             $reqEmail    = mb_substr(trim($body['contact_email'] ?? ''), 0, 255);
+            /* #2134 — never a guessed or cut-off language. */
+            require_once __DIR__ . '/includes/song_request_admin.php';
+            $reqLang     = songRequestLanguage($body['language'] ?? null);
+            $reqLanguage = $reqLang['language'];
+            if ($reqLang['note'] !== '') {
+                $reqDetails = mb_substr($reqLang['note'] . "\n" . $reqDetails, 0, 2000);
+            }
 
             if ($reqTitle === '') {
                 sendJson(['error' => 'Song title is required.'], 400);
@@ -16106,9 +16112,9 @@ if ($action !== null) {
 
                 $stmt = $db->prepare(
                     "INSERT INTO tblSongRequests
-                        (Title, Songbook, Details, ContactEmail, UserId, IpAddress, Status,
+                        (Title, Songbook, Language, Details, ContactEmail, UserId, IpAddress, Status,
                          RequestType, SongId, FieldName, OriginalValue, ProposedValue)
-                     VALUES (?, ?, ?, ?, ?, ?, 'pending', 'correction', ?, ?, ?, ?)"
+                     VALUES (?, ?, 'und', ?, ?, ?, ?, 'pending', 'correction', ?, ?, ?, ?)"
                 );
                 $stmt->bind_param(
                     'ssssisssss',
@@ -16272,8 +16278,8 @@ if ($action !== null) {
                    form per SQL standard. (#711) */
                 $stmt = $db->prepare(
                     "INSERT INTO tblSongRequests
-                        (Title, Songbook, Details, ContactEmail, UserId, IpAddress, Status)
-                     VALUES (?, ?, ?, ?, ?, ?, 'pending')"
+                        (Title, Songbook, Language, Details, ContactEmail, UserId, IpAddress, Status)
+                     VALUES (?, ?, 'und', ?, ?, ?, ?, 'pending')"
                 );
                 /* UserId(i nullable) — anonymous submissions OK. */
                 $stmt->bind_param('ssssis', $title, $book, $details, $email, $userId, $ip);

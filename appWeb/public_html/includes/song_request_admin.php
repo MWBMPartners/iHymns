@@ -492,3 +492,37 @@ function songRequestStaffList(\mysqli $db, ?string $actorRole, string $statusFil
     $stmt->close();
     return songRequestResult(true, 200, 'ok', 'ok', ['requests' => $rows]);
 }
+
+/**
+ * What to store as a song request's language (#2134).
+ *
+ * ELI5: the person may type a code (`pt-BR`), words ("Welsh") or nothing. Nothing is
+ * "not known" (`und`), never English. A code is tidied; words are kept as typed.
+ * Nothing is ever cut short, because a cut value can read as a different language:
+ * anything too long for the column is stored as `und` and handed back as a note for
+ * the request's details.
+ *
+ * @param mixed $typed The raw `language` value from the request.
+ * @return array{language:string, note:string} note is '' unless the words did not fit
+ */
+function songRequestLanguage(mixed $typed): array
+{
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'media_language.php';
+    $text = is_string($typed) ? trim($typed) : '';
+    try {
+        $tag = $text === '' ? null : mediaLanguageTagForStorage($text);
+    } catch (\RuntimeException $e) {
+        error_log('[song request language] ' . $e->getMessage());
+        $tag = false;   /* the shared rules are missing: keep what was typed, unchecked (report-only free text) */
+    }
+    if (is_string($tag)) {
+        return ['language' => $tag, 'note' => ''];
+    }
+    if ($text === '') {
+        return ['language' => IHYMNS_LANGUAGE_UNKNOWN, 'note' => ''];
+    }
+    if (mb_strlen($text) <= IHYMNS_LANGUAGE_TAG_MAX_LENGTH) {
+        return ['language' => $text, 'note' => ''];
+    }
+    return ['language' => IHYMNS_LANGUAGE_UNKNOWN, 'note' => 'Language as typed: ' . mb_substr($text, 0, 200)];
+}

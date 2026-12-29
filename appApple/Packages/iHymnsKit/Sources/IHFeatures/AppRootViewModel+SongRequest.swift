@@ -24,7 +24,7 @@ extension AppRootViewModel {
         title: String,
         songbook: String = "",
         songNumber: String = "",
-        language: String = "en",
+        language: String = "",
         details: String = "",
         contactEmail: String = ""
     ) async throws -> SongRequestResult {

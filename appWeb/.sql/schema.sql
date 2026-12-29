@@ -1953,7 +1953,7 @@ CREATE TABLE IF NOT EXISTS tblSongRequests (
     Title           VARCHAR(500)    NOT NULL COMMENT 'Requested song title',
     Songbook        VARCHAR(100)    NOT NULL DEFAULT '' COMMENT 'Songbook name or abbreviation (if known)',
     SongNumber      VARCHAR(20)     NOT NULL DEFAULT '' COMMENT 'Song number (if known)',
-    Language        VARCHAR(35)     NOT NULL DEFAULT 'en' COMMENT 'IETF BCP 47 tag of requested song; widened from VARCHAR(10) for consistency (#681)',
+    Language        VARCHAR(35)     NOT NULL DEFAULT 'und' COMMENT 'BCP 47 tag of the requested song, or the words as typed; und = not given (#2134). Never defaults to a real language (LANG-003). Widened from VARCHAR(10) (#681)',
     Details         TEXT            NOT NULL DEFAULT ('') COMMENT 'Additional info (first line of lyrics, etc.)',
     ContactEmail    VARCHAR(255)    NOT NULL DEFAULT '' COMMENT 'Optional email for follow-up',
     UserId          INT UNSIGNED    NULL DEFAULT NULL COMMENT 'FK to tblUsers (NULL for anonymous)',

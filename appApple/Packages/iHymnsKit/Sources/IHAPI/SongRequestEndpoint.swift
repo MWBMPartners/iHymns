@@ -50,7 +50,7 @@ extension Endpoint {
     ///     non-empty (`api.php`: `"Song title is required."` on a 400).
     ///   - songbook: Which hymnal the user believes it belongs in, if known.
     ///   - songNumber: The number in that hymnal, if known.
-    ///   - language: BCP-47-ish tag; defaults to `"en"` server-side too.
+    ///   - language: BCP 47 tag; empty = not given (the server stores `und`, #2134).
     ///   - details: Free-text notes (first line, tune name, anything that
     ///     helps a curator find/add it).
     ///   - contactEmail: Optional — lets a curator follow up. The server
@@ -64,7 +64,7 @@ extension Endpoint {
         title: String,
         songbook: String = "",
         songNumber: String = "",
-        language: String = "en",
+        language: String = "",
         details: String = "",
         contactEmail: String = ""
     ) throws -> Endpoint {

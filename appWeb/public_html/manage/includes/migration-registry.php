@@ -5585,4 +5585,20 @@ return [
                 || !_migProbe_columnExists($db, 'tblOrganisations', 'ExportPdBasisAllowed');
         },
     ],
+    /* #2134: a request with no language was filed as English. Changes only the column's default (rule #19 probe reads
+       the live schema); no stored request is touched. Pure SQL (rule #41). */
+    'song-request-language-und' => [
+        'script' => 'migrate-song-request-language-und.php',
+        'card' => [
+            'title'  => 'Song requests: default language to &ldquo;not known&rdquo; (und) (#2134)',
+            'body'   => 'Changes the default of <code>tblSongRequests.Language</code> from <code>en</code> to'
+                      . ' <code>und</code> (&ldquo;language not known&rdquo;). <strong>No stored request is changed.</strong>'
+                      . ' Only the column&rsquo;s description changes. Idempotent and safe to re-run.',
+            'button' => 'Run Request Language Default Migration',
+        ],
+        'probe' => static function (\mysqli $db): bool {
+            $default = _migProbe_columnDefaultValue($db, 'tblSongRequests', 'Language');
+            return $default !== null && $default !== 'und';
+        },
+    ],
 ];

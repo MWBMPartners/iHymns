@@ -48,7 +48,7 @@ struct SongRequestEndpointTests {
         let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
         #expect(json["title"] as? String == "Unknown Hymn")
         #expect(json["songbook"] as? String == "")
-        #expect(json["language"] as? String == "en")
+        #expect(json["language"] as? String == "")
         #expect(json["contact_email"] as? String == "")
     }
 }
