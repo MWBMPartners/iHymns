@@ -89,14 +89,15 @@ navOk("registry carries exactly the two 'org_admin' sentinels (" . implode(',', 
     $sentinelSlugs === $expectedSentinels);
 
 /* CASE 1 — an ORG ADMIN holding NO admin entitlements. The bug: they saw none
-   of the service links. The fix: they see both (via the sentinel), but NOT
-   venues (manage_organisations only, no sentinel). */
+   of the service links. The fix: they see both (via the sentinel), and Venues
+   for their own church (#2423, the narrower 'org_admin_only' sentinel). */
 $GLOBALS['_stub_ents']     = [];
 $GLOBALS['_stub_orgAdmin'] = [42];               // administers one org
 $links = visibleAdminLinks('editor', 7);
 navOk('org admin sees service-projection (#1667 fix)', hasLink($links, 'service-projection'));
 navOk('org admin sees service-lead (#1667 fix)',       hasLink($links, 'service-lead'));
-navOk('org admin does NOT see venues (no sentinel, entitlement-only)', !hasLink($links, 'venues'));
+/* #2423: a church admin manages their own church's venues ('org_admin_only'). */
+navOk('org admin sees venues (#2423)',                 hasLink($links, 'venues'));
 navOk('org admin still sees the always-open Dashboard', hasLink($links, 'dashboard'));
 navOk('org admin does NOT see an unrelated gated page (users)', !hasLink($links, 'users'));
 
@@ -107,6 +108,7 @@ $GLOBALS['_stub_orgAdmin'] = [];                 // administers nothing
 $links = visibleAdminLinks('editor', 7);
 navOk('non-org-admin does NOT see service-projection', !hasLink($links, 'service-projection'));
 navOk('non-org-admin does NOT see service-lead',       !hasLink($links, 'service-lead'));
+navOk('non-org-admin does NOT see venues',             !hasLink($links, 'venues'));
 
 /* CASE 3 — a manage_organisations holder: sees the service links AND venues via
    the entitlement, sentinel or not. */

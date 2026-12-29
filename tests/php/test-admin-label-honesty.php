@@ -49,7 +49,8 @@ foreach ($pages as $f) {
 $checked = 0; $broken = [];
 foreach ($pages as $f) {
     $src = (string)file_get_contents($f);
-    preg_match_all('#href="/manage/([a-z0-9-]+)\#([A-Za-z][\w:-]*)"#', $src, $links, PREG_SET_ORDER);
+    /* The optional ?query is the Settings hub's ?topic=…#part form (#2419). */
+    preg_match_all('#href="/manage/([a-z0-9-]+)(?:\?[^"\#]*)?\#([A-Za-z][\w:-]*)"#', $src, $links, PREG_SET_ORDER);
     foreach ($links as $l) {
         [, $target, $frag] = $l;
         if (!isset($ids[$target])) { continue; }   /* not a plain manage page (editor/, etc.) */
