@@ -12,10 +12,13 @@ with none of the behind-the-scenes technical detail.
 
 ## 1.4.0 — 28 September 2026
 
+- A printed set list no longer names a song that is not available to you.
 - A song whose words are locked no longer offers a Show translation button.
 - The analytics question now says plainly what the analytics services receive.
 - On a phone with a notch, Present keeps the words and buttons clear of it.
 - Joining a live session that has only just started now shows the first song straight away.
+- ProPresenter files now name translators, and keep other details such as arrangers, tune and key in the presentation's notes. Importing such a file brings the people and the tune back.
+- You can choose to have the songbook and song number put in ProPresenter's Album box.
 - A song now gets the same ProPresenter file name however you export it.
 - ProPresenter files made from any screen now receive the same song details.
 - Importing a ProPresenter song no longer repeats the copyright year.

@@ -6240,10 +6240,12 @@ export class SetList {
 
         /* Build running order summary — from list.songs meta (NOT the fetched
            `songs` array), so a song whose structured-data fetch failed still
-           appears in the order. */
-        const orderSummary = list.songs.map((song, i) =>
-            `<tr><td class="pe-3 text-muted">${i + 1}.</td><td>${escapeHtml(toTitleCase(song.title))}</td><td class="text-muted">${escapeHtml(SONGBOOK_NAMES[song.songbook] || song.songbook)}${Number(song.number) > 0 ? ' #' + Number(song.number) : ''}</td></tr>`
-        ).join('');
+           appears in the order. A HIDDEN song keeps its place but is not named
+           (#2280), as on the screen and the one-page service sheet. */
+        const hidden = new Set(got.leftOut.songs.filter((s) => s.reason === 'not_available').map((s) => s.id));
+        const orderSummary = list.songs.map((song, i) => (song.unavailable || hidden.has(song.id))
+            ? `<tr><td class="pe-3 text-muted">${i + 1}.</td><td>Song not available</td><td class="text-muted"></td></tr>`
+            : `<tr><td class="pe-3 text-muted">${i + 1}.</td><td>${escapeHtml(toTitleCase(song.title))}</td><td class="text-muted">${escapeHtml(SONGBOOK_NAMES[song.songbook] || song.songbook)}${Number(song.number) > 0 ? ' #' + Number(song.number) : ''}</td></tr>`).join('');
 
         /* Build individual song pages — each rendered through the SAME
            renderTemplateBodyHtml() the single-song Print uses, in the
