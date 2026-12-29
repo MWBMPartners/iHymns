@@ -2679,6 +2679,8 @@ CREATE TABLE IF NOT EXISTS tblSongLinks (
     Verified     TINYINT(1)    NOT NULL DEFAULT 0,
     Origin       VARCHAR(20)   NOT NULL DEFAULT 'manual'
                  COMMENT 'How this link was created: manual (curator click) or auto-iswc/auto-ccli/auto-isrc (#1125 hard-key auto-promotion). VARCHAR not ENUM (rule #20).',
+    WordsMatch      VARCHAR(20) NOT NULL DEFAULT 'unknown' COMMENT 'Are the words of this copy the same? A person can correct it (#2441)',
+    MusicMatch      VARCHAR(20) NOT NULL DEFAULT 'unknown' COMMENT 'Is the music of this copy the same? A person can correct it (#2441)',
     CreatedBy    INT UNSIGNED  NULL DEFAULT NULL
                  COMMENT 'tblUsers.Id of the curator who linked this row, if signed in',
     CreatedAt    TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -2757,6 +2759,10 @@ CREATE TABLE IF NOT EXISTS tblSongLinkSuggestions (
     TitleScore      DECIMAL(4,3) NOT NULL DEFAULT 0.000,
     LyricsScore     DECIMAL(4,3) NOT NULL DEFAULT 0.000,
     AuthorsScore    DECIMAL(4,3) NOT NULL DEFAULT 0.000,
+    ReasonsJson     JSON NULL DEFAULT NULL COMMENT 'Plain-sentence reasons for the match (#2441)',
+    WordsMatch      VARCHAR(20) NOT NULL DEFAULT 'unknown' COMMENT 'same | altered | different | translation | unknown (#2441)',
+    MusicMatch      VARCHAR(20) NOT NULL DEFAULT 'unknown' COMMENT 'same | different | unknown (#2441)',
+    RunId           VARCHAR(32) NULL DEFAULT NULL COMMENT 'Rebuild run that last saw this pair; older rows go only when a run finishes (#2441)',
     ComputedAt      TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE KEY uk_pair (SongIdA, SongIdB),
     KEY idx_Score (Score),
@@ -6142,6 +6148,73 @@ CREATE TABLE IF NOT EXISTS tblUserSongMarkup (
         FOREIGN KEY (EndLineId) REFERENCES tblLyricLines(Id) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   COMMENT='Per-user private song markup — notes + highlights, dormant until Phase 2 UI (#1266).';
+
+
+-- Linked song details (#2441): match keys, apply-to-copies history and accepted differences.
+CREATE TABLE IF NOT EXISTS tblSongMatchKeys (
+    Id        BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    SongId    VARCHAR(20)  NOT NULL,
+    KeyType   VARCHAR(20)  NOT NULL COMMENT 'title | opening | words | phrase | tune | work | iswc | ccli | isrc (app-validated, never ENUM: rule #20)',
+    KeyHash   CHAR(32)     NOT NULL,
+    UNIQUE KEY uq_song_type_hash (SongId, KeyType, KeyHash),
+    KEY idx_type_hash (KeyType, KeyHash),
+    CONSTRAINT fk_MatchKeys_Song FOREIGN KEY (SongId) REFERENCES tblSongs (SongId) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  COMMENT='Keys that decide which songs are worth comparing (#2441). Derived: safe to rebuild.';
+
+CREATE TABLE IF NOT EXISTS tblSongMatchState (
+    SongId       VARCHAR(20)  NOT NULL PRIMARY KEY,
+    SourceHash   CHAR(32)     NOT NULL COMMENT 'Fingerprint of what the keys were built from',
+    RulesVersion INT UNSIGNED NOT NULL,
+    BuiltAt      DATETIME     NOT NULL,
+    CONSTRAINT fk_MatchState_Song FOREIGN KEY (SongId) REFERENCES tblSongs (SongId) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  COMMENT='When each song had its match keys built (#2441). Derived: safe to rebuild.';
+
+CREATE TABLE IF NOT EXISTS tblSongDetailBatches (
+    Id           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    Kind         VARCHAR(20)  NOT NULL COMMENT 'details | pd_words | pd_music',
+    SourceSongId VARCHAR(20)  NULL DEFAULT NULL,
+    GroupId      INT UNSIGNED NULL DEFAULT NULL COMMENT 'tblSongLinks.GroupId at the time (no parent table)',
+    Status       VARCHAR(20)  NOT NULL DEFAULT 'applied',
+    CreatedBy    INT UNSIGNED NULL DEFAULT NULL,
+    CreatedAt    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UndoneBy     INT UNSIGNED NULL DEFAULT NULL,
+    UndoneAt     TIMESTAMP    NULL DEFAULT NULL,
+    KEY idx_group (GroupId),
+    CONSTRAINT fk_DetailBatch_Song FOREIGN KEY (SourceSongId) REFERENCES tblSongs (SongId) ON DELETE SET NULL ON UPDATE CASCADE,
+    CONSTRAINT fk_DetailBatch_CreatedBy FOREIGN KEY (CreatedBy) REFERENCES tblUsers (Id) ON DELETE SET NULL ON UPDATE CASCADE,
+    CONSTRAINT fk_DetailBatch_UndoneBy FOREIGN KEY (UndoneBy) REFERENCES tblUsers (Id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  COMMENT='One "apply these details to the other copies" action, so it can be undone (#2441).';
+
+CREATE TABLE IF NOT EXISTS tblSongDetailBatchItems (
+    Id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    BatchId    INT UNSIGNED NOT NULL,
+    SongId     VARCHAR(20)  NOT NULL,
+    FieldKey   VARCHAR(40)  NOT NULL,
+    BeforeJson JSON         NULL,
+    AfterJson  JSON         NULL,
+    UndoStatus VARCHAR(20)  NOT NULL DEFAULT '',
+    KEY idx_batch (BatchId),
+    KEY idx_song (SongId),
+    CONSTRAINT fk_DetailItem_Batch FOREIGN KEY (BatchId) REFERENCES tblSongDetailBatches (Id) ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT fk_DetailItem_Song FOREIGN KEY (SongId) REFERENCES tblSongs (SongId) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  COMMENT='What one batch changed on each song, before and after (#2441).';
+
+CREATE TABLE IF NOT EXISTS tblSongDetailDifferences (
+    Id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    SongId     VARCHAR(20)  NOT NULL,
+    FieldKey   VARCHAR(40)  NOT NULL,
+    ValueHash  CHAR(32)     NOT NULL COMMENT 'The value accepted; the notice returns when the value changes',
+    AcceptedBy INT UNSIGNED NULL DEFAULT NULL,
+    AcceptedAt TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_song_field (SongId, FieldKey),
+    CONSTRAINT fk_DetailDiff_Song FOREIGN KEY (SongId) REFERENCES tblSongs (SongId) ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT fk_DetailDiff_AcceptedBy FOREIGN KEY (AcceptedBy) REFERENCES tblUsers (Id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  COMMENT='"This difference is correct" marks on a copy (#2441).';
 
 
 -- =====================================================================

@@ -1,4 +1,5 @@
 ## [unreleased] — alpha
+- feat(db): a new migration card, "linked song details", adds the tables and columns for matching copies of a hymn and applying details between them. Nothing changes until it is used (#2441 step 4).
 - refactor(links): counterpart links are written by one core (`includes/song_link_admin.php`) from the editor, the duplicate-songs page and the API; the core can also join two link groups, with a preview (no screen for that yet) (#2441 step 3).
 - refactor(editor): the writers for one song (credits, tune, copyright holder, history, restore) moved from the editor API into `includes/song_editor_core.php` so other pages can use them. No change in behaviour (#2441 step 2).
 - fix(lock): a failed licence, level or rule read no longer tells a device its reading rights shrank (`contentScope` is left out of `app_status` / `auth_me`), and a live-service follower's failed church-licence read answers `check_failed`, so saved songs are not cleared. The Apple service title list keeps the remembered scope when the value is missing (#2280, D-177).

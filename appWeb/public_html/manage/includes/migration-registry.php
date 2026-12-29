@@ -5601,4 +5601,29 @@ return [
             return $default !== null && $default !== 'und';
         },
     ],
+    /* #2441: tables and columns for applying a song's details to its other copies. Additive, idempotent, pure DDL
+       (rule #41). Multi-object probe (rule #19): pending until every table and column exists. */
+    'linked-song-details' => [
+        'script' => 'migrate-linked-song-details.php',
+        'card' => [
+            'title'  => 'Linked song details (#2441)',
+            'body'   => 'Adds five tables and six columns used to find copies of a hymn in other songbooks, apply details'
+                      . ' from one copy to the others with Undo, and remember accepted differences.'
+                      . ' <strong>Nothing already stored is changed.</strong> Additive and idempotent. Safe to re-run.',
+            'button' => 'Run Linked Song Details Migration',
+        ],
+        'probe' => static function (\mysqli $db): bool {
+            return !_migProbe_tableExists($db, 'tblSongMatchKeys')
+                || !_migProbe_tableExists($db, 'tblSongMatchState')
+                || !_migProbe_tableExists($db, 'tblSongDetailBatches')
+                || !_migProbe_tableExists($db, 'tblSongDetailBatchItems')
+                || !_migProbe_tableExists($db, 'tblSongDetailDifferences')
+                || !_migProbe_columnExists($db, 'tblSongLinkSuggestions', 'ReasonsJson')
+                || !_migProbe_columnExists($db, 'tblSongLinkSuggestions', 'WordsMatch')
+                || !_migProbe_columnExists($db, 'tblSongLinkSuggestions', 'MusicMatch')
+                || !_migProbe_columnExists($db, 'tblSongLinkSuggestions', 'RunId')
+                || !_migProbe_columnExists($db, 'tblSongLinks', 'WordsMatch')
+                || !_migProbe_columnExists($db, 'tblSongLinks', 'MusicMatch');
+        },
+    ],
 ];

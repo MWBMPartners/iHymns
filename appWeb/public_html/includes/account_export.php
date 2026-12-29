@@ -178,6 +178,8 @@ function accountExportExcludedTables(): array
         'tblservicedriverkeys'                => $orgs . ' (They hold keys, which are never exported.)',
         'tblwebhooksubscriptions'             => $orgs . ' (They hold secrets, which are never exported.)',
         'tblsongs'                            => 'Songs in the catalogue. Only the account number of the curator who removed a song is recorded on it.',
+        'tblsongdetailbatches'                => $curate,
+        'tblsongdetaildifferences'            => $curate,
         'tblsongidentitymap'                  => $curate,
         'tblsongqualityfindings'              => $curate,
         'tbllyricsconflicts'                  => $curate,

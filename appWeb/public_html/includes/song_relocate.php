@@ -405,6 +405,11 @@ const SONG_RELOCATE_EXPECTED_SONGID_FKS = [
     ['tblSongPresentationCues',        'SongId',          'fk_pres_cues_song',       null],
     ['tblUserSongMarkup',              'SongId',          'fk_UserMarkup_Song',      null],
     ['tblVocalPartSuggestions',        'SongId',          'fk_VPS_Song',             null],
+    ['tblSongMatchKeys',               'SongId',         'fk_MatchKeys_Song',       null],
+    ['tblSongMatchState',              'SongId',         'fk_MatchState_Song',      null],
+    ['tblSongDetailBatches',           'SourceSongId',   'fk_DetailBatch_Song',     null],
+    ['tblSongDetailBatchItems',        'SongId',         'fk_DetailItem_Song',      null],
+    ['tblSongDetailDifferences',       'SongId',         'fk_DetailDiff_Song',      null],
 ];
 
 /**
