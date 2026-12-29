@@ -267,6 +267,107 @@ const _BULK_IMPORT_MAX_TOTAL_UNCOMPRESSED = 500 * 1024 * 1024;     // 500 MiB
  */
 const _BULK_IMPORT_IHYMNS_MAX_BYTES = 8 * 1024 * 1024;             // 8 MiB
 
+/* =========================================================================
+ * Upload size limits, one list for every import screen (#1601, D-144, plan C)
+ * ========================================================================= */
+
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'php_limits.php';
+
+/**
+ * The largest upload iHymns accepts for one import format, in bytes.
+ *
+ * ELI5: how big a file of each kind may be.
+ *
+ * Detail: ProPresenter bundles and playlists carry pictures and video, so they get
+ * 100 MB (the same cap the bundle reader enforces, PP7_ZIP_MAX_INPUT_BYTES); a ZIP
+ * of many songs gets 100 MB; an EasyWorship library 64 MB; the iHymns JSON file is
+ * bounded by its own memory measurement; everything else 25 MB. PHP's own upload
+ * limit may be lower: see importEffectiveMaxBytes().
+ */
+function importMaxBytes(string $format): int
+{
+    return match ($format) {
+        'zip', 'probundle', 'proplaylist' => 100 * 1024 * 1024,
+        'easyworship'                     => 64 * 1024 * 1024,
+        'ihymns'                          => _BULK_IMPORT_IHYMNS_MAX_BYTES,
+        default                           => 25 * 1024 * 1024,
+    };
+}
+
+/** The limit a person really meets: ours, or PHP's own upload limit when that is smaller. */
+function importEffectiveMaxBytes(string $format): int
+{
+    $php = phpUploadLimitBytes();
+    return $php > 0 ? min(importMaxBytes($format), $php) : importMaxBytes($format);
+}
+
+/**
+ * How much extra memory importing a file of this size may need.
+ *
+ * Detail, measured on 2026-12-29 with generated bundles (PHP 8.6 CLI): a
+ * `.probundle` peaks at about 1.1 times its size, and at about 2.7 times when the
+ * ProPresenter media-ingest switch is on (the media is held in memory again while it
+ * is stored). JSON text decodes to about 5.5 times (see the iHymns cap above). A ZIP
+ * of songs is read entry by entry from disk, so its size hardly matters.
+ */
+function importMemoryNeededBytes(string $format, int $sizeBytes, bool $mediaIngest = false): int
+{
+    $factor = match ($format) {
+        'zip'                              => 0.0,
+        'probundle', 'proplaylist'         => $mediaIngest ? 3.0 : 1.25,
+        'videopsalm', 'ihymns', 'freeshow' => 6.0,
+        default                            => 3.0,
+    };
+    return (int)ceil($sizeBytes * $factor) + 24 * 1024 * 1024;
+}
+
+/** "25 MB" / "2.5 MB" for a byte count. */
+function importSizeLabel(int $bytes): string
+{
+    $mb = $bytes / 1048576;
+    return ($mb >= 10 || $mb === floor($mb) ? (string)(int)floor($mb) : number_format($mb, 1)) . ' MB';
+}
+
+/**
+ * The one check both editors run before reading an uploaded file: is it small enough,
+ * and can this request get the memory for it? Also allows the import five minutes.
+ *
+ * @return array{status:int,error:string}|null  null = carry on.
+ */
+function importUploadProblem(string $format, int $sizeBytes): ?array
+{
+    $max = importMaxBytes($format);
+    if ($sizeBytes > $max) {
+        return ['status' => 413, 'error' => 'This file is ' . importSizeLabel($sizeBytes) . '. The largest file of this kind that can be imported is '
+            . importSizeLabel($max) . '. Split it into smaller files.'];
+    }
+    $mediaIngest = false;
+    if ($format === 'probundle' || $format === 'proplaylist') {
+        try {
+            $mediaIngest = _bulkImport_pp7MediaIngestActive(getDbMysqli());
+        } catch (\Throwable $e) {
+            error_log('[iHymns] import memory check could not read the media switch: ' . $e->getMessage());
+            $mediaIngest = true;   /* assume the larger need */
+        }
+    }
+    if (!phpEnsureMemoryFor(importMemoryNeededBytes($format, $sizeBytes, $mediaIngest))) {
+        return ['status' => 413, 'error' => 'This server does not have enough memory to import a ' . importSizeLabel($sizeBytes)
+            . ' file of this kind. Split it into smaller files, or ask whoever runs the server to raise the PHP memory limit.'];
+    }
+    if (function_exists('set_time_limit')) {
+        @set_time_limit(300);
+    }
+    return null;
+}
+
+/** The message for an upload PHP refused or threw away because it was over the server's own limit. */
+function importServerLimitMessage(): string
+{
+    $php = phpUploadLimitBytes();
+    return 'The file is larger than this server accepts' . ($php > 0 ? ' (' . importSizeLabel($php) . ')' : '')
+        . ', so nothing was imported.';
+}
+
 /**
  * The .txt / plain-text importer's own section-word vocabulary, factored
  * out of `_bulkImport_componentTypeFor()` below (#2075) so a caller can

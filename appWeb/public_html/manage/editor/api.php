@@ -1874,6 +1874,11 @@ switch ($action) {
             echo json_encode(['error' => 'Server is missing the PHP zip extension.']);
             break;
         }
+        if (phpDiscardedOversizedPost($_SERVER, $_POST, $_FILES)) {
+            http_response_code(413);
+            echo json_encode(['error' => importServerLimitMessage()]);
+            break;
+        }
         if (!isset($_FILES['zip']) || ($_FILES['zip']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
             $err = $_FILES['zip']['error'] ?? UPLOAD_ERR_NO_FILE;
             $msg = 'Upload failed.';
@@ -1891,9 +1896,10 @@ switch ($action) {
            generous. 100 MB covers a full multi-hymnal CIS bundle (~1.3
            MB compressed) with three orders of magnitude of headroom. */
         $sizeBytes = (int)($_FILES['zip']['size'] ?? 0);
-        if ($sizeBytes > 100 * 1024 * 1024) {
-            http_response_code(413);
-            echo json_encode(['error' => 'Uploaded zip exceeds the 100 MB import limit.']);
+        $problem = importUploadProblem('zip', $sizeBytes);
+        if ($problem !== null) {
+            http_response_code($problem['status']);
+            echo json_encode(['error' => $problem['error']]);
             break;
         }
 
@@ -2235,6 +2241,11 @@ switch ($action) {
             break;
         }
         _bulkImport_dedupeMode((string)($_POST['dedupeMode'] ?? 'off'));  /* #1051 */
+        if (phpDiscardedOversizedPost($_SERVER, $_POST, $_FILES)) {
+            http_response_code(413);
+            echo json_encode(['error' => importServerLimitMessage()]);
+            break;
+        }
         if (!isset($_FILES['videopsalm']) || ($_FILES['videopsalm']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
             $err = $_FILES['videopsalm']['error'] ?? UPLOAD_ERR_NO_FILE;
             $msg = 'Upload failed.';
@@ -2253,9 +2264,10 @@ switch ($action) {
            bundle of free songbooks on the publisher's site is well
            under this size in total. */
         $sizeBytes = (int)($_FILES['videopsalm']['size'] ?? 0);
-        if ($sizeBytes > 5 * 1024 * 1024) {
-            http_response_code(413);
-            echo json_encode(['error' => 'Uploaded VideoPsalm file exceeds the 5 MiB import limit.']);
+        $problem = importUploadProblem('videopsalm', $sizeBytes);
+        if ($problem !== null) {
+            http_response_code($problem['status']);
+            echo json_encode(['error' => $problem['error']]);
             break;
         }
 
@@ -2309,6 +2321,11 @@ switch ($action) {
             break;
         }
         _bulkImport_dedupeMode((string)($_POST['dedupeMode'] ?? 'off'));
+        if (phpDiscardedOversizedPost($_SERVER, $_POST, $_FILES)) {
+            http_response_code(413);
+            echo json_encode(['error' => importServerLimitMessage()]);
+            break;
+        }
         if (!isset($_FILES['pptx']) || ($_FILES['pptx']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
             $err = $_FILES['pptx']['error'] ?? UPLOAD_ERR_NO_FILE;
             $msg = ($err === UPLOAD_ERR_INI_SIZE || $err === UPLOAD_ERR_FORM_SIZE)
@@ -2318,9 +2335,10 @@ switch ($action) {
             echo json_encode(['error' => $msg, 'phpError' => $err]);
             break;
         }
-        if ((int)($_FILES['pptx']['size'] ?? 0) > 20 * 1024 * 1024) {
-            http_response_code(413);
-            echo json_encode(['error' => 'Uploaded PowerPoint file exceeds the 20 MiB import limit.']);
+        $problem = importUploadProblem('pptx', (int)($_FILES['pptx']['size'] ?? 0));
+        if ($problem !== null) {
+            http_response_code($problem['status']);
+            echo json_encode(['error' => $problem['error']]);
             break;
         }
         try {
@@ -2392,6 +2410,11 @@ switch ($action) {
             break;
         }
         _bulkImport_dedupeMode((string)($_POST['dedupeMode'] ?? 'off'));  /* #1051 */
+        if (phpDiscardedOversizedPost($_SERVER, $_POST, $_FILES)) {
+            http_response_code(413);
+            echo json_encode(['error' => importServerLimitMessage()]);
+            break;
+        }
         if (!isset($_FILES['openlp']) || ($_FILES['openlp']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
             $err = $_FILES['openlp']['error'] ?? UPLOAD_ERR_NO_FILE;
             $msg = 'Upload failed.';
@@ -2408,9 +2431,10 @@ switch ($action) {
         /* A single OpenLyrics/OpenSong song is a few KiB; cap at the same
            5 MiB ceiling the other single-file paths use. */
         $sizeBytes = (int)($_FILES['openlp']['size'] ?? 0);
-        if ($sizeBytes > 5 * 1024 * 1024) {
-            http_response_code(413);
-            echo json_encode(['error' => 'Uploaded file exceeds the 5 MiB import limit.']);
+        $problem = importUploadProblem('openlp', $sizeBytes);
+        if ($problem !== null) {
+            http_response_code($problem['status']);
+            echo json_encode(['error' => $problem['error']]);
             break;
         }
 
@@ -2466,6 +2490,11 @@ switch ($action) {
             break;
         }
         _bulkImport_dedupeMode((string)($_POST['dedupeMode'] ?? 'off'));  /* #1051 */
+        if (phpDiscardedOversizedPost($_SERVER, $_POST, $_FILES)) {
+            http_response_code(413);
+            echo json_encode(['error' => importServerLimitMessage()]);
+            break;
+        }
         if (!isset($_FILES['pro6']) || ($_FILES['pro6']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
             $err = $_FILES['pro6']['error'] ?? UPLOAD_ERR_NO_FILE;
             $msg = 'Upload failed.';
@@ -2483,9 +2512,10 @@ switch ($action) {
            small; cap at the same 5 MiB ceiling as the other single-file
            paths. */
         $sizeBytes = (int)($_FILES['pro6']['size'] ?? 0);
-        if ($sizeBytes > 5 * 1024 * 1024) {
-            http_response_code(413);
-            echo json_encode(['error' => 'Uploaded .pro6 file exceeds the 5 MiB import limit.']);
+        $problem = importUploadProblem('pro6', $sizeBytes);
+        if ($problem !== null) {
+            http_response_code($problem['status']);
+            echo json_encode(['error' => $problem['error']]);
             break;
         }
 
@@ -2553,6 +2583,11 @@ switch ($action) {
             break;
         }
         _bulkImport_dedupeMode((string)($_POST['dedupeMode'] ?? 'off'));  /* #1051 */
+        if (phpDiscardedOversizedPost($_SERVER, $_POST, $_FILES)) {
+            http_response_code(413);
+            echo json_encode(['error' => importServerLimitMessage()]);
+            break;
+        }
         if (!isset($_FILES['pro7']) || ($_FILES['pro7']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
             $err = $_FILES['pro7']['error'] ?? UPLOAD_ERR_NO_FILE;
             $msg = 'Upload failed.';
@@ -2570,9 +2605,10 @@ switch ($action) {
            is ~300x headroom over the largest real sample while still refusing
            anything wildly oversized. */
         $sizeBytes = (int)($_FILES['pro7']['size'] ?? 0);
-        if ($sizeBytes > 10 * 1024 * 1024) {
-            http_response_code(413);
-            echo json_encode(['error' => 'Uploaded .pro file exceeds the 10 MiB import limit.']);
+        $problem = importUploadProblem('pro7', $sizeBytes);
+        if ($problem !== null) {
+            http_response_code($problem['status']);
+            echo json_encode(['error' => $problem['error']]);
             break;
         }
 
@@ -2644,6 +2680,11 @@ switch ($action) {
             break;
         }
         _bulkImport_dedupeMode((string)($_POST['dedupeMode'] ?? 'off'));  /* #1051 */
+        if (phpDiscardedOversizedPost($_SERVER, $_POST, $_FILES)) {
+            http_response_code(413);
+            echo json_encode(['error' => importServerLimitMessage()]);
+            break;
+        }
         if (!isset($_FILES['probundle']) || ($_FILES['probundle']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
             $err = $_FILES['probundle']['error'] ?? UPLOAD_ERR_NO_FILE;
             $msg = 'Upload failed.';
@@ -2664,9 +2705,10 @@ switch ($action) {
            (100 MiB, #1977 aligned it to this upload cap) and entry-count (4096)
            caps (includes/propresenter7_zip.php) apply on top regardless. */
         $sizeBytes = (int)($_FILES['probundle']['size'] ?? 0);
-        if ($sizeBytes > 100 * 1024 * 1024) {
-            http_response_code(413);
-            echo json_encode(['error' => 'Uploaded .probundle file exceeds the 100 MiB import limit.']);
+        $problem = importUploadProblem('probundle', $sizeBytes);
+        if ($problem !== null) {
+            http_response_code($problem['status']);
+            echo json_encode(['error' => $problem['error']]);
             break;
         }
 
@@ -2745,6 +2787,11 @@ switch ($action) {
             break;
         }
         _bulkImport_dedupeMode((string)($_POST['dedupeMode'] ?? 'off'));  /* #1051 */
+        if (phpDiscardedOversizedPost($_SERVER, $_POST, $_FILES)) {
+            http_response_code(413);
+            echo json_encode(['error' => importServerLimitMessage()]);
+            break;
+        }
         if (!isset($_FILES['proplaylist']) || ($_FILES['proplaylist']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
             $err = $_FILES['proplaylist']['error'] ?? UPLOAD_ERR_NO_FILE;
             $msg = 'Upload failed.';
@@ -2762,9 +2809,10 @@ switch ($action) {
            above — a `.proplaylist` carries its embedded songs' media
            alongside them. */
         $sizeBytes = (int)($_FILES['proplaylist']['size'] ?? 0);
-        if ($sizeBytes > 100 * 1024 * 1024) {
-            http_response_code(413);
-            echo json_encode(['error' => 'Uploaded .proplaylist file exceeds the 100 MiB import limit.']);
+        $problem = importUploadProblem('proplaylist', $sizeBytes);
+        if ($problem !== null) {
+            http_response_code($problem['status']);
+            echo json_encode(['error' => $problem['error']]);
             break;
         }
 
@@ -2816,6 +2864,11 @@ switch ($action) {
             break;
         }
         _bulkImport_dedupeMode((string)($_POST['dedupeMode'] ?? 'off'));  /* #1051 */
+        if (phpDiscardedOversizedPost($_SERVER, $_POST, $_FILES)) {
+            http_response_code(413);
+            echo json_encode(['error' => importServerLimitMessage()]);
+            break;
+        }
         if (!isset($_FILES['easyworship']) || ($_FILES['easyworship']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
             $err = $_FILES['easyworship']['error'] ?? UPLOAD_ERR_NO_FILE;
             $msg = 'Upload failed.';
@@ -2832,9 +2885,10 @@ switch ($action) {
         /* A full EasyWorship library can be larger than a single song file;
            allow up to 64 MiB for the SQLite db / zip. */
         $sizeBytes = (int)($_FILES['easyworship']['size'] ?? 0);
-        if ($sizeBytes > 64 * 1024 * 1024) {
-            http_response_code(413);
-            echo json_encode(['error' => 'Uploaded EasyWorship file exceeds the 64 MiB import limit.']);
+        $problem = importUploadProblem('easyworship', $sizeBytes);
+        if ($problem !== null) {
+            http_response_code($problem['status']);
+            echo json_encode(['error' => $problem['error']]);
             break;
         }
 
@@ -2893,6 +2947,11 @@ switch ($action) {
             break;
         }
         _bulkImport_dedupeMode((string)($_POST['dedupeMode'] ?? 'off'));  /* #1051 */
+        if (phpDiscardedOversizedPost($_SERVER, $_POST, $_FILES)) {
+            http_response_code(413);
+            echo json_encode(['error' => importServerLimitMessage()]);
+            break;
+        }
         if (!isset($_FILES['chordpro']) || ($_FILES['chordpro']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
             $err = $_FILES['chordpro']['error'] ?? UPLOAD_ERR_NO_FILE;
             $msg = 'Upload failed.';
@@ -2906,9 +2965,10 @@ switch ($action) {
             break;
         }
         $sizeBytes = (int)($_FILES['chordpro']['size'] ?? 0);
-        if ($sizeBytes > 5 * 1024 * 1024) {
-            http_response_code(413);
-            echo json_encode(['error' => 'Uploaded ChordPro file exceeds the 5 MiB import limit.']);
+        $problem = importUploadProblem('chordpro', $sizeBytes);
+        if ($problem !== null) {
+            http_response_code($problem['status']);
+            echo json_encode(['error' => $problem['error']]);
             break;
         }
         try {
@@ -2946,6 +3006,11 @@ switch ($action) {
             break;
         }
         _bulkImport_dedupeMode((string)($_POST['dedupeMode'] ?? 'off'));  /* #1051 */
+        if (phpDiscardedOversizedPost($_SERVER, $_POST, $_FILES)) {
+            http_response_code(413);
+            echo json_encode(['error' => importServerLimitMessage()]);
+            break;
+        }
         if (!isset($_FILES['proclaim']) || ($_FILES['proclaim']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
             $err = $_FILES['proclaim']['error'] ?? UPLOAD_ERR_NO_FILE;
             $msg = 'Upload failed.';
@@ -2960,9 +3025,10 @@ switch ($action) {
         }
 
         $sizeBytes = (int)($_FILES['proclaim']['size'] ?? 0);
-        if ($sizeBytes > 5 * 1024 * 1024) {
-            http_response_code(413);
-            echo json_encode(['error' => 'Uploaded Proclaim file exceeds the 5 MiB import limit.']);
+        $problem = importUploadProblem('proclaim', $sizeBytes);
+        if ($problem !== null) {
+            http_response_code($problem['status']);
+            echo json_encode(['error' => $problem['error']]);
             break;
         }
 
@@ -3012,6 +3078,11 @@ switch ($action) {
             break;
         }
         _bulkImport_dedupeMode((string)($_POST['dedupeMode'] ?? 'off'));  /* #1051 */
+        if (phpDiscardedOversizedPost($_SERVER, $_POST, $_FILES)) {
+            http_response_code(413);
+            echo json_encode(['error' => importServerLimitMessage()]);
+            break;
+        }
         if (!isset($_FILES['freeshow']) || ($_FILES['freeshow']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
             $err = $_FILES['freeshow']['error'] ?? UPLOAD_ERR_NO_FILE;
             $msg = 'Upload failed.';
@@ -3026,9 +3097,10 @@ switch ($action) {
         }
 
         $sizeBytes = (int)($_FILES['freeshow']['size'] ?? 0);
-        if ($sizeBytes > 5 * 1024 * 1024) {
-            http_response_code(413);
-            echo json_encode(['error' => 'Uploaded .show file exceeds the 5 MiB import limit.']);
+        $problem = importUploadProblem('freeshow', $sizeBytes);
+        if ($problem !== null) {
+            http_response_code($problem['status']);
+            echo json_encode(['error' => $problem['error']]);
             break;
         }
 

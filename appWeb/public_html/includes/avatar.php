@@ -347,7 +347,8 @@ function userAvatarPhotoProcess(string $path): array
         return $fail('photo_dimensions', 'That picture has too many pixels. Please choose one that is smaller than 16 megapixels.', 413);
     }
     /* Enough memory to decode it? (About four bytes a pixel, plus the square we draw.) */
-    $limit = userAvatarMemoryLimitBytes();
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'php_limits.php';
+    $limit = phpMemoryLimitBytes();
     if ($limit > 0 && memory_get_usage(true) + ($w * $h * 5) + 8 * 1024 * 1024 > $limit) {
         return $fail('photo_dimensions', 'That picture is too large for this site to process. Please choose a smaller one.', 413);
     }
@@ -383,22 +384,6 @@ function userAvatarPhotoProcess(string $path): array
         return $fail('photo_invalid', 'That picture could not be processed.');
     }
     return ['ok' => true, 'bytes' => $bytes, 'mime' => 'image/jpeg'];
-}
-
-/** The PHP memory limit in bytes, or 0 for "no limit". */
-function userAvatarMemoryLimitBytes(): int
-{
-    $v = trim((string)ini_get('memory_limit'));
-    if ($v === '' || $v === '-1') {
-        return 0;
-    }
-    $n = (int)$v;
-    return match (strtolower(substr($v, -1))) {
-        'g' => $n * 1024 * 1024 * 1024,
-        'm' => $n * 1024 * 1024,
-        'k' => $n * 1024,
-        default => $n,
-    };
 }
 
 /**

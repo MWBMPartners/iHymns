@@ -27,6 +27,23 @@ if (!$u || !hasRole((string)($u['role'] ?? ''), 'editor')) {
 
 $csrf = csrfToken();
 
+/* The real upload limits (#1601 C): ours per format, or PHP's own upload limit when that is
+   smaller. importEffectiveMaxBytes() is the same list the server checks against. */
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_importers.php';
+$limits = [
+    'ZIP of songs'                     => 'zip',
+    'ProPresenter bundle or playlist'  => 'probundle',
+    'EasyWorship'                      => 'easyworship',
+    'iHymns interchange (.json)'       => 'ihymns',
+    'other song files'                 => 'auto',
+];
+$limitParts = [];
+$serverIsSmaller = false;
+foreach ($limits as $what => $key) {
+    $limitParts[] = $what . ' ' . importSizeLabel(importEffectiveMaxBytes($key));
+    $serverIsSmaller = $serverIsSmaller || importEffectiveMaxBytes($key) < importMaxBytes($key);
+}
+
 /* Single-file format key => friendly label. ZIP is handled separately (async). */
 $formats = [
     'auto'        => 'Auto-detect from file',
@@ -68,7 +85,7 @@ $formats = [
        sniff needed, same as `.probundle` immediately above. */
     'proplaylist' => 'ProPresenter Playlist (.proplaylist)',
     'freeshow'    => 'FreeShow (.show)',
-    'proclaim'    => 'Proclaim (.txt)',
+    'proclaim'    => 'Proclaim (.txt, .rtf)',
     /* #1264 — ChordPro was already accepted by api2.php's import_file
        (auto-mapped from .cho/.chopro/.crd/.chord) but had no dropdown
        entry and was excluded from the file picker's `accept` list, so an
@@ -132,7 +149,11 @@ $formats = [
             <div class="card-body">
                 <div class="mb-3">
                     <label class="form-label small mb-1" for="imp-file">File</label>
-                    <input type="file" id="imp-file" class="form-control" accept=".json,.xml,.opensong,.pro6,.show,.txt,.cho,.chopro,.crd,.chord,.pro,.probundle,.proplaylist,.pptx,.db,.zip">
+                    <input type="file" id="imp-file" class="form-control" accept=".json,.xml,.opensong,.pro6,.show,.txt,.rtf,.cho,.chopro,.crd,.chord,.pro,.probundle,.proplaylist,.pptx,.db,.zip" aria-describedby="imp-limits">
+                    <div id="imp-limits" class="form-text">
+                        Largest file: <?= htmlspecialchars(implode(' · ', $limitParts), ENT_QUOTES, 'UTF-8') ?>.
+                        <?php if ($serverIsSmaller): ?>Some of these are smaller than usual because of this server's own upload limit.<?php endif; ?>
+                    </div>
                 </div>
                 <div class="row g-3">
                     <div class="col-12 col-sm-7">

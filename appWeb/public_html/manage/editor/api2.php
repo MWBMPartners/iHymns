@@ -6072,11 +6072,14 @@ try {
            absence) is a real import. Parsed beside dedupeMode so both
            per-request mode flags are set from the same place. */
         $dryRun = ((string)($_POST['dryRun'] ?? '0') === '1');
+        $formatSent = $format;
 
+        /* Over post_max_size PHP empties $_POST and $_FILES, so say that rather than "no file". */
+        if (phpDiscardedOversizedPost($_SERVER, $_POST, $_FILES)) { ed2_respond(['ok' => false, 'error' => importServerLimitMessage()], 413); }
         if (!isset($_FILES['file']) || ($_FILES['file']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
             $err = $_FILES['file']['error'] ?? UPLOAD_ERR_NO_FILE;
             $msg = match ($err) {
-                UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE => 'File exceeds the server upload size limit.',
+                UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE => importServerLimitMessage(),
                 UPLOAD_ERR_NO_FILE                        => 'No file received — expected multipart with a "file" field.',
                 UPLOAD_ERR_PARTIAL                        => 'Upload was interrupted.',
                 default                                   => 'Upload failed.',
@@ -6084,11 +6087,6 @@ try {
             ed2_respond(['ok' => false, 'error' => $msg], 400);
         }
 
-        /* Explicit size cap (defense-in-depth beyond php.ini upload_max_filesize),
-           mirroring the legacy per-format caps — 25 MiB covers the largest (PPTX). */
-        if ((int)($_FILES['file']['size'] ?? 0) > 25 * 1024 * 1024) {
-            ed2_respond(['ok' => false, 'error' => 'File too large (max 25 MB for single-file import).'], 400);
-        }
         $tmpPath  = (string)$_FILES['file']['tmp_name'];
         $origName = (string)($_FILES['file']['name'] ?? 'upload');
         $ext      = strtolower(pathinfo($origName, PATHINFO_EXTENSION));
@@ -6113,7 +6111,7 @@ try {
                 'show'  => 'freeshow',
                 'pptx'  => 'pptx',
                 'db'    => 'easyworship',
-                'txt'   => 'proclaim',
+                'txt', 'rtf' => 'proclaim',
                 'cho', 'chopro', 'crd', 'chord' => 'chordpro',   // #1264 ChordPro
                 /* epic #1968 P0 — '.pro' is genuinely ambiguous (ChordPro's
                    own docs bless '.pro' too; ProPresenter 7+ also uses it
@@ -6138,6 +6136,14 @@ try {
                 'proplaylist' => 'proplaylist',
                 default => '',
             };
+        }
+
+        /* Size and memory, BEFORE any of the file is read (the sniffs below read it).
+           The limit depends on the format, so it comes after the extension map (#1601 C). */
+        $problem = importUploadProblem($format, (int)($_FILES['file']['size'] ?? 0));
+        if ($problem !== null) { ed2_respond(['ok' => false, 'error' => $problem['error']], $problem['status']); }
+
+        if (in_array($formatSent, ['auto', ''], true)) {
 
             /* ELI5: two different formats both use ".json", so peek inside to tell
                which one this is.
@@ -6332,18 +6338,20 @@ try {
            column rather than this in-process variable. */
         _bulkImport_dryRun($dryRun);
         _bulkImport_dedupeMode(((string)($_POST['dedupeMode'] ?? 'off') === 'skip-title') ? 'skip-title' : 'off');
+        if (phpDiscardedOversizedPost($_SERVER, $_POST, $_FILES)) { ed2_respond(['ok' => false, 'error' => importServerLimitMessage()], 413); }
         if (!class_exists('ZipArchive')) { ed2_respond(['ok' => false, 'error' => 'Server is missing the PHP zip extension.'], 500); }
         if (!isset($_FILES['file']) || ($_FILES['file']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
             $err = $_FILES['file']['error'] ?? UPLOAD_ERR_NO_FILE;
             $msg = match ($err) {
-                UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE => 'Uploaded file is larger than the server limit.',
+                UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE => importServerLimitMessage(),
                 UPLOAD_ERR_NO_FILE                        => 'No file received — expected a multipart upload with a "file" field.',
                 default                                   => 'Upload failed.',
             };
             ed2_respond(['ok' => false, 'error' => $msg, 'phpError' => $err], 400);
         }
         $sizeBytes = (int)($_FILES['file']['size'] ?? 0);
-        if ($sizeBytes > 100 * 1024 * 1024) { ed2_respond(['ok' => false, 'error' => 'Uploaded zip exceeds the 100 MB import limit.'], 413); }
+        $problem = importUploadProblem('zip', $sizeBytes);
+        if ($problem !== null) { ed2_respond(['ok' => false, 'error' => $problem['error']], $problem['status']); }
         $tmpPath  = (string)$_FILES['file']['tmp_name'];
         $origName = (string)($_FILES['file']['name'] ?? 'upload.zip');
 
