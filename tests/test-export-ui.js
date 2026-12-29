@@ -33,6 +33,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -113,6 +114,13 @@ function installGlobals({ document, formatExport, confirmImpl }) {
         return { ok: true, json: async () => fetchFixture(url) };
     };
 }
+
+/* The REAL worship-format exporters, loaded before any stub `window` exists so they
+   hang themselves on globalThis (format-export.js is a plain script). Used by the
+   #1919 file-name test below. */
+createRequire(import.meta.url)(path.join(PROJECT_ROOT, 'appWeb', 'public_html', 'manage', 'editor', 'propresenter-export.js'));   // the ZIP writer
+createRequire(import.meta.url)(path.join(PROJECT_ROOT, 'appWeb', 'public_html', 'manage', 'editor', 'format-export.js'));
+const realFormats = globalThis.iHymnsFormatExport;
 
 /* Stub globals BEFORE the dynamic import (matches the spec / house style
    for this suite) — belt-and-braces, since the current module touches no
@@ -245,7 +253,7 @@ async function test(name, fn) {
         /* #1918: the meta now also carries the exporter's lines-per-slide
            option (0 = all-on-one-slide default) — format-export reads it as
            `maxLinesPerSlide`. */
-        assert.deepEqual(exportSongbookCalls[0].meta, { name: 'Carol Praise', abbreviation: 'CP', maxLinesPerSlide: 0 });
+        assert.deepEqual(exportSongbookCalls[0].meta, { songbookName: 'Carol Praise', songbookAbbr: 'CP', maxLinesPerSlide: 0 });
     });
 
     await test('rejects (toasts, does not call the format spy) when songbook_export returns no songs', async () => {
@@ -459,6 +467,35 @@ async function test(name, fn) {
         assert.ok(modMatch, 'export-ui.js must define LARGE_EXPORT_SONG_THRESHOLD');
         assert.ok(editorMatch, "manage/editor/index.php must define its own LARGE_EXPORT_SONG_THRESHOLD (the deliberate #1571 duplication)");
         assert.equal(modMatch[1], editorMatch[1], 'the two thresholds have drifted apart — keep them in lockstep');
+    });
+
+    /* #1919 — every format that can export a songbook (the list comes from the module
+       itself) must name the file after the songbook, through the real public wiring. */
+    await test('every songbook format names its file after the songbook (#1919)', async () => {
+        const keys = Object.keys(realFormats).filter((k) => k !== '_internal' && typeof realFormats[k].exportSongbook === 'function');
+        assert.ok(keys.length >= 7, `expected the worship formats, got ${keys.join()}`);
+        for (const key of keys) {
+            resetRecorders();
+            fetchFixture = () => ({
+                songbook: { id: 'CP', name: 'Carol Praise' },
+                songs: [{ id: 'CP-0001', number: 1, title: 'A song', songbook: 'CP', components: [{ type: 'verse', number: 1, lines: ['One line'] }] }],
+            });
+            let result = null;
+            const item = makeItem(key);
+            const menu = makeMenu([item]);
+            installGlobals({
+                document: {
+                    querySelector: (sel) => (sel === '.songbook-export-menu' ? menu : null),
+                    createElement: () => ({ style: {}, click() {} }),
+                    body: { appendChild() {}, removeChild() {} },
+                },
+                formatExport: { [key]: { exportSongbook: (songs, meta) => { result = realFormats[key].exportSongbook(songs, meta); } } },
+            });
+            initSongbookExport('CP');
+            await item.click();
+            assert.ok(result, `${key}: no file was made (${toasts.map((t) => t.msg).join(' / ')})`);
+            assert.ok(result.filename.startsWith('Carol Praise (CP)'), `${key}: ${result.filename}`);
+        }
     });
 
     /* ---------------------------------------------------------------- */

@@ -392,9 +392,11 @@ export async function buildSongbookExport(data, abbr, fmtKey, linesPerSlide, kno
     if (!Number.isFinite(knownSongCount) && !(await confirmLargeExport(songs.length))) {
         return; // quiet decline — no error toast, same as a small/normal export
     }
+    /* #1919 — the names format-export.js reads; any other spelling gives every
+       songbook ZIP the same generic name. */
     const meta = {
-        name:         (data.songbook && (data.songbook.name || data.songbook.id)) || abbr,
-        abbreviation: (data.songbook && (data.songbook.id || data.songbook.abbreviation)) || abbr,
+        songbookName: (data.songbook && (data.songbook.name || data.songbook.id)) || abbr,
+        songbookAbbr: (data.songbook && (data.songbook.id || data.songbook.abbreviation)) || abbr,
     };
     const options = Object.assign({}, exportOptionsFor(fmtKey, linesPerSlide || 0), extraOptions || {});
     if (fmtKey === 'proPresenter7') {
@@ -405,8 +407,8 @@ export async function buildSongbookExport(data, abbr, fmtKey, linesPerSlide, kno
            deferred polish, not this fix. */
         await loadPP7();
         return await window.iHymnsProPresenter.exportAllAsBundle(songs, {
-            songbookAbbrev: meta.abbreviation,
-            songbookName:   meta.name,
+            songbookAbbrev: meta.songbookAbbr,
+            songbookName:   meta.songbookName,
             linesPerSlide:  options.linesPerSlide,
             onProgress:     makeExportProgressToast(songs.length),
         });

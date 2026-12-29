@@ -171,7 +171,7 @@ await (async function testEachTileResolvesItsOwnAbbr() {
     check('tile 2\'s menu fetches its OWN abbr (CP), independently of tile 1',
         fetchLog.includes('/api?action=songbook_export&abbr=CP'));
     check('both tiles reached exportSongbook with their own meta (2 distinct calls)',
-        calls.length === 2 && calls.some(m => m.abbreviation === 'MP') && calls.some(m => m.abbreviation === 'CP'));
+        calls.length === 2 && calls.some(m => m.songbookAbbr === 'MP') && calls.some(m => m.songbookAbbr === 'CP'));
 })();
 
 await (async function testMissingTileNeverWires() {
