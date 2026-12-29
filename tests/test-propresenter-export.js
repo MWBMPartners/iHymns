@@ -728,7 +728,7 @@ function listZipEntryNames(bytes) {
 
     await test('encoded bytes decode back into a valid Presentation', () => {
         const decoded = Presentation.decode(encoded);
-        assert.equal(decoded.name, 'A baby was born in Bethlehem');
+        assert.equal(decoded.name, '1 (CP) - A baby was born in Bethlehem');   /* the file's name (#2296) */
         assert.equal(decoded.category, '', 'no real file carries a category (#2296)');
         assert.equal(decoded.cue_groups.length, 3);
         assert.equal(decoded.cues.length, 3);
@@ -916,7 +916,7 @@ function listZipEntryNames(bytes) {
 
     await test('decoded CCLI block contains author, title and #587 artist', () => {
         const decoded = Presentation.decode(encoded);
-        assert.equal(decoded.ccli.author, 'Ivor Golby / Noël Tredinnick');
+        assert.equal(decoded.ccli.author, 'Ivor Golby, Noël Tredinnick');
         assert.equal(decoded.ccli.song_title, 'A baby was born in Bethlehem');
         assert.equal(decoded.ccli.artist_credits, 'All Souls Orchestra');
         assert.equal(decoded.ccli.copyright_year, 2024);

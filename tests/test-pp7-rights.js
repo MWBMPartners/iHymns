@@ -1,0 +1,105 @@
+/**
+ * What goes in each ProPresenter credit box (#2296): a table of cases, the
+ * years/holder/old-text choice against the shared PHP<->JS fixture and PHP
+ * itself, and the built file decoded again with the protos.
+ *
+ * All names and words are invented. Run: node tests/test-pp7-rights.js
+ */
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+import protobuf from 'protobufjs';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const EDITOR = path.join(ROOT, 'appWeb/public_html/manage/editor');
+const bundle = JSON.parse(fs.readFileSync(path.join(EDITOR, 'protos/proto-bundle.json'), 'utf8'));
+const sandbox = { window: {}, protobuf, crypto: globalThis.crypto, TextEncoder, TextDecoder, Uint8Array, Uint32Array, setTimeout, console };
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(path.join(EDITOR, 'propresenter-export.js'), 'utf8'), sandbox);
+const pp7 = sandbox.window.iHymnsProPresenter;
+const { rightsForExport, copyrightStatement } = pp7._internal;
+
+/* ---- the choice between years/holder and the old text ---- */
+const cases = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests/fixtures/copyright-statement-cases.json'), 'utf8')).cases;
+assert.ok(cases.length > 5);
+for (const c of cases) {
+    assert.equal(copyrightStatement({ copyrightYears: c.years, copyrightHolder: c.holder, copyright: c.legacy }), c.expected, c.label);
+}
+const holderCases = [
+    ['1978', 'Old Single', 'old text', [' Zed Press ', '', 'Quill House']],
+    ['', 'Old Single', 'old text', ['', '  ']],
+    ['', '', 'old text', []],
+    ['1990, 1991', '', '', ['Zed Press']],
+];
+let php = null;
+try {
+    php = JSON.parse(execFileSync('php', ['-r',
+        'require $argv[1]; $o=[]; foreach (json_decode($argv[2]) as $c) { $o[] = ihymns_copyright_statement($c[0],$c[1],$c[2],$c[3]); } echo json_encode($o);',
+        path.join(ROOT, 'appWeb/public_html/includes/copyright_display.php'), JSON.stringify(holderCases)]).toString());
+} catch (e) {
+    if (e.code !== 'ENOENT') { throw e; }
+    console.log('  (PHP not installed: several-holder comparison NOT RUN)');
+}
+if (php) {
+    holderCases.forEach(([years, holder, legacy, holders], i) => {
+        assert.equal(copyrightStatement({ copyrightYears: years, copyrightHolder: holder, copyright: legacy, copyrightHolders: holders }), php[i], 'holders case ' + i);
+    });
+}
+
+/* ---- the boxes ---- */
+const box = (song) => { const r = rightsForExport(song); return [r.publisher, r.year, r.line]; };
+const table = [
+    ['years + holder', { copyrightYears: '1978', copyrightHolder: 'Zed Press', copyright: 'ignored 2001' }, ['Zed Press', 1978, '© 1978 Zed Press']],
+    ['several years', { copyrightYears: '1978, 1987', copyrightHolder: 'Zed Press' }, ['1978, 1987 Zed Press', null, '© 1978, 1987 Zed Press']],
+    ['a range', { copyright: '1978-80 Zed Press' }, ['1978-80 Zed Press', null, '© 1978-80 Zed Press']],
+    ['1899', { copyright: '1899 Zed Press' }, ['Zed Press', 1899, '© 1899 Zed Press']],
+    ['(C) in the old text', { copyright: '(C) 1978 Zed Press' }, ['Zed Press', 1978, '(C) 1978 Zed Press']],
+    ['(C) with several years', { copyright: '(C) 1978, 1987 Zed' }, ['(C) 1978, 1987 Zed', null, '(C) 1978, 1987 Zed']],
+    ['year at the end', { copyright: '© Zed Press, 2004.' }, ['Zed Press', 2004, '© Zed Press, 2004.']],
+    ['year mid-sentence', { copyright: 'Words 1978 Zed; tune Quill' }, ['Words 1978 Zed; tune Quill', null, 'Words 1978 Zed; tune Quill']],
+    ['year alone', { copyrightYears: '1978' }, ['', 1978, '© 1978']],
+    ['old text, no year', { copyright: 'Public Domain' }, ['Public Domain', null, 'Public Domain']],
+    ['nothing', {}, ['', null, '']],
+    ['both public domain', { lyricsPublicDomain: true, musicPublicDomain: 1, copyrightYears: '1978' }, ['Public Domain', null, 'Public Domain']],
+    ['words public domain', { lyricsPublicDomain: '1', musicPublicDomain: '0', copyrightYears: '1978', copyrightHolder: 'Zed' },
+        ['Words: Public Domain, Music: 1978 Zed', null, 'Words: Public Domain, Music: 1978 Zed']],
+    ['music public domain', { musicPublicDomain: true, copyright: 'Zed' }, ['Words: Zed, Music: Public Domain', null, 'Words: Zed, Music: Public Domain']],
+    ['words public domain, no rights text', { lyricsPublicDomain: true }, ['Words: Public Domain', null, 'Words: Public Domain']],
+    ['several holders', { copyrightYears: '1978', copyrightHolder: 'Zed', copyrightHolders: ['Zed', 'Quill House'] }, ['Zed / Quill House', 1978, '© 1978 Zed / Quill House']],
+    ['first published is never a copyright year', { firstPublishedYear: 1901, copyrightHolder: 'Zed' }, ['Zed', null, '© Zed']],
+];
+for (const [label, song, expected] of table) assert.deepEqual(box(song), expected, label);
+
+const people = rightsForExport({ writers: ['Ann One', 'Bo Both'], composers: ['bo both', 'Cy Three'],
+    adaptors: ['Ada'], translators: ['Tam'], arrangers: ['Arr'], artists: ['First Choir', 'Second Choir'] });
+assert.equal(people.author, 'Ann One, Bo Both, Cy Three', 'each person once; roles the file cannot mark stay out');
+assert.equal(people.artist, 'First Choir, Second Choir');
+
+/* ---- the file itself, read back with the protos ---- */
+await pp7.init({ protobuf, bundle });
+const Presentation = protobuf.Root.fromJSON(bundle).lookupType('rv.data.Presentation');
+const song = { id: 'ZZ-0042', number: 42, title: 'Invented Song', songbook: 'ZZ', tuneName: 'MADE UP', ccli: '1234',
+    writers: ['Ann One'], composers: ['Cy Three'], artists: ['First Choir'],
+    copyrightYears: '1978', copyrightHolder: 'Zed Press', components: [{ type: 'verse', number: 1, lines: ['blorp fen'] }] };
+const doc = Presentation.decode(await pp7.buildPresentation(song, { preSlideOrder: 'title', padNumber: 3 }));
+assert.equal(doc.name, '042 (ZZ) - Invented Song (MADE UP)');
+assert.equal(doc.ccli.author, 'Ann One, Cy Three');
+assert.equal(doc.ccli.publisher, 'Zed Press');
+assert.equal(doc.ccli.copyrightYear ?? doc.ccli.copyright_year, 1978);
+assert.equal(doc.ccli.display, true);
+const rtf = doc.cues[0].actions[0].slide.presentation.baseSlide ?? doc.cues[0].actions[0].slide.presentation.base_slide;
+const title = Buffer.from((rtf.elements[0].element.text.rtfData ?? rtf.elements[0].element.text.rtf_data)).toString('latin1');
+for (const wanted of ['Invented Song', 'First Choir', 'Ann One, Cy Three', '1978 Zed Press', 'CCLI Song # 1234']) {
+    assert.ok(title.includes(wanted), 'title slide shows ' + wanted);
+}
+
+/* A bundle's and a set list's presentations are named as their files are. */
+const bulk = await pp7._internal.buildBulkFiles([song, { ...song, id: 'ZZ-0043' }], {});
+assert.equal(new Set(bulk.map((f) => f.name)).size, 2);
+const set = await pp7._internal.buildSetlistProFiles([song, { ...song, id: 'ZZ-0043' }], {});
+for (const f of [...bulk, ...set]) assert.equal(Presentation.decode(f.bytes).name + '.pro', f.name);
+
+console.log('  ✓ ProPresenter credit boxes: ' + table.length + ' cases, ' + cases.length + ' shared copyright cases, decoded file');

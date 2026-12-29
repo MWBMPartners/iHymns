@@ -99,3 +99,13 @@ If anything fails, send the exact message and a screenshot.
 - Media and chords in the hand-test pack.
 
 Note for whoever builds: on 2026-12-29 other agents had uncommitted edits in `js/modules/export-ui.js`, `manage/editor/v2/export.js`, `editor2.php`, `api.php` and `api2.php`. Step 8 must start after those land.
+
+## 7. Credit boxes (29 December 2026)
+
+Taken from the owner's real files. Built in `propresenter-export.js` `rightsForExport()`; guard `tests/test-pp7-rights.js`.
+
+- **Author:** writers, composers, `, ` between, each name once. **Adaptors, translators and arrangers wait** for the Notes block (owner decision): without roles in the file, a re-import reads every Author name as a writer. Then add them to `AUTHOR_ROLES`, in that order, after composers.
+- **Artist:** artists, `, ` between.
+- **Publisher / Year:** both public-domain ticks = `Public Domain`; one tick = `Words: Public Domain, Music: <rights>` (or the reverse); else years + holder(s), else the old text. One year at the start or end goes in Year and leaves Publisher (with a leading (C)); several, or one mid-sentence, stay in Publisher. First-published year is never used.
+- **Presentation name:** the file name without its ending. **Title slide:** title, artist, authors, copyright line, CCLI number.
+- **Import:** the Year is added to the old copyright text only if the text lacks it, year first.

@@ -591,7 +591,8 @@
         var registry = looksRegistry();
         var lookKey = registry ? registry.findLook(options.look).key : 'plain';
 
-        return { linesPerSlide: lps, preSlideOrder: pso, look: lookKey, backgroundMedia: options.backgroundMedia || null };
+        return { linesPerSlide: lps, preSlideOrder: pso, look: lookKey, backgroundMedia: options.backgroundMedia || null,
+            padNumber: options.padNumber, presentationName: options.presentationName };
     }
 
     /* Split a lines array into N-line chunks, dropping trailing empty
@@ -1019,26 +1020,83 @@
         return out;
     }
 
-    function buildCCLIPayload(song) {
-        var writers = creditNames(song.writers).join(', ');
-        var composers = creditNames(song.composers).join(', ');
-        var author = '';
-        if (writers && composers && writers !== composers) {
-            author = writers + ' / ' + composers;
+    /* Whose names go in Author, in this order. Adaptors, translators and
+       arrangers belong here too, but a ProPresenter file has no box for roles,
+       so our own importer would read them all back as writers. They join once
+       the file carries the roles (#2296, waiting on the Notes decision). */
+    var AUTHOR_ROLES = ['writers', 'composers'];
+
+    /* The same choice as PHP's ihymns_copyright_statement(): years + holder(s),
+       else the old copyright text (tests/test-pp7-rights.js keeps them in step). */
+    function copyrightStatement(song) {
+        var holders = (Array.isArray(song.copyrightHolders) ? song.copyrightHolders : [])
+            .map(creditName).filter(Boolean).join(' / ');
+        var split = (String(song.copyrightYears || '').trim() + ' '
+            + (holders || String(song.copyrightHolder || '').trim())).trim();
+        return split || String(song.copyright || '').trim();
+    }
+
+    /* Ticks arrive as true, 1 or "1". */
+    function ticked(v) { return v === true || Number(v) === 1; }
+
+    var COPY_MARK = '(?:(?:\\(c\\)|\u00a9|copyright)\\s*)*';
+    var YEAR = '((?:1[5-9]|20)\\d{2})';
+
+    /* One copyright year goes in the Year box and leaves Publisher. Several
+       years, or one in the middle of a sentence, stay where they are. */
+    function splitYear(text) {
+        var all = text.match(/\b(?:1[5-9]|20)\d{2}(?:\s*[-\u2013\/]\s*\d{2,4})?\b/g) || [];
+        if (all.length !== 1 || all[0].length !== 4) return { publisher: text, year: null };
+        var m = text.match(new RegExp('^\\s*' + COPY_MARK + YEAR + '\\b[\\s,.;:]*(?:by\\s+)?(.*)$', 'i'));
+        if (m) return { publisher: m[2].trim(), year: parseInt(m[1], 10) };
+        m = text.match(new RegExp('^(.*?)[\\s,;:]*\\b' + YEAR + '\\.?\\s*$', 'i'));
+        if (!m) return { publisher: text, year: null };
+        return {
+            publisher: m[1].replace(new RegExp('^\\s*' + COPY_MARK, 'i'), '').trim(),
+            year: parseInt(m[2], 10)
+        };
+    }
+
+    /* What goes in each credit box, and the title slide's copyright line. */
+    function rightsForExport(song) {
+        var people = [];
+        AUTHOR_ROLES.forEach(function (role) { people = people.concat(creditNames(song[role])); });
+        var out = {
+            author: creditNames(people).join(', '),
+            artist: creditNames(Array.isArray(song.artists) ? song.artists : song.artist).join(', '),
+            publisher: '', year: null, line: ''
+        };
+        var statement = copyrightStatement(song);
+        var words = ticked(song.lyricsPublicDomain);
+        var music = ticked(song.musicPublicDomain);
+        if (words && music) {
+            out.publisher = 'Public Domain';
+        } else if (words) {
+            out.publisher = 'Words: Public Domain' + (statement ? ', Music: ' + statement : '');
+        } else if (music) {
+            out.publisher = (statement ? 'Words: ' + statement + ', ' : '') + 'Music: Public Domain';
         } else {
-            author = writers || composers;
+            var parts = splitYear(statement);
+            out.publisher = parts.publisher;
+            out.year = parts.year;
         }
+        if (words || music) {
+            out.line = out.publisher;
+        } else if (statement) {
+            out.line = /^(\u00a9|\(c\)|copyright|public domain|words|music)/i.test(statement)
+                ? statement : '\u00a9 ' + statement;
+        }
+        return out;
+    }
 
-        var artist = creditNames(Array.isArray(song.artists) ? song.artists : song.artist).join(', ');
-
+    function buildCCLIPayload(song) {
+        var rights = rightsForExport(song);
         var ccli = { display: true };
-        if (author) ccli.author = author;
-        if (artist) ccli.artist_credits = artist;       /* the new #587 field */
+        if (rights.author) ccli.author = rights.author;
+        if (rights.artist) ccli.artist_credits = rights.artist;       /* the new #587 field */
         if (song.title) ccli.song_title = song.title;
-        if (song.copyright) ccli.publisher = song.copyright;
-
-        var yearMatch = (song.copyright || '').match(/\b(19|20)\d{2}\b/);
-        if (yearMatch) ccli.copyright_year = parseInt(yearMatch[0], 10);
+        if (rights.publisher) ccli.publisher = rights.publisher;
+        if (rights.year) ccli.copyright_year = rights.year;
 
         if (song.ccli) {
             var digits = String(song.ccli).replace(/\D/g, '');
@@ -1375,9 +1433,11 @@
            a credit line; the Blank slide is empty RTF (operator can
            drop their own background underneath). */
         if (options.preSlideOrder === 'title' || options.preSlideOrder === 'title-blank') {
-            var titleLines = [song.title || 'Untitled'];
-            var creditLine = creditNames(song.writers).join(', ');
-            if (creditLine) titleLines.push('', creditLine);
+            var rights = rightsForExport(song);
+            var credits = [rights.artist, rights.author, rights.line,
+                buildCCLIPayload(song).song_number ? 'CCLI Song # ' + buildCCLIPayload(song).song_number : '']
+                .filter(Boolean);
+            var titleLines = [song.title || 'Untitled'].concat(credits.length ? [''].concat(credits) : []);
             var titleStyle = slideStyle(options.look, 'title');
             var titleCue = makeLyricCue('Title', buildRTF(titleLines, titleStyle), null, titleStyle);
             cues.push(titleCue.cue);
@@ -1500,7 +1560,8 @@
         return {
             application_info: applicationInfo(),
             uuid: uuidMsg(),
-            name: song.title || 'Untitled',
+            /* Real files: the presentation's name is the file's name. */
+            name: options.presentationName || buildFilename(song, { padNumber: options.padNumber }).replace(/\.pro$/, ''),
             background: { color: { alpha: 1 } },   /* not switched on (no is_enabled) */
             chord_chart: {},
             timeline: { duration: 300 },
@@ -1861,6 +1922,10 @@
         return files;
     }
 
+    function namedAs(options, filename) {
+        return Object.assign({}, options, { presentationName: filename.replace(/\.pro$/, '') });
+    }
+
     async function exportSong(song, options) {
         if (!song) throw new Error('exportSong: song argument is required');
         options = withSavedOptions(options);
@@ -2006,16 +2071,13 @@
 
         var onProgress = typeof options.onProgress === 'function' ? options.onProgress : null;
 
-        var files = [];
+        /* Names first, so each presentation is named as its file is. */
+        var files = songs.map(function (song) {
+            return { name: buildFilename(song, { extension: '.pro', padNumber: widthFor(song) }) };
+        });
+        ensureUniqueNames(files);
         for (var i = 0; i < songs.length; i++) {
-            var song = songs[i];
-            files.push({
-                name: buildFilename(song, {
-                    extension: '.pro',
-                    padNumber: widthFor(song)
-                }),
-                bytes: await buildPresentation(song, options)
-            });
+            files[i].bytes = await buildPresentation(songs[i], namedAs(options, files[i].name));
 
             if (onProgress) {
                 try {
@@ -2032,7 +2094,6 @@
                 await new Promise(function (resolve) { setTimeout(resolve, 0); });
             }
         }
-        ensureUniqueNames(files);
         return files;
     }
 
@@ -2324,26 +2385,29 @@
         options = options || {};
         var onProgress = typeof options.onProgress === 'function' ? options.onProgress : null;
 
-        var files = [];
+        var files = songs.map(function (song) {
+            return { name: buildFilename(song, { extension: '.pro', padNumber: options.padNumber }) };
+        });
+        ensureUniqueNames(files);
         for (var i = 0; i < songs.length; i++) {
             var song = songs[i];
             var songId = song && song.id != null ? String(song.id) : '';
             var report = {};
-            var payload = buildPresentationPayload(song, options,
+            var payload = buildPresentationPayload(song, namedAs(options, files[i].name),
                 ordersById ? ordersById[songId] : null, report);
             var bytes = encodePresentationPayload(payload);
             var firstArrangement = (Array.isArray(payload.arrangements) && payload.arrangements.length)
                 ? payload.arrangements[0]
                 : null;
 
-            files.push({
-                name: buildFilename(song, { extension: '.pro', padNumber: options.padNumber }),
+            files[i] = {
+                name: files[i].name,
                 bytes: bytes,
                 songId: songId,
                 extraArrangements: report.extra || [],
                 arrangementUuid: payload.selected_arrangement || null,
                 arrangementName: firstArrangement ? firstArrangement.name : null
-            });
+            };
 
             if (onProgress) {
                 try { onProgress(i + 1, songs.length); } catch (progressErr) { /* #1571 — never fail the export */ }
@@ -2352,7 +2416,6 @@
                 await new Promise(function (resolve) { setTimeout(resolve, 0); });
             }
         }
-        ensureUniqueNames(files);
         return files;
     }
 
@@ -2534,6 +2597,8 @@
             buildPresentationPayload: buildPresentationPayload,
             buildCCLIPayload: buildCCLIPayload,
             creditNames: creditNames,
+            copyrightStatement: copyrightStatement,
+            rightsForExport: rightsForExport,
             /* #1979 — background-media builders, exposed for the wire-shape guard. */
             buildBackgroundMediaCue: buildBackgroundMediaCue,
             buildMediaCurrentResourceUrl: buildMediaCurrentResourceUrl,

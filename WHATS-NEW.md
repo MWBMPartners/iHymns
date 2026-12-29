@@ -12,6 +12,7 @@ with none of the behind-the-scenes technical detail.
 
 ## 1.4.0 — 28 September 2026
 
+- ProPresenter files now include each song's copyright holder and year.
 - Files made from the older song editor show writers' and artists' names properly.
 - Song requests are no longer marked as English when you have not said what language the song is in.
 - Translations and romanised lines added under a song's lyrics now show on the song page.
