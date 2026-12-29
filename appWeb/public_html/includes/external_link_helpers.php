@@ -227,6 +227,16 @@ function loadExternalLinkTypesFor(\mysqli $db, string $appliesTo): array
 }
 
 /**
+ * Will saveExternalLinksForRow() write this row? A link needs a type and a web address.
+ * (The one rule, so a caller can tell BEFOREHAND which rows will be skipped, #1601.)
+ */
+function externalLinkRowUsable(int $typeId, string $url): bool
+{
+    $url = trim($url);
+    return $typeId > 0 && preg_match('#^https?://#i', $url) === 1 && mb_strlen($url) <= 2048;
+}
+
+/**
  * Save the per-row external-links sub-form posted from any admin edit
  * surface using the canonical `ext_link_*[]` field naming. Runs inside
  * the caller's transaction (caller is responsible for begin/commit so a
@@ -307,9 +317,7 @@ function saveExternalLinksForRow(
         $note   = mb_substr(trim((string)($notes[$i] ?? '')), 0, 255);
         $ver    = !empty($verified[$i]) ? 1 : 0;
 
-        if ($typeId <= 0 || $url === '') continue;
-        if (!preg_match('#^https?://#i', $url)) continue;
-        if (mb_strlen($url) > 2048) continue;
+        if (!externalLinkRowUsable($typeId, $url)) continue;
 
         if ($fkBindType === 's') {
             $sv = (string)$fkValue;

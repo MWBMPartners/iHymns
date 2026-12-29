@@ -57,6 +57,7 @@ check('the api client has the read and the save', /listTranslations:[^\n]*song_t
 
 const arr = /const ED2_GET_SAFE_ACTIONS = \[([\s\S]*?)\];/.exec(api2);
 check('both reads are on the GET-safe list', !!arr && /'song_translations'/.test(arr[1]) && /'song_search'/.test(arr[1]));
+check('the save is NOT on the GET-safe list (a write must never be reachable by a link)', !!arr && !/'song_translations_save'/.test(arr[1]));
 const caseBody = (name) => { const m = new RegExp("case '" + name + "': \\{([\\s\\S]*?)\\n    \\}\\n").exec(api2); return m ? m[1] : ''; };
 check('song_translations_save needs edit_songs and hands a MISSING list or base to the server as null (never [])',
     /ed2_requireEntitlement\('edit_songs'\)/.test(caseBody('song_translations_save'))

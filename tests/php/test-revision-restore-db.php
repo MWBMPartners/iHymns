@@ -124,7 +124,7 @@ foreach (['ED2_META_FIELDS', 'ED2_CREDIT_TABLES'] as $c) {
     $e = strpos($api2, "\n];", $p);
     eval(substr($api2, $p, $e - $p + 3));
 }
-$need = closureOf($funcs, ['ed2_applySongSnapshot', 'ed2_touchRevision', 'ed2_buildSongSnapshot', 'ed2_songExists']);
+$need = closureOf($funcs, ['ed2_applySongSnapshot', 'ed2_touchRevision', 'ed2_buildSongSnapshot', 'ed2_songExists', 'ed2_restoredDetailFields', 'ed2_restoreNoteOnce']);
 foreach ($need as $fn) {
     /* the cut-out code finds its includes by dirname(__DIR__, 2); point that at the real docroot */
     if (!function_exists($fn)) { eval(str_replace(['dirname(__DIR__, 2)', 'dirname(dirname(__DIR__))'], [var_export($web, true), var_export($web, true)], $funcs[$fn])); }
@@ -250,6 +250,50 @@ $db->begin_transaction();
 $rep = ed2_applySongSnapshot($db, 'TST-6', norm(['id' => 'TST-6', 'title' => 'Attached', 'components' => [['type' => 'verse', 'number' => 1, 'lines' => ['keeps this line']]]]));
 $db->commit();
 chk('a restore that removes nothing attached says nothing about it', !str_contains(implode(' ', $rep['cleared']), 'activity log'));
+
+echo "\n7. a copy from another songbook keeps the song's number\n";
+mkSong($db, 'TST-7', 'Moved');
+$db->query("UPDATE tblSongs SET Number = 41 WHERE SongId = 'TST-7'");
+$db->begin_transaction();
+$rep = ed2_applySongSnapshot($db, 'TST-7', ['song' => ['Title' => 'Moved', 'SongbookAbbr' => 'OLD', 'Number' => 7]]);
+$db->commit();
+chk('the number is left alone', (int)val($db, "SELECT Number FROM tblSongs WHERE SongId='TST-7'") === 41);
+chk('...and is listed as not restored', (bool)array_filter($rep['skipped'], static fn($x) => $x['field'] === 'number' && str_contains($x['reason'], 'OLD')));
+chk('...and is not listed as restored', function_exists('ed2_restoredDetailFields') && ed2_restoredDetailFields(['Title' => 'T', 'Number' => 7], $rep) === ['title']);
+$db->begin_transaction();
+$rep = ed2_applySongSnapshot($db, 'TST-7', ['song' => ['Title' => 'Moved', 'SongbookAbbr' => 'TST', 'Number' => 7]]);
+$db->commit();
+chk('a copy from the same songbook does restore the number', (int)val($db, "SELECT Number FROM tblSongs WHERE SongId='TST-7'") === 7 && $rep['skipped'] === []);
+
+echo "\n8. links\n";
+$db->query("INSERT INTO tblExternalLinkTypes (Id, Slug, Name) VALUES (950, 't1601-type', 'Test type')");
+$urls = static function () use ($db): string { return (string)val($db, "SELECT GROUP_CONCAT(Url ORDER BY Id) FROM tblSongExternalLinks WHERE SongId='TST-7'"); };
+$restoreLinks = static function (array $links) use ($db): array {
+    $db->begin_transaction();
+    try { $r = ed2_applySongSnapshot($db, 'TST-7', ['song' => ['Title' => 'Moved'], 'links' => $links]); $db->commit(); return $r; }
+    catch (\Throwable $e) { $db->rollback(); return ['threw' => $e->getMessage(), 'kept' => [], 'cleared' => [], 'skipped' => []]; }
+};
+$rep = $restoreLinks([['typeId' => 950, 'url' => 'https://example.test/good'], ['typeId' => 99999, 'url' => 'https://example.test/gone'], ['url' => 'https://example.test/untyped']]);
+chk('a link type that was deleted does not block the restore', !isset($rep['threw']) && $urls() === 'https://example.test/good', $rep['threw'] ?? $urls());
+$why = implode(' ', array_column($rep['skipped'], 'reason'));
+chk('the link with the deleted type is reported', str_contains($why, 'example.test/gone'), $why);
+chk('the link with no type is reported', str_contains($why, 'example.test/untyped'), $why);
+chk('...and links count as restored', ($rep['linksRestored'] ?? null) === true);
+$rep = $restoreLinks([['url' => 'https://example.test/untyped']]);
+chk('a list where nothing can be used keeps the current links', $urls() === 'https://example.test/good' && str_contains(implode(' ', $rep['kept']), 'links'));
+chk('...and links are not reported restored', ($rep['linksRestored'] ?? null) === false);
+$rep = $restoreLinks([]);
+chk('an explicitly empty list still clears the links', $urls() === '' && ($rep['linksRestored'] ?? null) === true);
+
+echo "\n9. a cleared running order is mentioned, translation links are listed once\n";
+$db->query("UPDATE tblSongs SET ArrangementJson = '[0,0]' WHERE SongId = 'TST-7'");
+$db->begin_transaction();
+$rep = ed2_applySongSnapshot($db, 'TST-7', norm(['id' => 'TST-7', 'title' => 'T', 'arrangement' => null, 'components' => [['type' => 'verse', 'number' => 1, 'lines' => ['a']]]]));
+$db->commit();
+chk('clearing the running order is said', str_contains(implode(' ', $rep['cleared']), 'running order'));
+$list = [['field' => 'translation links', 'reason' => 'first']];
+if (function_exists('ed2_restoreNoteOnce')) { ed2_restoreNoteOnce($list, 'translation links', 'second'); ed2_restoreNoteOnce($list, 'songbook', 'x'); }
+chk('a field already listed is not listed again', array_column($list, 'field') === ['translation links', 'songbook']);
 
 $db->query("DROP DATABASE `{$name}`");
 echo "\n{$pass} passed, {$fail} failed\n";

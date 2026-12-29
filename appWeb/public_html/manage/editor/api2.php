@@ -1957,6 +1957,26 @@ function ed2_applySongSnapshot(\mysqli $db, string $songId, array $snap): array 
     /* A v2 full snapshot has a 'song' key; an old scalar-only snapshot IS the row. */
     $songRow = is_array($snap['song'] ?? null) ? $snap['song'] : $snap;
 
+    /* #1601 — a restore never moves a song to another songbook, so a number from another book's
+       copy must not be written here: it would give this book's song the old book's number, which
+       another song may already hold. */
+    $copyBook = trim((string)($songRow['SongbookAbbr'] ?? ''));
+    if ($copyBook !== '' && array_key_exists('Number', $songRow)) {
+        /* @deleted-visible: restore of a song by direct id (#1694), same posture as ed2_songExists(). */
+        /* @disabled-visible: same reasoning, one predicate over (#1765). */
+        $hb = $db->prepare('SELECT SongbookAbbr, Number FROM tblSongs WHERE SongId = ? LIMIT 1');
+        $hb->bind_param('s', $songId);
+        $hb->execute();
+        $home = $hb->get_result()->fetch_assoc();
+        $hb->close();
+        if ($home && strcasecmp($copyBook, (string)$home['SongbookAbbr']) !== 0) {
+            if ((int)$songRow['Number'] !== (int)$home['Number']) {
+                $report['skipped'][] = ['field' => 'number', 'reason' => 'That version was numbered in songbook ' . $copyBook . ', so the song keeps its current number in ' . (string)$home['SongbookAbbr'] . '.'];
+            }
+            unset($songRow['Number']);
+        }
+    }
+
     /* Scalars — only the allow-listed editable columns (same coercion as
        metadata_field_update). */
     $ed2IdentityPresence = ed2_songIdentityColsPresent($db);   // #1741 P1 gate
@@ -2142,6 +2162,21 @@ function ed2_applySongSnapshot(\mysqli $db, string $songId, array $snap): array 
                 $arrRaw = $songRow['ArrangementJson'];
                 $arrOrd = is_string($arrRaw) ? json_decode($arrRaw, true) : $arrRaw;
                 $arrJson = arrangementSanitise($arrOrd, count($snapComps));
+                /* Say so when a running order goes away, or the copy's own one could not be used. */
+                if ($arrJson === null) {
+                    /* @deleted-visible: restore of a song by direct id (#1694), same posture as ed2_songExists(). */
+                    /* @disabled-visible: same reasoning, one predicate over (#1765). */
+                    $pa = $db->prepare('SELECT ArrangementJson FROM tblSongs WHERE SongId = ? LIMIT 1');
+                    $pa->bind_param('s', $songId);
+                    $pa->execute();
+                    $paRow = $pa->get_result()->fetch_row();
+                    $pa->close();
+                    if (is_array($arrOrd) && $arrOrd !== []) {
+                        $report['cleared'][] = 'The running order in that version did not fit its sections, so the song now has no running order.';
+                    } elseif ((string)($paRow[0] ?? '') !== '') {
+                        $report['cleared'][] = 'That version had no running order, so the current running order was cleared.';
+                    }
+                }
                 $ua = $db->prepare('UPDATE tblSongs SET ArrangementJson = ? WHERE SongId = ?');
                 $ua->bind_param('ss', $arrJson, $songId);
                 $ua->execute();
@@ -2262,19 +2297,69 @@ function ed2_applySongSnapshot(\mysqli $db, string $songId, array $snap): array 
         }
     }
 
-    /* Links — reconcile via the shared helper (DELETE-then-INSERT). */
+    /* Links — reconcile via the shared helper (DELETE-then-INSERT).
+       #1601 — a link whose type has since been deleted would break the whole restore on the
+       database's own check, so it is left out and reported; so is a link with no type or web
+       address. If a list was given but NOTHING in it can be used, the current links are kept. */
     if (isset($snap['links']) && is_array($snap['links'])) {
         $typeIds = []; $urls = []; $notes = []; $verified = [];
+        $goneType = []; $unusable = [];
+        $hasType = $db->prepare('SELECT 1 FROM tblExternalLinkTypes WHERE Id = ? LIMIT 1');
         foreach ($snap['links'] as $ln) {
             if (!is_array($ln)) { continue; }
-            $typeIds[]  = (int)($ln['typeId'] ?? 0);
-            $urls[]     = (string)($ln['url'] ?? '');
+            $tid = (int)($ln['typeId'] ?? 0);
+            $url = (string)($ln['url'] ?? '');
+            $name = mb_substr(trim($url), 0, 200);
+            if (!externalLinkRowUsable($tid, $url)) { $unusable[] = $name !== '' ? $name : '(no address)'; continue; }
+            $hasType->bind_param('i', $tid);
+            $hasType->execute();
+            if ($hasType->get_result()->fetch_row() === null) { $goneType[] = $name; continue; }
+            $typeIds[]  = $tid;
+            $urls[]     = $url;
             $notes[]    = (string)($ln['note'] ?? '');
             $verified[] = !empty($ln['verified']) ? 1 : 0;
         }
-        saveExternalLinksForRow($db, 'tblSongExternalLinks', 'SongId', $songId, $typeIds, $urls, $notes, $verified);
+        $hasType->close();
+        if ($goneType !== []) {
+            $report['skipped'][] = ['field' => 'links', 'reason' => 'These links use a link type that no longer exists, so they were not put back: ' . implode(', ', array_slice($goneType, 0, 10)) . '.'];
+        }
+        if ($unusable !== []) {
+            $report['skipped'][] = ['field' => 'links', 'reason' => 'These links have no link type or web address, so they were not put back: ' . implode(', ', array_slice($unusable, 0, 10)) . '.'];
+        }
+        if ($snap['links'] !== [] && $typeIds === []) {
+            $report['kept'][] = 'None of the links in that version could be used, so the current links were kept.';
+            $report['linksRestored'] = false;
+        } else {
+            saveExternalLinksForRow($db, 'tblSongExternalLinks', 'SongId', $songId, $typeIds, $urls, $notes, $verified);
+            $report['linksRestored'] = true;
+        }
     }
     return $report;
+}
+
+/**
+ * The names of the details a restore put back: what the copy mentioned, less what was left alone.
+ *
+ * @param array<string,mixed> $songPart  the copy's song row (column => value)
+ * @param array{skipped:list<array{field:string,reason:string}>} $report
+ * @return list<string>
+ */
+function ed2_restoredDetailFields(array $songPart, array $report): array {
+    $colToField = [];
+    foreach (ED2_META_FIELDS as $field => [$column, $_t]) { $colToField[$column] = $field; }
+    $left = array_column($report['skipped'], 'field');
+    $names = [];
+    foreach ($songPart as $column => $_v) {
+        if ($column === 'SongbookAbbr' || !isset($colToField[$column]) || in_array($colToField[$column], $left, true)) { continue; }
+        $names[] = $colToField[$column];
+    }
+    return $names;
+}
+
+/** Add a "not restored" line unless that thing is already listed. */
+function ed2_restoreNoteOnce(array &$notRestored, string $field, string $reason): void {
+    if (in_array($field, array_column($notRestored, 'field'), true)) { return; }
+    $notRestored[] = ['field' => $field, 'reason' => $reason];
 }
 
 /**
@@ -7695,13 +7780,7 @@ try {
         $notRestored = array_merge($norm['notRestorable'], $report['skipped']);
         $after = ed2_buildSongSnapshot($db, $songId);
         $songPart = is_array($normSnap['song'] ?? null) ? $normSnap['song'] : [];
-        $colToField = [];
-        foreach (ED2_META_FIELDS as $field => [$column, $_t]) { $colToField[$column] = $field; }
-        $fieldNames = [];
-        foreach ($songPart as $column => $_v) {
-            if ($column === 'SongbookAbbr' || !isset($colToField[$column])) { continue; }
-            $fieldNames[] = $colToField[$column];
-        }
+        $fieldNames = ed2_restoredDetailFields($songPart, $report);
         if ($fieldNames !== []) { $restored[] = 'Details: ' . implode(', ', $fieldNames); }
         if (array_key_exists('components', $normSnap)) {
             $wantCount = count($normSnap['components']);
@@ -7714,12 +7793,12 @@ try {
         }
         if (is_array($normSnap['credits'] ?? null)) { $restored[] = 'Credits: ' . implode(', ', array_keys($normSnap['credits'])); }
         if (is_array($normSnap['tags'] ?? null))    { $restored[] = 'Tags'; }
-        if (is_array($normSnap['links'] ?? null))   { $restored[] = 'Links'; }
+        if (!empty($report['linksRestored']))       { $restored[] = 'Links'; }
         /* A move to another songbook is never part of a restore; say so when it would have been one. */
         if (isset($songPart['SongbookAbbr']) && (string)$songPart['SongbookAbbr'] !== (string)$before['SongbookAbbr']) {
             $notRestored[] = ['field' => 'songbook', 'reason' => 'That version was in songbook ' . (string)$songPart['SongbookAbbr'] . '. A restore never moves a song to another songbook, so it stays in ' . (string)$before['SongbookAbbr'] . '.'];
         }
-        $notRestored[] = ['field' => 'translation links', 'reason' => 'Links to the same hymn in other languages are not changed by a restore.'];
+        ed2_restoreNoteOnce($notRestored, 'translation links', 'Links to the same hymn in other languages are not changed by a restore.');
         ed2_respond([
             'ok'               => true,
             'songId'           => $songId,

@@ -27739,6 +27739,10 @@ paths:
         NOT held in the saved copy: when a restore removes a line, what was
         attached to it is removed too. A record is written to the activity log
         and `cleared` says what went.
+        A copy made while the song was in another songbook does not bring its
+        number with it (`notRestored` says so). Links with no usable type or web
+        address are left out and listed; if none can be used, the current links
+        are kept.
       requestBody:
         required: true
         content:
