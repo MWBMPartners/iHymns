@@ -1813,6 +1813,10 @@ foreach ($sections as $s) {
                     <p>
                         Lets an organisation record the <strong>where and when</strong> of its meetings: physical venues (name, address, map pin, timezone) and each venue's recurring service times (day of week, start time, duration) or one-off occurrences. This is metadata in its own right, and it's also the foundation the <a href="#service-mode">church services</a> feature below builds on &mdash; a live session anchors to a venue and an occurrence so its join code can expire when the service actually ends.
                     </p>
+                    <p>
+                        <strong>Who can use this page:</strong> iHymns staff, and a church's own <strong>admins and owners</strong> &mdash; for their own church only. A church admin sees only their own church, and cannot open, change, move or delete another church's venues or service times. A member marked <strong>Service leader</strong> cannot open this page (they can start and run services, but not edit venues): if a venue is missing, ask your church admin to add it. If a page says the setup is unfinished, ask an iHymns admin to finish it.
+                    </p>
+
                     <h3 class="h6">Per-venue fields</h3>
                     <dl class="actions">
                         <dt>Name &amp; address</dt><dd>What the congregation calls the place, and its street address.</dd>
