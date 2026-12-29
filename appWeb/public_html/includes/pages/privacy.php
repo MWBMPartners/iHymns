@@ -302,11 +302,11 @@ $appUrl = $app["Application"]["Website"]["URL"];
             </p>
             <p>When DNT is enabled:</p>
             <ul>
-                <li>Analytics services still run for aggregate statistics (e.g., total page views)</li>
-                <li>The security log described in section 2.3 still records the network address of each request: the Do Not Track signal does not change that</li>
+                <li>Analytics services still run for aggregate statistics (e.g., total page views). Like any web server, a service that loads receives your network address; Google Analytics is asked to anonymise it</li>
                 <li>No cookies are set for tracking purposes</li>
-                <li>No personally identifiable information is collected</li>
+                <li>Our request log (section 2.3) still records your network address, your browser&rsquo;s description, the page and the country, and your account number when you are signed in. The Do Not Track signal does not change that</li>
             </ul>
+            <p>So Do Not Track does not make your visit anonymous to us: what the request log keeps can identify you.</p>
             <p>
                 You can enable DNT in your browser's privacy settings. Most modern browsers
                 support this feature.

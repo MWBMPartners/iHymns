@@ -300,6 +300,16 @@ chk('the page says the clean-up is not switched on: only the command-line job ca
     && !str_contains((string)file_get_contents($repo . '/appWeb/.sql/cleanup.php'), 'activityLogRetentionRun'), implode(', ', $callers));
 chk('the page no longer says the address is "not logged" under Do Not Track, and no longer says it is used only "transiently"', stripos($text, 'is anonymised') === false && stripos($text, 'used transiently') === false);
 
+/* #2406: the Do Not Track section must not say nothing identifying is collected. The request log takes no notice of the
+   signal, and it keeps things that can identify a person. */
+$alCode = (string)preg_replace('~/\*.*?\*/|(?<![:\'"])//[^\n]*~s', '', $alSrc);
+chk('the page no longer says no personally identifiable information is collected (#2406)', stripos($text, 'personally identifiable information is collected') === false);
+chk('the Do Not Track section says the signal does not make a visit anonymous to us, and lists what the request log still records', stripos($text, 'Do Not Track does not make your visit anonymous to us') !== false
+    && stripos($text, "our request log (section 2.3) still records your network address, your browser\u{2019}s description, the page and the country, and your account number when you are signed in") !== false
+    && stripos($text, 'can identify you') !== false);
+chk('that is true: the request log takes no notice of Do Not Track, and writes the account number, address, browser description, page and country', !str_contains($alCode, 'USER_DNT') && !str_contains($alCode, 'HTTP_DNT')
+    && str_contains($alCode, "['UserId', 'Action', 'EntityType', 'EntityId', 'Result', 'Details', 'IpAddress']") && str_contains($alCode, "'RequestPath', 'Referrer', 'Country'") && str_contains($alCode, "'UserAgent', 'RequestId'"));
+
 echo "10. the testers and screenshot-exception paragraph (#2418)\n";
 /* Each sentence is tied to what makes it true: the columns the schema really stores, the way the exception ends, and the
    rule that an app is told only a time (never a group or a reason). */

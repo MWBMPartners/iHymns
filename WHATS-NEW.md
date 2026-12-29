@@ -14,6 +14,7 @@ with none of the behind-the-scenes technical detail.
 
 - ProPresenter files now include each song's copyright holder and year.
 - Files made from the older song editor show writers' and artists' names properly.
+- The privacy page now says plainly what is still recorded when your browser asks not to be tracked.
 - Song requests are no longer marked as English when you have not said what language the song is in.
 - Translations and romanised lines added under a song's lyrics now show on the song page.
 - Tapping now feels more like an app: buttons dim as you press them, and pressing and holding a bar no longer highlights its text.
