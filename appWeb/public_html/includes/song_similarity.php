@@ -430,3 +430,221 @@ if (!function_exists('ihymns_sim_score')) {
         ];
     }
 }
+
+/* =========================================================================
+ * "Same words?" and "same music?" (#2441). Extends the ONE scorer (rule #22);
+ * ihymns_sim_score() above is untouched. Everything here is pure: the caller
+ * reads the songs. Lyrics are used to compare only, never to carry anything
+ * from one song to another by line position (rule #51).
+ * ========================================================================= */
+
+if (!function_exists('ihymns_sim_words')) {
+    /**
+     * What the words of one song look like for comparing.
+     *
+     * ELI5: drop repeats (a chorus printed four times counts once), then note
+     * every run of four words.
+     *
+     * DETAILED: lines are folded by ihymns_sim_fold() and de-duplicated. `key`
+     * is a fingerprint of the distinct lines SORTED, so running order does not
+     * matter; `phrases` are the 4-word sequences of the distinct lines in order.
+     *
+     * @link https://en.wikipedia.org/wiki/W-shingling
+     *
+     * @param list<string> $lines Lyric lines.
+     * @return array{key:string, count:int, phrases:array<string,true>}
+     */
+    function ihymns_sim_words(array $lines): array
+    {
+        $distinct = [];
+        foreach ($lines as $line) {
+            $f = ihymns_sim_fold((string)$line);
+            if ($f !== '') { $distinct[$f] = true; }
+        }
+        $distinct = array_keys($distinct);
+        if ($distinct === []) {
+            return ['key' => '', 'count' => 0, 'phrases' => []];
+        }
+        $words = explode(' ', implode(' ', $distinct));
+        $phrases = [];
+        for ($i = 0, $n = count($words) - 3; $i < $n; $i++) {
+            $phrases[implode(' ', array_slice($words, $i, 4))] = true;
+        }
+        sort($distinct, SORT_STRING);
+        return ['key' => md5(implode("\n", $distinct)), 'count' => count($words), 'phrases' => $phrases];
+    }
+}
+
+if (!function_exists('ihymns_sim_words_answer')) {
+    /**
+     * same | altered | different | unknown, from two ihymns_sim_words() results.
+     *
+     * ELI5: how much of the shorter song's wording is also in the other one?
+     *
+     * DETAILED: 'same' = same fingerprint, or 80% of the shorter copy's phrases
+     * with 30 words in each; 'altered' = 40% up to 80%; 'different' = 30 words
+     * in each and under 20%; anything else (including no lyrics) is 'unknown'.
+     */
+    function ihymns_sim_words_answer(array $a, array $b): string
+    {
+        if ($a['count'] === 0 || $b['count'] === 0) { return 'unknown'; }
+        if ($a['key'] === $b['key']) { return 'same'; }
+        $shorter = min(count($a['phrases']), count($b['phrases']));
+        $overlap = $shorter > 0 ? count(array_intersect_key($a['phrases'], $b['phrases'])) / $shorter : 0.0;
+        $enough  = $a['count'] >= 30 && $b['count'] >= 30;
+        if ($overlap >= 0.80) { return $enough ? 'same' : 'unknown'; }
+        if ($overlap >= 0.40) { return 'altered'; }
+        return ($enough && $overlap < 0.20) ? 'different' : 'unknown';
+    }
+}
+
+if (!function_exists('ihymns_sim_shared_person')) {
+    /**
+     * The first name the two songs have in common, or null.
+     *
+     * ELI5: is one of these people also on the other copy?
+     *
+     * DETAILED: any credit on one against any credit on the other, agreeing at
+     * ihymns_sim_name_score() 0.85 or more, or made of the same words in any
+     * order ("Newton, John" is "John Newton", which the score alone puts at 0.67).
+     *
+     * @return array{name:string, role:string}|null role is 'writer' or 'composer'.
+     */
+    function ihymns_sim_shared_person(array $a, array $b): ?array
+    {
+        foreach (['writers' => 'writer', 'composers' => 'composer'] as $list => $role) {
+            foreach ((array)($a[$list] ?? []) as $x) {
+                $tx = ihymns_sim_name_tokens((string)$x);
+                sort($tx);
+                foreach (array_merge((array)($b['writers'] ?? []), (array)($b['composers'] ?? [])) as $y) {
+                    $ty = ihymns_sim_name_tokens((string)$y);
+                    sort($ty);
+                    if (($tx !== [] && $tx === $ty) || ihymns_sim_name_score((string)$x, (string)$y) >= 0.85) {
+                        return ['name' => (string)$x, 'role' => $role];
+                    }
+                }
+            }
+        }
+        return null;
+    }
+}
+
+if (!function_exists('ihymns_sim_compare')) {
+    /**
+     * Compare two songs: how likely the same hymn, and whether the words and
+     * the music are each the same.
+     *
+     * ELI5: a shared tune does not make two hymns the same, and the same words
+     * may be sung to two tunes, so the two questions get separate answers.
+     *
+     * DETAILED: the score is the highest rule that applies (#2441 section 3.2),
+     * never below today's formula, then capped at 0.60 when the words are
+     * different and no identifier is shared. Below 0.60 the confidence is
+     * 'none': not a suggestion.
+     *
+     * @param array $a title, altTitles[], lines[], firstLine, chorusLine,
+     *                 writers[], composers[], tuneId, tuneName, iswc, ccli, isrc,
+     *                 translation (true when tblSongTranslations joins the pair).
+     *                 `writers` holds the words credits, `composers` the music ones.
+     * @param array $b Same shape.
+     * @return array{score:float, confidence:string, words:string, music:string, reasons:list<string>}
+     */
+    function ihymns_sim_compare(array $a, array $b): array
+    {
+        $features = static function (array $s): array {
+            $lines  = array_values((array)($s['lines'] ?? []));
+            $titles = [];
+            foreach (array_merge([$s['title'] ?? ''], (array)($s['altTitles'] ?? [])) as $t) {
+                $t = ihymns_sim_normalise((string)$t);
+                if ($t !== '') { $titles[] = $t; }
+            }
+            $first = ihymns_sim_normalise((string)(($s['firstLine'] ?? '') ?: ($lines[0] ?? '')));
+            return [
+                'titles' => $titles,
+                'first'  => $first,
+                'chorus' => ihymns_sim_normalise((string)($s['chorusLine'] ?? '')),
+                'words'  => ihymns_sim_words($lines),
+                'old'    => [
+                    'normTitle'     => ihymns_sim_normalise((string)($s['title'] ?? '')),
+                    'normFirstLine' => $first,
+                    'authors'       => implode('|', array_merge((array)($s['writers'] ?? []), (array)($s['composers'] ?? []))),
+                    'iswc'          => $s['iswc'] ?? '',
+                    'ccli'          => $s['ccli'] ?? '',
+                    'isrc'          => $s['isrc'] ?? '',
+                ],
+            ];
+        };
+        $fa = $features($a);
+        $fb = $features($b);
+        $old = ihymns_sim_score($fa['old'], $fb['old']);
+        $identifier = $old['signal'] !== 'fuzzy';
+
+        $sameWords = ihymns_sim_words_answer($fa['words'], $fb['words']);
+        $words = (!empty($a['translation']) || !empty($b['translation'])) ? 'translation' : $sameWords;
+
+        $tuneA = (int)($a['tuneId'] ?? 0);
+        $tuneB = (int)($b['tuneId'] ?? 0);
+        $music = ($tuneA > 0 && $tuneB > 0) ? ($tuneA === $tuneB ? 'same' : 'different') : 'unknown';
+
+        $sameTitle = array_intersect($fa['titles'], $fb['titles']) !== [];
+        $wordCount = static fn(string $s): int => $s === '' ? 0 : count(explode(' ', $s));
+        $sameFirst = $fa['first'] === $fb['first'] && $wordCount($fa['first']) >= 5;
+        /* One copy's title is the start of the other's first line or chorus (4+ words). */
+        $startsLine = static function (array $x, array $y) use ($wordCount): bool {
+            foreach ($x['titles'] as $t) {
+                if ($wordCount($t) < 4) { continue; }
+                foreach ([$y['first'], $y['chorus']] as $line) {
+                    if ($line !== '' && str_starts_with($line . ' ', $t . ' ')) { return true; }
+                }
+            }
+            return false;
+        };
+        $titleIsLine = $startsLine($fa, $fb) || $startsLine($fb, $fa);
+
+        $people = static fn(array $s): bool => array_merge((array)($s['writers'] ?? []), (array)($s['composers'] ?? [])) !== [];
+        $comparable = $people($a) && $people($b);
+        $shared = $comparable ? ihymns_sim_shared_person($a, $b) : null;
+        $oneHasNoLyrics = $fa['words']['count'] === 0 || $fb['words']['count'] === 0;
+
+        $score = max(
+            $old['score'],
+            $identifier ? 1.0 : 0.0,
+            $sameWords === 'same' ? 0.95 : 0.0,
+            ($shared !== null && ($sameFirst || $titleIsLine)) ? 0.90 : 0.0,
+            ($shared !== null && $sameTitle && $oneHasNoLyrics) ? 0.85 : 0.0,
+            (!$comparable && $sameFirst) ? 0.82 : 0.0,
+            (!$comparable && $titleIsLine) ? 0.80 : 0.0,
+            $sameWords === 'altered' ? 0.80 : 0.0,
+            ($sameTitle && $music === 'same') ? 0.75 : 0.0,
+            $sameTitle ? 0.60 : 0.0,
+        );
+
+        $reasons = [];
+        if ($identifier) { $reasons[] = 'Same identifier (' . strtoupper(substr($old['signal'], 7)) . ')'; }
+        if ($words === 'translation') { $reasons[] = 'One is a translation of the other'; }
+        if ($sameWords === 'same') { $reasons[] = 'Same words'; }
+        if ($sameWords === 'altered') { $reasons[] = 'Some of the words are the same'; }
+        if ($sameTitle) { $reasons[] = 'Same title'; }
+        if ($sameFirst) { $reasons[] = 'Same first line'; }
+        if ($titleIsLine) { $reasons[] = 'This title is that song\'s first line'; }
+        if ($shared !== null) { $reasons[] = 'Same ' . $shared['role'] . ' (' . $shared['name'] . ')'; }
+        if ($music === 'same') {
+            $name = trim((string)(($a['tuneName'] ?? '') ?: ($b['tuneName'] ?? '')));
+            $reasons[] = 'Same tune' . ($name !== '' ? ' (' . $name . ')' : '');
+        }
+        if ($music === 'different') { $reasons[] = 'Different tune'; }
+        if ($oneHasNoLyrics) { $reasons[] = 'One copy has no lyrics, so the words could not be compared'; }
+        if ($sameWords === 'different') {
+            $reasons[] = $sameTitle ? 'Same title, different words' : 'Different words';
+            if (!$identifier) { $score = min($score, 0.60); }
+        }
+
+        return [
+            'score'      => $score,
+            'confidence' => $score >= 0.60 ? ihymns_sim_confidence_tier($score, $old['signal']) : 'none',
+            'words'      => $words,
+            'music'      => $music,
+            'reasons'    => $reasons,
+        ];
+    }
+}

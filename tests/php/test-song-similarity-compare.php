@@ -1,0 +1,119 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * iHymns — "same words?" and "same music?" (#2441 step 5)
+ *
+ * Copyright (c) 2026 iHymns. All rights reserved.
+ *
+ * ELI5: a table of made-up pairs of hymns and what the comparison must say.
+ *
+ * DETAILED: one row for every evidence line of the plan's score table, the four
+ * pairs today's finder misses, the words and music answers, and two promises:
+ * the old ihymns_sim_score() is unchanged, and a shared tune alone never makes
+ * a suggestion. Pure: no database.
+ *
+ * Mutation proofs are recorded in the commit that added this file.
+ */
+
+require dirname(__DIR__, 2) . '/appWeb/public_html/includes/song_similarity.php';
+
+$fail = 0; $pass = 0;
+function chk(string $label, bool $cond, string $detail = ''): void
+{
+    global $fail, $pass;
+    if ($cond) { $pass++; } else { $fail++; }
+    echo ($cond ? '  PASS  ' : '  FAIL  ') . $label . ($cond || $detail === '' ? '' : " - $detail") . "\n";
+}
+
+/** A made-up hymn of $n distinct lines, eight words each; $seed changes the words. */
+function hymn(string $seed, int $n = 8): array
+{
+    $out = [];
+    for ($i = 0; $i < $n; $i++) {
+        $w = [];
+        for ($j = 0; $j < 8; $j++) { $w[] = $seed . 'w' . $i . 'x' . $j; }
+        $out[] = implode(' ', $w);
+    }
+    return $out;
+}
+function song(array $over): array
+{
+    return $over + ['title' => 'Untitled', 'altTitles' => [], 'lines' => [], 'firstLine' => '', 'chorusLine' => '',
+        'writers' => [], 'composers' => [], 'tuneId' => null, 'tuneName' => '', 'iswc' => '', 'ccli' => '', 'isrc' => '',
+        'translation' => false];
+}
+function expect(string $label, array $a, array $b, float $score, string $words, ?string $reason = null): void
+{
+    foreach ([[$a, $b], [$b, $a]] as $i => [$x, $y]) {
+        $r = ihymns_sim_compare($x, $y);
+        $ok = abs($r['score'] - $score) < 0.0005 && $r['words'] === $words
+            && ($reason === null || in_array($reason, $r['reasons'], true));
+        chk($label . ($i ? ' (other way round)' : ''), $ok, sprintf('score %.3f words %s reasons: %s', $r['score'], $r['words'], implode(' | ', $r['reasons'])));
+    }
+}
+
+$full  = hymn('a');
+$john  = ['writers' => ['John Newton']];
+$amazing = 'Amazing grace how sweet the sound';
+
+echo "Score table\n";
+expect('shared CCLI number', song(['title' => 'One', 'ccli' => '123']), song(['title' => 'Two', 'ccli' => '123']), 1.0, 'unknown', 'Same identifier (CCLI)');
+expect('same words, repeats and order ignored', song(['title' => 'One', 'lines' => $full]),
+    song(['title' => 'Two', 'lines' => array_merge(array_reverse($full), [$full[0]])]), 0.95, 'same', 'Same words');
+expect('same first line and a person agrees', song(['title' => 'One', 'firstLine' => $amazing] + $john),
+    song(['title' => 'Two', 'firstLine' => $amazing] + $john), 0.90, 'unknown', 'Same writer (John Newton)');
+expect('same title, one copy has no lyrics, a person agrees', song(['title' => 'Faith', 'lines' => $full] + $john),
+    song(['title' => 'Faith'] + $john), 0.85, 'unknown', 'One copy has no lyrics, so the words could not be compared');
+expect('an alternative title counts as the title', song(['title' => 'Faith', 'lines' => $full] + $john),
+    song(['title' => 'Trust', 'altTitles' => ['Faith']] + $john), 0.85, 'unknown');
+/* Today's formula already gives 0.85 to the same title and first line with no people, above the table's 0.82. */
+expect('same first line, no people', song(['title' => 'Blessed Hope', 'firstLine' => $amazing]),
+    song(['title' => 'Glad Morning Song', 'firstLine' => $amazing]), 0.82, 'unknown', 'Same first line');
+expect('title is the other\'s first line, no people', song(['title' => 'Amazing grace how sweet']),
+    song(['title' => 'Zion', 'firstLine' => $amazing]), 0.80, 'unknown', 'This title is that song\'s first line');
+$altered = array_merge(array_slice(hymn('b'), 0, 3), array_slice($full, 0, 5));
+expect('altered words', song(['title' => 'One', 'lines' => $full]), song(['title' => 'Two', 'lines' => $altered]), 0.80, 'altered', 'Some of the words are the same');
+expect('same title and tune only', song(['title' => 'Faith', 'tuneId' => 7, 'tuneName' => 'NEW BRITAIN']),
+    song(['title' => 'Faith', 'tuneId' => 7, 'tuneName' => 'NEW BRITAIN']), 0.75, 'unknown', 'Same tune (NEW BRITAIN)');
+expect('same title only', song(['title' => 'Faith']), song(['title' => 'Faith']), 0.60, 'unknown', 'Same title');
+expect('same title, different words is capped', song(['title' => 'Faith', 'lines' => $full, 'tuneId' => 7] + $john),
+    song(['title' => 'Faith', 'lines' => hymn('c'), 'tuneId' => 7] + $john), 0.60, 'different', 'Same title, different words');
+expect('an identifier beats the cap', song(['title' => 'Faith', 'lines' => $full, 'iswc' => 'T-1']),
+    song(['title' => 'Faith', 'lines' => hymn('c'), 'iswc' => 'T-1']), 1.0, 'different');
+
+echo "The pairs today's finder misses\n";
+expect('same title and writer, one copy has no lyrics', song(['title' => 'Amazing Grace', 'lines' => $full, 'firstLine' => $amazing] + $john),
+    song(['title' => 'Amazing Grace'] + $john), 0.85, 'unknown');
+expect('long form of a title', song(['title' => 'Amazing Grace', 'firstLine' => $amazing] + $john),
+    song(['title' => 'Amazing Grace! How Sweet the Sound', 'firstLine' => $amazing] + $john), 0.90, 'unknown');
+expect('title against first-line title', song(['title' => 'It Is Well with My Soul', 'firstLine' => 'When peace like a river attendeth my way'] + $john),
+    song(['title' => 'When Peace Like a River', 'firstLine' => 'When peace like a river attendeth my way'] + $john), 0.90, 'unknown');
+expect('a name written surname first still agrees', song(['title' => 'One', 'firstLine' => $amazing] + $john),
+    song(['title' => 'Two', 'firstLine' => $amazing, 'writers' => ['Newton, John']]), 0.90, 'unknown');
+chk('a different person does not agree', ihymns_sim_compare(song(['title' => 'One', 'firstLine' => $amazing] + $john),
+    song(['title' => 'Two', 'firstLine' => $amazing, 'writers' => ['Fanny Crosby']]))['score'] < 0.80);
+
+echo "Words answer\n";
+chk('under 30 words cannot be called different', ihymns_sim_compare(song(['lines' => hymn('a', 2)]), song(['lines' => hymn('b', 2)]))['words'] === 'unknown');
+chk('under 30 words a high overlap is not called the same', ihymns_sim_compare(song(['lines' => hymn('a', 2)]), song(['lines' => hymn('a', 3)]))['words'] === 'unknown');
+chk('a recorded translation wins', ihymns_sim_compare(song(['lines' => $full, 'translation' => true]), song(['lines' => $full]))['words'] === 'translation');
+
+echo "Music answer\n";
+$m = static fn($x, $y) => ihymns_sim_compare(song(['tuneId' => $x]), song(['tuneId' => $y]))['music'];
+chk('same tune id', $m(3, 3) === 'same');
+chk('two different tunes', $m(3, 4) === 'different' && in_array('Different tune', ihymns_sim_compare(song(['tuneId' => 3]), song(['tuneId' => 4]))['reasons'], true));
+chk('a missing tune is unknown', $m(3, null) === 'unknown');
+
+echo "Promises\n";
+$r = ihymns_sim_compare(song(['title' => 'Abide With Me', 'tuneId' => 9]), song(['title' => 'Rock of Ages', 'tuneId' => 9]));
+chk('same tune alone is no suggestion', $r['score'] < 0.60 && $r['confidence'] === 'none', (string)$r['score']);
+chk('confidence: high, medium, low', ihymns_sim_compare(song(['lines' => $full]), song(['lines' => $full]))['confidence'] === 'high'
+    && ihymns_sim_compare(song(['firstLine' => $amazing, 'title' => 'One']), song(['firstLine' => $amazing, 'title' => 'Two words']))['confidence'] === 'medium'
+    && ihymns_sim_compare(song(['title' => 'Faith']), song(['title' => 'Faith']))['confidence'] === 'low');
+$old = ihymns_sim_score(['normTitle' => 'faith', 'normFirstLine' => 'x y', 'authors' => 'John Newton'], ['normTitle' => 'faith', 'normFirstLine' => 'x y', 'authors' => 'Newton, John']);
+chk('the old scorer is unchanged', abs($old['score'] - 0.85) < 0.0005 && $old['authors'] === 0.0 && $old['signal'] === 'fuzzy');
+
+echo "\n{$pass} passed, {$fail} failed\n";
+exit($fail ? 1 : 0);

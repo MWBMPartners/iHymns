@@ -1,4 +1,5 @@
 ## [unreleased] — alpha
+- feat(links): a second scorer that says whether two copies of a hymn have the same words and the same music, and why they look like a match. The old score is unchanged and no screen uses the new one yet (#2441 step 5).
 - feat(db): a new migration card, "linked song details", adds the tables and columns for matching copies of a hymn and applying details between them. Nothing changes until it is used (#2441 step 4).
 - refactor(links): counterpart links are written by one core (`includes/song_link_admin.php`) from the editor, the duplicate-songs page and the API; the core can also join two link groups, with a preview (no screen for that yet) (#2441 step 3).
 - refactor(editor): the writers for one song (credits, tune, copyright holder, history, restore) moved from the editor API into `includes/song_editor_core.php` so other pages can use them. No change in behaviour (#2441 step 2).
