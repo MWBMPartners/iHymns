@@ -150,7 +150,7 @@ const LARGE_EXPORT_SONG_THRESHOLD = 500;
  * @param {number} count
  * @returns {Promise<boolean>} false = the user declined; the caller must quietly stop.
  */
-async function confirmLargeExport(count) {
+export async function confirmLargeExport(count) {
     if (!Number.isFinite(count) || count < LARGE_EXPORT_SONG_THRESHOLD) { return true; }
     return confirmDialog({
         body: 'This songbook has ' + count.toLocaleString() + ' songs. Building the export can take a few '
@@ -333,6 +333,17 @@ export function initSongExport(songId) {
  */
 async function exportSongbookAs(abbr, fmtKey, linesPerSlide, knownSongCount) {
     const data = await fetchJson('/api?action=songbook_export&abbr=' + encodeURIComponent(abbr));
+    await buildSongbookExport(data, abbr, fmtKey, linesPerSlide, knownSongCount);
+}
+
+/**
+ * Turn an already-fetched `{songs, songbook}` bundle into the download. Split
+ * out of exportSongbookAs() (#1601 D) so Song Editor v2 can fetch the STAFF
+ * bundle itself and still use the one builder (PP7 bundle, lines per slide,
+ * large-export confirm). `extraOptions` adds format options the caller wants
+ * on top; the public page passes none.
+ */
+export async function buildSongbookExport(data, abbr, fmtKey, linesPerSlide, knownSongCount, extraOptions) {
     const songs = data && data.songs;
     if (!Array.isArray(songs) || !songs.length) { throw new Error('no songs to export'); }
     /* #1571 post-fetch belt: only re-consult the confirm when the caller's
@@ -349,7 +360,7 @@ async function exportSongbookAs(abbr, fmtKey, linesPerSlide, knownSongCount) {
         name:         (data.songbook && (data.songbook.name || data.songbook.id)) || abbr,
         abbreviation: (data.songbook && (data.songbook.id || data.songbook.abbreviation)) || abbr,
     };
-    const options = exportOptionsFor(fmtKey, linesPerSlide || 0);
+    const options = Object.assign({}, exportOptionsFor(fmtKey, linesPerSlide || 0), extraOptions || {});
     if (fmtKey === 'proPresenter7') {
         /* PP7 exports a whole songbook as a .probundle (#887). Progress is
            threaded through for THIS format only (#1571 §3.3c) — the text

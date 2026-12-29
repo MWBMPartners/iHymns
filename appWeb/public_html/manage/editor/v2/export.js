@@ -9,7 +9,7 @@
  *  reactive store (PascalCase scalars + per-role credit objects) into the flat
  *  legacy song shape those serializers consume.
  *
- *  mountExportMenu(menuEl, { store, songId, toast }) -> teardown fn
+ *  mountExportMenu(menuEl, { store, songId, toast, api, isDirty }) -> teardown fn
  *    menuEl : the <ul class="dropdown-menu"> to populate.
  * ========================================================================== */
 
@@ -23,6 +23,41 @@
    own comment on baseFilename()). This mirrors tags-tab.js's identical
    side-effect import of combobox-a11y.js. */
 import '../../../js/modules/export-filename.js';
+
+/* Formats never opened in the real app are labelled Experimental until real
+   samples prove them (D-029). One list for every export picker in this editor. */
+export const EXPERIMENTAL_FORMATS = Object.freeze(['proclaim', 'easyWorship']);
+export function experimentalLabel(label, key) {
+    return EXPERIMENTAL_FORMATS.includes(key) ? label + ' (Experimental)' : label;
+}
+
+/**
+ * Download the iHymns interchange JSON the server built for { id } or { abbr }
+ * (#1601 D), and say plainly what it left out. The server writes the SAVED
+ * songs, so the caller warns about unsaved changes. `filename` overrides the
+ * server's (the whole-book export names it like the other book exports).
+ */
+export async function downloadIHymnsExport(api, params, toast, filename) {
+    const data = await api.ihymnsExport(params);
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data.document)], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename || data.filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const left = data.leftOut || [];
+    if (left.length) {
+        toast(left.length + ' song(s) were left out: ' + left.slice(0, 3).map((x) => x.id + ' (' + x.reason + ')').join('; ')
+            + (left.length > 3 ? '…' : ''), 'warning');
+    }
+    const notes = data.notes || [];
+    if (notes.length) {
+        toast(notes.slice(0, 3).map((x) => (x.id ? x.id + ': ' : '') + x.note).join('; ') + (notes.length > 3 ? '…' : ''), 'info');
+    }
+    toast('Exported ' + a.download, 'success');
+}
 
 /* v2 store slices -> the flat song object the legacy serializers expect:
    {title, number, songbook, songbookName, language, copyright, ccli, tuneName,
@@ -85,7 +120,7 @@ export function mountExportMenu(menuEl, opts) {
         ['OpenLP / OpenLyrics', fmt ? () => runFmt('openLyrics') : null],
         ['VideoPsalm',     fmt ? () => runFmt('videoPsalm') : null],
         ['FreeShow',       fmt ? () => runFmt('freeShow') : null],
-        ['Proclaim',       fmt ? () => runFmt('proclaim') : null],
+        [experimentalLabel('Proclaim', 'proclaim'), fmt ? () => runFmt('proclaim') : null],
         /* ChordPro (#2068) — format-export.js has always built this format
            (window.iHymnsFormatExport.chordPro) and it's offered on the
            PUBLIC song/songbook Export menu (includes/partials/export-menu.php),
@@ -98,7 +133,8 @@ export function mountExportMenu(menuEl, opts) {
            now checks this list against format-export.js's real format keys
            so a future format can't go missing the same way twice. */
         ['ChordPro',       fmt ? () => runFmt('chordPro') : null],
-        ['EasyWorship (beta)', () => exportEasyWorship()],
+        [experimentalLabel('EasyWorship', 'easyWorship'), () => exportEasyWorship()],
+        ['iHymns JSON',    opts.api ? () => exportIHymns() : null],
     ];
 
     /**
@@ -156,6 +192,20 @@ export function mountExportMenu(menuEl, opts) {
             toast('Exported ' + r.filename, 'success');
         } catch (e) {
             toast('ProPresenter 7 export failed: ' + e.message, 'danger');
+        }
+    }
+
+    /* The iHymns interchange file, built server-side from the SAVED song. It holds
+       words and main details only (no chords, section names or singing parts). */
+    async function exportIHymns() {
+        if (!songId) { toast('Open a song first.', 'danger'); return; }
+        if (typeof opts.isDirty === 'function' && opts.isDirty()) {
+            toast('This file holds the last saved version. Save first to include your changes.', 'warning');
+        }
+        try {
+            await downloadIHymnsExport(opts.api, { id: songId }, toast);
+        } catch (e) {
+            toast('Export failed: ' + e.message, 'danger');
         }
     }
 

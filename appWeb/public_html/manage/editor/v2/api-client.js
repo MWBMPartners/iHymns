@@ -156,6 +156,10 @@ async function postForm(action, formData) {
 export const editorApi = {
     /* Reads */
     loadIndex:         ()                        => getJson('load_index', {}),
+    /* #1601 D — one songbook's songs (the staff bundle), and the iHymns
+       interchange JSON for one song ({id}) or one songbook ({abbr}). */
+    songbookExport:    (abbr)                    => getJson('songbook_export', { abbr: abbr }),
+    ihymnsExport:      (params)                  => getJson('ihymns_export', params),
 
     /* Bulk ops (multi-select) */
     bulkVerify:        (songIds, verified)       => postJson('bulk_verify', { songIds: songIds, verified: verified ? 1 : 0 }),

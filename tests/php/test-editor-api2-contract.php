@@ -290,13 +290,14 @@ if ($orphans !== []) {
  * was checked against the actual v2 source or an actual closed GitHub issue
  * before being classified — not assumed from the name alone. songbook_export
  * and load_songs both already had dedicated, INVESTIGATED parity issues
- * (#1607, #1610, both closed `completed`) reachable from Epic #1601; both are
+ * (#1607, #1610, both closed `completed`; #1607's answer was later replaced by
+ * D-144 and #1601, which give v2 its own songbook_export) reachable from Epic #1601; both are
  * cited verbatim rather than re-litigated here.
  *
  * MUTATION-TESTED (rule #34) — transcript in this commit's body:
  *   (a) comment out `case 'song_link_add':` in api2.php           -> RED
  *   (b) add a bogus `case 'zzz_probe':` to api.php's action switch -> RED
- *   (c) blank the 'why' on the songbook_export retirement entry    -> RED
+ *   (c) blank the 'why' on a retirement entry    -> RED
  *   each reverted afterward -> GREEN.
  * ============================================================================= */
 
@@ -403,12 +404,6 @@ if (!is_file($v1DispatchFile)) {
        else fails exactly as loudly as an action missing from both maps,
        which is what stops this from decaying into a rubber stamp over time. */
     $RETIRED = [
-        'songbook_export' => [
-            'issue' => '#1607',
-            'why'   => 'Owner decision (#1607, closed completed): the v2 editor stays '
-                     . 'single-song export by design; whole-songbook export lives on the '
-                     . 'public /songbooks list and /songbook/<ABBR> page instead (landed 9078f761).',
-        ],
         'load_songs' => [
             'issue' => '#1610',
             'why'   => 'Confirmed (#1610, closed completed): v2\'s sidebar lists songs via '

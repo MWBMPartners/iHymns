@@ -339,6 +339,8 @@ $pdSuggestForJs = [
                         <button id="v2-export-btn" type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false"><i aria-hidden="true" class="bi bi-download me-1"></i>Export</button>
                         <ul class="dropdown-menu dropdown-menu-end" id="v2-export-menu"></ul>
                     </div>
+                    <?php /* #1601 D — a whole songbook, without selecting its songs one by one. */ ?>
+                    <button id="v2-book-export" type="button" class="btn btn-sm btn-outline-secondary"><i aria-hidden="true" class="bi bi-journal-arrow-down me-1"></i>Export songbook…</button>
                     <button id="v2-delete-btn" type="button" class="btn btn-sm btn-outline-danger"><i aria-hidden="true" class="bi bi-trash me-1"></i>Delete</button>
                     <?php /* #1601 — MUST carry ?legacy=1: /manage/editor/ now redirects
                              here, so a bare link would bounce straight back and read as
@@ -575,6 +577,35 @@ $pdSuggestForJs = [
         </div>
     </div>
 
+    <!-- Whole-songbook export modal (#1601 D) -->
+    <div class="modal fade" id="v2-book-export-modal" tabindex="-1" aria-hidden="true" aria-labelledby="v2-book-export-modal-label">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title h6" id="v2-book-export-modal-label"><i aria-hidden="true" class="bi bi-journal-arrow-down me-1"></i>Export a whole songbook</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-2">
+                        <label class="form-label small mb-1" for="v2-book-export-book">Songbook</label>
+                        <select class="form-select form-select-sm" id="v2-book-export-book"></select>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small mb-1" for="v2-book-export-format">Format</label>
+                        <select class="form-select form-select-sm" id="v2-book-export-format"></select>
+                    </div>
+                    <p class="small text-body-secondary mb-0">The file holds the saved songs. Unsaved changes are not included.</p>
+                    <div id="v2-book-export-progress" class="text-muted small" role="status"></div>
+                    <div id="v2-book-export-err" class="text-danger small mt-2" role="alert"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-sm btn-primary" id="v2-book-export-go">Export</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Bulk result modal — shared per-song failure list for Move / Delete /
          Export (#1628 item 3). One modal rather than three near-identical
          ones: the failure SHAPE ({id,error,status}) is the same across all
@@ -712,7 +743,8 @@ $pdSuggestForJs = [
         import { mountMediaTab }     from './v2/media-tab.js';
         import { mountPreviewTab }   from './v2/preview-tab.js';
         import { mountReflowModal }  from './v2/reflow-modal.js';
-        import { mountExportMenu }   from './v2/export.js';
+        import { mountExportMenu, experimentalLabel }   from './v2/export.js';
+        import { bookExportFormats, exportWholeSongbook } from './v2/book-export.js';   // #1601 D
         import { mountRevisionsTab } from './v2/revisions-tab.js';
         import { mountNewSongWizard } from './v2/new-song-wizard.js';
         import { makeDraft, normaliseStoredDraft, draftIsDirty, draftToRequest, draftSaveProblem, draftRecordKey, isDraftId, mountDraftPanel, mountDraftPlaceholders } from './v2/draft-song.js';   // #2287 P9: a new song is a draft until its first Save
@@ -1120,7 +1152,7 @@ $pdSuggestForJs = [
                holding one option. sidebar.whenLoaded() resolves once the index has
                landed OR failed, and the tab re-fills its options then. */
             const ctx = {
-                store, api: editorApi, songId, toast, onSongIdChange,
+                store, api: editorApi, songId, toast, onSongIdChange, isDirty,
                 getSongbooks: () => sidebar.getSongbooks(),
                 whenSongbooksReady: () => sidebar.whenLoaded(),
                 /* #1608 — the counterparts panel's add-by-SongId datalist reads
@@ -1545,7 +1577,7 @@ $pdSuggestForJs = [
                 .forEach((k) => {
                     const o = document.createElement('option');
                     o.value = k;
-                    o.textContent = prettyFormatKey(k);
+                    o.textContent = experimentalLabel(prettyFormatKey(k), k);
                     sel.appendChild(o);
                 });
             byId('v2-bulk-export-progress').textContent = '';
@@ -1611,6 +1643,50 @@ $pdSuggestForJs = [
             } catch (e) {
                 progressEl.textContent = '';
                 errEl.textContent = 'Export failed: ' + e.message;
+            }
+        });
+
+        /* ---- whole-songbook export (#1601 D) ---- */
+        const bookExportModalEl = byId('v2-book-export-modal');
+        const bookExportModal = (window.bootstrap && window.bootstrap.Modal) ? new window.bootstrap.Modal(bookExportModalEl) : null;
+        const fillSelect = (sel, pairs) => {
+            sel.innerHTML = '';
+            pairs.forEach(([value, label]) => {
+                const o = document.createElement('option');
+                o.value = value;
+                o.textContent = label;
+                sel.appendChild(o);
+            });
+        };
+        byId('v2-book-export').addEventListener('click', async () => {
+            await sidebar.whenLoaded();
+            fillSelect(byId('v2-book-export-book'), sidebar.getSongbooks().map((b) => [b.abbr, b.name + ' (' + b.abbr + ')']));
+            fillSelect(byId('v2-book-export-format'), bookExportFormats());
+            const open = (store.get('song') || {}).SongbookAbbr;
+            if (open) { byId('v2-book-export-book').value = open; }
+            byId('v2-book-export-progress').textContent = '';
+            byId('v2-book-export-err').textContent = '';
+            if (bookExportModal) { bookExportModal.show(); }
+        });
+        byId('v2-book-export-go').addEventListener('click', async () => {
+            const abbr = byId('v2-book-export-book').value;
+            const key = byId('v2-book-export-format').value;
+            if (!abbr || !key) { return; }
+            const book = sidebar.getSongbooks().find((b) => b.abbr === abbr) || {};
+            const goBtn = byId('v2-book-export-go');
+            const errEl = byId('v2-book-export-err');
+            errEl.textContent = '';
+            goBtn.disabled = true;
+            byId('v2-book-export-progress').textContent = 'Preparing the export…';
+            try {
+                const songCount = sidebar.getAllSongs().filter((s) => (s.songbook || s.SongbookAbbr) === abbr).length;
+                const done = await exportWholeSongbook({ api: editorApi, abbr: abbr, name: book.name || abbr, key: key, songCount: songCount, toast: toast });
+                if (done && bookExportModal) { bookExportModal.hide(); }
+            } catch (e) {
+                errEl.textContent = 'Export failed: ' + e.message;
+            } finally {
+                goBtn.disabled = false;
+                byId('v2-book-export-progress').textContent = '';
             }
         });
 

@@ -264,16 +264,9 @@ switch ($action) {
         }
         try {
             header('X-Content-Type-Options: nosniff');
-            /* #1765 Feature 1 — admin surface: the editor's export must still
-               reach a disabled songbook. */
-            $songData = SongData::forAdmin();
-            $songs = $songData->getSongs($abbr);
-            $songbook = null;
-            foreach ($songData->getSongbooks() as $b) {
-                $bid = strtoupper((string)($b['id'] ?? $b['abbreviation'] ?? ''));
-                if ($bid === $abbr) { $songbook = $b; break; }
-            }
-            echo json_encode(['songs' => $songs, 'songbook' => $songbook]);
+            /* #1601 D — the ONE editor bundle, shared with api2's songbook_export. */
+            require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'songbook_export_bundle.php';
+            echo json_encode(editorSongbookExportBundle($abbr));
         } catch (\Throwable $e) {
             http_response_code(500);
             error_log('[iHymns Editor] songbook_export failed: ' . $e->getMessage());

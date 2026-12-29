@@ -695,6 +695,7 @@ const ED2_GET_SAFE_ACTIONS = [
     'import_zip_status', 'import_zip_skipped_csv',
     'credit_search', 'user_search', 'org_search', 'easyworship_export',
     'revision_list', 'revision_snapshots', 'revision_get',
+    'ihymns_export', 'songbook_export',
 ];
 if ($method !== 'POST' && !in_array($action, ED2_GET_SAFE_ACTIONS, true)) {
     ed2_respond(['ok' => false, 'error' => 'POST required for this action.'], 405);
@@ -7176,6 +7177,67 @@ try {
                hardcoding the literal (rule #35). */
             'pendingSongbook' => ED2_PENDING_SONGBOOK,
         ]);
+        break;
+    }
+
+    /* ---- songbook_export (GET) — one songbook's songs for the v2 whole-book
+           export (#1601 D). Same bundle as v1's, from the ONE shared function;
+           gated, like the other exports, by this file's editor-role guard. ---- */
+    case 'songbook_export': {
+        require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'songbook_export_bundle.php';
+        $abbr = strtoupper(trim((string)($_GET['abbr'] ?? '')));
+        if (preg_match('/^[A-Z0-9]{1,20}$/', $abbr) !== 1) {
+            ed2_respond(['ok' => false, 'error' => 'A valid songbook abbreviation is required.'], 400);
+        }
+        try {
+            ed2_respond(['ok' => true] + editorSongbookExportBundle($abbr));
+        } catch (\Throwable $e) {
+            error_log('[editor-v2-api songbook_export] ' . $e->getMessage());
+            ed2_respond(['ok' => false, 'error' => 'Failed to export songbook.'], 500);
+        }
+        break;
+    }
+
+    /* ---- ihymns_export (GET ?id= | ?abbr=) — the iHymns interchange JSON, the
+           format import_file reads back (#1601 D). Answers {ok, filename,
+           document, leftOut, notes} so the page can say what was left out. ---- */
+    case 'ihymns_export': {
+        require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'songbook_export_bundle.php';
+        require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'ihymns_interchange.php';
+        require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'infoAppVer.php';
+        $abbr  = strtoupper(trim((string)($_GET['abbr'] ?? '')));
+        $oneId = trim((string)($_GET['id'] ?? ''));
+        if ($oneId === '' && preg_match('/^[A-Z0-9]{1,20}$/', $abbr) !== 1) {
+            ed2_respond(['ok' => false, 'error' => 'Pass ?id=<SongId> or ?abbr=<songbook>.'], 400);
+        }
+        try {
+            if ($oneId !== '') {
+                $one  = SongData::forAdmin()->getSongById($oneId);
+                $rows = $one === null ? [] : [$one];
+            } else {
+                $rows = editorSongbookExportBundle($abbr)['songs'];
+            }
+            if ($rows === []) { ed2_respond(['ok' => false, 'error' => 'No songs found to export.'], 404); }
+            $built = ihymnsInterchangeDocument($rows, (string)($app['Application']['Version']['Number'] ?? ''), gmdate('Y-m-d\TH:i:s\Z'));
+            if ($built['document']['songs'] === []) {
+                ed2_respond(['ok' => false, 'error' => 'None of these songs can be written in this format: ' . $built['leftOut'][0]['reason'] . '.'], 422);
+            }
+            $bytes = strlen((string)json_encode($built['document'], JSON_UNESCAPED_UNICODE));
+            if ($bytes > _BULK_IMPORT_IHYMNS_MAX_BYTES) {
+                $built['notes'][] = ['id' => '', 'note' => 'The file is ' . importSizeLabel($bytes) . '; iHymns imports at most '
+                    . importSizeLabel(_BULK_IMPORT_IHYMNS_MAX_BYTES) . ' of this format at once.'];
+            }
+            ed2_respond([
+                'ok'       => true,
+                'filename' => ($oneId !== '' ? preg_replace('/[^A-Za-z0-9\-]/', '', $oneId) : $abbr) . '.ihymns.json',
+                'document' => $built['document'],
+                'leftOut'  => $built['leftOut'],
+                'notes'    => $built['notes'],
+            ]);
+        } catch (\Throwable $e) {
+            error_log('[editor-v2-api ihymns_export] ' . $e->getMessage());
+            ed2_respond(['ok' => false, 'error' => 'Export failed.'], 500);
+        }
         break;
     }
 
