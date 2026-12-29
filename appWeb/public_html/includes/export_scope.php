@@ -27,14 +27,15 @@ declare(strict_types=1);
  *   - Being at a live church service does NOT count.
  *   - Anyone else gets public-domain songs only; words confirmed but not music = words without music.
  *   - An export never holds more than the person may view: the public-domain viewing rule and the special
- *     rules still apply.
+ *     rules still apply. Where content locking is on and the screen would blank a song's words, the song is left
+ *     out (admins and partner keys excepted).
  *   - A song that is not allowed is REMOVED, never sent with blank words.
  *   - Any error leaves the song out. This fails CLOSED.
  *   - With the site's export switch off (includes/export_settings.php), an export holds what it held before this
  *     rule existed: what the viewing rules give.
  *
- * Give this file the FULL song as read from the database, not a copy already trimmed for viewing: a person whose
- * only reason is their own licence number would otherwise get blank words.
+ * Give this file the FULL song as read from the database, not a copy already trimmed for viewing: admins and partner
+ * keys would otherwise get blank words.
  *
  * @see tests/php/test-export-scope-core.php
  */
@@ -267,10 +268,17 @@ function exportPartition(\mysqli $db, array $songs, array $who): array
                     $kept[] = $onScreen;
                     continue;
                 }
+                /* A partner key sees everything on screen, so no screen restriction applies to it here either. */
+                $unrestricted = $exempt || !empty($screen['bypass']);
+                /* Words blanked on screen (level, copyright or the song's own lyrics-rights check): leave it out. */
+                if (!$unrestricted && !empty($onScreen['contentRestricted'])) {
+                    $drop($askedId, 'special_rule');
+                    continue;
+                }
                 foreach (EXPORT_VIEWING_MEDIA_KEYS as $k) {
                     if (array_key_exists($k, $onScreen)) { $song[$k] = $onScreen[$k]; }
                 }
-                if (!$exempt) {
+                if (!$unrestricted) {
                     /* Admin-defined feature rules can remove parts of a song on screen; an export follows them. */
                     $ruled = gatingRulesApply($song, (string)($screen['tier'] ?? 'public'));
                     if (isset($song['components']) && !isset($ruled['components'])) {

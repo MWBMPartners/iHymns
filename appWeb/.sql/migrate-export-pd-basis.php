@@ -67,7 +67,7 @@ try {
         $mysql->query(
             "ALTER TABLE `tblOrganisations`
                 ADD COLUMN `ExportPdBasis` VARCHAR(20) NULL DEFAULT NULL
-                COMMENT 'Which public-domain songs this organisation''s members may export: confirmed, flagged, or NULL = follow the site-wide setting. Read only when the organisation is allowed to choose (#2439, D-148)' AFTER `BrandJson`"
+                COMMENT 'Which public-domain songs this organisation''s members may export: confirmed, flagged, or NULL = follow the site-wide setting. Read only when the organisation is allowed to choose (#2439, D-148)'"
         );
         _migXPD_out('  [OK]   Added tblOrganisations.ExportPdBasis.');
     }

@@ -22,6 +22,8 @@ declare(strict_types=1);
  *   M15 missing switch means off           M16 unreadable switch means off                M17 release flag ignored
  *   M18 any role may change a setting      M19 loosest organisation choice wins           M20 'selected' ignores permission
  *   M21 unreadable organisation choices use the site value            M22 switch off returns the whole song
+ *   M23 words blanked on screen exported   M24 ... even for admins                        M25 ... even for partner keys
+ *   M26 feature rules applied to a key     M27 the migration needs the brand-colour columns
  */
 
 $repo = dirname(__DIR__, 2);
@@ -121,6 +123,8 @@ $db->set_charset('utf8mb4');
 $db->multi_query($schema);
 do { if ($r = $db->store_result()) { $r->free(); } } while ($db->more_results() && $db->next_result());
 
+/* A made-up capability for the feature-rule checks (added first: the capability list is remembered per request). */
+$db->query("INSERT INTO tblGatingCapabilities (CapKey, Label, DefaultValue) VALUES ('CanChkThing', 'x', 0)");
 $_SERVER['HTTP_HOST'] = 'example.test';
 /* The rule is not yet part of a release (includes/export_settings.php); the test turns it on. */
 $GLOBALS['ihymnsExportRuleReleased'] = true;
@@ -212,6 +216,8 @@ foreach ([false, true] as $lock) {
             $want = $basis === 'none' ? $pdOnly : $whole;
             if ($restricted) { $want = $pdView; }
             if ($lock && $basis !== 'admin') { $want['T-1'] = 'special_rule'; }
+            /* This person's level may not view copyrighted words, so with locking on they are blanked on screen. */
+            if ($lock && $basis === 'licence') { $want['T-3'] = 'special_rule'; }
             $got = outcome(exportPartition($db, $all, $v));
             chk("{$label}: songs", $got === $want, json_encode($got));
         }
@@ -228,10 +234,43 @@ chk('words only: words kept, chords, tune and files gone', $b['components'][0]['
 chk('a song that is not allowed is removed, not sent blank', count($r['songs']) === 2 && $r['leftOut']['count'] === 2);
 sites($db, true, false);
 $r = exportPartition($db, [song('T-3', $facts)], exportViewer($people['same level, own CCLI licence'][0]));
-chk('locking on, own licence number: the words are NOT blanked', ($r['songs'][0]['components'][0]['lines'] ?? null) === ['words of T-3']);
+chk('locking on: words blanked on screen are not exported, licence number or not', $r['songs'] === [] && $r['leftOut']['songs'] === [['id' => 'T-3', 'reason' => 'special_rule']], json_encode($r));
 $r = exportPartition($db, [song('T-3', $facts)], exportViewer($people['free account'][0]));
 chk('locking on: attached files and saving offline follow the viewing rules', $r['songs'][0]['media'] === [] && $r['songs'][0]['hasAudio'] === false && $r['songs'][0]['offlineAllowed'] === false
     && ($r['songs'][0]['components'][0]['lines'] ?? null) === ['words of T-3'], json_encode($r['songs'][0]));
+
+/* What is blanked on screen is left out (never sent blank, never sent in full). */
+/* A level nobody above has used yet: level settings are remembered for the length of a request. */
+$db->query("UPDATE tblAccessTiers SET CanViewLyrics = 0 WHERE Name = 'pro'");
+chk("the 'pro' level exists", $db->affected_rows === 1);
+$blind = mkUser($db, 11, 'user', 'pro');
+sites($db, true, false);
+$r = exportPartition($db, [song('T-2', $facts), song('T-3', $facts)], exportViewer($blind));
+chk('a level that may not view words: left out, not sent blank or whole', $r['songs'] === [] && array_column($r['leftOut']['songs'], 'reason') === ['special_rule', 'special_rule'], json_encode($r));
+foreach (['admin, level may not', 'global admin'] as $a) {
+    chk("... {$a}: still gets the whole song", outcome(exportPartition($db, [song('T-3', $facts)], exportViewer($people[$a][0]))) === ['T-3' => 'all']);
+}
+$GLOBALS['testKey'] = 'ihk_good';
+chk('... and so does a partner key', outcome(exportPartition($db, [song('T-3', $facts)], exportViewer($blind))) === ['T-3' => 'all']);
+unset($GLOBALS['testKey']);
+sites($db, false, false);
+chk('... with locking off the words are on screen, so they go in', outcome(exportPartition($db, [song('T-3', $facts)], exportViewer($blind))) === ['T-3' => 'all']);
+sites($db, true, false);
+$rights = song('T-2', $facts) + ['lyricsRightsLicenceKey' => 'mrl'];
+chk("a song's own lyrics-rights check is followed", outcome(exportPartition($db, [$rights], exportViewer($people['free account'][0]))) === ['T-2' => 'special_rule']);
+chk('... but not for an admin', outcome(exportPartition($db, [$rights], exportViewer($people['global admin'][0]))) === ['T-2' => 'all']);
+
+/* Admin-defined feature rules: followed for people, not for a partner key (on screen a key bypasses them). */
+$db->query("INSERT INTO tblGatingRules (CapKey, BehaviorKind, ParamsJson, Enabled) VALUES ('CanChkThing', 'strip_payload_keys', '{\"keys\":[\"components\"]}', 1)");
+$db->query("INSERT INTO tblAppSettings (SettingKey, SettingValue) VALUES ('feature_gating_rules_enabled', '1') ON DUPLICATE KEY UPDATE SettingValue = '1'");
+sites($db, true, false);
+chk('a feature rule leaves a free account\'s song out', outcome(exportPartition($db, [song('T-3', $facts)], exportViewer($people['free account'][0]))) === ['T-3' => 'special_rule']);
+$GLOBALS['testKey'] = 'ihk_good';
+chk('... and does not apply to a partner key', outcome(exportPartition($db, [song('T-3', $facts)], exportViewer(null))) === ['T-3' => 'all']);
+unset($GLOBALS['testKey']);
+$db->query("UPDATE tblAppSettings SET SettingValue = '0' WHERE SettingKey = 'feature_gating_rules_enabled'");
+$db->query("DELETE FROM tblGatingRules");
+sites($db, false, false);
 
 echo "3. order, repeats, moved, unknown and unreadable songs\n";
 sites($db, false, false);
@@ -385,6 +424,12 @@ $db->query('DROP TABLE tblOrganisations');
 $db->query($ddl[0]);
 $db->query('SET FOREIGN_KEY_CHECKS = 1');
 chk('a migrated table matches a fresh install, column for column', $defs() === $after, json_encode([array_column($after, 'COLUMN_NAME'), array_column($defs(), 'COLUMN_NAME')]));
+
+/* The brand-colour migration is separate: this one must run without it (F5). */
+$db->query('ALTER TABLE tblOrganisations DROP COLUMN ExportPdBasis, DROP COLUMN ExportPdBasisAllowed, DROP COLUMN BrandColor, DROP COLUMN BrandJson');
+$third = $migrate();
+chk('the migration runs where the brand-colour migration has not', substr_count($third, '[OK]') === 2 && !str_contains($third, 'ERROR')
+    && (int)$db->query("SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblOrganisations' AND COLUMN_NAME LIKE 'ExportPd%'")->fetch_row()[0] === 2, $third);
 
 echo $fail === 0 ? "\nAll export-scope assertions passed.\n" : "\n$fail FAILED\n";
 exit($fail === 0 ? 0 : 1);
