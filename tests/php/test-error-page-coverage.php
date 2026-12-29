@@ -525,7 +525,8 @@ $exemptions = [
                   . 'import) — JSON refusals, no render surface. Also never Apache-routed (see .htaccess\'s '
                   . 'ERROR HANDLING comment): no LimitRequestBody is configured, and the client\'s connection '
                   . 'is often closed mid-upload before any ErrorDocument body would be seen.',
-        'paths' => ['api.php', 'manage/editor/api.php', 'manage/editor/api2.php'],
+        /* song_importers.php only RETURNS the status (importUploadProblem()); the two editor APIs send it. */
+        'paths' => ['api.php', 'manage/editor/api.php', 'manage/editor/api2.php', 'includes/song_importers.php'],
     ],
     416 => [
         'reason' => 'Static byte-Range requests on the audio/media byte-serving endpoints — the receiver is '
