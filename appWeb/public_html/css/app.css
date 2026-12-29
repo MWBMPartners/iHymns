@@ -3316,11 +3316,10 @@ body.reduce-motion .btn-autoscroll-fab {
     color: var(--bs-body-color, #000);
     overflow-y: auto;
     /* Always respect safe areas — values default to 0px on devices without them (#351) */
-    padding: 2rem;
-    padding-top: max(2rem, env(safe-area-inset-top, 0px));
-    padding-bottom: max(2rem, env(safe-area-inset-bottom, 0px));
-    padding-left: max(2rem, env(safe-area-inset-left, 0px));
-    padding-right: max(2rem, env(safe-area-inset-right, 0px));
+    padding-top: calc(2rem + env(safe-area-inset-top, 0px));
+    padding-bottom: calc(2rem + env(safe-area-inset-bottom, 0px));
+    padding-left: calc(2rem + env(safe-area-inset-left, 0px));
+    padding-right: calc(2rem + env(safe-area-inset-right, 0px));
 }
 
 .presentation-header {
@@ -4513,7 +4512,8 @@ body.reduce-motion .related-songs-chevron {
     align-items: center;
     justify-content: center;
     /* Room for the buttons fixed at the top and bottom, so words never run under them (#2080). */
-    padding: max(4rem, env(safe-area-inset-top, 0px)) 2rem max(6rem, env(safe-area-inset-bottom, 0px));
+    padding: calc(4rem + env(safe-area-inset-top, 0px)) calc(2rem + env(safe-area-inset-right, 0px))
+             calc(6rem + env(safe-area-inset-bottom, 0px)) calc(2rem + env(safe-area-inset-left, 0px));
     overflow: hidden;
     text-align: center;
 }

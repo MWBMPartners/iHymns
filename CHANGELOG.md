@@ -1,4 +1,5 @@
 ## [unreleased] — alpha
+- fix(present): **the notch gap is added to Present's own spacing** (#2308) — the overlay padding took the bigger of the two, so on a notched phone the words and toolbar could sit under the notch. It is now the sum, and the Countdown/Blank toolbar includes the inset.
 - fix(live): **joiners get the first song of a brand-new session** (#2435) — a new session is at revision 0, so asking with `since=0` answered "unchanged". Followers ask with `since=-1` (first picture, a failed first picture, and after a reload); `service_poll` now accepts -1.
 - ProPresenter export: single songs, songbooks, set lists and both editors pad song numbers the same way (#2296).
 - ProPresenter export: every route now supplies all copyright holders, the written key and the other song details, including editor v2 (#2296).

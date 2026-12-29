@@ -689,7 +689,7 @@ export function openPresentMode(opts) {
            own comments). */
         overlay.innerHTML = `
             <button class="present-close" aria-label="Close presentation">&times;</button>
-            <div class="present-toolbar" style="position:fixed;top:1rem;left:1rem;z-index:2;display:flex;align-items:center;gap:0.5rem;">
+            <div class="present-toolbar" style="position:fixed;top:calc(1rem + env(safe-area-inset-top, 0px));left:calc(1rem + env(safe-area-inset-left, 0px));z-index:2;display:flex;align-items:center;gap:0.5rem;">
                 <label class="visually-hidden" for="present-countdown-select">Pre-service countdown</label>
                 <select class="form-select form-select-sm present-countdown-select" id="present-countdown-select"
                         aria-label="Pre-service countdown" style="width:auto;">
