@@ -607,8 +607,9 @@ $hasLineTranslations = !$lyricsGated && !empty($lineTranslationsByLineId);
    already-built, router-wired transpose.js auto-detects the `[data-chord]`
    spans this emits. */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'chord_display.php';
+/* Locked words mean no chord rows either, so no Chords or Columns button. */
 $songHasChords = false;
-foreach ($components as $_c) {
+foreach ($lyricsGated ? [] : $components as $_c) {
     foreach ((array)($_c['chords'] ?? []) as $_ch) {
         if (ihymns_chord_line_has_content($_ch)) { $songHasChords = true; break 2; }
     }
@@ -1202,7 +1203,8 @@ try {
                     <span>Save Offline</span>
                 </button>
 
-                <!-- Presentation mode (#297) -->
+                <!-- Presentation mode (#297). Not on a locked song: there are no words to show. -->
+                <?php if (!$lyricsGated): ?>
                 <button type="button"
                         class="btn btn-outline-secondary btn-sm song-toolbar-btn"
                         id="btn-present"
@@ -1211,6 +1213,7 @@ try {
                     <i class="fa-solid fa-display me-1" aria-hidden="true"></i>
                     Present
                 </button>
+                <?php endif; ?>
 
                 <!-- Print button -->
                 <button type="button"
@@ -1333,13 +1336,15 @@ try {
 
                 <!-- Practice / memorisation mode (#402). Cycles through
                      Full → Dimmed → Hidden; tap an individual hidden line
-                     to reveal it as a hint. -->
+                     to reveal it as a hint. Not on a locked song. -->
+                <?php if (!$lyricsGated): ?>
                 <button class="btn btn-sm btn-outline-secondary" id="btn-practice-mode"
                         data-practice-level="0"
                         title="Practice mode — hide lyrics progressively for memorisation">
                     <i class="fa-solid fa-graduation-cap me-1" aria-hidden="true"></i>
                     <span id="btn-practice-label">Practice</span>
                 </button>
+                <?php endif; ?>
             </div>
 
             <?php

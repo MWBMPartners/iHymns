@@ -12,6 +12,7 @@ with none of the behind-the-scenes technical detail.
 
 ## 1.4.0 — 28 September 2026
 
+- A song whose words are locked no longer shows Chords, Present or Practice buttons that do nothing.
 - Copying or saving a set list as text no longer names a song that is not available to you.
 - A shared song link no longer shows the first lines of a song whose words are locked or not available.
 - A printed set list no longer names a song that is not available to you.

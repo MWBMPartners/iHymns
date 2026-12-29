@@ -1,4 +1,5 @@
 ## [unreleased] — alpha
+- fix(songs): **a locked song no longer shows Chords, Columns, Present or Practice** — they had nothing to work on.
 - fix(setlists): **Copy, Export as text, print and the one-page sheet no longer name a hidden or unchecked song** (#2280) — the text copy now runs the same check print does and writes "Song not available"; a song the server could not check is treated the same everywhere, including the left-out pop-up.
 - fix(access): **the page head and share picture no longer quote locked or hidden words** — the share description and the song share picture ask the public-domain and content-locking checks as a signed-out visitor, and quote nothing when a check fails.
 - fix(import): **Scan Import reads openly downloadable books only, and is for Admins** (#1766 step 1, D-166) — a book the Internet Archive only lends, or has locked, is refused before its text is asked for (also when an older saved copy exists); a "slow down" answer is obeyed; the page and `admin_ia_reconcile_run` need the new "Import scanned books" permission (Admin and Global Admin), so editors no longer have them.
