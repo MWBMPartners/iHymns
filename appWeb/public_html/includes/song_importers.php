@@ -918,7 +918,10 @@ function _bulkImport_saveSong(\mysqli $db, array $song): array
            SongId (already handled above). Centralised here so EVERY
            importer (OpenSong / VideoPsalm / OpenLP / …) inherits it. */
         if (_bulkImport_dedupeMode() === 'skip-title') {
-            foreach (_bulkImport_findDuplicateCandidates($db, $songbookAbbr, $title) as $cand) {
+            /* "PP7" is the catch-all import book, not a hymnbook, so only the
+               same title counts there (keep both when unsure). */
+            $threshold = $songbookAbbr === 'PP7' ? 0 : 2;
+            foreach (_bulkImport_findDuplicateCandidates($db, $songbookAbbr, $title, $threshold) as $cand) {
                 if ($cand['SongId'] !== $songId) {
                     return ['skipped', null];
                 }
@@ -6334,10 +6337,13 @@ function _bulkImport_pp7ChooseBook(\mysqli $db, ?string $filenameHint, string $t
     $abbr   = (string)$book['Abbreviation'];
     $chosen = ['abbr' => $abbr, 'name' => (string)$book['Name'], 'number' => null, 'warnings' => []];
     if (_bulkImport_dedupeMode() === 'skip-title') {
-        if (_bulkImport_findDuplicateCandidates($db, $abbr, $title) !== []) {
+        /* The same title only (0 letters different): choosing a book because a
+           title is merely close would skip a different song ("Psalm 23" and
+           "Psalm 24"). When unsure, keep both. */
+        if (_bulkImport_findDuplicateCandidates($db, $abbr, $title, 0) !== []) {
             return $chosen;
         }
-        if (_bulkImport_findDuplicateCandidates($db, $default['abbr'], $title) !== []) {
+        if (_bulkImport_findDuplicateCandidates($db, $default['abbr'], $title, 0) !== []) {
             return $default;
         }
     }

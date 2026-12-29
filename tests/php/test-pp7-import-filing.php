@@ -200,6 +200,31 @@ try {
     $db->query("DELETE FROM `tblSongs` WHERE `SongbookAbbr` = 'SDAH'");   /* number 2 is free again */
     $got = $run($pro, '002 (SDAH) - A Title.pro');
     $check('…and once that number is free, the song already in the import book is still skipped', $got === 'PP7:0:1:1', $got);
+
+    /* -- a title only nearly the same is a different song: keep both -- */
+    $title = static fn(): string => (string)$db->query('SELECT `Title` FROM `tblSongs` LIMIT 1')->fetch_row()[0];
+    $rename = static function (string $to) use ($db): void {
+        $db->query("UPDATE `tblSongs` SET `Title` = '" . $db->real_escape_string($to) . "'");
+    };
+    $db->query('DELETE FROM `tblSongs`');
+    _bulkImport_processPro7($pro2, 'Upload.pro');
+    $nearly = mb_substr($title(), 0, -1) . 'q';   /* one letter different */
+    $rename($nearly);
+    $got = $run($pro2, '007 (SDAH) - A Title.pro');
+    $check('a nearly-same title in the import book does not skip a song named for SDAH', $got === 'SDAH:1:0:2', $got);
+
+    $db->query('DELETE FROM `tblSongs`');
+    _bulkImport_processPro7($pro, '007 (SDAH) - Holder.pro');          /* holds number 7 */
+    _bulkImport_processPro7($pro2, 'Upload.pro');
+    $db->query("UPDATE `tblSongs` SET `Title` = '" . $db->real_escape_string($nearly) . "' WHERE `SongbookAbbr` = 'PP7'");
+    $got = $run($pro2, '007 (SDAH) - A Title.pro');
+    $check('…nor when the number is taken and the song goes to the import book', $got === 'PP7:1:0:3', $got);
+
+    $db->query('DELETE FROM `tblSongs`');
+    _bulkImport_processPro7($pro2, '007 (SDAH) - A Title.pro');
+    $rename($nearly);
+    $got = $run($pro2, '007 (SDAH) - A Title.pro');
+    $check('…nor does a nearly-same title in SDAH when the number is taken', $got === 'PP7:1:0:2', $got);
     _bulkImport_dedupeMode('off');
 
 } catch (\Throwable $e) {
