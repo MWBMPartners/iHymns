@@ -3564,7 +3564,7 @@ class SongData
                                 'SELECT tr.LineId AS lineId, tr.Kind AS kind, tr.TargetLanguage AS targetLanguage, '
                               . 'tr.Text AS text, tr.IsPrimary AS isPrimary '
                               . 'FROM tblLyricLineTranslations tr WHERE tr.LyricsId = ? AND tr.Status = ? '
-                              . 'ORDER BY tr.LineId, tr.SortOrder',
+                              . 'ORDER BY tr.LineId, tr.SortOrder, tr.Id',
                                 'is', [$lyricsId, 'approved']
                             );
                             foreach ($rows as &$r) { $r['isPrimary'] = (bool)$r['isPrimary']; }

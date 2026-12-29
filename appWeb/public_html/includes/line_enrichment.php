@@ -219,7 +219,8 @@ function lineEnrichmentUpsertTranslation(\mysqli $db, string $songId, array $inp
     }
 
     $status = lineEnrichmentNormalizeVocab((string)($input['status'] ?? 'approved'), LINE_ENRICHMENT_STATUSES) ?? 'approved';
-    $isPrimary = !empty($input['isPrimary']) ? 1 : 0;
+    /* #2133 — null = the caller did not say. Neither editor sends it, so it must not mean "not this one". */
+    $isPrimary = array_key_exists('isPrimary', $input) ? (!empty($input['isPrimary']) ? 1 : 0) : null;
     $sortOrder = isset($input['sortOrder']) ? max(0, (int)$input['sortOrder']) : 0;
 
     if ($id > 0) {
@@ -234,6 +235,7 @@ function lineEnrichmentUpsertTranslation(\mysqli $db, string $songId, array $inp
         }
         $lineId   = (int)$existing['LineId'];
         $lyricsId = $owner['lyricsId'];
+        $isPrimary ??= (int)$existing['IsPrimary'];   /* an edit that says nothing keeps the choice (#2133) */
 
         if ($isPrimary) {
             lineEnrichmentDemoteTranslationPrimary($db, $lineId, $lang, $kind, $id);
@@ -271,6 +273,15 @@ function lineEnrichmentUpsertTranslation(\mysqli $db, string $songId, array $inp
     }
     $lyricsId = $owner['lyricsId'];
 
+    /* #2133 — the first one for this line, language and kind is the one to show, unless the caller said otherwise. */
+    if ($isPrimary === null) {
+        $has = $db->prepare("SELECT 1 FROM `tblLyricLineTranslations` WHERE `LineId` = ? AND `TargetLanguage` = ? AND `Kind` = ? AND `IsPrimary` = 1 LIMIT 1");
+        $has->bind_param('iss', $lineId, $lang, $kind);
+        $has->execute();
+        $isPrimary = $has->get_result()->fetch_row() === null ? 1 : 0;
+        $has->close();
+    }
+
     if ($isPrimary) {
         lineEnrichmentDemoteTranslationPrimary($db, $lineId, $lang, $kind, 0);
     }
@@ -300,6 +311,40 @@ function lineEnrichmentUpsertTranslation(\mysqli $db, string $songId, array $inp
     $newId = (int)$db->insert_id;
     $i->close();
     return lineEnrichmentShapeTranslation(lineEnrichmentFetchTranslation($db, $newId));
+}
+
+/**
+ * Which approved line translations the public page shows (#2133). PURE.
+ *
+ * ELI5: for each line, language and kind (translation or romanised), show the one a
+ * curator chose (`isPrimary`). Nobody chosen? Then show the first one, rather than
+ * silently showing none.
+ *
+ * @param list<array<string,mixed>> $rows SongData's `translations` shape (lineId, kind, targetLanguage, text,
+ *                                        isPrimary), approved rows only, already in display order.
+ * @return list<array<string,mixed>> the same rows, same order, without the ones not shown
+ */
+function lineEnrichmentShownTranslations(array $rows): array
+{
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'media_language.php';
+    $slot = static function (array $r): string {
+        $raw = (string)($r['targetLanguage'] ?? '');
+        $tag = mediaLanguageTagForStorage($raw);
+        return (int)($r['lineId'] ?? 0) . '|' . (string)($r['kind'] ?? '') . '|' . strtolower(is_string($tag) && $tag !== '' ? $tag : $raw);
+    };
+    $chosen = [];
+    foreach ($rows as $r) {
+        if (!empty($r['isPrimary'])) { $chosen[$slot($r)] = true; }
+    }
+    $shown = [];
+    $taken = [];
+    foreach ($rows as $r) {
+        $k = $slot($r);
+        if (isset($chosen[$k]) ? empty($r['isPrimary']) : isset($taken[$k])) { continue; }
+        $taken[$k] = true;
+        $shown[] = $r;
+    }
+    return $shown;
 }
 
 /** Delete a translation, enforcing it belongs to $songId. Returns true if a row

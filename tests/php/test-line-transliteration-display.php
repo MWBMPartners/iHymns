@@ -168,10 +168,16 @@ assertTrue(
 );
 assertTrue(
     (bool)preg_match(
-        '/if\s*\(\s*\(\s*\$kind\s*!==\s*\'translation\'\s*&&\s*\$kind\s*!==\s*\'transliteration\'\s*\)\s*\|\|\s*empty\(\s*\$tr\[\s*\'isPrimary\'\s*\]\s*\)\s*\)/',
+        '/if\s*\(\s*\$kind\s*!==\s*\'translation\'\s*&&\s*\$kind\s*!==\s*\'transliteration\'\s*\)/',
         $fetchBlock
     ),
-    "the kind filter accepts 'transliteration' as well as 'translation' (and still requires isPrimary) — the exact line #320 reports as broken"
+    "the kind filter accepts 'transliteration' as well as 'translation' — the exact line #320 reports as broken"
+);
+/* #2133 — which row shows (the preferred one, else the first) is decided by ONE function; behaviour is tested in
+   test-line-translation-public.php. The page must not filter on isPrimary itself again. */
+assertTrue(
+    str_contains($fetchBlock, 'foreach (lineEnrichmentShownTranslations(') && !preg_match('/empty\(\s*\$tr\[\s*\'isPrimary\'/', $fetchBlock),
+    'the page takes its rows from lineEnrichmentShownTranslations(), never its own isPrimary filter'
 );
 assertTrue(
     str_contains($fetchBlock, "'kind'") && (bool)preg_match('/\'kind\'\s*=>\s*\$kind/', $fetchBlock),

@@ -524,15 +524,10 @@ try {
  * Skipping the query entirely on an un-migrated install is both cheaper
  * and more honest.
  *
- * Only the PRIMARY (`isPrimary=1`) row per line is shown, for EACH kind —
- * `IsPrimary` is scoped per (LineId, TargetLanguage, Kind) at the write
- * layer (line_enrichment.php), so "the primary translation" and "the
- * primary transliteration" for the same line are independent choices a
- * curator makes, exactly as intended when e.g. two competing
- * romanization schemes exist and only one has been approved as the
- * one to show. A line with primary rows in two languages (of either
- * kind) renders all of them beneath it (grouped by
- * tblLyricLineTranslations.Id, not deduped to one).
+ * One row per line, language and kind is shown (#2133): the one marked
+ * `isPrimary`, or the first when none is marked (lineEnrichmentShownTranslations()).
+ * So "the translation" and "the transliteration" of a line are independent
+ * choices, and a line with rows in two languages shows both beneath it.
  *
  * No substring/offset slicing happens here — each row's `text` is rendered
  * whole, never sliced (rule #21's mb_substr/code-point requirement governs
@@ -558,15 +553,17 @@ try {
         $lineExtraSongId = (string)($song['id'] ?? $songId);
         if ($lineExtraSongId !== '') {
             $lineExtras = $songData->getSongDetailExtras($lineExtraSongId, ['translations']);
-            foreach (($lineExtras['translations'] ?? []) as $tr) {
+            /* #2133 — the chosen one for each line, language and kind; the first when nobody chose. */
+            require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'line_enrichment.php';
+            foreach (lineEnrichmentShownTranslations($lineExtras['translations'] ?? []) as $tr) {
                 /* #320 — both kinds the write layer supports
                    (line_enrichment.php's LINE_TRANSLATION_KINDS) are
                    shown; anything else (a future third kind this page
                    hasn't been taught about yet) is skipped rather than
                    guessed at. */
                 $kind = (string)($tr['kind'] ?? 'translation');
-                if (($kind !== 'translation' && $kind !== 'transliteration') || empty($tr['isPrimary'])) {
-                    continue;   /* demoted non-primary rows, or an unknown future kind */
+                if ($kind !== 'translation' && $kind !== 'transliteration') {
+                    continue;   /* an unknown future kind */
                 }
                 $lid = (int)($tr['lineId'] ?? 0);
                 $txt = (string)($tr['text'] ?? '');
