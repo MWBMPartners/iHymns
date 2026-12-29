@@ -4,7 +4,7 @@
  * Floats in the bottom-right corner of any iHymns page (admin OR
  * the public PWA). Survives navigation by reading the active
  * `job_id` from localStorage — so a curator can kick off an import
- * on /manage/editor, switch to /manage/songbooks (or even the main
+ * on the editor's Import page, switch to /manage/songbooks (or even the main
  * app's home page), and still see the import progress + final
  * summary land in the same widget.
  *
@@ -25,7 +25,6 @@
  *   5. On completion (status = 'completed' | 'failed'):
  *        - Stop polling.
  *        - Show a green / red final banner with the summary.
- *        - Reload the editor's catalogue if we're on /manage/editor.
  *        - Wait for the user to dismiss before clearing localStorage
  *          (so a quick page-navigation doesn't lose the result).
  *
@@ -473,47 +472,28 @@ function renderUploadPhase() {
 function pollOnce() {
     if (!activeJob || isPollingNow) return;
     isPollingNow = true;
-    /* Fallback URL for a stale localStorage job that never carried its own
-       pollUrl (an old import started before pollUrl existed, or a job
-       object that lost it across a schema change). ELI5: if we don't
-       already know where to ask, ask the v2 editor API instead of the
-       retired v1 one.
-
-       WHY api2 / import_zip_status, NOT v1's bulk_import_status (#1629):
-       this module is loaded globally by every admin page
-       (manage-includes/admin-footer.php), so once v1's api.php is retired
-       (the v2 editor cutover, #1601) a stale job in ANY admin's
-       localStorage would poll a dead endpoint forever without this
-       repoint — silently, since the failure just falls into the
-       transient-error backoff branch below rather than surfacing an
-       error. Confirmed a pure URL swap, not a shape change: `out` below
-       is built as `{ ok: r.ok, data: <parsed body> }`, so `out.data.job`
-       already reads api2's top-level `job` either way, and api2's 404 +
-       migration_needed response lines up with the branch immediately
-       below that already handles it. Every field this module reads off
-       `out.data.job` (status/percent/phase_label/per_songbook/
-       skipped_csv_url/filename/errors/total_entries/processed_entries/
-       songs_created/songs_failed/songs_skipped_existing) exists in both
-       handlers' output. */
-    // #1855: extensionless — matches api-client.js's ENDPOINT; this GET
-    // would survive the .htaccess 301, but skips the wasted redirect hop on
-    // every poll tick.
-    const url = activeJob.pollUrl
-        || ('/manage/editor/api2?action=import_zip_status&job_id=' + activeJob.jobId);
+    /* The saved address is used only when it is the current one. A browser
+       can still hold a job saved by the old editor, whose address now answers
+       "gone" (#1601); this widget is on every admin page, so it must never
+       keep asking there. #1855: extensionless, as api-client.js calls it. */
+    const url = String(activeJob.pollUrl || '').startsWith('/manage/editor/api2?')
+        ? activeJob.pollUrl
+        : ('/manage/editor/api2?action=import_zip_status&job_id=' + activeJob.jobId);
     apiFetch(url, { credentials: 'same-origin' })
-        .then(r => r.json().then(data => ({ ok: r.ok, data })))
+        .then(r => (r.status === 404 || r.status === 410
+            /* Not there, and asking again will not change that: a job that is
+               not this person's, has been cleared away, or a server without
+               the job table. The body may not be JSON. */
+            ? { gone: true }
+            : r.json().then(data => ({ ok: r.ok, data }))))
         .then(out => {
             isPollingNow = false;
+            if (out.gone) {
+                stopAndRemove();
+                clearActiveJob();
+                return;
+            }
             if (!out.ok || !out.data || !out.data.job) {
-                /* 404 with migration_needed: the table doesn't exist
-                   on this deployment. Stop polling and let the user
-                   know — most likely a stale localStorage entry from
-                   before the migration ran. */
-                if (out.data && out.data.migration_needed) {
-                    stopAndRemove();
-                    clearActiveJob();
-                    return;
-                }
                 /* Transient error → back off + retry. */
                 pollTimer = setTimeout(pollOnce, POLL_BACKOFF_MS);
                 return;
@@ -525,17 +505,6 @@ function pollOnce() {
                 /* Final state — stop polling. The widget stays
                    visible until the user dismisses (or this page
                    gets unloaded). */
-                if (status === 'completed') {
-                    /* Refresh the editor's catalogue if we're on
-                       /manage/editor so the new rows appear. The
-                       editor exposes the loader as a global. */
-                    try {
-                        if (typeof window.loadSongsFromURL === 'function'
-                            && Array.isArray(window.SONGS_URL_CANDIDATES)) {
-                            window.loadSongsFromURL(window.SONGS_URL_CANDIDATES[0]);
-                        }
-                    } catch (_e) {}
-                }
                 return;
             }
 
