@@ -103,7 +103,8 @@ async function rig(initial, autoSave = false) {
     let pw = null;
     /* With auto-save on, do what the editor shell's autoSave() does when a tab's timer fires. */
     const shell = autoSave ? { policy: { autoSave: true, delayMs: 1 }, onAutoSave: () => { pw.flush({ auto: true }); } } : {};
-    setPendingHost({ registerPending: (q) => { pw = q; }, pendingOptions: shell });
+    const flushers = [];
+    setPendingHost({ registerPending: (q) => { pw = q; }, registerFlush: (fn) => flushers.push(fn), pendingOptions: shell });
     let onSelect = null;
     window.iHymnsPlaceSearch = { attach: (_input, o) => { onSelect = o.onSelect; return () => {}; } };
     const host = document.createElement('div');
@@ -112,7 +113,7 @@ async function rig(initial, autoSave = false) {
     await tick();
     const button = (label) => [...host.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') || b.textContent) === label);
     return {
-        srv, host, pw,
+        srv, host, pw, flushers,
         add(id, language) {
             onSelect({ id, display_name: id, _song: { id, title: 'T-' + id, songbook: '', number: null, language } });
             button('Add link').click();
@@ -214,6 +215,52 @@ const wait = () => new Promise((r) => setTimeout(r, 40));
     const failures = await r.pw.flush();
     await tick();
     check('the same change by both is not a failure and says nothing was lost', failures === 0 && r.pw.size() === 0 && !/nothing was saved/.test(r.notice()) && r.notice() === '', failures + ' ' + r.notice());
+}
+/* Two Saves through the editor shell's REAL saveNow() (cut out of editor2.php), the real panel and the real
+   queue: a Save queued behind a running one must not send a list that was only held after it was pressed. */
+const { pressMark } = await import(pathToFileURL(join(dir, 'pending-writes.js')).href);
+const cut = (from, to) => { const a = SHELL.indexOf(from), b = SHELL.indexOf(to, a); if (a < 0 || b < 0) { throw new Error('cannot find ' + from); } return SHELL.slice(a, b); };
+const SAVE_SRC = cut('function saveNow()', '/** Auto-save (only when') + cut('function autoSave()', '/** The first Save of a new song');
+function shellFor(r) {
+    const env = { statuses: [], flushers: r.flushers, pendings: [r.pw], status: (t) => env.statuses.push(t) };
+    const make = new Function('env', 'pressMark', `
+        const { flushers, pendings, status } = env;
+        let saveChain = Promise.resolve(), lastFailed = 0, lastSavedAt = null;
+        const currentDraft = null, currentSongId = 'SELF';
+        const byId = () => null, showSaveState = () => {}, refreshSaveState = () => {}, dropDraft = () => {}, saveDraft = () => true;
+        ${SAVE_SRC}
+        return { saveNow, autoSave };`);
+    return Object.assign(env, make(env, pressMark));
+}
+async function inFlight(r, start) {
+    let release; r.srv.hold = new Promise((res) => { release = res; });
+    const first = start(); await tick();
+    return async (second) => { release(); r.srv.hold = null; const out = [await first, await second]; await tick(); return out; };
+}
+for (const firstKind of ['saveNow', 'autoSave']) {
+    const r = await rig([L('A', 'es')]);
+    const sh = shellFor(r);
+    r.add('MINE', 'es');
+    r.srv.stored = [L('THEIRS', 'es')];
+    const finish = await inFlight(r, () => sh[firstKind]());
+    const second = sh.saveNow();   // pressed while the first is still on its way
+    const [, ok] = await finish(second);
+    check(firstKind + ' then Save: the second Save does not send the newly held list over the other link', r.srv.sends.length === 1 && show(r.srv.stored) === 'THEIRS:es', r.srv.sends.length + ' ' + show(r.srv.stored));
+    check(firstKind + ' then Save: the warning stays, the change waits, and Save does not claim success', /You both changed the es link/.test(r.notice()) && r.pw.size() === 1 && ok === false && !sh.statuses.includes('All changes saved.'), ok + ' ' + r.notice());
+    await sh.saveNow(); await tick();   // pressed after seeing the warning
+    check(firstKind + ' then Save: a Save pressed after the warning sends it', show(r.srv.stored) === 'MINE:es' && r.pw.size() === 0, show(r.srv.stored));
+}
+{   // already held at the press: a Save queued behind another still sends it
+    const r = await rig([L('A', 'es')]);
+    const sh = shellFor(r);
+    r.add('MINE', 'es');
+    r.srv.stored = [L('THEIRS', 'es')];
+    await sh.saveNow(); await tick();
+    let release; const gate = new Promise((res) => { release = res; });
+    r.flushers.unshift(() => gate.then(() => 0));
+    const first = sh.saveNow(), second = sh.saveNow();
+    release(); await first; await second; await tick();
+    check('a Save queued behind another sends a list that was already held when it was pressed', show(r.srv.stored) === 'MINE:es' && r.pw.size() === 0, show(r.srv.stored));
 }
 rmSync(dir, { recursive: true, force: true });
 

@@ -63,6 +63,14 @@ export const STRAIGHT_AWAY_ACTIONS = Object.freeze([
 let stampCounter = 0;
 
 /**
+ * Call this at the moment the person presses Save, and hand the answer to each
+ * list's flush({ pressedAt }). The Save may wait behind one already running;
+ * a change that only became held after the press is then left waiting, because
+ * the person has not seen the warning about it yet.
+ */
+export function pressMark() { return stampCounter; }
+
+/**
  * @param {object}   o
  * @param {string}   o.tab                    short tab name, used in draft keys
  * @param {string}   [o.phase='content']      one of PHASES
@@ -107,7 +115,7 @@ export function createPendingWrites(o = {}) {
      * @param {string}   key
      * @param {*}        value  JSON-able description of the change (used for the draft)
      * @param {Function} send   () or (value) => Promise<boolean>; the tab's existing write
-     * @param {{base?: *, hold?: boolean}} [opts]  `hold`: only a Save the person presses may send it, never auto-save
+     * @param {{base?: *, hold?: boolean}} [opts]  `hold`: only a Save pressed while it is already held may send it, never auto-save
      */
     function queue(key, value, send, opts = {}) {
         key = String(key);
@@ -124,7 +132,7 @@ export function createPendingWrites(o = {}) {
         return ok;
     }
 
-    function runFlush(auto) {
+    function runFlush(auto, pressedAt) {
         stopTimer();
         const order = Array.from(entries.values());
         return (async () => {
@@ -132,7 +140,10 @@ export function createPendingWrites(o = {}) {
             for (const entry of order) {
                 // skip an entry that was cancelled or replaced while earlier ones were sending
                 const live = entries.get(entry.key);
-                if (!live || (auto && live.hold)) { continue; }   // held: not sent, and not a failure
+                if (!live) { continue; }
+                if (live.hold && auto) { continue; }              // held: not sent, and not a failure
+                /* Held since AFTER Save was pressed: not sent, and Save must not report success. */
+                if (live.hold && live.stamp > pressedAt) { failures++; continue; }
                 const ok = await sendOne(live);
                 if (ok) {
                     // remove only if nobody queued a newer value for this key in flight
@@ -149,9 +160,11 @@ export function createPendingWrites(o = {}) {
     /**
      * Send everything now, one entry at a time. Resolves to the number that FAILED; never rejects.
      * `{auto: true}` (the auto-save timer) leaves held entries waiting.
+     * `{pressedAt}` is pressMark() taken when Save was pressed; without it, this call is the press.
      */
     function flush(opts = {}) {
-        const go = () => runFlush(opts.auto === true);
+        const pressedAt = Number.isFinite(opts.pressedAt) ? opts.pressedAt : stampCounter;   // read now, not when the queue runs
+        const go = () => runFlush(opts.auto === true, pressedAt);
         const run = chain.then(go, go);
         chain = run.then(() => undefined, () => undefined);
         return run.catch(() => 1);

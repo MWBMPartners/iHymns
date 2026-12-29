@@ -66,7 +66,7 @@ export function getPendingQueue(tab, songId) {
     if (host) {
         host.queues.set(id, q);
         host.ctx.registerPending(q.pw);
-        if (typeof host.ctx.registerFlush === 'function') { host.ctx.registerFlush(function flushPending() { return q.pw.flush(); }); }
+        if (typeof host.ctx.registerFlush === 'function') { host.ctx.registerFlush(function flushPending(opts) { return q.pw.flush(opts); }); }
     }
     return q;
 }

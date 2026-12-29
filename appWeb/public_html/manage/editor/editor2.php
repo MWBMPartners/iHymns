@@ -739,6 +739,7 @@ $pdSuggestForJs = [
         import { mountCounterpartsPanel } from './v2/counterparts-panel.js';
         import { mountTranslationsPanel } from './v2/translations-panel.js';
         import { mountTagsTab }      from './v2/tags-tab.js';
+        import { pressMark }         from './v2/pending-writes.js';
         import { setPendingHost }    from './v2/pending-host.js';   // #2287 P8: lets the panels inside the Metadata tab join the Save list
         import { mountMediaTab }     from './v2/media-tab.js';
         import { mountPreviewTab }   from './v2/preview-tab.js';
@@ -893,6 +894,7 @@ $pdSuggestForJs = [
 
         /** Send everything waiting, one tab after another in mount order (structure first, so new sections get ids before anything else). Resolves true when nothing failed. */
         function saveNow() {
+            const pressedAt = pressMark();   // taken now: this Save may wait behind one already running
             const run = async () => {
                 if (currentDraft) { return saveDraft(); }   // #2287 P9 — the first Save of a new song makes it
                 if (!currentSongId) { return true; }
@@ -906,7 +908,7 @@ $pdSuggestForJs = [
                 try {
                     /* 1. content: every tab's plain edits, in mount order. */
                     for (const fn of flushers.slice()) {
-                        failed += Number(await Promise.resolve(fn()).catch(() => 1)) || 0;
+                        failed += Number(await Promise.resolve(fn({ pressedAt })).catch(() => 1)) || 0;
                     }
                     /* 2. registry (#2287 P7): tune, holders, work link. These can CREATE a record, so they
                        run only on a real Save and only when content had no failure. 3. identity: songbook
@@ -917,7 +919,7 @@ $pdSuggestForJs = [
                             if (queues.some((q) => q.size() > 0)) { held.push(phase === 'registry' ? 'tune, holder and work' : 'songbook and number'); }
                             continue;
                         }
-                        for (const pwq of queues) { failed += Number(await pwq.flush()) || 0; }
+                        for (const pwq of queues) { failed += Number(await pwq.flush({ pressedAt })) || 0; }
                     }
                 } finally {
                     if (btn && currentSongId) { btn.disabled = false; }
