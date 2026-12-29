@@ -6014,10 +6014,16 @@ function _bulkImport_parsePro7(string $body, ?array &$namedArrangements = null):
             // named-skip group with real cueIdentifiers until "Blank" was
             // added above — "Song Title"/"Lyrics Background" never appear
             // in any fixture in this corpus).
+            $skippedNotes = [];
             foreach ((array)($group['cueIdentifiers'] ?? []) as $skippedCueUuid) {
+                _bulkImport_pro7AddNote($skippedNotes, 0, $cuesByUuid[$skippedCueUuid] ?? []);
                 unset($cuesByUuid[$skippedCueUuid]);
             }
             $warnings[] = "skipped non-lyric group \"{$trimmedName}\"";
+            /* Only a Blank slide: the title slides are not ones to keep notes from. */
+            if ($skippedNotes !== [] && strcasecmp($trimmedName, 'Blank') === 0) {
+                $warnings[] = "notes in group \"{$trimmedName}\" were not kept";
+            }
             continue;
         }
 
@@ -6049,6 +6055,9 @@ function _bulkImport_parsePro7(string $body, ?array &$namedArrangements = null):
             $warnings[] = $trimmedName !== ''
                 ? "group \"{$trimmedName}\" had no lyric text — skipped"
                 : 'an unnamed group had no lyric text — skipped';
+            if ($notes !== []) {
+                $warnings[] = "notes in group \"{$trimmedName}\" were not kept";
+            }
             continue;
         }
 
@@ -6094,6 +6103,9 @@ function _bulkImport_parsePro7(string $body, ?array &$namedArrangements = null):
                 array_pop($chords);
             }
             if (empty($lines)) {
+                if ($notes !== []) {
+                    $warnings[] = "notes on a slide with no words (cue {$uuid}) were not kept";
+                }
                 continue; // an unreferenced, empty cue contributes nothing
             }
             $vnum++;

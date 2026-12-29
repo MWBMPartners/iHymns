@@ -121,6 +121,15 @@ $check('a single running order is not stored a second time', $one === [], json_e
 [$none, $why] = _bulkImport_parsePro7($pro([['Interlude', '']], [], ''));
 $check('a file with only wordless parts is still refused', $none === null && str_contains((string)$why, 'no lyric text'));
 
+/* A note on a slide with no words is lost with its section, so say so. */
+foreach (['Interlude', 'Blank'] as $wordless) {
+    [$noted] = _bulkImport_parsePro7($pro([['Verse 1', 'Quiet lanterns glow'], [$wordless, '', 'Band only']], [], ''));
+    $w = implode(' | ', $noted['warnings'] ?? []);
+    $check("a note on a wordless \"{$wordless}\" slide is reported", str_contains($w, "notes in group \"{$wordless}\" were not kept"), $w);
+}
+[$plain] = _bulkImport_parsePro7($pro([['Verse 1', 'Quiet lanterns glow'], ['Interlude', '']], [], ''));
+$check('no note warning when there was no note', !str_contains(implode(' | ', $plain['warnings'] ?? []), 'notes'));
+
 $dsn = getenv('IHYMNS_TEST_DSN') ?: '';
 $host = '127.0.0.1'; $port = 3306; $user = 'root'; $pass = '';
 foreach (explode(';', $dsn) as $kv) {
