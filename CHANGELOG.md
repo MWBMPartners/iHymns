@@ -1,4 +1,5 @@
 ## [unreleased] — alpha
+- fix(lock): every swallowed database error on the path that decides whether words are shown or a saved copy removed now notes the failure or says why it need not; a failed read of the licence types, song flags, redirects or visibility columns no longer clears saved songs (D-178). New guard `tests/php/test-lock-check-catches.php`.
 - feat(links): a second scorer that says whether two copies of a hymn have the same words and the same music, and why they look like a match. The old score is unchanged and no screen uses the new one yet (#2441 step 5).
 - feat(db): a new migration card, "linked song details", adds the tables and columns for matching copies of a hymn and applying details between them. Nothing changes until it is used (#2441 step 4).
 - refactor(links): counterpart links are written by one core (`includes/song_link_admin.php`) from the editor, the duplicate-songs page and the API; the core can also join two link groups, with a preview (no screen for that yet) (#2441 step 3).

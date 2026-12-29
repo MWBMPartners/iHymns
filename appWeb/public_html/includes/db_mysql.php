@@ -105,6 +105,7 @@ function getDbMysqli(): mysqli
             $_ = $_mysqliConnection->thread_id;
             return $_mysqliConnection;
         } catch (\Throwable $_e) {
+            /* @lock-check-ignore: drops a dead connection; the next query reports a database that is gone. */
             if (songRelocateIsTransactionFatal($_e)) { throw $_e; }   /* #2137 review round 8: the guard here too, although nothing in this try touches the database today — so a later change to it cannot make this catch swallow an error that has ended the transaction */
             $_mysqliConnection = null;
         }

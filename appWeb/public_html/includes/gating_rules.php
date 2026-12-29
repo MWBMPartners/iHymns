@@ -597,6 +597,8 @@ function gatingRulesApply(array $song, string $tier): array
     try {
         $rules = gatingRulesFetchEnabled();
     } catch (\Throwable $_e) {
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+        accessCheckFailed($_e);   /* D-178 */
         return $song;   /* (C) never let a fetch failure escape */
     }
     if (empty($rules)) {
@@ -624,6 +626,8 @@ function gatingRulesApply(array $song, string $tier): array
         try {
             $v = capValueForTierAction($tier, $capKey);
         } catch (\Throwable $_e) {
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+            accessCheckFailed($_e);   /* D-178 */
             $v = null;
         }
         if ($v === null) {

@@ -84,6 +84,7 @@ function accountEnrolKeysReady(\mysqli $db): bool
         $st->close();
         return $memo[$id] = $ready;
     } catch (\Throwable $_e) {
+        /* @lock-check-ignore: whether automatic sign-in keys are offered. */
         if (songRelocateIsTransactionFatal($_e)) { throw $_e; }
         return false;
     }

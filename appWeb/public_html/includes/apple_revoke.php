@@ -70,6 +70,7 @@ function _accountDeleteRevokeApple(array $linkRow, string $reauthMethod, array $
                     }
                 }
             } catch (\Throwable $e) {
+                /* @lock-check-ignore: revoking an Apple sign-in while an account is deleted. */
                 error_log('[api/account_delete token_exchange] ' . $e->getMessage());
             }
         }
@@ -89,6 +90,7 @@ function _accountDeleteRevokeApple(array $linkRow, string $reauthMethod, array $
         }
         return appleSiwaRevokeToken($revokeToken, 'refresh_token', $clientSecret, IHYMNS_SIWA_CLIENT_ID) ? 'ok' : 'failed';
     } catch (\Throwable $e) {
+        /* @lock-check-ignore: revoking an Apple sign-in while an account is deleted. */
         error_log('[api/account_delete revoke] ' . $e->getMessage());
         return 'failed';
     }

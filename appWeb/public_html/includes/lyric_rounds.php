@@ -150,6 +150,7 @@ function lyricRoundsReady(\mysqli $db): bool
             $r->close();
         }
     } catch (\Throwable $_e) {
+        /* @lock-check-ignore: round-singing marks only. */
         if (songRelocateIsTransactionFatal($_e)) {   /* #2137 review round 7: always loaded now (top of this file), so no function_exists() */
             throw $_e;
         }

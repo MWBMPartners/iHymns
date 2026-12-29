@@ -101,6 +101,8 @@ function channelSwitchEnabledHere(string $key, string $default, bool|callable $o
             : (string)(getAppSettingStrict($key, $default) ?? $default);
         $answer = channelSwitchAllows($csv, $ch);
     } catch (\Throwable $_e) {
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+        accessCheckFailed($_e);   /* D-178 */
         $answer = is_callable($onError) ? (bool)$onError($ch) : $onError;
     }
     if ($useMemo) {

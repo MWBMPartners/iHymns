@@ -1201,6 +1201,7 @@ function workMedleyReady(\mysqli $db): bool
         $stmt->close();
         $cached = $row !== null && (int)$row['n'] > 0;
     } catch (\Throwable $e) {
+        /* @lock-check-ignore: whether medley parts can be listed. */
         if (songRelocateIsTransactionFatal($e)) { throw $e; }   /* #2137 review round 7: never swallow an error that has ended the transaction */
         $cached = false;
     }

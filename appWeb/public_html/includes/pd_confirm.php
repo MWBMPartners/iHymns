@@ -48,6 +48,8 @@ if (!function_exists('pdConfirmColsReady')) {
             $ready = $row !== null && (int)$row[0] === 4;
         } catch (\Throwable $e) {
             if (songRelocateIsTransactionFatal($e)) { throw $e; }   /* never swallow an error that has ended the transaction */
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+            accessCheckFailed($e);   /* D-178 */
             $ready = false;
         }
         return $ready;
@@ -86,6 +88,7 @@ if (!function_exists('pdConfirmColsReady')) {
             $st->close();
             return $row ? [(int)$row[0], (int)$row[1]] : [0, 0];
         } catch (\Throwable $e) {
+            /* @lock-check-ignore: used only while staff save a song. */
             if (songRelocateIsTransactionFatal($e)) { throw $e; }   /* never swallow an error that has ended the transaction */
             return [0, 0];
         }
@@ -319,6 +322,7 @@ if (!function_exists('pdConfirmStatus')) {
                 'canConfirm' => $canConfirm,
             ];
         } catch (\Throwable $e) {
+            /* @lock-check-ignore: the staff editor panel only. */
             if (songRelocateIsTransactionFatal($e)) { throw $e; }
             return $none;
         }

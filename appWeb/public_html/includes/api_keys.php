@@ -100,7 +100,7 @@ function apiKeyVerify(\mysqli $db, string $rawKey, string $requiredScope): ?arra
         $upd->bind_param('si', $ip, $kid);
         $upd->execute();
         $upd->close();
-    } catch (\Throwable $_) { /* ignore */ }
+    } catch (\Throwable $_) { /* @lock-check-ignore: records when a key was last used; the key is already accepted. */ /* ignore */ }
 
     return $row;
 }
@@ -151,7 +151,7 @@ function _apiKeyTableExists(\mysqli $db, string $table): bool
         $st->execute();
         $ok = $st->get_result()->fetch_row() !== null;
         $st->close();
-    } catch (\Throwable $_) { $ok = false; }
+    } catch (\Throwable $_) { require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php'; accessCheckFailed($_);   /* D-178 */ $ok = false; }
     return $cache[$table] = $ok;
 }
 
@@ -167,7 +167,7 @@ function _apiKeyColumnExists(\mysqli $db, string $table, string $col): bool
         $st->execute();
         $ok = $st->get_result()->fetch_row() !== null;
         $st->close();
-    } catch (\Throwable $_) { $ok = false; }
+    } catch (\Throwable $_) { require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php'; accessCheckFailed($_);   /* D-178 */ $ok = false; }
     return $cache[$k] = $ok;
 }
 

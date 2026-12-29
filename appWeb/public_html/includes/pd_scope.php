@@ -142,6 +142,7 @@ function pdScopeRuleOn(): bool
             try {
                 $db = getDbMysqli();
             } catch (\Throwable $connectFailure) {
+                pdScopeNoteFailedRead($connectFailure);   /* D-178 */
                 /* No database connection at all: there is nothing to serve, and every song read
                    fails on its own (the entry points answer 503). Only an UNREADABLE setting on a
                    live connection (below) fails closed. This also keeps no-database test runs honest. */
@@ -318,7 +319,7 @@ function pdScopeContentScopeLabel(): string
     return pdScopeRequestRestricted() ? 'public-domain' : 'licensed';
 }
 
-/** A read this file swallowed: noted, so no answer tells a client its reading rights shrank (D-176). */
+/** A read this file swallowed: noted, so no answer tells a client its reading rights shrank (D-177). */
 function pdScopeNoteFailedRead(\Throwable $e): void
 {
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
@@ -356,6 +357,7 @@ function songAudienceSql(\mysqli $db, string $alias = 's', ?bool $restricted = n
     try {
         if (!pdScopeColsReady($db)) { return '0=1'; }
     } catch (\Throwable $e) {
+        pdScopeNoteFailedRead($e);   /* D-178 */
         return '0=1';
     }
     $p = $alias === '' ? '' : $alias . '.';
@@ -370,6 +372,7 @@ function songMusicAudienceSql(\mysqli $db, string $alias = 's', ?bool $restricte
     try {
         if (!pdScopeColsReady($db)) { return '0=1'; }
     } catch (\Throwable $e) {
+        pdScopeNoteFailedRead($e);   /* D-178 */
         return '0=1';
     }
     $p = $alias === '' ? '' : $alias . '.';
@@ -429,6 +432,7 @@ function pdScopeSongFactsMany(\mysqli $db, array $songIds, string $basis = 'conf
         }
         return $out;
     } catch (\Throwable $e) {
+        pdScopeNoteFailedRead($e);   /* D-178 */
         $ok  = false;
         $bad = [];
         foreach ($out as $k => $_v) { $bad[$k] = $none; }
@@ -500,6 +504,7 @@ function pdScopeApplyForGating(array $song): array
         $shaped = pdScopeApplySong(getDbMysqli(), $song);
         if ($shaped !== null) { return $shaped; }
     } catch (\Throwable $e) {
+        pdScopeNoteFailedRead($e);   /* D-178 */
         error_log('[pd_scope] apply failed, withholding: ' . $e->getMessage());
     }
     return ['id' => (string)($song['id'] ?? ''), 'contentRestricted' => true, 'restrictionReason' => 'not_available'];
@@ -535,6 +540,7 @@ function pdScopeUnavailableSongIds(\mysqli $db, array $ids): array
         }
         return array_values(array_filter($ids, static fn($id) => !isset($seen[$id])));
     } catch (\Throwable $e) {
+        pdScopeNoteFailedRead($e);   /* D-178 */
         error_log('[pd_scope] unavailable-song lookup failed, treating all as unavailable: ' . $e->getMessage());
         return $ids;
     }

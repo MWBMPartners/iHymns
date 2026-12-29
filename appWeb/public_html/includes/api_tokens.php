@@ -102,6 +102,8 @@ function apiTokensDeviceMetaColumnsExist(\mysqli $db): bool
         $exists = ($count === 4);
     } catch (\Throwable $_e) {
         if (songRelocateIsTransactionFatal($_e)) { throw $_e; }   /* #2137 review round 7: never swallow an error that has ended the transaction */
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+        accessCheckFailed($_e);   /* D-178 */
         $exists = false; /* un-migrated install → treat as absent → callers degrade */
     }
     return $exists;
@@ -171,6 +173,8 @@ function apiTokensFoundationColumnsExist(\mysqli $db): bool
         return $memo[$key] = ($count === 2);
     } catch (\Throwable $_e) {
         if (songRelocateIsTransactionFatal($_e)) { throw $_e; }
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+        accessCheckFailed($_e);   /* D-178 */
         return $memo[$key] = false;
     }
 }

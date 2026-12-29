@@ -111,6 +111,8 @@ function getAppSetting(string $key, ?string $default = null): ?string
         $row = $stmt->get_result()->fetch_row();
         $stmt->close();
     } catch (\Throwable $_e) {
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+        accessCheckFailed($_e);   /* D-178 */
         /* DB unavailable — the caller treats the default as authoritative;
            the DB-down 503 is rendered by the entry point's bootstrap. */
         return $cache[$key] = $default;

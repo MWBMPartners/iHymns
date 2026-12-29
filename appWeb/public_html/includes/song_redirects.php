@@ -79,6 +79,8 @@ function songRedirectsTableReady(\mysqli $db, bool $strict = false): bool
         $stmt->close();
     } catch (\Throwable $e) {
         if (songRelocateIsTransactionFatal($e)) { throw $e; }   /* #2137 review round 7: never swallow an error that has ended the transaction */
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+        accessCheckFailed($e);   /* D-178 */
         if ($strict) {
             throw new \RuntimeException(
                 'songRedirectsTableReady: could not determine whether tblSongRedirects exists — '

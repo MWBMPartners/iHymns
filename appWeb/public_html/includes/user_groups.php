@@ -88,6 +88,8 @@ function userGroupsReady(?\mysqli $db, bool $reset = false): bool
         $row = $r->fetch_assoc();
         $ready = ((int)($row['t'] ?? 0) === 1 && (int)($row['c'] ?? 0) === 3);
     } catch (\Throwable $e) {
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+        accessCheckFailed($e);   /* D-178 */
         $ready = false;
     }
     return $ready;
@@ -272,6 +274,8 @@ function userGroupCapabilityGrants(\mysqli $db, int $userId, string $cap, string
         }
         return $out;
     } catch (\Throwable $e) {
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+        accessCheckFailed($e);   /* D-178 */
         return [];
     }
 }

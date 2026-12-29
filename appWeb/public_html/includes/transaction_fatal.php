@@ -222,6 +222,7 @@ function dbTransactionIsOpen(\mysqli $db): ?bool
             try {
                 $res = $db->query('SELECT @@SESSION.' . $variable);
             } catch (\mysqli_sql_exception $e) {
+                /* @lock-check-ignore: the read-only mode of a write transaction. */
                 if (songRelocateIsTransactionFatal($e)) { throw $e; }   /* the shared rule, as in every catch a transaction can reach */
                 if ((int)$e->getCode() === 1193) { continue; }   /* "unknown system variable": an older server's name is next */
                 return null;
@@ -241,6 +242,7 @@ function dbTransactionIsOpen(\mysqli $db): ?bool
         }
         $ok = $db->query($readOnly ? 'SET TRANSACTION READ ONLY' : 'SET TRANSACTION READ WRITE');
     } catch (\Throwable $e) {
+        /* @lock-check-ignore: the read-only mode of a write transaction. */
         if (songRelocateIsTransactionFatal($e)) { throw $e; }   /* the shared rule, as in every catch a transaction can reach */
         return ($e instanceof \mysqli_sql_exception && (int)$e->getCode() === 1568) ? true : null;
     }

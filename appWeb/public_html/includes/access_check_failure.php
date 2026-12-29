@@ -11,7 +11,10 @@ declare(strict_types=1);
  * different tables to answer that; each one that fails leaves a note here, and whoever is about to show
  * words looks for the note.
  *
- * Only looked at while content locking is ON. A table that has not been created yet (MySQL error 1146)
+ * The note also stops a device being told to drop saved songs (D-177). Every `catch` on that path calls this or
+ * says why it need not; tests/php/test-lock-check-catches.php walks the code and checks (D-178).
+ *
+ * The words are only hidden while content locking is ON. A table that has not been created yet (MySQL error 1146)
  * means "no rules", not a failure. Only a failed DATABASE question is noted: when there is no database at all
  * getDbMysqli() throws something else and the request cannot show a song anyway. The note lasts for the rest of the request, on purpose: the readers
  * cache their answers, so a later song must not be judged by a cached fallback.

@@ -287,7 +287,7 @@ function checkContentAccess(string $entityType, string $entityId, ?int $userId, 
             $cstmt->execute();
             $hasActionCol = $cstmt->get_result()->fetch_row() !== null;
             $cstmt->close();
-        } catch (\Throwable $e) { $hasActionCol = false; }
+        } catch (\Throwable $e) { require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php'; accessCheckFailed($e);   /* D-178 */ $hasActionCol = false; }
     }
 
     /* Fetch all restrictions for this entity (+ AppliesToAction when present).
@@ -336,6 +336,7 @@ function checkContentAccess(string $entityType, string $entityId, ?int $userId, 
         $rules = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
         $stmt->close();
     } catch (\mysqli_sql_exception $e) {
+        /* @lock-check-ignore: anything but a table that was never created is thrown again, to a caller that locks. */
         /* A table that was never created holds no rules (D-176). Anything else goes to the caller,
            which keeps the words locked. */
         require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';

@@ -261,6 +261,8 @@ function songSoftDeletedHolds(\mysqli $db, string $id): bool
         $stmt->close();
         return $row !== null && (int)$row['IsDeleted'] === 1;
     } catch (\Throwable $e) {
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+        accessCheckFailed($e);   /* D-178 */
         return false;   /* FAILS OPEN — see the doc-block */
     }
 }

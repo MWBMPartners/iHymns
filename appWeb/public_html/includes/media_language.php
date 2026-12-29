@@ -153,6 +153,7 @@ function mediaLanguageReady(): bool
         Policy::loadData($dir . DIRECTORY_SEPARATOR . 'bcp47-language-data-v1.json');
         $ready = true;
     } catch (\Throwable $e) {
+        /* @lock-check-ignore: loads rule files, not a database read. */
         if (songRelocateIsTransactionFatal($e)) { throw $e; }   /* #2137 review round 8: the guard here too, although nothing in this try touches the database today — so a later change to it cannot make this catch swallow an error that has ended the transaction */
         error_log('[media_language] the shared language rules could not be loaded: ' . $e->getMessage());
         $ready = false;

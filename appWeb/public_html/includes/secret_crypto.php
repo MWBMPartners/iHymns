@@ -161,6 +161,7 @@ function _secretCryptoLoadFromFile(): ?array
            hand-placed .auth/ files. */
         $raw = require $file;
     } catch (\Throwable $e) {
+        /* @lock-check-ignore: keys for mail and outside services; nothing about songs. */
         return null;
     }
     return _secretCryptoNormalise($raw);
@@ -362,6 +363,7 @@ function secretDecrypt(?string $stored): ?string
             return $plain === false ? null : $plain;
         }
     } catch (\Throwable $e) {
+        /* @lock-check-ignore: keys for mail and outside services; nothing about songs. */
         return null;
     }
     return null; // unknown algorithm

@@ -135,6 +135,8 @@ function songbookDisableReady(\mysqli $db): bool
         $row = $stmt->get_result()->fetch_row();
         $stmt->close();
     } catch (\Throwable $e) {
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+        accessCheckFailed($e);   /* D-178 */
         /* FAIL-SAFE: deliberately NOT memoised (`$ready` stays null), so a
            transient failure never pins this request's answer — see the file
            doc-block. */

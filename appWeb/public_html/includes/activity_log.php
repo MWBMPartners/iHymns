@@ -139,6 +139,7 @@ function activityLogRequestId(): string
         try {
             $rid = bin2hex(random_bytes(8));
         } catch (\Throwable $_e) {
+            /* @lock-check-ignore: the activity log only. */
             if (songRelocateIsTransactionFatal($_e)) { throw $_e; }   /* #2137 review round 8: the guard here too, although nothing in this try touches the database today — so a later change to it cannot make this catch swallow an error that has ended the transaction */
             /* random_bytes() should not fail on a working PHP; fall
                back to a less-strong but always-available source. */
@@ -185,6 +186,7 @@ function activityLogResolveUserId(?int $userId): ?int
                 return (int)$u['Id'];
             }
         } catch (\Throwable $_e) {
+            /* @lock-check-ignore: the activity log only. */
             if (songRelocateIsTransactionFatal($_e)) { throw $_e; }   /* #2137 review round 7: never swallow an error that has ended the transaction */
             /* Best-effort — ignore and fall through. */
         }
@@ -322,6 +324,7 @@ function logActivity(
                 $hasProxyCols = (bool)$probe->get_result()->fetch_row();
                 $probe->close();
             } catch (\Throwable $_e) {
+                /* @lock-check-ignore: the activity log only. */
                 if (songRelocateIsTransactionFatal($_e)) { throw $_e; }   /* #2137 review round 7: never swallow an error that has ended the transaction */
                 $hasProxyCols = false;
             }
@@ -343,6 +346,7 @@ function logActivity(
                 $hasObsCols = (bool)$obsProbe->get_result()->fetch_row();
                 $obsProbe->close();
             } catch (\Throwable $_e) {
+                /* @lock-check-ignore: the activity log only. */
                 if (songRelocateIsTransactionFatal($_e)) { throw $_e; }   /* #2137 review round 7: never swallow an error that has ended the transaction */
                 $hasObsCols = false;
             }
@@ -418,6 +422,7 @@ function logActivity(
         $stmt->close();
         activityLogWriteCount($count + 1);
     } catch (\Throwable $e) {
+        /* @lock-check-ignore: the activity log only. */
         /* #2137 review round 7 made this catch pass back every error that ends
            a transaction, because the song save writes its activity row INSIDE
            its transaction: swallowing a deadlock there let the save carry on
@@ -717,6 +722,7 @@ function activityLogIpReputation(string $ip): ?array
             ];
         }
     } catch (\Throwable $_e) {
+        /* @lock-check-ignore: the activity log only. */
         if (songRelocateIsTransactionFatal($_e)) { throw $_e; }   /* #2137 review round 7: never swallow an error that has ended the transaction */
         /* Pre-migration deploy or DB unreachable — fall through to
            the external-lookup attempt and ultimately to null. */

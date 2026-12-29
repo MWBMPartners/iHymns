@@ -548,6 +548,7 @@ function serviceMode_followerNextTitle(\mysqli $db, string $songId): ?string
         $title = is_array($row) ? (string)($row['Title'] ?? '') : '';
         return $title !== '' ? $title : null;
     } catch (\Throwable $e) {
+        /* @lock-check-ignore: only the next song title for a follower, which is withheld. */
         error_log('[service_mode] follower next-title lookup failed, withholding: ' . $e->getMessage());
         return null;
     }
@@ -629,6 +630,7 @@ function serviceMode_occurrenceEndUtc(string $occurrenceDate, string $startTime,
     try {
         $local = new \DateTimeZone($tz !== '' ? $tz : 'UTC');
     } catch (\Throwable $e) {
+        /* @lock-check-ignore: a bad time-zone name, not a database read. */
         $local = $utc;
     }
 
@@ -676,7 +678,7 @@ function serviceMode_plannedEndColumnExists(\mysqli $db): bool
         $st->execute();
         $cached = $st->get_result()->fetch_row() !== null;
         $st->close();
-    } catch (\Throwable $_e) { $cached = false; }
+    } catch (\Throwable $_e) { /* @lock-check-ignore: lengthening a live service; no grant is read. */ $cached = false; }
     return $cached;
 }
 
@@ -713,6 +715,7 @@ function serviceMode_extendOnLeaderActivity(\mysqli $db, int $sessionId): ?strin
         if (!$moved) { return null; }
         return serviceMode_syncPresenceToSessionEnd($db, $sessionId);
     } catch (\Throwable $e) {
+        /* @lock-check-ignore: lengthening a live service; no grant is read. */
         error_log('[service_mode] extend failed: ' . $e->getMessage());
         return null;
     }
@@ -945,6 +948,7 @@ function serviceMode_mintCode(\mysqli $db, int $sessionId): string
     try {
         serviceMode_retireExpiredCodes($db, serviceMode_channel());
     } catch (\Throwable $_e) {
+        /* @lock-check-ignore: tidies expired join codes. */
         error_log('[service_mode/retireExpiredCodes] ' . $_e->getMessage());
     }
 
@@ -985,6 +989,7 @@ function serviceMode_mintCode(\mysqli $db, int $sessionId): string
                 $ins->execute();
                 $done = true;
             } catch (\mysqli_sql_exception $e) {
+                /* @lock-check-ignore: a repeated code is retried or the error is thrown again. */
                 if ($e->getCode() !== 1062) { throw $e; }
             }
         }
@@ -994,6 +999,7 @@ function serviceMode_mintCode(\mysqli $db, int $sessionId): string
         $db->commit();
         return $code;
     } catch (\Throwable $e) {
+        /* @lock-check-ignore: a repeated code is retried or the error is thrown again. */
         $db->rollback();
         throw $e;
     }
@@ -1300,6 +1306,7 @@ function serviceMode_presenceRoleColumnExists(\mysqli $db): bool
         $cached = $stmt->get_result()->fetch_row() !== null;
         $stmt->close();
     } catch (\Throwable $_e) {
+        /* @lock-check-ignore: which screen a presence is (projector or person); no grant. */
         /* Probe failure — degrade as "not migrated yet" (fail closed on the
            column, fail OPEN on the caller's behaviour: everyone is treated as
            'congregant', never blocked). */
@@ -1329,6 +1336,7 @@ function serviceMode_presenceRole(\mysqli $db, string $presenceToken): string
         $role = (string)($row['Role'] ?? '');
         return $role === 'projector' ? 'projector' : 'congregant';
     } catch (\Throwable $_e) {
+        /* @lock-check-ignore: which screen a presence is (projector or person); no grant. */
         return 'congregant';
     }
 }
@@ -1353,6 +1361,7 @@ function serviceMode_presenceTokenLive(\mysqli $db, string $presenceToken): bool
         $stmt->close();
         return $live;
     } catch (\Throwable $_e) {
+        /* @lock-check-ignore: used only to record a view. */
         return false;
     }
 }
@@ -1427,6 +1436,8 @@ function serviceMode_orgLicencesTableExists(\mysqli $db): bool
         $cached = $stmt->get_result()->fetch_row() !== null;
         $stmt->close();
     } catch (\Throwable $_e) {
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+        accessCheckFailed($_e);   /* D-178 */
         /* Probe failure — treat as "not migrated", i.e. fall back to the legacy
            query. That preserves today's behaviour exactly; it never widens the
            grant. */
@@ -1461,6 +1472,8 @@ function serviceMode_presenceTableExists(\mysqli $db): bool
         $cached = $stmt->get_result()->fetch_row() !== null;
         $stmt->close();
     } catch (\Throwable $_e) {
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+        accessCheckFailed($_e);   /* D-178 */
         $cached = false;
     }
     return $cached;
@@ -1709,7 +1722,7 @@ function serviceMode_presenceCcliNumber(\mysqli $db, string $presenceToken, stri
         return null;
     } catch (\Throwable $e) {
         require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
-        accessCheckFailed($e);   /* D-176: a follower's copy must not be dropped as "no licence" */
+        accessCheckFailed($e);   /* D-177: a follower's copy must not be dropped as "no licence" */
         /* Optional tables absent / probe failure → no grant (fail closed). */
         error_log('[service_mode/presenceCcli] ' . $e->getMessage());
         return null;
@@ -1915,6 +1928,7 @@ function serviceMode_projectorOrgBranding(\mysqli $db, array $sess, string $role
         }
         return ['orgName' => mb_substr($name, 0, 100), 'orgLogo' => $logo];
     } catch (\Throwable $e) {
+        /* @lock-check-ignore: the church name and logo on screen. */
         error_log('[service_mode/projectorBranding] ' . $e->getMessage());
         return null;
     }
@@ -2035,6 +2049,7 @@ function serviceMode_idleColumnsExist(\mysqli $db): bool
         $stmt->close();
         $cached = ($count === 2);
     } catch (\Throwable $_e) {
+        /* @lock-check-ignore: idle time-outs of live sessions. */
         /* Probe failure — degrade as "not migrated yet" (fail closed on the
            columns, fail OPEN on caller behaviour: no idle enforcement,
            exactly today's posture). */
@@ -2067,6 +2082,7 @@ function serviceMode_orgIdleColumnsExist(\mysqli $db): bool
         $stmt->close();
         $cached = ($count === 2);
     } catch (\Throwable $_e) {
+        /* @lock-check-ignore: idle time-outs of live sessions. */
         $cached = false;
     }
     return $cached;
@@ -2271,6 +2287,7 @@ function serviceMode_resolveIdleTimeoutMins(\mysqli $db, int $userId, ?int &$enf
                 }
             }
         } catch (\Throwable $_e) {
+            /* @lock-check-ignore: idle time-outs of live sessions. */
             /* Fail-open: treat as "no org layer" — never break create. */
         }
     }
@@ -2294,6 +2311,7 @@ function serviceMode_resolveIdleTimeoutMins(\mysqli $db, int $userId, ?int &$enf
                 }
             }
         } catch (\Throwable $_e) {
+            /* @lock-check-ignore: idle time-outs of live sessions. */
             /* Fail-open: treat as "no user preference set". */
         }
     }
@@ -2392,6 +2410,7 @@ function serviceMode_pruneIdleQuickSessions(\mysqli $db, string $channel): int
         }
         return $pruned;
     } catch (\Throwable $e) {
+        /* @lock-check-ignore: idle time-outs of live sessions. */
         error_log('[service_mode/pruneIdleQuickSessions] ' . $e->getMessage());
         return 0;
     }
@@ -2541,6 +2560,7 @@ function serviceMode_applyBroadcast(\mysqli $db, int $sessionId, ?string $songId
         $pre = $ps->get_result()->fetch_assoc();
         $ps->close();
     } catch (\Throwable $_e) {
+        /* @lock-check-ignore: recording what a service showed. */
         $pre = null;
     }
 
@@ -2593,6 +2613,7 @@ function serviceMode_applyBroadcast(\mysqli $db, int $sessionId, ?string $songId
             ]);
         }
     } catch (\Throwable $e) {
+        /* @lock-check-ignore: recording what a service showed. */
         error_log('[service_mode] projected-usage log failed: ' . $e->getMessage());
     }
 
@@ -2686,6 +2707,7 @@ function serviceMode_songsArrangementColumnExists(\mysqli $db): bool
         $cached = $stmt->get_result()->fetch_row() !== null;
         $stmt->close();
     } catch (\Throwable $_e) {
+        /* @lock-check-ignore: the order of sections of one song, not whether it is shown. */
         $cached = false;
     }
     return $cached;
@@ -2754,6 +2776,7 @@ function serviceMode_projectArrangement(\mysqli $db, string $songId, array $comp
            raw order rather than handing the caller an empty list. */
         return $projected ?: $components;
     } catch (\Throwable $_e) {
+        /* @lock-check-ignore: the order of sections of one song, not whether it is shown. */
         return $components;
     }
 }
@@ -2816,6 +2839,7 @@ function serviceMode_resolveSectionIndex(\mysqli $db, string $songId, string $se
     try {
         $components = lyricLinesAssembleComponents($db, $songId);
     } catch (\Throwable $_e) {
+        /* @lock-check-ignore: which section a presentation program asked for. */
         return null;
     }
     if (!$components) {

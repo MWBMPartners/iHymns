@@ -153,6 +153,7 @@ function offlineSwitchOn(\mysqli $db, int $userId, string $key): bool
     try {
         return profileItemRead($db, $userId, OFFLINE_SWITCH_SECTION, $key) === true;
     } catch (\Throwable $e) {
+        /* @lock-check-ignore: a download alert switch; reading it as off removes nothing. */
         error_log('[offline_download] could not read a download switch: ' . $e->getMessage());
         return false;
     }

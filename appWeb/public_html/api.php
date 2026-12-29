@@ -4236,7 +4236,7 @@ if ($action !== null) {
             $stmt->close();
 
             sendJson([
-                ...pdScopeContentScopeField(),   /* #2280; left out after a failed read (D-176) */
+                ...pdScopeContentScopeField(),   /* #2280; left out after a failed read (D-177) */
                 'user' => [
                     'id'             => $authUser['Id'],
                     'username'       => $authUser['Username'],

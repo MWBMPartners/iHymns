@@ -218,6 +218,8 @@ function accessApplySong(array $song, array $viewer): array
         /* D-176: the strip rules (or a level one of them asks about) could not be read. */
         return accessCheckFailed() ? accessWithholdWords($song) : $song;
     } catch (\Throwable $_e) {
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+        accessCheckFailed($_e);   /* D-178 */
         /* D-176: logged, and the words are withheld. */
         error_log('[content_gating] apply failed: ' . $_e->getMessage());
         return accessWithholdWords($song);
@@ -252,6 +254,8 @@ function accessMediaAllowed(string $kind, array $songFacts, array $viewer): bool
         /* Audio keeps its Service-Mode presence OR-grant (byte-gate-specific). */
         return !empty($caps[$cap]) || ($cap === 'play_audio' && $presenceCcli);
     } catch (\Throwable $_e) {
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+        accessCheckFailed($_e);   /* D-178 */
         return false;   /* D-176 */
     }
 }

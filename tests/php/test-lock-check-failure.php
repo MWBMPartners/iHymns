@@ -207,7 +207,27 @@ try {
     } finally {
         $db->query('ALTER TABLE tblAppSettings RENAME COLUMN SettingValueX TO SettingValue');
     }
+    /* An administrator's own licence type: what it covers is read by licence_registry.php, which swallowed a
+       failure and fell back to the built-in types, so this member looked unlicensed (D-178). */
+    $setting('pd_scope_channels', 'production');
+    $db->query("UPDATE tblUsers SET AccessTier = 'free' WHERE Id = 2");
+    $db->query("UPDATE tblAccessTiers SET CanViewCopyrighted = 0 WHERE Name IN ('free', 'public')");
     $db->query('DELETE FROM tblContentRestrictions');
+    $db->query('DELETE FROM tblOrganisationLicences');
+    $db->query("INSERT INTO tblLicenceTypes (LicenceKey, Label, CoversJson, Enabled) VALUES ('onelicense', 'One', '{\"lyrics_display\":{}}', 1)");
+    $db->query("INSERT INTO tblOrganisationLicences (OrganisationId, LicenceType, LicenceNumber) VALUES (1, 'onelicense', 'A1')");
+    ok($scopes() === ['licensed', 'licensed'], 'healthy: a member of an added licence type is told "licensed"');
+    $db->query('ALTER TABLE tblLicenceTypes RENAME COLUMN CoversJson TO CoversJsonX');
+    try {
+        ok($scopes() === [null, null], 'licence types unreadable: contentScope left out');
+        $r = $member('offline_songs', '&songbook=CP&ids=CP-2');
+        ok(($r['data']['results'][0]['status'] ?? '') === 'check_failed', 'licence types unreadable: a saved copy is not reported unavailable');
+    } finally {
+        $db->query('ALTER TABLE tblLicenceTypes RENAME COLUMN CoversJsonX TO CoversJson');
+    }
+    $setting('pd_scope_channels', 'none');
+    $db->query('DELETE FROM tblOrganisationLicences');
+    $db->query("UPDATE tblAccessTiers SET CanViewCopyrighted = 1 WHERE Name IN ('free', 'public')");
 
     echo "4d. the worker stores a fetched song page only when the reply is OK\n";
     $sw = (string)file_get_contents($web . '/service-worker.js.php');

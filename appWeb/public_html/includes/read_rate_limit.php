@@ -66,6 +66,7 @@ function _readRateLimitTableExists(\mysqli $db): bool
         $exists = $st->get_result()->fetch_row() !== null;
         $st->close();
     } catch (\Throwable $_) {
+        /* @lock-check-ignore: request counting only. */
         $exists = false;             // any error → treat as "absent" → fail open
     }
     return $exists;
@@ -234,6 +235,7 @@ function enforceReadRateLimit(string $scope, int $perMin, int $perDay = 0, strin
             }
         }
     } catch (\Throwable $_) {
+        /* @lock-check-ignore: request counting only. */
         /* FAIL-OPEN: counting must never break the read. Swallow + allow. */
         return;
     }
@@ -280,6 +282,7 @@ function enforceReadRateLimitKeyed(string $scope, int $anonPerMin): void
                 }
             }
         } catch (\Throwable $_e) {
+            /* @lock-check-ignore: request counting only. */
             /* key path failed — fall through to the anonymous limit (fail-open) */
         }
     }

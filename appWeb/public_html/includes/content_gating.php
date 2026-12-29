@@ -237,6 +237,8 @@ function contentGatingApply(array $song, ?int $userId, string $platform = 'PWA',
     try {
         $viewer = accessViewerContext($userId, $platform, $presenceToken);
     } catch (\Throwable $_e) {
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+        accessCheckFailed($_e);   /* D-178 */
         /* bypass / tier resolution threw: logged, words withheld. */
         error_log('[content_gating] apply failed: ' . $_e->getMessage());
         return accessWithholdWords($song);   /* D-176: who is asking could not be worked out */
@@ -253,6 +255,8 @@ function contentGatingApply(array $song, ?int $userId, string $platform = 'PWA',
                 'song', (string)($song['id'] ?? ''), $userId, $platform, $presenceToken
             )['allowed']);
         } catch (\Throwable $_e) {
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+            accessCheckFailed($_e);   /* D-178 */
             error_log('[content_gating] special-rule check failed: ' . $_e->getMessage());
             return accessWithholdWords($song);   /* D-176 */
         }
@@ -313,6 +317,8 @@ function contentGatingMediaAllowed(string $kind, ?int $userId, ?string $presence
     try {
         $viewer = accessViewerContext($userId, 'PWA', $presenceToken, []);
     } catch (\Throwable $_e) {
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+        accessCheckFailed($_e);   /* D-178 */
         error_log('[content_gating] media gate failed: ' . $_e->getMessage());
         return false;   /* D-176 */
     }

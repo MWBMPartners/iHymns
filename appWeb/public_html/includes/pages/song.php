@@ -267,6 +267,7 @@ try {
     require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'capture_protection.php';
     $captureNotices = captureNoticesFor(getDbMysqli(), (string)($song['id'] ?? $songId ?? ''));
 } catch (\Throwable $captureErr) {
+    /* @lock-check-ignore: the screenshot notice only. */
     $captureNotices = ['words' => null, 'music' => null];   /* a notice is never worth an error page */
 }
 $lyricsGated = false;
@@ -347,6 +348,8 @@ if (function_exists('getAppSetting') && contentLockEnabledHere()
             $song['media'] = $__gate['media'];
         }
     } catch (\Throwable $_e) {
+        require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+        accessCheckFailed($_e);   /* D-178 */
         /* The page still renders, without the words (D-176). */
         error_log('[song.php] content-gate check failed: ' . $_e->getMessage());
         $songCheckFailed = true;
@@ -386,6 +389,7 @@ try {
     require_once __DIR__ . DIRECTORY_SEPARATOR . '..' . DIRECTORY_SEPARATOR . 'SongData.php';
     $translations = (new SongData())->getSongTranslations((string)($song['id'] ?? ''));
 } catch (\Throwable $_e) {
+    /* @lock-check-ignore: a panel or extra marks on the page; leaving it out shows no locked words. */
     $translations = [];
 }
 
@@ -479,6 +483,7 @@ try {
         }
     }
 } catch (\Throwable $_e) {
+    /* @lock-check-ignore: a panel or extra marks on the page; leaving it out shows no locked words. */
     /* Table missing or DB hiccup — hide the panel rather than block
        the page render. The panel is decorative; the song still loads. */
     $songLinks = [];
@@ -591,6 +596,7 @@ try {
         }
     }
 } catch (\Throwable $_e) {
+    /* @lock-check-ignore: a panel or extra marks on the page; leaving it out shows no locked words. */
     /* Missing table / DB hiccup on an un-migrated install — hide the
        feature rather than block the page (same convention as the
        translations picker + songLinks blocks above). */
@@ -673,6 +679,7 @@ try {
         $roundIdx    = ihymnsVoiceRoundIndex($voiceRounds);
     }
 } catch (\Throwable $_e) {
+    /* @lock-check-ignore: a panel or extra marks on the page; leaving it out shows no locked words. */
     /* Missing tables / DB hiccup on an un-migrated install — hide voice
        parts + rounds rather than block the page (same convention as the
        translations + chord blocks above). */

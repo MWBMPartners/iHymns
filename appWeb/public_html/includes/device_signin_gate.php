@@ -128,6 +128,7 @@ function deviceSigninActiveHere(?\mysqli $db = null): bool
         $db = $db ?? getDbMysqli();
         return apiTokensFoundationColumnsExist($db) && apiTokensDeviceMetaColumnsExist($db) && accountEnrolKeysReady($db);
     } catch (\Throwable $_e) {
+        /* @lock-check-ignore: whether per-device sign-in is offered. */
         return false;
     }
 }

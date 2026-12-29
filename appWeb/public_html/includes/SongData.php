@@ -586,6 +586,7 @@ class SongData
             }
             $stmt->close();
         } catch (\Throwable $_e) {
+            /* @lock-check-ignore: the list of translations of a song; no words of this one. */
             return [];   // missing table / DB hiccup → no alternates, never fatal
         }
 
@@ -862,6 +863,7 @@ class SongData
                 $counts[$k] = ($counts[$k] ?? 0) + (int)$r[1];
             }
         } catch (\Throwable $e) {
+            /* @lock-check-ignore: song counts per book only. */
             return null;
         }
         return $counts;
@@ -961,7 +963,7 @@ class SongData
             $probe->execute();
             $hasBibCols = $probe->get_result()->fetch_row() !== null;
             $probe->close();
-        } catch (\Throwable $_e) { /* probe failure → fall through to empty tail */ }
+        } catch (\Throwable $_e) { /* @lock-check-ignore: songbook display details only; no song is hidden or shown by them. */ /* probe failure → fall through to empty tail */ }
         /* Every column is `b.`-qualified so the SELECT compiles when the
            parent-songbook self-join (LEFT JOIN tblSongbooks p ON …, see
            _songbookParentJoin) is also active. Without the alias prefix
@@ -1029,7 +1031,7 @@ class SongData
             $probe->execute();
             $has = $probe->get_result()->fetch_row() !== null;
             $probe->close();
-        } catch (\Throwable $_e) { /* probe failure → fall through to empty tail */ }
+        } catch (\Throwable $_e) { /* @lock-check-ignore: songbook display details only; no song is hidden or shown by them. */ /* probe failure → fall through to empty tail */ }
         $this->_displayAbbrSelectCache = $has ? ', b.DisplayAbbr AS displayAbbr' : '';
         return $this->_displayAbbrSelectCache;
     }
@@ -1058,7 +1060,7 @@ class SongData
             $probe->execute();
             $hasLangCol = $probe->get_result()->fetch_row() !== null;
             $probe->close();
-        } catch (\Throwable $_e) { /* probe failure → no Language tail */ }
+        } catch (\Throwable $_e) { /* @lock-check-ignore: songbook display details only; no song is hidden or shown by them. */ /* probe failure → no Language tail */ }
         /* `b.`-qualified — same reason as _songbookBibSelect() above; the
            parent-songbook self-join makes any unqualified column
            ambiguous. */
@@ -1100,7 +1102,7 @@ class SongData
             $probe->execute();
             $hasParentCol = $probe->get_result()->fetch_row() !== null;
             $probe->close();
-        } catch (\Throwable $_e) { /* probe failure → no parent tail */ }
+        } catch (\Throwable $_e) { /* @lock-check-ignore: songbook display details only; no song is hidden or shown by them. */ /* probe failure → no parent tail */ }
         $this->_parentSelectCache = $hasParentCol
             ? ', b.ParentSongbookId   AS parentSongbookId,
                  b.ParentRelationship AS parentRelationship,
@@ -1173,7 +1175,7 @@ class SongData
             $row = $probe->get_result()->fetch_row();
             $probe->close();
             $has = ($row !== null && (int)$row[0] === 2);
-        } catch (\Throwable $_e) { /* probe failure → fall through to empty tail */ }
+        } catch (\Throwable $_e) { require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php'; accessCheckFailed($_e);   /* D-178 */ /* probe failure → fall through to empty tail */ }
         /* `b.`-qualified — same reason as _songbookBibSelect() above; the
            parent-songbook self-join makes any unqualified column ambiguous. */
         $this->_flagsSelectCache = $has
@@ -1223,7 +1225,7 @@ class SongData
             $row = $probe->get_result()->fetch_row();
             $probe->close();
             $has = ($row !== null && (int)$row[0] === 2);
-        } catch (\Throwable $_e) { /* probe failure → fall through to empty tail */ }
+        } catch (\Throwable $_e) { /* @lock-check-ignore: songbook display details only; no song is hidden or shown by them. */ /* probe failure → fall through to empty tail */ }
         /* `b.`-qualified — same reason as _songbookBibSelect() above; the
            parent-songbook self-join makes any unqualified column ambiguous. */
         $this->_openLibrarySelectCache = $has
@@ -1267,7 +1269,7 @@ class SongData
             $probe->execute();
             $hasSeriesSchema = $probe->get_result()->fetch_row() !== null;
             $probe->close();
-        } catch (\Throwable $_e) { /* fall through */ }
+        } catch (\Throwable $_e) { /* @lock-check-ignore: songbook display details only; no song is hidden or shown by them. */ /* fall through */ }
         if (!$hasSeriesSchema) return [];
 
         try {
@@ -1321,6 +1323,7 @@ class SongData
             $stmt->close();
             return $out;
         } catch (\Throwable $e) {
+            /* @lock-check-ignore: songbook display details only; no song is hidden or shown by them. */
             error_log('[SongData::_songbookSeriesMap] ' . $e->getMessage());
             return [];
         }
@@ -1461,7 +1464,7 @@ class SongData
             $probe->execute();
             $hasCompilersSchema = $probe->get_result()->fetch_row() !== null;
             $probe->close();
-        } catch (\Throwable $_e) { /* fall through */ }
+        } catch (\Throwable $_e) { /* @lock-check-ignore: songbook display details only; no song is hidden or shown by them. */ /* fall through */ }
         if (!$hasCompilersSchema) return [];
 
         try {
@@ -1515,6 +1518,7 @@ class SongData
             $stmt->close();
             return $out;
         } catch (\Throwable $e) {
+            /* @lock-check-ignore: songbook display details only; no song is hidden or shown by them. */
             error_log('[SongData::_songbookCompilersMap] ' . $e->getMessage());
             return [];
         }
@@ -1545,7 +1549,7 @@ class SongData
             $probe->execute();
             $hasSchema = $probe->get_result()->fetch_row() !== null;
             $probe->close();
-        } catch (\Throwable $_e) { /* fall through */ }
+        } catch (\Throwable $_e) { /* @lock-check-ignore: songbook display details only; no song is hidden or shown by them. */ /* fall through */ }
         if (!$hasSchema) return [];
 
         try {
@@ -1591,6 +1595,7 @@ class SongData
             $stmt->close();
             return $out;
         } catch (\Throwable $e) {
+            /* @lock-check-ignore: songbook display details only; no song is hidden or shown by them. */
             error_log('[SongData::_songbookAltNamesMap] ' . $e->getMessage());
             return [];
         }
@@ -1616,7 +1621,7 @@ class SongData
             $probe->execute();
             $hasSchema = $probe->get_result()->fetch_row() !== null;
             $probe->close();
-        } catch (\Throwable $_e) { /* fall through */ }
+        } catch (\Throwable $_e) { /* @lock-check-ignore: extra information about a song (other titles, links, works); not its words. */ /* fall through */ }
         if (!$hasSchema) return [];
 
         try {
@@ -1655,6 +1660,7 @@ class SongData
             $stmt->close();
             return $out;
         } catch (\Throwable $e) {
+            /* @lock-check-ignore: extra information about a song (other titles, links, works); not its words. */
             error_log('[SongData::_songAltTitlesMap] ' . $e->getMessage());
             return [];
         }
@@ -1721,7 +1727,7 @@ class SongData
             $probe->execute();
             $hasSchema = $probe->get_result()->fetch_row() !== null;
             $probe->close();
-        } catch (\Throwable $_e) { /* fall through */ }
+        } catch (\Throwable $_e) { /* @lock-check-ignore: the media list only; a missing list shows no words and marks no song gone. */ /* fall through */ }
         if (!$hasSchema) return [];
 
         /* #1968 P4 — the ONE media publish-state gate. This map feeds FIVE
@@ -1788,6 +1794,7 @@ class SongData
             $stmt->close();
             return $out;
         } catch (\Throwable $e) {
+            /* @lock-check-ignore: the media list only; a missing list shows no words and marks no song gone. */
             error_log('[SongData::_songMediaMap] ' . $e->getMessage());
             return [];
         }
@@ -1888,7 +1895,7 @@ class SongData
             $probe->execute();
             $hasSchema = $probe->get_result()->fetch_row() !== null;
             $probe->close();
-        } catch (\Throwable $_e) { /* fall through */ }
+        } catch (\Throwable $_e) { /* @lock-check-ignore: extra information about a song (other titles, links, works); not its words. */ /* fall through */ }
         if (!$hasSchema) return [];
 
         try {
@@ -1944,6 +1951,7 @@ class SongData
             $stmt->close();
             return $out;
         } catch (\Throwable $e) {
+            /* @lock-check-ignore: extra information about a song (other titles, links, works); not its words. */
             error_log("[SongData::_externalLinksMap({$entityType})] " . $e->getMessage());
             return [];
         }
@@ -1986,6 +1994,8 @@ class SongData
             $stmt->close();
             return $row ? (string)$row['SongId'] : null;
         } catch (\Throwable $e) {
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+            accessCheckFailed($e);   /* D-178 */
             error_log('[SongData::findSongIdByNumber] ' . $e->getMessage());
             return null;
         }
@@ -3617,6 +3627,7 @@ class SongData
                         break;
                 }
             } catch (\Throwable $e) {
+                /* @lock-check-ignore: extra information about a song (other titles, links, works); not its words. */
                 /* Table missing on an un-migrated deployment (or any read error):
                    omit the block rather than fail the whole song_detail. */
                 continue;
@@ -3682,6 +3693,7 @@ class SongData
         try {
             $id = lyricLinesPrimaryLyricsId($this->db, $songId);
         } catch (\Throwable $e) {
+            /* @lock-check-ignore: finds the extra line information; the words are read elsewhere. */
             $id = 0;
         }
         if ($id > 0) {
@@ -3698,6 +3710,7 @@ class SongData
             $stmt->close();
             return $row ? (int)$row['Id'] : 0;
         } catch (\Throwable $e) {
+            /* @lock-check-ignore: finds the extra line information; the words are read elsewhere. */
             return 0;
         }
     }
@@ -5394,6 +5407,7 @@ class SongData
             $this->_componentLangColumn = $stmt->get_result()->fetch_row() !== null;
             $stmt->close();
         } catch (\Throwable $_e) {
+            /* @lock-check-ignore: an optional detail of the song (chords, section language, order, place). */
             $this->_componentLangColumn = false;
         }
         return $this->_componentLangColumn;
@@ -5417,6 +5431,7 @@ class SongData
             $this->_componentChordsColumn = $stmt->get_result()->fetch_row() !== null;
             $stmt->close();
         } catch (\Throwable $_e) {
+            /* @lock-check-ignore: an optional detail of the song (chords, section language, order, place). */
             $this->_componentChordsColumn = false;
         }
         return $this->_componentChordsColumn;
@@ -5446,6 +5461,7 @@ class SongData
             $this->_arrangementColumn = $stmt->get_result()->fetch_row() !== null;
             $stmt->close();
         } catch (\Throwable $_e) {
+            /* @lock-check-ignore: an optional detail of the song (chords, section language, order, place). */
             $this->_arrangementColumn = false;
         }
         return $this->_arrangementColumn;
@@ -5469,6 +5485,8 @@ class SongData
             $this->_publicIdColumn = $stmt->get_result()->fetch_row() !== null;
             $stmt->close();
         } catch (\Throwable $_e) {
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+            accessCheckFailed($_e);   /* D-178 */
             $this->_publicIdColumn = false;
         }
         return $this->_publicIdColumn;
@@ -5513,6 +5531,8 @@ class SongData
             $this->_ilIdColumn = $stmt->get_result()->fetch_row() !== null;
             $stmt->close();
         } catch (\Throwable $_e) {
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+            accessCheckFailed($_e);   /* D-178 */
             $this->_ilIdColumn = false;
         }
         return $this->_ilIdColumn;
@@ -5563,6 +5583,7 @@ class SongData
             $this->_originPlaceColumn = $stmt->get_result()->fetch_row() !== null;
             $stmt->close();
         } catch (\Throwable $_e) {
+            /* @lock-check-ignore: an optional detail of the song (chords, section language, order, place). */
             $this->_originPlaceColumn = false;
         }
         return $this->_originPlaceColumn;
@@ -6255,6 +6276,7 @@ class SongData
             $stmt->close();
             return $this->_hasWorksSchemaCache = $exists;
         } catch (\Throwable $_e) {
+            /* @lock-check-ignore: extra information about a song (other titles, links, works); not its words. */
             return $this->_hasWorksSchemaCache = false;
         }
     }
@@ -6410,6 +6432,7 @@ class SongData
             }
             $stmt->close();
         } catch (\Throwable $_e) {
+            /* @lock-check-ignore: title-page details (subtitle, years, copyright holder) only. */
             /* mysqli STRICT throws on a query naming a nonexistent
                column/table; migrations are web-run so an un-migrated
                install must degrade to "none present", never white-screen. */
@@ -6586,6 +6609,7 @@ class SongData
                 $hasWorkLinks = $probe->get_result()->fetch_row() !== null;
                 $probe->close();
             } catch (\Throwable $_e) {
+                /* @lock-check-ignore: extra information about a song (other titles, links, works); not its words. */
                 $hasWorkLinks = false;
             }
             if ($hasWorkLinks) {
@@ -6647,6 +6671,7 @@ class SongData
                     $constituentsByWork = workMedleyConstituentsMap($this->db, $widList);
                 }
             } catch (\Throwable $_e) {
+                /* @lock-check-ignore: extra information about a song (other titles, links, works); not its words. */
                 // dormant-by-design — un-migrated install keeps every work's constituents empty
             }
 
@@ -6663,6 +6688,7 @@ class SongData
 
             return $bySong;
         } catch (\Throwable $e) {
+            /* @lock-check-ignore: extra information about a song (other titles, links, works); not its words. */
             error_log('[SongData::_worksMap] ' . $e->getMessage());
             return [];
         }

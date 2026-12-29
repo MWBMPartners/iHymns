@@ -104,6 +104,8 @@ function lyricLinesMirrorPresent(\mysqli $db): bool
         if ($r) { $r->close(); }
     } catch (\Throwable $_e) {
         if (songRelocateIsTransactionFatal($_e)) { throw $_e; }   /* #2137 review round 7: never swallow an error that has ended the transaction */
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+        accessCheckFailed($_e);   /* D-178 */
         $present = false;
     }
     return $present;
@@ -170,6 +172,7 @@ function lyricLinesComponentExtrasPresent(\mysqli $db): array
             'SourceWorkId' => isset($found['SourceWorkId']),
         ];
     } catch (\Throwable $e) {
+        /* @lock-check-ignore: section labels only. */
         /* #1688 A1 — a deadlock/lock-timeout (and, since #2137 round 6, MariaDB's
            1020) mid-transaction must re-throw, not be swallowed as "extras
            absent" (see doc-block above). */

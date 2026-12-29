@@ -102,6 +102,8 @@ if (!function_exists('songMediaVisibilityColumnExists')) {
             $exists = $r && $r->fetch_row() !== null;
             if ($r) { $r->close(); }
         } catch (\Throwable $_e) {
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+            accessCheckFailed($_e);   /* D-178 */
             $exists = false;
         }
         return $exists;

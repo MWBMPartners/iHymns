@@ -560,6 +560,7 @@ function userIsOrgAdminOf(?int $userId): array
         $stmt->close();
         return $orgIds;
     } catch (\Throwable $_e) {
+        /* @lock-check-ignore: which organisation screens a person is offered. */
         return [];
     }
 }
@@ -589,6 +590,7 @@ function userIsServiceLeaderOf(?int $userId): array
         $stmt->close();
         return $orgIds;
     } catch (\Throwable $_e) {
+        /* @lock-check-ignore: which organisation screens a person is offered. */
         return [];
     }
 }

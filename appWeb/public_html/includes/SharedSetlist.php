@@ -56,6 +56,7 @@ function _sharedSetlistLiveLinkColumns(): bool
         $stmt->close();
         $cached = ((int)($row[0] ?? 0) === 2);
     } catch (\Throwable $_e) {
+        /* @lock-check-ignore: set-list link columns only. */
         $cached = false; /* fail-open → legacy 2-column path */
     }
     return $cached;

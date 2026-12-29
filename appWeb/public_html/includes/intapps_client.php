@@ -412,6 +412,7 @@ function _intappsTableExists(\mysqli $db): bool
         $stmt->close();
         return $cached = $exists;
     } catch (\Throwable $e) {
+        /* @lock-check-ignore: an outside service that decides nothing about songs. */
         return $cached = false;
     }
 }
@@ -480,6 +481,7 @@ function intappsCachedScope(\mysqli $db, string $scope): array
             'stale'     => $stale,
         ];
     } catch (\mysqli_sql_exception $e) {
+        /* @lock-check-ignore: an outside service that decides nothing about songs. */
         return $cold; /* D1 degrade — table vanished mid-request, or another schema error */
     }
 }
@@ -759,6 +761,7 @@ function _intappsCommitFetchResult(\mysqli $db, string $scope, string $channel, 
         $stmt->execute();
         $stmt->close();
     } catch (\mysqli_sql_exception $e) {
+        /* @lock-check-ignore: an outside service that decides nothing about songs. */
         /* D1 degrade — the table vanished between the lock and the commit,
            or some other schema error. There is nothing to record. */
     }
@@ -831,6 +834,7 @@ function intappsRefreshIfDue(\mysqli $db, string $scope = 'features'): void
             return;
         }
     } catch (\mysqli_sql_exception $e) {
+        /* @lock-check-ignore: an outside service that decides nothing about songs. */
         return; /* D1 degrade */
     }
 

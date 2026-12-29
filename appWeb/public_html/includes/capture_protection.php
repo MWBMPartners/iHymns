@@ -135,6 +135,7 @@ function captureAttachFlags(\mysqli $db, array $songs): array
     try {
         captureSongFlagsPrime($db, $ids);
     } catch (\Throwable $e) {
+        /* @lock-check-ignore: fails closed: protection stays on; no words are added or copies removed. */
         /* any error: captureSongFlag() below answers protected for what it cannot read */
     }
     foreach ($songs as $i => $s) {
@@ -143,6 +144,7 @@ function captureAttachFlags(\mysqli $db, array $songs): array
         try {
             $songs[$i]['captureProtection'] = captureSongFlag($db, $id);
         } catch (\Throwable $e) {
+            /* @lock-check-ignore: fails closed: protection stays on; no words are added or copies removed. */
             $songs[$i]['captureProtection'] = ['words' => true, 'music' => true];
         }
     }
@@ -189,6 +191,7 @@ function captureExceptionsReady(?\mysqli $db, bool $reset = false): bool
         );
         $ready = (int)$r->fetch_row()[0] === 1;
     } catch (\Throwable $e) {
+        /* @lock-check-ignore: fails closed: protection stays on; no words are added or copies removed. */
         $ready = false;
     }
     return $ready;
@@ -280,6 +283,7 @@ function captureExceptionFor(\mysqli $db, int $userId, ?string $site = null, ?in
             'sources' => array_values(array_unique($sources)),
         ];
     } catch (\Throwable $e) {
+        /* @lock-check-ignore: fails closed: protection stays on; no words are added or copies removed. */
         return $no;   /* any error means no */
     }
 }

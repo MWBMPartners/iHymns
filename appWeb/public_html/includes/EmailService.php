@@ -1159,6 +1159,7 @@ final class EmailService
             $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
             $stmt->close();
         } catch (\Throwable $e) {
+            /* @lock-check-ignore: mail settings only. */
             error_log('[EmailService] settings load failed: ' . $e->getMessage());
             $rows = [];
         }

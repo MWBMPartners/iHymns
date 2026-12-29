@@ -291,6 +291,7 @@ function userAvatarPhotoTableReady(\mysqli $db): bool
             $ready = $r && $r->fetch_row() !== null;
             if ($r) { $r->close(); }
         } catch (\Throwable $e) {
+            /* @lock-check-ignore: profile pictures only. */
             $ready = false;
         }
     }
@@ -437,6 +438,7 @@ function userAvatarPhotoPublicId(\mysqli $db, int $userId): ?string
         $stmt->close();
         return $row ? (string)$row[0] : null;
     } catch (\Throwable $e) {
+        /* @lock-check-ignore: profile pictures only. */
         return null;
     }
 }

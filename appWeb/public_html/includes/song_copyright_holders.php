@@ -114,6 +114,7 @@ function songCopyrightHoldersTableExists(\mysqli $db): bool
             $r->close();
         }
     } catch (\Throwable $_e) {
+        /* @lock-check-ignore: copyright holder names only. */
         if (songRelocateIsTransactionFatal($_e)) { throw $_e; }   /* #2137 review round 7: never swallow an error that has ended the transaction */
         $exists = false;
     }
@@ -262,6 +263,7 @@ function songCopyrightHolderNamesMap(\mysqli $db, array $songIds): array
         $stmt->close();
         return $map;
     } catch (\Throwable $e) {
+        /* @lock-check-ignore: copyright holder names only. */
         if (songRelocateIsTransactionFatal($e)) { throw $e; }
         error_log('[songCopyrightHolderNamesMap] ' . $e->getMessage());
         return [];

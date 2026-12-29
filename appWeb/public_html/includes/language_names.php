@@ -390,6 +390,7 @@ function getLanguageSubtagNamesMap(string $kind): array
         }
         $res->close();
     } catch (\Throwable $e) {
+        /* @lock-check-ignore: names of languages only. */
         error_log('[language_names:' . $kind . '] ' . $e->getMessage());
     }
     return $cache[$kind];
@@ -491,6 +492,7 @@ function bcp47ResolveTable(\mysqli $db, string $kind): string
             }
         }
     } catch (\Throwable $e) {
+        /* @lock-check-ignore: names of languages only. */
         error_log("[bcp47ResolveTable:$kind] table probe failed: " . $e->getMessage());
     }
     return '';
@@ -663,6 +665,7 @@ function getLanguageMetaMap(): array
         $cached = $out;
         return $cached;
     } catch (\Throwable $e) {
+        /* @lock-check-ignore: names of languages only. */
         error_log('[language_names] ' . $e->getMessage());
         $cached = [];
         return $cached;

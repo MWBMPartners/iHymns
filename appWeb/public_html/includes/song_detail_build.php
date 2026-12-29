@@ -79,6 +79,7 @@ function songDetailBuildForReader(
         try {
             $built['captureProtection'] = captureSongFlag(getDbMysqli(), $capId);
         } catch (\Throwable $e) {
+            /* @lock-check-ignore: fails closed: the song is marked protected. */
             $built['captureProtection'] = ['words' => true, 'music' => true];
         }
     }

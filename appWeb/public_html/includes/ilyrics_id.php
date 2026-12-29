@@ -215,6 +215,7 @@ function ilidParse(string $id): ?array
     try {
         $canonical = ilidFormat($entityType, $n);
     } catch (\InvalidArgumentException $e) {
+        /* @lock-check-ignore: a badly formed id, not a database read. */
         return null;
     }
 

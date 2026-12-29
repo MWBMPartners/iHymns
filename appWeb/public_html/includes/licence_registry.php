@@ -145,6 +145,8 @@ function licenceTypesTableExists(\mysqli $db): bool
         $cache = $stmt->get_result()->fetch_row() !== null;
         $stmt->close();
     } catch (\Throwable $_e) {
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+        accessCheckFailed($_e);   /* D-178 */
         $cache = false;
     }
     return $cache;
@@ -210,6 +212,8 @@ function licenceTypesAll(?\mysqli $db = null): array
             }
         }
     } catch (\Throwable $_e) {
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+        accessCheckFailed($_e);   /* D-178 */
         $out = null; // fall through to fallback
     }
 

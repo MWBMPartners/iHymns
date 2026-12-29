@@ -88,6 +88,7 @@ function accountDeletionActiveHere(?\mysqli $db = null): bool
         }
         return accountDeletionLastRunTs() !== null;
     } catch (\Throwable $_e) {
+        /* @lock-check-ignore: whether delayed account deletion is offered. */
         return false;
     }
 }

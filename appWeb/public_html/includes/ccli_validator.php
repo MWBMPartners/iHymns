@@ -131,6 +131,8 @@ function tierLevelMap(\mysqli $db): array
             }
         }
     } catch (\Throwable $_e) {
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+        accessCheckFailed($_e);   /* D-178 */
         $cache = []; // un-migrated / unreadable — caller uses the TIER_LEVELS fallback
     }
     return $cache;

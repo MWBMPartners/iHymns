@@ -225,6 +225,7 @@ function accountDeletionColumnsReady(\mysqli $db): bool
         $ok = (int)($st->get_result()->fetch_row()[0] ?? 0) === 3;
         $st->close();
     } catch (\Throwable $_e) {
+        /* @lock-check-ignore: account deletion upkeep; reads no song and grants nothing. */
         if (songRelocateIsTransactionFatal($_e)) { throw $_e; }
         $ok = false;
     }
@@ -298,7 +299,7 @@ function accountDeletionCancel(\mysqli $db, int $userId, string $why, bool $acti
     if ($changed && function_exists('logActivity')) {
         try {
             logActivity('account.deletion_cancelled', 'user', (string)$userId, ['why' => $why], 'success', $userId);
-        } catch (\Throwable $_e) { /* bookkeeping never changes the answer */ }
+        } catch (\Throwable $_e) { /* @lock-check-ignore: account deletion upkeep; reads no song and grants nothing. */ /* bookkeeping never changes the answer */ }
     }
     return $changed;
 }
@@ -488,7 +489,7 @@ function accountDeletionAdminLockRelease(\mysqli $db): void
         $st->execute();
         $st->get_result()?->free();
         $st->close();
-    } catch (\Throwable $_e) { /* the lock goes when the connection closes */ }
+    } catch (\Throwable $_e) { /* @lock-check-ignore: account deletion upkeep; reads no song and grants nothing. */ /* the lock goes when the connection closes */ }
 }
 
 /**
@@ -540,6 +541,7 @@ function accountDeletionSendMail(string $kind, string $to, string $displayName, 
         ]);
         return $res->ok;
     } catch (\Throwable $e) {
+        /* @lock-check-ignore: account deletion upkeep; reads no song and grants nothing. */
         error_log('[account_deletion mail] ' . $e->getMessage());
         return false;
     }
@@ -821,7 +823,8 @@ function accountDeletionPurgeOne(\mysqli $db, int $userId, ?string $expectedDue 
         accountErase($db, $userId);
         $db->commit();
     } catch (\Throwable $e) {
-        try { $db->rollback(); } catch (\Throwable $_e) { /* nothing more to do */ }
+        /* @lock-check-ignore: account deletion upkeep; reads no song and grants nothing. */
+        try { $db->rollback(); } catch (\Throwable $_e) { /* @lock-check-ignore: account deletion upkeep; reads no song and grants nothing. */ /* nothing more to do */ }
         error_log('[account_deletion purge] account ' . $userId . ': ' . $e->getMessage());
         return 'failed';
     } finally {
@@ -840,7 +843,7 @@ function accountDeletionPurgeOne(\mysqli $db, int $userId, ?string $expectedDue 
     if (function_exists('logActivity')) {
         try {
             logActivity('account.delete', 'user', (string)$userId, ['via' => 'grace_run', 'apple_revoke' => $revoke, 'mailed' => $mailed], 'success', null);
-        } catch (\Throwable $_e) { /* bookkeeping never changes the answer */ }
+        } catch (\Throwable $_e) { /* @lock-check-ignore: account deletion upkeep; reads no song and grants nothing. */ /* bookkeeping never changes the answer */ }
     }
     return 'erased';
 }
@@ -912,6 +915,7 @@ function accountDeletionRunBatch(\mysqli $db, int $limit = ACCOUNT_DELETION_BATC
                     accountDeletionReleaseReminder($db, $uid, $dueText);
                 }
             } catch (\Throwable $e) {
+                /* @lock-check-ignore: account deletion upkeep; reads no song and grants nothing. */
                 error_log('[account_deletion reminder] account ' . $uid . ': ' . $e->getMessage());
                 $out['failed']++;
             }
@@ -956,7 +960,7 @@ function accountDeletionRunBatch(\mysqli $db, int $limit = ACCOUNT_DELETION_BATC
             $st->execute();
             $st->get_result()?->free();
             $st->close();
-        } catch (\Throwable $_e) { /* the lock goes when the connection closes */ }
+        } catch (\Throwable $_e) { /* @lock-check-ignore: account deletion upkeep; reads no song and grants nothing. */ /* the lock goes when the connection closes */ }
     }
     return $out;
 }
@@ -1020,6 +1024,7 @@ function accountDeletionFallbackRun(\mysqli $db): ?array
         /* The fallback only sends reminders. Erasing and moving dates are left to the daily run. */
         return accountDeletionRunBatch($db, 1, true);
     } catch (\Throwable $e) {
+        /* @lock-check-ignore: account deletion upkeep; reads no song and grants nothing. */
         error_log('[account_deletion fallback] ' . $e->getMessage());
         return null;
     }

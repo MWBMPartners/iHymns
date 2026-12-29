@@ -84,6 +84,7 @@ if (!function_exists('profileItemsReady')) {
             $stmt->close();
             return $ready;
         } catch (\Throwable $_e) {
+            /* @lock-check-ignore: whether settings sync is offered. */
             if (songRelocateIsTransactionFatal($_e)) { throw $_e; } /* an error that ended a transaction is not "table missing" */
             return false;
         }
@@ -109,6 +110,7 @@ if (!function_exists('profileSyncActiveHere')) {
         try {
             return profileItemsReady($db ?? getDbMysqli());
         } catch (\Throwable $_e) {
+            /* @lock-check-ignore: whether settings sync is offered. */
             return false;
         }
     }

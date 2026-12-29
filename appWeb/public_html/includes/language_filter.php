@@ -237,6 +237,7 @@ function resolvePreferredLanguagesForRequest(?array $authUser): array
                 }
             }
         } catch (\Throwable $_e) {
+            /* @lock-check-ignore: the preferred languages; only which songs are offered first. */
             /* Best-effort — DB read failure falls through to
                "no filter" rather than 500ing the request. */
         }
