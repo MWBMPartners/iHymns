@@ -104,7 +104,10 @@ Note for whoever builds: on 2026-12-29 other agents had uncommitted edits in `js
 
 Taken from the owner's real files. Built in `propresenter-export.js` `rightsForExport()`; guard `tests/test-pp7-rights.js`.
 
-- **Author:** writers, composers, `, ` between, each name once. **Adaptors, translators and arrangers wait** for the Notes block (owner decision): without roles in the file, a re-import reads every Author name as a writer. Then add them to `AUTHOR_ROLES`, in that order, after composers.
+- **Author:** writers, composers, `, ` between, each name once, then ` (translators: A, B)` when there are translators (D-169).
+- **Notes:** a block headed `iHymns song details`, one `Label: value` line each, `; ` between names: `Words` and `Music` (when there are composers, or a writer's name holds `/ & , ; | ( )`), `Adapted by`, `Translated by` (only when a translator's name holds such a character), `Arranged by`, `Artists` (two or more), `Tune`, `Metre`, `Key`, `First published`. A words-only export has no tune, metre or key (the server takes them off).
+- **Album:** blank unless the export option is ticked; then `<songbook name>, no. <number>` (D-170).
+- **Import:** the Notes lines are believed only while they still agree with the Author (or Artist) box. Writers, composers, adaptors, translators, arrangers, artists and the tune come back. Key, metre and first-published year do not (the report says so). Public domain is never ticked. Without a matching Notes block the Author box is split on `/ & , ; |`, keeping Jr/Sr/II/III/IV with the name.
 - **Artist:** artists, `, ` between.
 - **Publisher / Year:** both public-domain ticks = `Public Domain`; one tick = `Words: Public Domain, Music: <rights>` (or the reverse); else years + holder(s), else the old text. One year at the start or end goes in Year and leaves Publisher (with a leading (C)); several, or one mid-sentence, stay in Publisher. First-published year is never used.
 - **Presentation name:** the file name without its ending. **Title slide:** title, artist, authors, copyright line, CCLI number.

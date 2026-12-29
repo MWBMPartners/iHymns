@@ -130,9 +130,10 @@ function exportUnreadableSong(string $id): array
 }
 
 /**
- * Add each song's written key (`songKey`) and its songbook's highest number
- * (`songbookMaxNumber`) for an export file. Export reads only. Run BEFORE
- * exportPartition(), which takes it off a song whose words only may be had (it is music).
+ * Add each song's written key (`songKey`), its tune's metre (`tuneMeter`) and its songbook's
+ * highest number (`songbookMaxNumber`) for an export file. Export reads only. Run BEFORE
+ * exportPartition(), which takes the key and metre off a song whose words only may be had
+ * (they are music).
  */
 function exportAttachSongKeys(\mysqli $db, array $songs): array
 {
@@ -150,6 +151,24 @@ function exportAttachSongKeys(\mysqli $db, array $songs): array
         }
     } catch (\Throwable $e) {
         error_log('[exportAttachSongKeys] ' . $e->getMessage());   /* names fall back to the caller's width */
+    }
+    try {
+        /* @deleted-visible: adds a detail to songs already read and allowed; returns no song of its own.
+           @disabled-visible: same reason. */
+        $stmt = $db->prepare('SELECT s.`SongId`, t.`MeterCode` FROM `tblSongs` s JOIN `tblTunes` t ON t.`Id` = s.`TuneId`'
+            . ' WHERE s.`SongId` IN (' . implode(',', array_fill(0, count($ids), '?')) . ')');
+        $stmt->bind_param(str_repeat('s', count($ids)), ...$ids);
+        $stmt->execute();
+        $res = $stmt->get_result();
+        $metres = [];
+        while ($row = $res->fetch_assoc()) { $metres[(string)$row['SongId']] = (string)$row['MeterCode']; }
+        $stmt->close();
+        foreach ($songs as $i => $s) {
+            if (isset($s['id']) && empty($s['exportMissing']) && empty($s['exportUnreadable'])
+                && ($metres[(string)$s['id']] ?? '') !== '') { $songs[$i]['tuneMeter'] = $metres[(string)$s['id']]; }
+        }
+    } catch (\Throwable $e) {
+        error_log('[exportAttachSongKeys] ' . $e->getMessage());   /* no tune registry: songs go without a metre */
     }
     $keys = [];
     try {

@@ -46,6 +46,7 @@ const slices = {
     song: { SongId: 'ZZ-1', Title: 'Invented', Copyright: 'old', CopyrightYears: '1978', CopyrightHolder: 'Zed', Ccli: '12',
         Iswc: 'T-1', Subtitle: 'Sub', FirstPublishedYear: 1901, TuneName: 'TUNE', LyricsPublicDomain: '0', MusicPublicDomain: '1' },
     credits, components: [], copyrightHolders: [{ name: 'Zed' }, { name: 'Quill House' }],
+    musicDetails: { songKey: 'G', tuneMeter: '87.87', tuneName: 'TUNE' },
 };
 const song = v2.buildExportSong({ get: (k) => slices[k] });
 for (const f of fields) assert.ok(f in song, 'the editor\'s song has ' + f);
@@ -54,6 +55,10 @@ assert.deepEqual([...song.copyrightHolders], ['Zed', 'Quill House']);
 assert.equal(song.lyricsPublicDomain, false);
 assert.equal(song.musicPublicDomain, true);
 assert.equal(song.copyrightYears, '1978');
+assert.equal(song.songKey, 'G');
+assert.equal(song.tuneMeter, '87.87');
+slices.song.TuneName = 'OTHER';
+assert.equal(v2.buildExportSong({ get: (k) => slices[k] }).tuneMeter, '', 'the old tune\'s metre is not used for a new tune');
 
 /* The editor keeps the holder list where Export reads it. */
 assert.match(read('appWeb/public_html/manage/editor/editor2.php'), /store\.set\('copyrightHolders', data\.copyrightHolders/);

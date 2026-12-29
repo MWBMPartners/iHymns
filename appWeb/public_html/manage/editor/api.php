@@ -341,6 +341,9 @@ switch ($action) {
                 http_response_code(404);
                 echo json_encode(['error' => 'Song not found: ' . $songId]);
             } else {
+                /* #2296 — the key, tune metre and highest number an export from this editor needs. */
+                require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'export_scope.php';
+                $song = exportAttachSongKeys(getDbMysqli(), [$song])[0];
                 /* #1235 P3 — attach the RAW per-line language overrides
                    (tblSongComponents.LanguagesJson) so the editor edits overrides
                    directly; getSongById only emits the EFFECTIVE per-line language

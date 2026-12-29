@@ -4,8 +4,9 @@
  * Copyright © 2026 MWBM Partners Ltd. All rights reserved.
  * This software is proprietary.
  *
- * ELI5: two choices shown beside every ProPresenter button, "what comes before
- * the words" and "look". Choose once; this device remembers.
+ * ELI5: the choices shown beside every ProPresenter button: "what comes before
+ * the words", "look", and a tick box for the Album. Choose once; this device
+ * remembers.
  *
  * Detail: the one panel for the public song and songbook menus, the set list
  * and both editors. The lists and the saved value live in
@@ -61,6 +62,20 @@ export function mountPp7Options(parent, where = {}) {
     };
     add('ProPresenter: before the words', registry.PRE_SLIDES, 'preSlideOrder');
     add('ProPresenter: look', registry.LOOKS, 'look');
+
+    const tickLabel = doc.createElement('label');
+    tickLabel.className = 'd-flex gap-2 align-items-start small mb-1';
+    const tick = doc.createElement('input');
+    tick.type = 'checkbox';
+    tick.className = 'form-check-input pp7-option';
+    tick.dataset.pp7Option = 'albumSongbook';
+    tick.checked = saved.albumSongbook;
+    tick.addEventListener('change', () => registry.save({ albumSongbook: tick.checked }));
+    tick.addEventListener('focus', () => { tick.checked = registry.read().albumSongbook; });
+    const tickText = doc.createElement('span');
+    tickText.textContent = 'ProPresenter: put songbook and number in Album';
+    tickLabel.append(tick, tickText);
+    panel.appendChild(tickLabel);
 
     parent.insertBefore(panel, where.before || null);
     return panel;

@@ -74,8 +74,9 @@ const table = [
 for (const [label, song, expected] of table) assert.deepEqual(box(song), expected, label);
 
 const people = rightsForExport({ writers: ['Ann One', 'Bo Both'], composers: ['bo both', 'Cy Three'],
-    adaptors: ['Ada'], translators: ['Tam'], arrangers: ['Arr'], artists: ['First Choir', 'Second Choir'] });
-assert.equal(people.author, 'Ann One, Bo Both, Cy Three', 'each person once; roles the file cannot mark stay out');
+    adaptors: ['Ada'], translators: ['Tam', 'Ula'], arrangers: ['Arr'], artists: ['First Choir', 'Second Choir'] });
+assert.equal(people.author, 'Ann One, Bo Both, Cy Three (translators: Tam, Ula)', 'each person once; translators in brackets; adaptors and arrangers stay out');
+assert.equal(rightsForExport({ translators: ['Tam'] }).author, '(translators: Tam)');
 assert.equal(people.artist, 'First Choir, Second Choir');
 
 /* ---- the file itself, read back with the protos ---- */
@@ -95,6 +96,27 @@ const title = Buffer.from((rtf.elements[0].element.text.rtfData ?? rtf.elements[
 for (const wanted of ['Invented Song', 'First Choir', 'Ann One, Cy Three', '1978 Zed Press', 'CCLI Song # 1234']) {
     assert.ok(title.includes(wanted), 'title slide shows ' + wanted);
 }
+
+/* The details with no box go in the Notes, the Album only when asked (D-169, D-170). */
+assert.equal(doc.notes, ['iHymns song details', 'Words: Ann One', 'Music: Cy Three', 'Tune: MADE UP'].join('\n'));
+assert.equal(doc.ccli.album, '');
+const full = { ...song, songbookName: 'Zed Book', adaptors: ['Ada Four'], translators: ['Tam Five'], arrangers: ['Arr Six'],
+    songKey: 'G', tuneMeter: '87.87', firstPublishedYear: 1901 };
+const fullDoc = Presentation.decode(await pp7.buildPresentation(full, {}));
+assert.equal(fullDoc.ccli.author, 'Ann One, Cy Three (translators: Tam Five)');
+assert.equal(fullDoc.notes, ['iHymns song details', 'Words: Ann One', 'Music: Cy Three', 'Adapted by: Ada Four', 'Arranged by: Arr Six',
+    'Tune: MADE UP', 'Metre: 87.87', 'Key: G', 'First published: 1901'].join('\n'));
+assert.equal(fullDoc.ccli.album, '', 'Album stays blank unless ticked');
+assert.equal(Presentation.decode(await pp7.buildPresentation(full, { albumSongbook: true })).ccli.album, 'Zed Book, no. 42');
+/* A words-only song as the server sends it (no tune, metre or key) has no line for them. */
+const words = Presentation.decode(await pp7.buildPresentation({ ...full, tuneName: '', tuneMeter: null, songKey: null }, {}));
+assert.ok(!/Tune:|Metre:|Key:/.test(words.notes), words.notes);
+/* Every bulk route honours the tick. */
+for (const f of [...await pp7._internal.buildBulkFiles([full], { albumSongbook: true }),
+    ...await pp7._internal.buildSetlistProFiles([full], { albumSongbook: true })]) {
+    assert.equal(Presentation.decode(f.bytes).ccli.album, 'Zed Book, no. 42');
+}
+assert.equal(Presentation.decode(await pp7.buildPresentation({ title: 'Bare', components: song.components }, {})).notes, '');
 
 /* A bundle's and a set list's presentations are named as their files are. */
 const bulk = await pp7._internal.buildBulkFiles([song, { ...song, id: 'ZZ-0043' }], {});

@@ -33,6 +33,8 @@ try {
     $db = $ctx['db'];
     $db->query("INSERT INTO `tblPublishers` (`Id`, `Name`, `Slug`) VALUES (901, 'Zed Press', 'zed-press'), (902, 'Quill House', 'quill-house')");
     $db->query("INSERT INTO `tblSongCopyrightHolders` (`SongId`, `PublisherId`, `SortOrder`) VALUES ('CP-1', 902, 0), ('CP-1', 901, 1)");
+    $db->query("INSERT INTO `tblTunes` (`Id`, `Name`, `Slug`, `MeterCode`) VALUES (701, 'ZED TUNE', 'zed-tune', '87.87')");
+    $db->query("UPDATE `tblSongs` SET `TuneId` = 701, `TuneName` = 'ZED TUNE' WHERE `SongId` = 'CP-1'");
     $db->query("INSERT INTO `tblSongKeys` (`SongId`, `OriginalKey`) VALUES ('CP-1', 'G')");
     $db->query("INSERT INTO `tblSongTranslators` (`SongId`, `Name`) VALUES ('CP-1', 'Tam Five')");
 
@@ -43,6 +45,7 @@ try {
         ok($missing === [], "{$route} carries every credit field" . ($missing ? ': missing ' . implode(', ', $missing) : ''));
         ok(($song['copyrightHolders'] ?? null) === ['Quill House', 'Zed Press'], "{$route}: every holder, in order");
         ok(($song['songKey'] ?? null) === 'G', "{$route}: the written key");
+        ok(($song['tuneMeter'] ?? null) === '87.87', "{$route}: the tune's metre");
         ok(($song['translators'] ?? null) === ['Tam Five'], "{$route}: translators");
     };
     $byId = static function (array $r): array {
@@ -67,14 +70,21 @@ try {
         CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $tokens['token']]]);
     $load = json_decode((string)curl_exec($ch), true);
     ok(($load['songbookMaxNumber'] ?? null) === 350, "editor load_song: the songbook's highest number");
+    ok(($load['musicDetails'] ?? null) === ['songKey' => 'G', 'tuneMeter' => '87.87', 'tuneName' => 'ZED TUNE'], 'editor load_song: key and metre');
+
+    $ch = curl_init($ctx['servers']['production'] . '/manage/editor/api.php?action=load_song&id=CP-1');
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20,
+        CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $tokens['token']]]);
+    $old = json_decode((string)curl_exec($ch), true)['song'] ?? [];
+    ok(($old['songKey'] ?? null) === 'G' && ($old['tuneMeter'] ?? null) === '87.87', 'old editor load_song: key and metre');
 } finally {
     lh_stop($ctx);
 }
 
 /* Words-only viewers lose the key with the tune. */
 require_once dirname(__DIR__, 2) . '/appWeb/public_html/includes/pd_scope.php';
-$shaped = pdScopeShapeSong(['id' => 'X', 'songKey' => 'G', 'copyrightHolders' => ['Zed']], true, false);
-ok(($shaped['songKey'] ?? null) === null && ($shaped['copyrightHolders'] ?? null) === ['Zed'], 'words only: no key, holders stay');
+$shaped = pdScopeShapeSong(['id' => 'X', 'songKey' => 'G', 'tuneMeter' => '87.87', 'copyrightHolders' => ['Zed']], true, false);
+ok(($shaped['songKey'] ?? null) === null && ($shaped['tuneMeter'] ?? null) === null && ($shaped['copyrightHolders'] ?? null) === ['Zed'], 'words only: no key or metre, holders stay');
 
 /* The editor's songbook pages read through SongData::getSongs() (checked above) and add the key. */
 $bundle = (string)file_get_contents(dirname(__DIR__, 2) . '/appWeb/public_html/includes/songbook_export_bundle.php');

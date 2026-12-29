@@ -141,6 +141,9 @@ function buildExportSong(store) {
         iswc:               s.Iswc || '',
         subtitle:           s.Subtitle || '',
         firstPublishedYear: s.FirstPublishedYear || null,
+        /* The key and the tune's metre as loaded; the metre only while the tune is the one it was read for. */
+        songKey:      (store.get('musicDetails') || {}).songKey || '',
+        tuneMeter:    (store.get('musicDetails') || {}).tuneName === (s.TuneName || '') ? (store.get('musicDetails') || {}).tuneMeter || '' : '',
         components:   components,
         arrangement:  runningOrder(s.ArrangementJson),
     };

@@ -870,7 +870,9 @@ function _bulkImport_saveSong(\mysqli $db, array $song): array
        parsers already collected, instead of the blanks this used to hardcode. */
     $rights       = _bulkImportRightsFromSong($song);
     $copyright    = $rights['copyright'];
-    $tuneName     = null;
+    /* The tune the file names (cut to the column's size), else none. */
+    $tuneName     = mb_substr(trim((string)($song['tuneName'] ?? '')), 0, 120);
+    $tuneName     = $tuneName === '' ? null : $tuneName;
     $ccli         = $rights['ccli'];
     $iswc         = $rights['iswc'];
     $verified     = $rights['verified'];
@@ -4076,7 +4078,7 @@ function _bulkImport_assembleSong(array $parsed, string $abbr, string $songbookN
         'language'           => (string)($parsed['language'] ?? ''),
         'ccli'               => (string)($parsed['ccli'] ?? ''),
         'iswc'               => '',
-        'tuneName'           => '',
+        'tuneName'           => (string)($parsed['tuneName'] ?? ''),
         'copyright'          => (string)($parsed['copyright'] ?? ''),
         'verified'           => 0,
         'lyricsPublicDomain' => 0,
@@ -4085,10 +4087,10 @@ function _bulkImport_assembleSong(array $parsed, string $abbr, string $songbookN
         'hasSheetMusic'      => 0,
         'writers'            => (array)($parsed['writers'] ?? []),
         'artists'            => (array)($parsed['artists'] ?? []),
-        'composers'          => [],
-        'arrangers'          => [],
-        'adaptors'           => [],
-        'translators'        => [],
+        'composers'          => (array)($parsed['composers'] ?? []),
+        'arrangers'          => (array)($parsed['arrangers'] ?? []),
+        'adaptors'           => (array)($parsed['adaptors'] ?? []),
+        'translators'        => (array)($parsed['translators'] ?? []),
         'altTitles'          => (array)($parsed['altTitles'] ?? []),
         'components'         => (array)($parsed['components'] ?? []),
         'arrangement'        => $parsed['arrangement'] ?? null,
@@ -6207,13 +6209,11 @@ function _bulkImport_parsePro7(string $body, ?array &$namedArrangements = null):
     if ($title === '') { $title = trim((string)($components[0]['lines'][0] ?? '')); }
     // (the filename-stem fallback rung is the PROCESSOR's job — only it has the upload filename.)
 
-    $author  = trim((string)($ccli['author'] ?? ''));
-    $writers = [];
-    if ($author !== '') {
-        foreach (preg_split('/\s*[\/&,;]\s*/u', $author) as $w) {
-            $w = trim((string)$w);
-            if ($w !== '') { $writers[] = $w; }
-        }
+    $details = _bulkImport_pro7Details((string)($decoded['notes'] ?? ''));
+    $credits = _bulkImport_pro7Credits(trim((string)($ccli['author'] ?? '')), trim((string)($ccli['artistCredits'] ?? '')), $details);
+    $writers = $credits['writers'];
+    if (isset($details['Key']) || isset($details['Metre']) || isset($details['First published'])) {
+        $warnings[] = 'the key, metre and first published year in the notes were not imported';
     }
 
     $publisher = trim((string)($ccli['publisher'] ?? ''));
@@ -6262,7 +6262,10 @@ function _bulkImport_parsePro7(string $body, ?array &$namedArrangements = null):
         'writers'      => $writers,
     ]
     /* One name as the file gives it: names can hold commas, so no splitting. */
-    + ($artistCredits !== '' ? ['artists' => [mb_substr($artistCredits, 0, 255)]] : [])
+    + ($credits['artists'] !== [] ? ['artists' => $credits['artists']] : [])
+    /* Only the roles and tune the file carries (D-169); nothing here ticks public domain. */
+    + array_filter(array_intersect_key($credits, ['composers' => 1, 'arrangers' => 1, 'adaptors' => 1, 'translators' => 1]))
+    + (isset($details['Tune']) ? ['tuneName' => mb_substr($details['Tune'], 0, 120)] : [])
     + [
         'components'   => $components,
         'arrangement'  => $arrangement,
@@ -6289,6 +6292,99 @@ function _bulkImport_parsePro7(string $body, ?array &$namedArrangements = null):
     }
 
     return [$result, null];
+}
+
+/**
+ * The "iHymns song details" block our export puts in a presentation's Notes (D-169), as label => value.
+ * The notes are anybody's text: only the labels below are read, from a limited length, as plain values.
+ *
+ * @return array<string,string>
+ */
+function _bulkImport_pro7Details(string $notes): array
+{
+    $lines = preg_split('/\R/u', mb_substr(mb_scrub($notes), 0, 20000)) ?: [];
+    $start = null;
+    foreach ($lines as $i => $line) {
+        if (trim($line) === 'iHymns song details') { $start = $i; }
+    }
+    $out = [];
+    if ($start === null) { return $out; }
+    foreach (array_slice($lines, $start + 1, 40) as $line) {
+        if (preg_match('/^(Words|Music|Adapted by|Translated by|Arranged by|Artists|Tune|Metre|Key|First published): (.+)$/u', trim($line), $m) !== 1) {
+            break;
+        }
+        $out[$m[1]] = mb_substr(trim($m[2]), 0, 2000);
+    }
+    return $out;
+}
+
+/** Plain names: trimmed, cut to the column's size, each once (ignoring capitals), at most 50. */
+function _bulkImport_pro7Names(array $names): array
+{
+    $out = [];
+    foreach ($names as $n) {
+        $n = trim(mb_substr(trim((string)$n), 0, 255));
+        if ($n !== '') { $out[mb_strtolower($n)] ??= $n; }
+    }
+    return array_slice(array_values($out), 0, 50);
+}
+
+/**
+ * A name list somebody typed into one box. It is split on / & , ; and |, but "Jr.", "Sr.", "II"
+ * and the like after a comma stay with the name before them.
+ */
+function _bulkImport_pro7SplitNames(string $text): array
+{
+    $parts = preg_split('/\s*([\/&,;|])\s*/u', $text, -1, PREG_SPLIT_DELIM_CAPTURE) ?: [];
+    $names = [];
+    for ($i = 0; $i < count($parts); $i += 2) {
+        $comma = $i > 0 && $parts[$i - 1] === ',';
+        if ($comma && $names !== [] && preg_match('/^(?:jr|jnr|sr|snr|ii|iii|iv)\.?$/i', $parts[$i]) === 1) {
+            $names[count($names) - 1] .= ', ' . $parts[$i];
+        } else {
+            $names[] = $parts[$i];
+        }
+    }
+    return _bulkImport_pro7Names($names);
+}
+
+/**
+ * Who did what, from the Author and Artist boxes and our Notes block. The Notes lines keep names whole,
+ * but are believed only while they still agree with the box: if somebody changed the box, the box wins.
+ * Adaptors and arrangers are only ever in the Notes, so they never become writers.
+ *
+ * @param array<string,string> $details from _bulkImport_pro7Details()
+ * @return array{writers:list<string>,composers:list<string>,adaptors:list<string>,arrangers:list<string>,translators:list<string>,artists:list<string>}
+ */
+function _bulkImport_pro7Credits(string $author, string $artist, array $details): array
+{
+    $list = static fn(string $label): array => _bulkImport_pro7Names(explode(';', $details[$label] ?? ''));
+    $translated = '';
+    if (preg_match('/^(.*?)\s*\(translators:\s*(.+)\)$/isu', $author, $m) === 1) {
+        [, $author, $translated] = $m;
+        $author = trim($author);
+        $translated = trim($translated);
+    }
+    $words = $list('Words');
+    $music = $list('Music');
+    $composers = [];
+    if (($words !== [] || $music !== []) && implode(', ', _bulkImport_pro7Names(array_merge($words, $music))) === $author) {
+        $writers = $words;
+        $composers = $music;
+    } else {
+        $writers = _bulkImport_pro7SplitNames($author);
+    }
+    $translators = $list('Translated by');
+    if ($translators === [] || implode(', ', $translators) !== $translated) {
+        $translators = _bulkImport_pro7SplitNames($translated);
+    }
+    /* One artist name as the file gives it (names can hold commas), unless the Notes list matches the box. */
+    $artists = $list('Artists');
+    if ($artists === [] || implode(', ', $artists) !== $artist) {
+        $artists = _bulkImport_pro7Names([$artist]);
+    }
+    return ['writers' => $writers, 'composers' => $composers, 'adaptors' => $list('Adapted by'),
+        'arrangers' => $list('Arranged by'), 'translators' => $translators, 'artists' => $artists];
 }
 
 /**

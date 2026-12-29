@@ -109,16 +109,16 @@ await test('section colours, background, lower third and left alignment', async 
 });
 
 await test('the choice is remembered, and a download uses it unless told otherwise', async () => {
-    assert.deepEqual(looks.read(), { preSlideOrder: 'lyrics', look: 'plain' });
-    looks.save({ preSlideOrder: 'title-blank', look: 'bold' });
-    assert.deepEqual(looks.read(), { preSlideOrder: 'title-blank', look: 'bold' });
+    assert.deepEqual(looks.read(), { preSlideOrder: 'lyrics', look: 'plain', albumSongbook: false });
+    looks.save({ preSlideOrder: 'title-blank', look: 'bold', albumSongbook: false });
+    assert.deepEqual(looks.read(), { preSlideOrder: 'title-blank', look: 'bold', albumSongbook: false });
     const o = PP._internal.withSavedOptions({ linesPerSlide: 2 });
     assert.deepEqual([o.preSlideOrder, o.look, o.linesPerSlide], ['title-blank', 'bold', 2]);
     assert.equal(PP._internal.withSavedOptions({ look: 'left' }).look, 'left');
     store.set(looks.STORAGE_KEY, '{"look":"nonsense","preSlideOrder":7}');
-    assert.deepEqual(looks.read(), { preSlideOrder: 'lyrics', look: 'plain' });
+    assert.deepEqual(looks.read(), { preSlideOrder: 'lyrics', look: 'plain', albumSongbook: false });
     store.set(looks.STORAGE_KEY, 'not json');
-    assert.deepEqual(looks.read(), { preSlideOrder: 'lyrics', look: 'plain' });
+    assert.deepEqual(looks.read(), { preSlideOrder: 'lyrics', look: 'plain', albumSongbook: false });
 });
 
 await test('every download entry point reads the remembered choice', async () => {
@@ -152,7 +152,7 @@ await test('every screen with a ProPresenter button shows the panel and loads th
     }
 });
 
-await test('the panel builds two labelled choices and saves a change', async () => {
+await test('the panel builds two labelled choices and the Album tick box and saves a change', async () => {
     const make = (tag) => ({
         tagName: tag.toUpperCase(), children: [], dataset: {}, listeners: {},
         addEventListener(t, f) { this.listeners[t] = f; },
@@ -169,7 +169,13 @@ await test('the panel builds two labelled choices and saves a change', async () 
     store.clear();
     const panel = mountPp7Options(menu);
     assert.equal(panel.tagName, 'LI');
-    const selects = panel.children.map((label) => label.children[1]);
+    const selects = panel.children.slice(0, 2).map((label) => label.children[1]);
+    const tick = panel.children[2].children[0];
+    assert.equal(tick.type, 'checkbox');
+    assert.equal(tick.checked, false, 'Album is off until ticked');
+    tick.checked = true;
+    tick.listeners.change();
+    assert.equal(looks.read().albumSongbook, true);
     assert.deepEqual(selects.map((s) => s.dataset.pp7Option), ['preSlideOrder', 'look']);
     assert.equal(selects[1].children.length, looks.LOOKS.length);
     selects[1].value = 'left';

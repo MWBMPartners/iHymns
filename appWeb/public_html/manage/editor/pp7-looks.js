@@ -6,7 +6,8 @@
  *
  * ELI5: the list of built-in slide looks, and the two things you choose once
  * and iHymns remembers on this device: what comes before the words (nothing,
- * a title slide, or a title slide then an empty one) and which look to use.
+ * a title slide, or a title slide then an empty one), which look to use, and
+ * whether the songbook and number go in the Album box (off unless ticked).
  *
  * Detail: one classic script, so it works on the public pages (imported by
  * js/modules/pp7-options.js), in both editors, and in Node tests. This is the
@@ -87,13 +88,14 @@
     /* What this device chose last time. Anything unreadable or unknown gives
        the safe default: words only, plain. */
     function read() {
-        var out = { preSlideOrder: 'lyrics', look: 'plain' };
+        var out = { preSlideOrder: 'lyrics', look: 'plain', albumSongbook: false };
         try {
             var saved = JSON.parse(global.localStorage.getItem(STORAGE_KEY) || '{}') || {};
             if (PRE_SLIDES.some(function (p) { return p.key === saved.preSlideOrder; })) {
                 out.preSlideOrder = saved.preSlideOrder;
             }
             out.look = findLook(saved.look).key;
+            out.albumSongbook = saved.albumSongbook === true;
         } catch (e) { /* storage blocked or damaged: keep the default */ }
         return out;
     }

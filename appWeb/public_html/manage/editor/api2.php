@@ -2603,6 +2603,12 @@ try {
             'songbookRightsDefaults' => $songbookRightsDefaults,
             /* #2296 — for padding the export file name as every other route does. */
             'songbookMaxNumber' => \SongData::songbookMaxNumbers($db, [$songbookAbbr])[$songbookAbbr] ?? 0,
+            /* #2296 — the key and tune metre an export from the editor puts in the file's Notes. */
+            'musicDetails' => (function () use ($db, $songId, $songbookAbbr, $snapshot) {
+                require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'export_scope.php';
+                $md = exportAttachSongKeys($db, [['id' => $songId, 'songbook' => $songbookAbbr]])[0];
+                return ['songKey' => $md['songKey'] ?? '', 'tuneMeter' => $md['tuneMeter'] ?? '', 'tuneName' => (string)($snapshot['song']['TuneName'] ?? '')];
+            })(),
             /* #2280 — is each public-domain tick CONFIRMED by a person, and may this editor confirm it?
                ready:false on an install without the migration (the editor then shows nothing). */
             'pdConfirmation' => (function () use ($db, $songId, $currentUser) {

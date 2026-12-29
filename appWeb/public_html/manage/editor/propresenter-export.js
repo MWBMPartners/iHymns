@@ -592,7 +592,8 @@
         var lookKey = registry ? registry.findLook(options.look).key : 'plain';
 
         return { linesPerSlide: lps, preSlideOrder: pso, look: lookKey, backgroundMedia: options.backgroundMedia || null,
-            padNumber: options.padNumber, presentationName: options.presentationName };
+            padNumber: options.padNumber, presentationName: options.presentationName,
+            albumSongbook: options.albumSongbook === true };
     }
 
     /* Split a lines array into N-line chunks, dropping trailing empty
@@ -1020,17 +1021,16 @@
         return out;
     }
 
-    /* Whose names go in Author, in this order. Adaptors, translators and
-       arrangers belong here too, but a ProPresenter file has no box for roles,
-       so our own importer would read them all back as writers. They join once
-       the file carries the roles (#2296, waiting on the Notes decision). */
+    /* Whose names go in Author, in this order. Translators follow in brackets
+       (D-169); adaptors and arrangers go in the Notes block below, so that our
+       own importer does not read them back as writers. */
     var AUTHOR_ROLES = ['writers', 'composers'];
 
     /* Every detail a route that hands a song to this exporter must supply
        (tests/test-pp7-credit-fields.js and its PHP twin hold each route to it). */
     var EXPORT_CREDIT_FIELDS = ['writers', 'composers', 'arrangers', 'adaptors', 'translators', 'artists',
         'copyright', 'copyrightYears', 'copyrightHolder', 'copyrightHolders', 'lyricsPublicDomain',
-        'musicPublicDomain', 'ccli', 'iswc', 'subtitle', 'firstPublishedYear', 'tuneName'];
+        'musicPublicDomain', 'ccli', 'iswc', 'subtitle', 'firstPublishedYear', 'tuneName', 'tuneMeter', 'songKey'];
 
     /* The same choice as PHP's ihymns_copyright_statement(): years + holder(s),
        else the old copyright text (tests/test-pp7-rights.js keeps them in step). */
@@ -1067,8 +1067,11 @@
     function rightsForExport(song) {
         var people = [];
         AUTHOR_ROLES.forEach(function (role) { people = people.concat(creditNames(song[role])); });
+        var translators = creditNames(song.translators);
+        var author = creditNames(people).join(', ');
+        if (translators.length) author = (author ? author + ' ' : '') + '(translators: ' + translators.join(', ') + ')';
         var out = {
-            author: creditNames(people).join(', '),
+            author: author,
             artist: creditNames(Array.isArray(song.artists) ? song.artists : song.artist).join(', '),
             publisher: '', year: null, line: ''
         };
@@ -1095,7 +1098,52 @@
         return out;
     }
 
-    function buildCCLIPayload(song) {
+    /* The details ProPresenter has no box for, as a short labelled block in the
+       presentation's Notes (D-169). _bulkImport_parsePro7() reads it back.
+       Words and Music lines (and Translated by) are written only when the Author
+       box alone could not be read back: there are composers, or a name holds a
+       character the box is split on. A words-only export has had its tune, metre
+       and key taken off by the server before it gets here. */
+    var DETAILS_HEADING = 'iHymns song details';
+    var SPLITTABLE = /[\/&,;|()]/;
+
+    function detailsBlock(song) {
+        var lines = [];
+        function add(label, value) {
+            value = String(value == null ? '' : value).replace(/[\r\n\t\u2028\u2029]+/g, ' ').trim();
+            if (value) lines.push(label + ': ' + value);
+        }
+        function names(list) {
+            return list.map(function (n) { return n.replace(/;/g, ','); }).join('; ');
+        }
+        function awkward(list) { return list.some(function (n) { return SPLITTABLE.test(n); }); }
+        var writers = creditNames(song.writers);
+        var composers = creditNames(song.composers);
+        var translators = creditNames(song.translators);
+        var artists = creditNames(Array.isArray(song.artists) ? song.artists : song.artist);
+        if (composers.length || awkward(writers)) {
+            add('Words', names(writers));
+            add('Music', names(composers));
+        }
+        add('Adapted by', names(creditNames(song.adaptors)));
+        if (awkward(translators)) add('Translated by', names(translators));
+        add('Arranged by', names(creditNames(song.arrangers)));
+        if (artists.length > 1) add('Artists', names(artists));
+        add('Tune', getTuneTitle(song));
+        add('Metre', song.tuneMeter);
+        add('Key', song.songKey);
+        if (parseInt(song.firstPublishedYear, 10) > 0) add('First published', parseInt(song.firstPublishedYear, 10));
+        return lines.length ? [DETAILS_HEADING].concat(lines).join('\n') : '';
+    }
+
+    /* The Album box, only when asked for (D-170). */
+    function albumText(song) {
+        var book = String(song.songbookName || song.songbook || '').trim();
+        var num = song.number == null ? '' : String(song.number).trim();
+        return book && num ? book + ', no. ' + num : book;
+    }
+
+    function buildCCLIPayload(song, options) {
         var rights = rightsForExport(song);
         var ccli = { display: true };
         if (rights.author) ccli.author = rights.author;
@@ -1103,6 +1151,7 @@
         if (song.title) ccli.song_title = song.title;
         if (rights.publisher) ccli.publisher = rights.publisher;
         if (rights.year) ccli.copyright_year = rights.year;
+        if (options && options.albumSongbook === true && albumText(song)) ccli.album = albumText(song);
 
         if (song.ccli) {
             var digits = String(song.ccli).replace(/\D/g, '');
@@ -1571,12 +1620,12 @@
             background: { color: { alpha: 1 } },   /* not switched on (no is_enabled) */
             chord_chart: {},
             timeline: { duration: 300 },
-            notes: song.notes || '',
+            notes: [song.notes, detailsBlock(song)].filter(Boolean).join('\n\n'),
             cue_groups: cue_groups,
             cues: cues,
             arrangements: arrangements,
             selected_arrangement: arrangementUuid,
-            ccli: buildCCLIPayload(song)
+            ccli: buildCCLIPayload(song, options)
         };
     }
 
