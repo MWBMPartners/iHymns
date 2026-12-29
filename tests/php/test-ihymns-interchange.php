@@ -98,6 +98,17 @@ chk('section types are the importer\'s list', $a === $b, json_encode([array_diff
 $e = $schema['$defs']['component']['properties']['type']['enum']; sort($e);
 chk('section types are the schema\'s list', $a === $e);
 
+/* A section in another language than the song: the read path sends the section's own `language`
+   and no lineLanguages (includes/lyric_lines_read.php), so the writer has to spell it out. */
+$whole = ihymnsInterchangeSong(['components' => [
+    ['type' => 'verse', 'number' => 1, 'lines' => ['un', 'deux'], 'language' => 'fr'],
+    ['type' => 'verse', 'number' => 2, 'lines' => ['eins', 'two'], 'language' => 'de', 'lineLanguages' => [null, 'en']],
+    ['type' => 'chorus', 'number' => 0, 'lines' => ['plain'], 'language' => null],
+]] + $row)['song']['components'];
+chk('a section in its own language is written line by line', ($whole[0]['lineLanguages'] ?? null) === ['fr', 'fr'], json_encode($whole[0]));
+chk('a line that inherits its section\'s language keeps it', ($whole[1]['lineLanguages'] ?? null) === ['de', 'en'], json_encode($whole[1]));
+chk('a section with no language of its own gets no lineLanguages', !array_key_exists('lineLanguages', $whole[2]));
+
 /* ---- B: the editor offers it ---- */
 $api2 = (string)file_get_contents($web . '/manage/editor/api2.php');
 preg_match('/const ED2_GET_SAFE_ACTIONS\s*=\s*\[(.*?)\];/s', $api2, $m);
@@ -110,6 +121,11 @@ chk('the export menu has the iHymns JSON row', preg_match("/\['iHymns JSON',/", 
 foreach (['proclaim', 'easyWorship'] as $k) {
     chk("$k is in the Experimental list", preg_match("/EXPERIMENTAL_FORMATS = Object\.freeze\(\[[^\]]*'$k'/", $menu) === 1);
 }
+preg_match('/export const IHYMNS_JSON_LEAVES_OUT = ([^;]*);/', $menu, $lo);
+foreach (['chords', 'section names', 'singing parts', 'arrangers', 'tags', 'tune', 'links', 'audio'] as $missing) {
+    chk("the download message says the iHymns JSON file leaves out $missing", str_contains($lo[1] ?? '', $missing));
+}
+chk('the download shows that message', preg_match('/toast\(IHYMNS_JSON_LEAVES_OUT, \'info\'\)/', $menu) === 1);
 $shell = (string)file_get_contents($web . '/manage/editor/editor2.php');
 chk('every format picker in editor2.php uses the Experimental label',
     substr_count($shell, 'prettyFormatKey(k)') === substr_count($shell, 'experimentalLabel(prettyFormatKey(k), k)'));
@@ -117,7 +133,8 @@ chk('the songbook export button and dialog are wired',
     str_contains($shell, 'id="v2-book-export"') && str_contains($shell, "byId('v2-book-export-go')") && str_contains($shell, 'exportWholeSongbook('));
 $v1 = (string)file_get_contents($web . '/manage/editor/api.php');
 chk('v1 and v2 use the one songbook bundle',
-    str_contains($v1, 'editorSongbookExportBundle(') && str_contains($api2, 'editorSongbookExportBundle('));
+    str_contains($v1, 'editorSongbookExportParts(') && str_contains($api2, 'editorSongbookExportParts(')
+    && str_contains($v1, 'editorSongbookExportProblem(') && substr_count($api2, 'editorSongbookExportProblem(') === 2);
 
 /* ---- C: round trip through two real databases ---- */
 $dsn = getenv('IHYMNS_TEST_DSN') ?: '';
@@ -161,10 +178,11 @@ if ($dsn === '') {
         ]],
     ];
 
-    $trip = static function (string $name, array $document) use ($fresh): array {
+    $trip = static function (string $name, array $document, ?callable $after = null) use ($fresh): array {
         $db = $fresh($name);
         $GLOBALS['_mysqliConnection'] = $db;
         $result = _bulkImport_processIHymnsJson((string)json_encode($document), 'round.json');
+        if ($after !== null) { $after($db); }
         $rows = SongData::forAdmin()->getSongs('RT');
         usort($rows, fn($x, $y) => strcmp($x['id'], $y['id']));
         $written = ihymnsInterchangeDocument($rows, '1.0.0', '2026-12-29T00:00:00+00:00');
@@ -185,6 +203,16 @@ if ($dsn === '') {
     [$r2, $second] = $trip('ihymns_t1601_interchange_b', $first['document']);
     chk('the exported file imports into an empty database', (int)($r2['songs_created'] ?? $r2['created'] ?? 0) === 2, json_encode($r2));
     chk('a second export is identical to the first', $second['document'] === $first['document']);
+
+    /* A whole section in another language, set the way the editor stores it (on the section, not the
+       lines): the export must carry it, and it must survive a second trip. */
+    [, $third] = $trip('ihymns_t1601_interchange_c', $source, static function (mysqli $db): void {
+        $db->query("UPDATE tblSongComponents SET Language = 'fr' WHERE SongId = 'RT-0002'");
+    });
+    $got = $third['document']['songs'][1]['components'][0]['lineLanguages'] ?? null;
+    chk('a whole section in another language is exported', $got === ['fr'], json_encode($got));
+    [, $fourth] = $trip('ihymns_t1601_interchange_d', $third['document']);
+    chk('...and survives the import', ($fourth['document']['songs'][1]['components'][0]['lineLanguages'] ?? null) === ['fr'], json_encode($fourth['document']['songs'][1]['components'][0] ?? null));
 }
 
 echo "\n$pass passed, $fail failed\n";

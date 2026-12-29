@@ -55,6 +55,15 @@ foreach (['auto', 'videopsalm', 'openlp', 'opensong', 'xmlauto', 'pro6', 'pro7',
 $p = importUploadProblem('proclaim', 25 * $MB + 1);
 chk('one byte over is refused with 413 and says the limit', $p !== null && $p['status'] === 413 && str_contains($p['error'], '25 MB'));
 chk('a small file passes', importUploadProblem('proclaim', 1000) === null);
+/* Measured on 2026-12-29 with generated files and a real database: what importing adds at its
+   peak, as a multiple of the file (2 and 6 MB files agree). One file is one song for these, and
+   saving a huge song is what costs. The check must never ask for less than that. */
+foreach (['videopsalm' => 9.0, 'proclaim' => 42.5, 'openlp' => 33.0, 'opensong' => 40.8, 'xmlauto' => 40.8, 'chordpro' => 38.4] as $f => $measured) {
+    chk("'{$f}' asks for at least what importing 12 MB was measured to need", importMemoryNeededBytes($f, 12 * $MB) >= $measured * 12 * $MB,
+        round(importMemoryNeededBytes($f, 12 * $MB) / $MB) . ' MB');
+}
+chk('sizes are written plainly', importSizeLabel(8 * $MB) === '8 MB' && importSizeLabel((int)(2.5 * $MB)) === '2.5 MB' && importSizeLabel(25 * $MB) === '25 MB',
+    importSizeLabel(8 * $MB));
 
 echo "2. PHP's own limits\n";
 chk('ini sizes are read', phpIniSizeBytes('128M') === 128 * $MB && phpIniSizeBytes('2G') === 2048 * $MB && phpIniSizeBytes('512K') === 512 * 1024 && phpIniSizeBytes('-1') === 0 && phpIniSizeBytes('') === 0 && phpIniSizeBytes('0') === 0);
@@ -78,6 +87,12 @@ chk('memory is raised for this request when the host allows it',
     $run(['memory_limit' => '64M'], 'echo importUploadProblem("proclaim", 20*1048576) === null && phpMemoryLimitBytes() > 64*1048576 ? "ok" : "no";') === 'ok');
 chk('a host that will not give more memory gets a 413 that says so',
     str_contains($run(['memory_limit' => '64M', 'disable_functions' => 'ini_set'], '$p = importUploadProblem("proclaim", 20*1048576); echo $p["status"] . " " . $p["error"];'), '413 This server does not have enough memory'));
+
+foreach (['videopsalm', 'proclaim', 'openlp', 'chordpro'] as $f) {
+    chk("a 128 MB server that will not give more refuses a 12 MB '{$f}' file with 413",
+        str_starts_with($run(['memory_limit' => '128M', 'disable_functions' => 'ini_set'], '$p = importUploadProblem("' . $f . '", 12*1048576); echo $p === null ? "carry on" : $p["status"];'), '413'));
+}
+chk('api2 checks again once a .pro file is known to be ChordPro', preg_match('/_bulkImport_sniffProDialect\(\$probe\);[^}]*importUploadProblem\(\$format,/', code((string)file_get_contents($web . '/manage/editor/api2.php'))) === 1);
 
 echo "3. every import handler in the tree uses them\n";
 $apis = [

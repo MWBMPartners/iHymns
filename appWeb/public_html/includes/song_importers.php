@@ -309,13 +309,21 @@ function importEffectiveMaxBytes(string $format): int
  * ProPresenter media-ingest switch is on (the media is held in memory again while it
  * is stored). JSON text decodes to about 5.5 times (see the iHymns cap above). A ZIP
  * of songs is read entry by entry from disk, so its size hardly matters.
+ *
+ * Reading is not the peak: saving is. With a real database, a VideoPsalm songbook of
+ * many small songs added 8 to 9 times its size, and a Proclaim, OpenLyrics, OpenSong
+ * or ChordPro file (one very long song) 33 to 43 times. The factors below sit just
+ * above those, so a host that cannot give that much refuses with a message instead of
+ * dying with an empty reply.
  */
 function importMemoryNeededBytes(string $format, int $sizeBytes, bool $mediaIngest = false): int
 {
     $factor = match ($format) {
         'zip'                              => 0.0,
         'probundle', 'proplaylist'         => $mediaIngest ? 3.0 : 1.25,
-        'videopsalm', 'ihymns', 'freeshow' => 6.0,
+        'videopsalm'                       => 10.0,
+        'proclaim', 'openlp', 'opensong', 'xmlauto', 'chordpro' => 44.0,
+        'ihymns', 'freeshow'               => 6.0,
         default                            => 3.0,
     };
     return (int)ceil($sizeBytes * $factor) + 24 * 1024 * 1024;
@@ -324,7 +332,7 @@ function importMemoryNeededBytes(string $format, int $sizeBytes, bool $mediaInge
 /** "25 MB" / "2.5 MB" for a byte count. */
 function importSizeLabel(int $bytes): string
 {
-    $mb = $bytes / 1048576;
+    $mb = $bytes / 1048576.0;   /* a float, so a whole number compares equal to its floor() */
     return ($mb >= 10 || $mb === floor($mb) ? (string)(int)floor($mb) : number_format($mb, 1)) . ' MB';
 }
 

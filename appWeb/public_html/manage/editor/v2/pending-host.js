@@ -72,9 +72,9 @@ export function getPendingQueue(tab, songId) {
 }
 
 /** Queue one change; `op` is what the panel needs to draw it while it waits. */
-export function queueWrite(q, key, op, send) {
+export function queueWrite(q, key, op, send, opts) {
     q.ops.set(String(key), op);
-    q.pw.queue(String(key), op, send);
+    q.pw.queue(String(key), op, send, opts);
     if (q.immediate) { return q.pw.flush(); }
     return Promise.resolve(0);
 }

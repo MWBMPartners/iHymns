@@ -20,7 +20,7 @@ Every cell below is asserted, on every CI run, against the REAL exporter and REA
 | OpenSong (.xml) | ✓ | ~ | ✗ | ✓ | ✓ | ✗ | · | · | · | · | · | · | ✓ |
 | OpenLP / OpenLyrics (.xml) | ✓ | ~ | · | ✓ | ✓ | · | · | · | · | · | · | · | ✓ |
 | ProPresenter 6 (.pro6) | ✓ | ~ | · | ✓ | ✓ | · | · | · | · | · | · | · | ✓ |
-| Proclaim (.txt) | ✓ | · | · | · | · | · | · | · | · | · | · | · | ✓ |
+| Proclaim (.txt, .rtf) | ✓ | · | · | · | · | · | · | · | · | · | · | · | ✓ |
 | VideoPsalm (.json) | ✓ | ✗ | ✗ | ✗ | ✗ | · | · | · | · | · | · | · | ✓ |
 | FreeShow (.show) | ✓ | ~ | · | ✓ | ✓ | · | · | · | · | · | · | · | ✓ |
 | ChordPro (.cho, .chopro, .crd, .chord) | ✓ | ✗ | ~ | ✓ | ✓ | · | ✗ | ✓ | · | · | · | · | ✓ |
@@ -58,7 +58,7 @@ Every cell below is asserted, on every CI run, against the REAL exporter and REA
   - **label** (· n/a): no label channel in .pro6
   - **notes** (· n/a): no per-line note channel in .pro6
   - **arrangement** (· n/a): this parser's return shape has no arrangement concept at all
-- **Proclaim (.txt)**
+- **Proclaim (.txt, .rtf)**
   - **writers** (· n/a): Proclaim's .txt format has NO metadata channel at all — always empty regardless of input
   - **composers** (· n/a): same — no metadata channel
   - **copyright** (· n/a): same — no metadata channel
@@ -110,7 +110,7 @@ Every cell below is asserted, on every CI run, against the REAL exporter and REA
 
 Formats `import2.php` accepts with no `format-export.js` exporter (or, for ProPresenter 7+, tested by a dedicated closure test instead) — never scored above, each named so the absence is a documented decision, not a gap:
 
-- **iHymns interchange (.json)** (`ihymns`) — native iHymns interchange JSON (#1633) — import-only, no format-export.js exporter exists for it
+- **iHymns interchange (.json)** (`ihymns`) — native iHymns interchange JSON (#1633) — the editor exports it on the server (includes/ihymns_interchange.php, #1601), not through format-export.js; round trip tested by tests/php/test-ihymns-interchange.php. It holds words and main details only
 - **ProPresenter 7+ (.pro)** (`pro7`) — the ONE binary format deliberately excluded here — closure-tested separately by the sanctioned tests/php/test-pp7-roundtrip.php (see this file's header)
 - **ProPresenter 7+ Bundle (.probundle)** (`probundle`) — a ZIP container of .pro entries, pro7-adjacent — import-only, no format-export.js exporter
 - **ProPresenter Playlist (.proplaylist)** (`proplaylist`) — a ProPresenter service-order container, pro7-adjacent — import-only, no format-export.js exporter

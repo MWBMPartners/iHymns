@@ -251,6 +251,17 @@ $rep = ed2_applySongSnapshot($db, 'TST-6', norm(['id' => 'TST-6', 'title' => 'At
 $db->commit();
 chk('a restore that removes nothing attached says nothing about it', !str_contains(implode(' ', $rep['cleared']), 'activity log'));
 
+/* The look at what is attached to the removed lines fails itself, so there are no counts at all.
+   The restore must still say that something may have gone and was not recorded. */
+ed2_persistComponents($db, 'TST-6', [['type' => 'verse', 'number' => 1, 'lines' => ['keeps this line', 'yyyy wwww uuuu']]]);
+$db->query('ALTER TABLE tblLyricWords CHANGE WordText WordTextGone TEXT NULL');
+$db->begin_transaction();
+$rep = ed2_applySongSnapshot($db, 'TST-6', norm(['id' => 'TST-6', 'title' => 'Attached', 'components' => [['type' => 'verse', 'number' => 1, 'lines' => ['keeps this line']]]]));
+$db->commit();
+$db->query('ALTER TABLE tblLyricWords CHANGE WordTextGone WordText TEXT NULL');
+$said = implode(' ', $rep['cleared']);
+chk('a record that could not even be read is still said', str_contains($said, 'could NOT be'), $said);
+
 echo "\n7. a copy from another songbook keeps the song's number\n";
 mkSong($db, 'TST-7', 'Moved');
 $db->query("UPDATE tblSongs SET Number = 41 WHERE SongId = 'TST-7'");

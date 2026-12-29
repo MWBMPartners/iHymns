@@ -45,7 +45,7 @@ check('the panel exports mountTranslationsPanel and returns a teardown', /export
 check('the panel never calls raw fetch (rule #31)', !/\bfetch\s*\(/.test(panel));
 check('api.saveTranslations is called only inside the queued send (nothing is sent on pick or typing)',
     (panel.match(/api\.saveTranslations\(/g) || []).length === 1
-    && /queueWrite\(q, QUEUE_KEY,[^;]*=> send\(\)\)/.test(panel)
+    && /queueWrite\(q, QUEUE_KEY,[^;]*=> send\(\)/.test(panel)
     && /async function send\(\)\s*\{[\s\S]*?api\.saveTranslations\(/.test(panel));
 check('a "changed" refusal is told apart by status + reason, never the sentence (rule #35)',
     /e\.status === 409 && e\.reason === 'changed'/.test(panel) && !/e\.message\.(match|includes|indexOf|startsWith)|\/changed\/\.test\(e\.message/.test(panel));
@@ -53,6 +53,7 @@ check('a link whose language is blank or und is refused before anything is held'
 check('a song cannot be linked to itself', /cannot be linked to itself/.test(panel));
 check('the panel is mounted in the Links tab and listed for a not-yet-saved song',
     /id="v2-translations"/.test(SHELL) && /mountTranslationsPanel\(byId\('v2-translations'\), ctx\)/.test(SHELL) && /'v2-translations':/.test(DRAFT));
+check('the shell\'s auto-save asks each list to leave held changes waiting', /function autoSave\(\)[\s\S]{0,400}pw\.flush\(\{ auto: true \}\)/.test(stripJs(SHELL)));
 check('the api client has the read and the save', /listTranslations:[^\n]*song_translations'/.test(CLIENT) && /saveTranslations:[^\n]*song_translations_save'/.test(CLIENT));
 
 const arr = /const ED2_GET_SAFE_ACTIONS = \[([\s\S]*?)\];/.exec(api2);
@@ -87,7 +88,7 @@ const show = (list) => list.map((x) => x.songId + ':' + x.language).sort().join(
 const tick = () => new Promise((r) => setTimeout(r, 5));
 let songSeq = 0;
 
-async function rig(initial) {
+async function rig(initial, autoSave = false) {
     const srv = { stored: initial.slice(), sends: [], hold: null };
     const api = {
         listTranslations: async () => ({ translations: srv.stored.map((x) => ({ ...x })) }),
@@ -100,7 +101,9 @@ async function rig(initial) {
         },
     };
     let pw = null;
-    setPendingHost({ registerPending: (q) => { pw = q; }, pendingOptions: {} });
+    /* With auto-save on, do what the editor shell's autoSave() does when a tab's timer fires. */
+    const shell = autoSave ? { policy: { autoSave: true, delayMs: 1 }, onAutoSave: () => { pw.flush({ auto: true }); } } : {};
+    setPendingHost({ registerPending: (q) => { pw = q; }, pendingOptions: shell });
     let onSelect = null;
     window.iHymnsPlaceSearch = { attach: (_input, o) => { onSelect = o.onSelect; return () => {}; } };
     const host = document.createElement('div');
@@ -173,6 +176,44 @@ async function rig(initial) {
     check('removing during a Save the link being saved is still waiting afterwards', r.pw.size() === 1);
     await r.save();
     check('...and is then removed', show(r.srv.stored) === 'A:es', show(r.srv.stored));
+}
+const wait = () => new Promise((r) => setTimeout(r, 40));
+{   // auto-save on: a language both changed must not be overwritten by the timer
+    const r = await rig([L('A', 'es')], true);
+    r.srv.stored = [L('THEIRS', 'es')];
+    r.add('MINE', 'es');
+    await wait();
+    const sends = r.srv.sends.length;
+    check('auto-save: the conflict is found', sends === 1 && /You both changed the es link/.test(r.notice()), r.notice());
+    await wait();
+    await r.pw.flush({ auto: true });   // another tab's auto-save timer flushes every list
+    await wait();
+    check('auto-save: nothing more is sent while the conflict waits for the person', r.srv.sends.length === sends && show(r.srv.stored) === 'THEIRS:es', show(r.srv.stored));
+    check('auto-save: the warning is still on screen and the change still waits', /You both changed the es link/.test(r.notice()) && r.pw.size() === 1, r.notice());
+    r.add('OTHER', 'fr');               // an unrelated edit does not settle the conflict
+    await wait();
+    check('auto-save: an unrelated edit does not release the held change', r.srv.sends.length === sends, show(r.srv.stored));
+    await r.save();
+    check('pressing Save sends the person\'s own choice', show(r.srv.stored) === 'MINE:es OTHER:fr', show(r.srv.stored));
+}
+{   // auto-save on: choosing "Use theirs" releases the rest
+    const r = await rig([L('A', 'es')], true);
+    r.srv.stored = [L('THEIRS', 'es')];
+    r.add('MINE', 'es');
+    r.add('OTHER', 'fr');
+    await wait();
+    check('auto-save: conflict plus another change of mine: held', show(r.srv.stored) === 'THEIRS:es', show(r.srv.stored));
+    r.useTheirs('es');
+    await wait();
+    check('auto-save: after "Use theirs" the rest goes by itself', show(r.srv.stored) === 'OTHER:fr THEIRS:es' && r.pw.size() === 0, show(r.srv.stored));
+}
+{   // both made the very same change
+    const r = await rig([L('A', 'es')]);
+    r.add('SAME', 'fr');
+    r.srv.stored.push(L('SAME', 'fr'));
+    const failures = await r.pw.flush();
+    await tick();
+    check('the same change by both is not a failure and says nothing was lost', failures === 0 && r.pw.size() === 0 && !/nothing was saved/.test(r.notice()) && r.notice() === '', failures + ' ' + r.notice());
 }
 rmSync(dir, { recursive: true, force: true });
 

@@ -266,7 +266,13 @@ switch ($action) {
             header('X-Content-Type-Options: nosniff');
             /* #1601 D — the ONE editor bundle, shared with api2's songbook_export. */
             require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'songbook_export_bundle.php';
-            echo json_encode(editorSongbookExportBundle($abbr));
+            $problem = editorSongbookExportProblem($abbr);
+            if ($problem !== null) {
+                http_response_code($problem['status']);
+                echo json_encode(['error' => $problem['error']]);
+                break;
+            }
+            foreach (editorSongbookExportParts($abbr) as $part) { echo $part; }
         } catch (\Throwable $e) {
             http_response_code(500);
             error_log('[iHymns Editor] songbook_export failed: ' . $e->getMessage());

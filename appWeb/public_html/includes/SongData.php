@@ -2793,6 +2793,24 @@ class SongData
      * @param string|null $songbookId Filter by songbook abbreviation (null = all)
      * @return array List of song objects
      */
+    /** @var array{0:int,1:int}|null [limit, offset] while getSongsPage() is running. */
+    private ?array $songsPage = null;
+
+    /**
+     * One page of a songbook, in the same order and shape as getSongs(). The editor's
+     * whole-book exports read a large book a page at a time so it does not all sit in
+     * memory at once. (Not an argument of getSongs(): test doubles override that.)
+     */
+    public function getSongsPage(string $songbookId, int $limit, int $offset): array
+    {
+        $this->songsPage = [max(1, $limit), max(0, $offset)];
+        try {
+            return $this->getSongs($songbookId);
+        } finally {
+            $this->songsPage = null;
+        }
+    }
+
     public function getSongs(?string $songbookId = null): array
     {
         if ($this->jsonMode) {
@@ -2801,7 +2819,7 @@ class SongData
                 $songbookId = strtoupper(trim($songbookId));
                 $songs = array_values(array_filter($songs, fn($s) => strtoupper($s['songbook']) === $songbookId));
             }
-            return $songs;
+            return $this->songsPage === null ? $songs : array_slice($songs, $this->songsPage[1], $this->songsPage[0]);
         }
 
         $where = [];
@@ -2878,6 +2896,13 @@ class SongData
                          END ASC,
                          s.Number ASC,
                          LOWER(s.Title) ASC";
+
+        if ($this->songsPage !== null) {
+            /* SongId breaks ties, so no song is repeated or missed between pages. */
+            $sql .= ", s.SongId ASC LIMIT ? OFFSET ?";
+            array_push($params, $this->songsPage[0], $this->songsPage[1]);
+            $types .= 'ii';
+        }
 
         $stmt = $this->db->prepare($sql);
         if (!empty($params)) {

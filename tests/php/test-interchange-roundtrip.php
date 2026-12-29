@@ -801,7 +801,7 @@ $EXPORT_KEY_TO_IMPORT_FORMAT = array_combine(
  * @var array<string,string> importFormatId => reason
  */
 $IMPORT_ONLY_EXEMPTIONS = [
-    'ihymns'      => 'native iHymns interchange JSON (#1633) — import-only, no format-export.js exporter exists for it',
+    'ihymns'      => 'native iHymns interchange JSON (#1633) — the editor exports it on the server (includes/ihymns_interchange.php, #1601), not through format-export.js; round trip tested by tests/php/test-ihymns-interchange.php. It holds words and main details only',
     'pro7'        => 'the ONE binary format deliberately excluded here — closure-tested separately by the sanctioned tests/php/test-pp7-roundtrip.php (see this file\'s header)',
     'probundle'   => 'a ZIP container of .pro entries, pro7-adjacent — import-only, no format-export.js exporter',
     'proplaylist' => 'a ProPresenter service-order container, pro7-adjacent — import-only, no format-export.js exporter',
@@ -1023,7 +1023,7 @@ function interchangeMatrixBuild(
             'id'        => $importFormatId,
             'label'     => $formatLabels[$importFormatId] ?? $importFormatId,
             'exportKey' => null,
-            'coverage'  => $importFormatId === 'pro7' ? 'closure-elsewhere' : 'import-only',
+            'coverage'  => $importFormatId === 'pro7' || $importFormatId === 'ihymns' ? 'closure-elsewhere' : 'import-only',
             'reason'    => $reason,
         ];
     }

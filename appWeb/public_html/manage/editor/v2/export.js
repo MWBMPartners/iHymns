@@ -31,6 +31,10 @@ export function experimentalLabel(label, key) {
     return EXPERIMENTAL_FORMATS.includes(key) ? label + ' (Experimental)' : label;
 }
 
+/* What the format cannot hold (includes/ihymns_interchange.php writes the words and main details only). */
+export const IHYMNS_JSON_LEAVES_OUT = 'The iHymns JSON file holds words and main details only. It leaves out chords, section names, singing parts, '
+    + 'arrangers and other extra credits, tags, tune names and other codes, links, notes and translations on lines, and audio and sheet music.';
+
 /**
  * Download the iHymns interchange JSON the server built for { id } or { abbr }
  * (#1601 D), and say plainly what it left out. The server writes the SAVED
@@ -56,6 +60,7 @@ export async function downloadIHymnsExport(api, params, toast, filename) {
     if (notes.length) {
         toast(notes.slice(0, 3).map((x) => (x.id ? x.id + ': ' : '') + x.note).join('; ') + (notes.length > 3 ? '…' : ''), 'info');
     }
+    toast(IHYMNS_JSON_LEAVES_OUT, 'info');
     toast('Exported ' + a.download, 'success');
 }
 

@@ -526,7 +526,9 @@ $exemptions = [
                   . 'ERROR HANDLING comment): no LimitRequestBody is configured, and the client\'s connection '
                   . 'is often closed mid-upload before any ErrorDocument body would be seen.',
         /* song_importers.php only RETURNS the status (importUploadProblem()); the two editor APIs send it. */
-        'paths' => ['api.php', 'manage/editor/api.php', 'manage/editor/api2.php', 'includes/song_importers.php'],
+        /* …and songbook_export_bundle.php likewise (editorSongbookExportProblem(), too little memory). */
+        'paths' => ['api.php', 'manage/editor/api.php', 'manage/editor/api2.php', 'includes/song_importers.php',
+                    'includes/songbook_export_bundle.php'],
     ],
     416 => [
         'reason' => 'Static byte-Range requests on the audio/media byte-serving endpoints — the receiver is '

@@ -21,15 +21,111 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'SongData.php';
 
-/** @return array{songs:array, songbook:?array} */
-function editorSongbookExportBundle(string $abbr): array
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'php_limits.php';
+
+/** Songs read at a time. */
+const EDITOR_EXPORT_PAGE_SIZE = 200;
+
+/** The songbook's own record, or null. */
+function editorSongbookRecord(string $abbr): ?array
+{
+    foreach (SongData::forAdmin()->getSongbooks() as $b) {
+        $bid = strtoupper((string)($b['id'] ?? $b['abbreviation'] ?? ''));
+        if ($bid === strtoupper($abbr)) { return $b; }
+    }
+    return null;
+}
+
+/**
+ * The book's songs, a page at a time, so the whole book is never held as PHP arrays.
+ *
+ * @return Generator<int,array<int,array>>
+ */
+function editorSongbookSongPages(string $abbr): Generator
 {
     $songData = SongData::forAdmin();
-    $songs = $songData->getSongs($abbr);
-    $songbook = null;
-    foreach ($songData->getSongbooks() as $b) {
-        $bid = strtoupper((string)($b['id'] ?? $b['abbreviation'] ?? ''));
-        if ($bid === strtoupper($abbr)) { $songbook = $b; break; }
+    for ($offset = 0; ; $offset += EDITOR_EXPORT_PAGE_SIZE) {
+        $page = $songData->getSongsPage($abbr, EDITOR_EXPORT_PAGE_SIZE, $offset);
+        $count = count($page);
+        if ($count > 0) { yield $page; }
+        unset($page);
+        if ($count < EDITOR_EXPORT_PAGE_SIZE) { return; }
     }
-    return ['songs' => $songs, 'songbook' => $songbook];
+}
+
+/**
+ * Can this request get the memory to export the book? Running out is a fatal error
+ * that leaves an empty reply, so it is checked before any song is read.
+ *
+ * @return array{status:int,error:string}|null  null = carry on.
+ */
+function editorSongbookExportProblem(string $abbr): ?array
+{
+    $db = getDbMysqli();
+    /* Only a size estimate for a staff export; no song text is read here.
+       @deleted-visible: counting deleted songs too only asks for a little more memory.
+       @disabled-visible: staff export, so a disabled songbook is exported like any other.
+       @lyrics-version-exempt: the line count is per song's own 'ihymns' lines, for the whole
+       book at once; a per-song resolver call would be one query per song for an estimate. */
+    $stmt = $db->prepare('SELECT COUNT(*) FROM tblSongs WHERE SongbookAbbr = ?');
+    $stmt->bind_param('s', $abbr);
+    $stmt->execute();
+    $songs = (int)$stmt->get_result()->fetch_row()[0];
+    $stmt->close();
+    try {
+        $stmt = $db->prepare(
+            "SELECT COUNT(*) FROM tblSongs s
+               JOIN tblLyrics ly ON ly.SongId = s.SongId AND ly.Source = 'ihymns'
+               JOIN tblLyricLines ll ON ll.LyricsId = ly.Id
+              WHERE s.SongbookAbbr = ?"
+        );
+        $stmt->bind_param('s', $abbr);
+        $stmt->execute();
+        $lines = (int)$stmt->get_result()->fetch_row()[0];
+        $stmt->close();
+    } catch (\Throwable $e) {
+        $lines = $songs * 40;   /* no line table on this install: assume long songs */
+    }
+    if (phpEnsureMemoryFor(editorSongbookExportMemoryNeeded($songs, $lines))) {
+        if (function_exists('set_time_limit')) { @set_time_limit(300); }
+        return null;
+    }
+    return ['status' => 413, 'error' => 'This server does not have enough memory to export the ' . $songs . ' songs of ' . $abbr
+        . ' in one file, so nothing was exported. Ask whoever runs the server to raise the PHP memory limit.'];
+}
+
+/**
+ * Extra memory an export of this many songs and lyric lines may need: a fixed part,
+ * the JSON text being built (per song and per line), and one page of songs as arrays.
+ * Measured with a generated book of 3,517 songs and 87,925 lines with chords.
+ */
+function editorSongbookExportMemoryNeeded(int $songs, int $lines): int
+{
+    $perSong = $songs > 0 ? $lines / $songs : 0;
+    $page = min($songs, EDITOR_EXPORT_PAGE_SIZE) * (8000 + $perSong * 1600);
+    return (int)ceil(8 * 1024 * 1024 + $songs * 2000 + $lines * 250 + $page);
+}
+
+/** One value as JSON; throws rather than writing an empty reply. */
+function editorExportJson(mixed $value): string
+{
+    return json_encode($value, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+}
+
+/**
+ * The reply of songbook_export, {"songs":[…],"songbook":…}, as pieces to echo in turn.
+ * Each song is encoded once; the pieces are never joined into a second copy.
+ *
+ * @return string[]
+ */
+function editorSongbookExportParts(string $abbr, bool $withOk = false): array
+{
+    $songs = '';
+    foreach (editorSongbookSongPages($abbr) as $page) {
+        foreach ($page as $song) {
+            $songs .= ($songs === '' ? '' : ',') . editorExportJson($song);
+        }
+        unset($page, $song);
+    }
+    return [($withOk ? '{"ok":true,' : '{') . '"songs":[', $songs, '],"songbook":' . editorExportJson(editorSongbookRecord($abbr)) . '}'];
 }

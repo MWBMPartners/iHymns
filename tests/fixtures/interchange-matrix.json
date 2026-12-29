@@ -194,7 +194,7 @@
         },
         {
             "id": "proclaim",
-            "label": "Proclaim (.txt)",
+            "label": "Proclaim (.txt, .rtf)",
             "exportKey": "proclaim",
             "coverage": "closure",
             "fields": {
@@ -427,8 +427,8 @@
             "id": "ihymns",
             "label": "iHymns interchange (.json)",
             "exportKey": null,
-            "coverage": "import-only",
-            "reason": "native iHymns interchange JSON (#1633) — import-only, no format-export.js exporter exists for it"
+            "coverage": "closure-elsewhere",
+            "reason": "native iHymns interchange JSON (#1633) — the editor exports it on the server (includes/ihymns_interchange.php, #1601), not through format-export.js; round trip tested by tests/php/test-ihymns-interchange.php. It holds words and main details only"
         },
         {
             "id": "pro7",

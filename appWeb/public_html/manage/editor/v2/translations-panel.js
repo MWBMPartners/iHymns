@@ -22,7 +22,8 @@
  *     added or changed is kept. It says what they changed, flags any language
  *     you both changed (yours is shown, with a "Use theirs" button), and asks
  *     you to press Save again (rule #35: status + reason, never the
- *     sentence).
+ *     sentence). While such a language is unsettled, auto-save does not send
+ *     the list: only pressing Save, or choosing, does.
  *   - Changes you make while a Save is still on its way are kept: the reply
  *     is merged the same way, against the list that was sent.
  *   - Pick-only: you can only link to a song that already exists (rule #43
@@ -116,6 +117,7 @@ export function mountTranslationsPanel(container, opts) {
     let wanted = [];    // the links the person wants (starts equal to base)
     let picked = null;  // the song chosen in the search box, not yet added
     let picker = null;  // the language picker for the next link
+    const unsettled = new Map();   // language -> this person's side of a conflict they have not decided yet
 
     const wrap = document.createElement('div');
     wrap.className = 'col-12';
@@ -294,8 +296,18 @@ export function mountTranslationsPanel(container, opts) {
                 const m = mergeLinks(sentBase, wanted, current);
                 base = current;
                 wanted = m.merged;
+                /* They had already made every change this person wanted: nothing is lost or left to save. */
+                if (!m.conflicts.length && sameLinks(wanted, current)) {
+                    unsettled.clear();
+                    if (sameLinks(current, sent)) { showNotice(''); }
+                    else { showNotice('Someone else changed the translation links too. Your changes are already saved; the list now shows theirs as well.', m.changes.map(describeChange)); }
+                    changed();
+                    return true;
+                }
+                m.conflicts.forEach((c) => unsettled.set(c.lang, c.mine ? linkKey(c.mine) : ''));
                 showNotice('The translation links were changed by someone else after you opened this song, so nothing was saved. Their changes are now in the list, and yours are still here. Check it, then press Save again.',
                     m.changes.map(describeChange), m.conflicts);
+                /* Auto-save must not settle a disagreement for them (changed() holds the list). */
                 changed();
                 return false;
             }
@@ -313,6 +325,7 @@ export function mountTranslationsPanel(container, opts) {
         /* Changes made since sending are re-applied on top of what is now stored. */
         wanted = mergeLinks(sent, wanted, back).merged;
         base = back;
+        unsettled.clear();
         showNotice('');
         if (Array.isArray(res.warnings) && res.warnings.length) {
             toast(res.warnings.join(' '), 'warning');
@@ -326,10 +339,16 @@ export function mountTranslationsPanel(container, opts) {
     }
 
     function changed() {
+        /* A conflict is settled once the person changes what the list holds for that language. */
+        const now = byLanguage(wanted);
+        for (const [lang, mine] of unsettled) {
+            if ((now.has(lang) ? linkKey(now.get(lang)) : '') !== mine) { unsettled.delete(lang); }
+        }
         if (sameLinks(wanted, base)) {
+            unsettled.clear();
             cancelWrite(q, QUEUE_KEY);
         } else {
-            queueWrite(q, QUEUE_KEY, { op: 'save', count: wanted.length }, () => send());
+            queueWrite(q, QUEUE_KEY, { op: 'save', count: wanted.length }, () => send(), { hold: unsettled.size > 0 });
         }
         renderRows();
     }

@@ -177,7 +177,9 @@ ProPresenter 6, ProPresenter 7+, VideoPsalm, FreeShow, Proclaim, ChordPro.
 **Import** — those same eight, plus EasyWorship (`.db`), PowerPoint (`.pptx`), ProPresenter bundles
 and playlists (`.probundle` / `.proplaylist`), and iHymns' own interchange JSON.
 [[Import & Export Fidelity]]'s "Not closure-tested here" section is the authoritative list of the
-import-only ones and says, for each, why it has no exporter.
+import-only ones and says, for each, why it has no exporter. The one
+exception is iHymns' own interchange JSON: Song Editor v2 also downloads it (words and main details
+only), even though it is not one of the eight formats above.
 
 > **Corrected 2026-09-08.** This paragraph said "Export: the same set (8 formats)", which is not
 > true: EasyWorship and PowerPoint are import-only, and OpenSong — a real importer *and* exporter —

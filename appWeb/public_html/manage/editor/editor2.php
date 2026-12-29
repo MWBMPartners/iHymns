@@ -943,7 +943,7 @@ $pdSuggestForJs = [
         function autoSave() {
             const run = async () => {
                 for (const pw of pendings.filter((q) => q.phase === 'content')) {
-                    lastFailed += await pw.flush();
+                    lastFailed += await pw.flush({ auto: true });   // never a change held for the person to decide
                 }
                 if (!pendings.some((q) => q.phase === 'content' && q.size() > 0)) { lastFailed = 0; }
                 /* #2287 P7 — registry and identity changes never go out from a timer. Say what is waiting. */

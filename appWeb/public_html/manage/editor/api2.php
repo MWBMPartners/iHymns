@@ -2128,6 +2128,9 @@ function ed2_applySongSnapshot(\mysqli $db, string $songId, array $snap): array 
                 . ($dropped['recorded']
                     ? 'A record was kept in the activity log, so an administrator can put them back by hand.'
                     : 'A record of them could NOT be saved.');
+        } elseif (!$dropped['recorded']) {
+            /* The look for attached data failed itself, so there is nothing to count. */
+            $report['cleared'][] = 'This restore removed some lines. Whether anything was attached to them could not be checked, and a record of it could NOT be saved.';
         }
 
         /* ArrangementJson — restore it TOO (#1627).
@@ -6287,6 +6290,9 @@ try {
                 if ($probe === false) { ed2_respond(['ok' => false, 'error' => 'Could not read the uploaded file.'], 500); }
                 $format  = _bulkImport_sniffProDialect($probe);
                 $content = $probe;      // reused below — do not re-read the upload
+                /* The first check did not know which kind of .pro this was; ChordPro needs far more memory. */
+                $problem = importUploadProblem($format, strlen($probe));
+                if ($problem !== null) { ed2_respond(['ok' => false, 'error' => $problem['error']], $problem['status']); }
             }
         }
 
@@ -7296,7 +7302,10 @@ try {
             ed2_respond(['ok' => false, 'error' => 'A valid songbook abbreviation is required.'], 400);
         }
         try {
-            ed2_respond(['ok' => true] + editorSongbookExportBundle($abbr));
+            $problem = editorSongbookExportProblem($abbr);
+            if ($problem !== null) { ed2_respond(['ok' => false, 'error' => $problem['error']], $problem['status']); }
+            foreach (editorSongbookExportParts($abbr, true) as $part) { echo $part; }
+            exit;
         } catch (\Throwable $e) {
             error_log('[editor-v2-api songbook_export] ' . $e->getMessage());
             ed2_respond(['ok' => false, 'error' => 'Failed to export songbook.'], 500);
@@ -7318,28 +7327,28 @@ try {
         }
         try {
             if ($oneId !== '') {
-                $one  = SongData::forAdmin()->getSongById($oneId);
-                $rows = $one === null ? [] : [$one];
+                $one   = SongData::forAdmin()->getSongById($oneId);
+                $pages = $one === null ? [] : [[$one]];
             } else {
-                $rows = editorSongbookExportBundle($abbr)['songs'];
+                $problem = editorSongbookExportProblem($abbr);
+                if ($problem !== null) { ed2_respond(['ok' => false, 'error' => $problem['error']], $problem['status']); }
+                $pages = editorSongbookSongPages($abbr);
             }
-            if ($rows === []) { ed2_respond(['ok' => false, 'error' => 'No songs found to export.'], 404); }
-            $built = ihymnsInterchangeDocument($rows, (string)($app['Application']['Version']['Number'] ?? ''), gmdate('Y-m-d\TH:i:s\Z'));
-            if ($built['document']['songs'] === []) {
+            $built = ihymnsInterchangeJson($pages, (string)($app['Application']['Version']['Number'] ?? ''), gmdate('Y-m-d\TH:i:s\Z'));
+            if ($built['seen'] === 0) { ed2_respond(['ok' => false, 'error' => 'No songs found to export.'], 404); }
+            if ($built['count'] === 0) {
                 ed2_respond(['ok' => false, 'error' => 'None of these songs can be written in this format: ' . $built['leftOut'][0]['reason'] . '.'], 422);
             }
-            $bytes = strlen((string)json_encode($built['document'], JSON_UNESCAPED_UNICODE));
-            if ($bytes > _BULK_IMPORT_IHYMNS_MAX_BYTES) {
-                $built['notes'][] = ['id' => '', 'note' => 'The file is ' . importSizeLabel($bytes) . '; iHymns imports at most '
+            if ($built['bytes'] > _BULK_IMPORT_IHYMNS_MAX_BYTES) {
+                $built['notes'][] = ['id' => '', 'note' => 'The file is ' . importSizeLabel($built['bytes']) . '; iHymns imports at most '
                     . importSizeLabel(_BULK_IMPORT_IHYMNS_MAX_BYTES) . ' of this format at once.'];
             }
-            ed2_respond([
-                'ok'       => true,
-                'filename' => ($oneId !== '' ? preg_replace('/[^A-Za-z0-9\-]/', '', $oneId) : $abbr) . '.ihymns.json',
-                'document' => $built['document'],
-                'leftOut'  => $built['leftOut'],
-                'notes'    => $built['notes'],
-            ]);
+            /* {ok, filename, document, leftOut, notes}: the document is already JSON, so it is written out
+               as it is rather than decoded and encoded again. */
+            echo '{"ok":true,"filename":' . editorExportJson(($oneId !== '' ? preg_replace('/[^A-Za-z0-9\-]/', '', $oneId) : $abbr) . '.ihymns.json') . ',"document":';
+            foreach ($built['parts'] as $part) { echo $part; }
+            echo ',"leftOut":' . editorExportJson($built['leftOut']) . ',"notes":' . editorExportJson($built['notes']) . '}';
+            exit;
         } catch (\Throwable $e) {
             error_log('[editor-v2-api ihymns_export] ' . $e->getMessage());
             ed2_respond(['ok' => false, 'error' => 'Export failed.'], 500);

@@ -86,7 +86,7 @@ export function createPendingWrites(o = {}) {
     const setTimer = o.setTimer || ((fn, ms) => setTimeout(fn, ms));
     const clearTimer = o.clearTimer || ((t) => clearTimeout(t));
 
-    /** key -> {key, value, send, base, stamp}. Map keeps first-queued order. */
+    /** key -> {key, value, send, base, stamp, hold}. Map keeps first-queued order. */
     const entries = new Map();
     let timer = null;
     let chain = Promise.resolve();
@@ -96,6 +96,7 @@ export function createPendingWrites(o = {}) {
     function startTimer() {
         stopTimer();
         if (policy.autoSave !== true || !onAutoSave) { return; }   // auto-save OFF: no timer at all
+        if (!Array.from(entries.values()).some((e) => !e.hold)) { return; }   // everything waits for the person
         const ms = Number(policy.delayMs);
         timer = setTimer(() => { timer = null; try { onAutoSave(api); } catch (_e) { /* ignore */ } }, Number.isFinite(ms) && ms > 0 ? ms : 15000);
     }
@@ -106,13 +107,13 @@ export function createPendingWrites(o = {}) {
      * @param {string}   key
      * @param {*}        value  JSON-able description of the change (used for the draft)
      * @param {Function} send   () or (value) => Promise<boolean>; the tab's existing write
-     * @param {{base?: *}} [opts]
+     * @param {{base?: *, hold?: boolean}} [opts]  `hold`: only a Save the person presses may send it, never auto-save
      */
     function queue(key, value, send, opts = {}) {
         key = String(key);
         const prev = entries.get(key);
         const base = prev ? prev.base : opts.base;
-        entries.set(key, { key, value, send, base, stamp: ++stampCounter });
+        entries.set(key, { key, value, send, base, stamp: ++stampCounter, hold: opts.hold === true });
         startTimer();
         changed();
     }
@@ -123,7 +124,7 @@ export function createPendingWrites(o = {}) {
         return ok;
     }
 
-    function runFlush() {
+    function runFlush(auto) {
         stopTimer();
         const order = Array.from(entries.values());
         return (async () => {
@@ -131,7 +132,7 @@ export function createPendingWrites(o = {}) {
             for (const entry of order) {
                 // skip an entry that was cancelled or replaced while earlier ones were sending
                 const live = entries.get(entry.key);
-                if (!live) { continue; }
+                if (!live || (auto && live.hold)) { continue; }   // held: not sent, and not a failure
                 const ok = await sendOne(live);
                 if (ok) {
                     // remove only if nobody queued a newer value for this key in flight
@@ -145,9 +146,13 @@ export function createPendingWrites(o = {}) {
         })();
     }
 
-    /** Send everything now, one entry at a time. Resolves to the number that FAILED; never rejects. */
-    function flush() {
-        const run = chain.then(runFlush, runFlush);
+    /**
+     * Send everything now, one entry at a time. Resolves to the number that FAILED; never rejects.
+     * `{auto: true}` (the auto-save timer) leaves held entries waiting.
+     */
+    function flush(opts = {}) {
+        const go = () => runFlush(opts.auto === true);
+        const run = chain.then(go, go);
         chain = run.then(() => undefined, () => undefined);
         return run.catch(() => 1);
     }

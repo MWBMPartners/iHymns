@@ -91,11 +91,19 @@ function ihymnsInterchangeSong(array $row): array
         }
         $cnum = (int)($c['number'] ?? 0);
         $out = ['type' => $type, 'number' => $cnum > 0 ? $cnum : null, 'lines' => $lines];
+        /* A section may have a language of its own, different from the song's. This format has no
+           section language, so it is written on every line that inherits it. The read path sends
+           lineLanguages only when a line differs from the SECTION, so without this a whole section
+           in another language came back as the song's language. */
+        $sectionLanguage = trim((string)($c['language'] ?? ''));
+        $inherit = $sectionLanguage !== '' ? $sectionLanguage : null;
         if (is_array($c['lineLanguages'] ?? null) && count($c['lineLanguages']) === count($lines)) {
             $out['lineLanguages'] = array_map(
-                static fn($t): ?string => is_string($t) && $t !== '' ? $t : null,
+                static fn($t): ?string => is_string($t) && $t !== '' ? $t : $inherit,
                 array_values($c['lineLanguages'])
             );
+        } elseif ($inherit !== null) {
+            $out['lineLanguages'] = array_fill(0, count($lines), $inherit);
         }
         $indexMap[$i] = count($components);
         $components[] = $out;
@@ -160,6 +168,47 @@ function ihymnsInterchangeSong(array $row): array
     return ['song' => $song, 'reason' => null, 'notes' => $notes];
 }
 
+/** A new, empty running total for a document. */
+function ihymnsInterchangeState(): array
+{
+    return ['books' => [], 'count' => 0, 'leftOut' => [], 'notes' => []];
+}
+
+/** Count one song into the running total and return it in interchange shape, or null when left out. */
+function ihymnsInterchangeAdd(array &$state, array $row): ?array
+{
+    $r = ihymnsInterchangeSong($row);
+    $id = (string)($row['id'] ?? '?');
+    if ($r['song'] === null) {
+        $state['leftOut'][] = ['id' => $id, 'reason' => (string)$r['reason']];
+        return null;
+    }
+    foreach ($r['notes'] as $n) {
+        $state['notes'][] = ['id' => $id, 'note' => $n];
+    }
+    $abbr = $r['song']['songbook'];
+    if (!isset($state['books'][$abbr])) {
+        $state['books'][$abbr] = ['id' => $abbr, 'name' => $r['song']['songbookName'], 'songCount' => 0];
+    }
+    $state['books'][$abbr]['songCount']++;
+    $state['count']++;
+    return $r['song'];
+}
+
+/** The document's `meta` and `songbooks`, once every song has been added. */
+function ihymnsInterchangeHead(array $state, string $generatorVersion, string $generatedAt): array
+{
+    return [
+        'meta' => [
+            'generatedAt'      => $generatedAt,
+            'generatorVersion' => preg_match('/^\d+\.\d+\.\d+$/', $generatorVersion) === 1 ? $generatorVersion : '1.0.0',
+            'totalSongs'       => $state['count'],
+            'totalSongbooks'   => count($state['books']),
+        ],
+        'songbooks' => array_values($state['books']),
+    ];
+}
+
 /**
  * The whole document.
  *
@@ -168,40 +217,52 @@ function ihymnsInterchangeSong(array $row): array
  */
 function ihymnsInterchangeDocument(array $rows, string $generatorVersion, string $generatedAt): array
 {
+    $state = ihymnsInterchangeState();
     $songs = [];
-    $books = [];
-    $leftOut = [];
-    $notes = [];
     foreach ($rows as $row) {
-        $r = ihymnsInterchangeSong($row);
-        $id = (string)($row['id'] ?? '?');
-        if ($r['song'] === null) {
-            $leftOut[] = ['id' => $id, 'reason' => (string)$r['reason']];
-            continue;
+        $song = ihymnsInterchangeAdd($state, $row);
+        if ($song !== null) {
+            $songs[] = $song;
         }
-        foreach ($r['notes'] as $n) {
-            $notes[] = ['id' => $id, 'note' => $n];
-        }
-        $songs[] = $r['song'];
-        $abbr = $r['song']['songbook'];
-        if (!isset($books[$abbr])) {
-            $books[$abbr] = ['id' => $abbr, 'name' => $r['song']['songbookName'], 'songCount' => 0];
-        }
-        $books[$abbr]['songCount']++;
     }
-
     return [
-        'document' => [
-            'meta' => [
-                'generatedAt'      => $generatedAt,
-                'generatorVersion' => preg_match('/^\d+\.\d+\.\d+$/', $generatorVersion) === 1 ? $generatorVersion : '1.0.0',
-                'totalSongs'       => count($songs),
-                'totalSongbooks'   => count($books),
-            ],
-            'songbooks' => array_values($books),
-            'songs'     => $songs,
-        ],
-        'leftOut' => $leftOut,
-        'notes'   => $notes,
+        'document' => ihymnsInterchangeHead($state, $generatorVersion, $generatedAt) + ['songs' => $songs],
+        'leftOut' => $state['leftOut'],
+        'notes'   => $state['notes'],
+    ];
+}
+
+/**
+ * The same document as JSON text, built a page of songs at a time and encoded once, for a
+ * large songbook. `parts` are echoed in turn (joining them would make another copy).
+ *
+ * @param iterable<array<int,array>> $pages Pages of songs in SongData's shape.
+ * @return array{parts:string[], bytes:int, seen:int, count:int, leftOut:array, notes:array}
+ */
+function ihymnsInterchangeJson(iterable $pages, string $generatorVersion, string $generatedAt): array
+{
+    $flags = JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR;
+    $state = ihymnsInterchangeState();
+    $songs = '';
+    $seen = 0;
+    foreach ($pages as $rows) {
+        foreach ($rows as $row) {
+            $seen++;
+            $song = ihymnsInterchangeAdd($state, $row);
+            if ($song !== null) {
+                $songs .= ($songs === '' ? '' : ',') . json_encode($song, $flags);
+            }
+        }
+        unset($rows, $row, $song);
+    }
+    $head = json_encode(ihymnsInterchangeHead($state, $generatorVersion, $generatedAt), $flags);
+    $parts = [substr($head, 0, -1) . ',"songs":[', $songs, ']}'];
+    return [
+        'parts'   => $parts,
+        'bytes'   => strlen($parts[0]) + strlen($songs) + 2,
+        'seen'    => $seen,
+        'count'   => $state['count'],
+        'leftOut' => $state['leftOut'],
+        'notes'   => $state['notes'],
     ];
 }
