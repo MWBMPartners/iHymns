@@ -24943,7 +24943,10 @@ paths:
         POST, editor role. A copy of the current song is saved first; if that
         fails nothing is restored. `side` `after` (default) restores the song as
         that edit left it; `before` restores the copy from before the edit, which
-        `revision_list` marks with `hasBefore` on a song's oldest row.
+        `revision_list` marks with `hasBefore` on a song's oldest row. A copy
+        that does not hold sections, credits, tags or links leaves them as they
+        are: each is named in `notRestored`, and `oldWords` gives the words of a
+        copy without sections (they are not put back).
       parameters:
         - name: action
           in: query
@@ -25594,10 +25597,10 @@ paths:
         LyricsText rebuild, one revision row, instead of an N-request
         granular loop. `mode=replace` (default) wipes existing components
         first; `mode=append` adds after the current max SortOrder. On
-        replace, a pasted component that omits `chords`/`languages`
-        reclaims the position-matched original's values (FIFO by
-        type+number+line-count) so structural re-paste never silently drops
-        enrichment; a client-sent value always wins.
+        replace, omitted `chords`/`notes` stay with each surviving line.
+        Omitted `languages` follow their lines; an omitted `label` or
+        `sourceWorkId` is kept only by a section that still holds the same
+        lines (not after a split or merge). A client-sent value always wins.
       requestBody:
         required: true
         content:
@@ -27738,7 +27741,10 @@ paths:
       summary: A song's revision history (metadata only, newest first)
       description: |
         GET, editor role only. Metadata rows only — the full `NewData`
-        snapshot is fetched on `revision_restore`, not here.
+        snapshot is fetched on `revision_restore`, not here. The song's oldest
+        row is always listed, even past `limit`; it has `hasBefore` when it
+        holds a copy from before that edit, plus `beforeMissing` (parts that
+        copy does not hold) and `beforeWords` when the copy is incomplete.
       parameters:
         - name: action
           in: query

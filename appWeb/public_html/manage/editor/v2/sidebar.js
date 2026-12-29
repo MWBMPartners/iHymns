@@ -109,6 +109,12 @@ export function mountSidebar(container, opts) {
     missing.href = '/manage/missing-numbers';
     missing.className = 'd-block small mt-1';
     missing.textContent = 'Find missing numbers';
+    /* #1601 — open it on the songbook being looked at: the filtered one, else the open song's. */
+    missing.addEventListener('click', () => {
+        const open = songs.find((s) => s.id === activeId);
+        const abbr = bookFilter || (open && open.songbook) || '';
+        missing.href = '/manage/missing-numbers' + (abbr ? '?songbook=' + encodeURIComponent(abbr) : '');
+    });
     head.append(bookSel, search, sortSel, controls, missing);
 
     const listEl = document.createElement('div');

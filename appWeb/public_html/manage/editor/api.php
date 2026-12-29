@@ -996,6 +996,22 @@ switch ($action) {
            (CLAUDE.md modularity rule — no forked save logic). The core returns the
            HTTP status + JSON body; this endpoint emits it in its house style. */
         require_once __DIR__ . '/save_song_core.php';
+        /* #1601 — a song with no history gets its original saved first, as in api2.php. The closure
+           keeps api2.php's own variables out of this file's. */
+        try {
+            (static function (): void {
+                define('IHYMNS_ED2_LIBRARY', true);
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'api2.php';
+                $sent = json_decode(file_get_contents('php://input') ?: '', true);
+                ed2_baselineBeforeWrite(getDbMysqli(), 'save_song', is_array($sent) ? $sent : [], []);
+            })();
+        } catch (\Throwable $e) {
+            logActivityError('song.revision.baseline', 'song', '', $e);
+            http_response_code(500);
+            header('Content-Type: application/json; charset=UTF-8');
+            echo json_encode(['reason' => 'baseline_copy_failed', 'error' => 'A copy of the song as it is now could not be saved first, so nothing was changed.']);
+            break;
+        }
         $r = editorSaveSongCore();
         http_response_code($r['status']);
         header('Content-Type: application/json; charset=UTF-8');

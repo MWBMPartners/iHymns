@@ -37,7 +37,7 @@ export function mountReflowModal(triggerBtn, opts) {
                 '"Verse 2" / "Chorus" line is detected as a label; repeated blocks become the chorus; ' +
                 'sections are auto-numbered. You can fix anything below before applying.' +
               '</div>' +
-              '<textarea class="form-control mb-2" rows="8" data-reflow="input" ' +
+              '<textarea class="form-control mb-2" rows="8" data-reflow="input" aria-label="Lyrics to paste" ' +
                 'placeholder="Paste lyrics here, one blank line between sections…"></textarea>' +
               '<div class="d-flex align-items-center gap-2 mb-3">' +
                 '<button type="button" class="btn btn-sm btn-primary" data-reflow="parse"><i class="bi bi-magic me-1" aria-hidden="true"></i>Parse into sections</button>' +

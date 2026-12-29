@@ -2584,7 +2584,7 @@ function ed2_ensureBaselineRevision(\mysqli $db, string $songId): void
  * ELI5: rather than each of the forty-odd save actions remembering, the front door does it.
  *
  * DETAILED: a write names its song as `songId` (most), `songIds` (bulk), `id` (delete_song only;
- * elsewhere `id` is a section or credit number), `song.id` (save_song), or only a media file's
+ * elsewhere `id` is a section or credit number; save_song sends the song itself, so its `id` too), or only a media file's
  * `mediaId`. Read-only POSTs (export_songs sends `ids`) name none of these. Ids of songs that do
  * not exist yet are skipped.
  *
@@ -2595,8 +2595,7 @@ function ed2_baselineBeforeWrite(\mysqli $db, string $action, array $body, array
 {
     $ids = [$body['songId'] ?? $form['songId'] ?? null];
     if (is_array($body['songIds'] ?? null)) { $ids = array_merge($ids, $body['songIds']); }
-    if ($action === 'delete_song') { $ids[] = $body['id'] ?? null; }
-    if ($action === 'save_song' && is_array($body['song'] ?? null)) { $ids[] = $body['song']['id'] ?? null; }
+    if ($action === 'delete_song' || $action === 'save_song') { $ids[] = $body['id'] ?? null; }
     $mediaId = (int)($body['mediaId'] ?? 0);
     if ($mediaId > 0 && ed2_songMediaTableExists($db)) {
         $q = $db->prepare('SELECT SongId FROM tblSongMedia WHERE Id = ? LIMIT 1');
@@ -2613,6 +2612,10 @@ function ed2_baselineBeforeWrite(\mysqli $db, string $action, array $body, array
         ed2_ensureBaselineRevision($db, $id);
     }
 }
+
+/* The old editor API (api.php) loads this file for the functions above only, so its save keeps the same
+   copy of the original (#1601). It has already checked the sign-in; nothing below runs for it. */
+if (defined('IHYMNS_ED2_LIBRARY')) { return; }
 
 /* -------------------------------------------------------------- Dispatch --- */
 
@@ -6235,50 +6238,27 @@ try {
                the dedicated comment below (search "chords: KEY-PRESENT-ONLY") for why
                that carry is gone. */
             $existing = ed2_currentComponents($db, $songId);
-            /* #1860 Phase 5 §3.3 — Paste & Reflow REBUILDS structure; the pasted rows
-               never carry `label`/`sourceWorkId` at all, so without a carry every
-               reflow would silently wipe every custom label + work link on the song
-               (layer 2 of §3's three-layer silent-wipe defence — this funnel's own
-               FIFO carry, distinct from the generic handler/writer preserve layers,
-               because it REPLACES the whole set rather than patching one row). */
-            /* #2072 — deliberately NO 'n' (notes) in this carry tuple (an independent
-               review caught this before ship). A FIFO keyed by (type, number,
-               lineCount) is the exact positional/key-based hazard rule #45's
-               labelProvided/sourceWorkIdProvided idiom exists to avoid one level
-               down: Paste & Reflow legitimately changes a component's line count
-               (that IS the "reflow"), which misses this key's lookup entirely, and
-               two components sharing a key can hand the SECOND one the FIRST's old
-               note. `lyricLinesWriteComponents()` already has an IDENTITY-based
-               preserve (`lyricLinesMergePreserved()`, matched by content-diffed
-               line Id, not position) — so `notes` is handled below by simply
-               OMITTING the key when this incoming row doesn't carry one, not by
-               hand-carrying a guessed value. #2087 — `chords` was removed from this
-               tuple for the exact same reason (see the dedicated comment further
-               down, search "chords: KEY-PRESENT-ONLY"): it is the SAME
-               (type, number, lineCount) FIFO hazard, one column over. */
-            $carry = [];   // "type\x1fnumber\x1flineCount" => FIFO of ['l'=>languages array|null,'lb'=>label|null,'sw'=>sourceWorkId|null]
-            if ($mode === 'replace') {
-                foreach ($existing as $pc) {
-                    $ck = (string)$pc['type'] . "\x1f" . (string)(int)$pc['number'] . "\x1f" . count($pc['lines']);
-                    $carry[$ck][] = ['l' => $pc['languages'], 'lb' => $pc['label'] ?? null, 'sw' => $pc['sourceWorkId'] ?? null];
-                }
-            }
+            /* #1860 Phase 5 §3.3 — Paste & Reflow REBUILDS structure; the pasted rows never carry
+               `label`, `sourceWorkId` or line languages, so they are carried from the song as it is, by
+               which LINES went where (lyricLinesCarrySectionExtras(), #1601, rule #51). `notes` and
+               `chords` are deliberately not carried here: an omitted key lets the writer keep them on
+               each surviving line by its Id (#2072, #2087). */
+            $rows = array_values(array_filter($rows, 'is_array'));
+            $shape = array_map(static fn(array $c): array => [
+                'type'   => mb_substr(trim((string)($c['type'] ?? 'verse')), 0, 20) ?: 'verse',
+                'number' => max(0, (int)($c['number'] ?? 0)),
+                'lines'  => is_array($c['lines'] ?? null) ? array_values(array_map('strval', $c['lines'])) : [],
+            ], $rows);
+            $carry = $mode === 'replace' ? lyricLinesCarrySectionExtras($existing, $shape) : [];
 
             /* Normalise the incoming components (editor shape), applying carry-forward. */
             $incoming = [];
-            foreach ($rows as $comp) {
-                if (!is_array($comp)) { continue; }
-                $type   = mb_substr(trim((string)($comp['type'] ?? 'verse')), 0, 20) ?: 'verse';
-                $number = max(0, (int)($comp['number'] ?? 0));
-                $lines  = is_array($comp['lines'] ?? null) ? array_values(array_map('strval', $comp['lines'])) : [];
-                $carried = null;
-                if ($mode === 'replace') {
-                    $ck = $type . "\x1f" . (string)$number . "\x1f" . count($lines);
-                    if (!empty($carry[$ck])) { $carried = array_shift($carry[$ck]); }
-                }
+            foreach ($rows as $i => $comp) {
+                ['type' => $type, 'number' => $number, 'lines' => $lines] = $shape[$i];
+                $carried = $carry[$i] ?? null;
                 $langs  = (isset($comp['languages']) && is_array($comp['languages']))
                     ? array_values($comp['languages'])
-                    : ($carried !== null ? $carried['l'] : null);
+                    : ($carried !== null ? $carried['languages'] : null);
                 /* #1860 Phase 5 §3.3 — explicit-wins-else-carried, mirroring the
                    languages shape immediately above (isset-based "was this
                    provided" test, not array_key_exists — this funnel rebuilds
@@ -6286,10 +6266,10 @@ try {
                    simply carries the position-matched original forward). */
                 $label = (isset($comp['label']) && trim((string)$comp['label']) !== '')
                     ? mb_substr(trim((string)$comp['label']), 0, 100)
-                    : ($carried !== null ? $carried['lb'] : null);
+                    : ($carried !== null ? $carried['label'] : null);
                 $sourceWorkId = (isset($comp['sourceWorkId']) && (int)$comp['sourceWorkId'] > 0)
                     ? (int)$comp['sourceWorkId']
-                    : ($carried !== null ? $carried['sw'] : null);
+                    : ($carried !== null ? $carried['sourceWorkId'] : null);
                 $incomingEntry = [
                     'type'      => $type,
                     'number'    => $number,
@@ -7708,17 +7688,35 @@ try {
         $q->close();
         /* #1601 — say whether the song's OLDEST row holds a readable copy from before that edit,
            so the history can offer it. Only the oldest: for any later row the row below it
-           already is the "before". */
-        $first = $db->prepare('SELECT Id, PreviousData FROM tblSongRevisions WHERE SongId = ? ORDER BY CreatedAt ASC, Id ASC LIMIT 1');
+           already is the "before". The oldest row is listed even when it falls past the limit,
+           because it holds (or follows) the only copy of the original. */
+        $first = $db->prepare('SELECT r.Id, r.PreviousData, r.Action, r.CreatedAt, r.UserId, u.Username
+               FROM tblSongRevisions r LEFT JOIN tblUsers u ON u.Id = r.UserId
+              WHERE r.SongId = ? ORDER BY r.CreatedAt ASC, r.Id ASC LIMIT 1');
         $first->bind_param('s', $songId);
         $first->execute();
         $oldest = $first->get_result()->fetch_assoc();
         $first->close();
+        if ($oldest && !in_array((int)$oldest['Id'], array_column($rows, 'id'), true)) {
+            $rows[] = [
+                'id'        => (int)$oldest['Id'],
+                'action'    => (string)$oldest['Action'],
+                'createdAt' => (string)$oldest['CreatedAt'],
+                'userId'    => $oldest['UserId'] !== null ? (int)$oldest['UserId'] : null,
+                'username'  => $oldest['Username'] !== null ? (string)$oldest['Username'] : null,
+            ];
+        }
         if ($oldest && $oldest['PreviousData'] !== null) {
             require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_snapshot.php';
             $copy = json_decode((string)$oldest['PreviousData'], true);
-            if (is_array($copy) && songSnapshotNormalise($copy, ED2_META_FIELDS)['shape'] !== 'unknown') {
-                foreach ($rows as &$row) { if ($row['id'] === (int)$oldest['Id']) { $row['hasBefore'] = true; } }
+            $norm = is_array($copy) ? songSnapshotNormalise($copy, ED2_META_FIELDS) : null;
+            if ($norm !== null && $norm['shape'] !== 'unknown') {
+                $gaps = songSnapshotGaps($norm['snapshot']);
+                foreach ($rows as &$row) {
+                    if ($row['id'] !== (int)$oldest['Id']) { continue; }
+                    $row['hasBefore'] = true;
+                    if ($gaps['missing'] !== []) { $row['beforeMissing'] = $gaps['missing']; $row['beforeWords'] = $gaps['words']; }
+                }
                 unset($row);
             }
         }
@@ -8076,6 +8074,12 @@ try {
            from the stored song, not from what was asked for (rule #35). */
         $restored = [];
         $notRestored = array_merge($norm['notRestorable'], $report['skipped']);
+        /* A copy that never held a part: say so, and hand back its words so they can be copied. Nothing
+           is guessed from the words (rule #51). */
+        $gaps = songSnapshotGaps($normSnap);
+        foreach ($gaps['missing'] as $part) {
+            $notRestored[] = ['field' => $part, 'reason' => 'That copy does not hold the ' . $part . ', so they were left as they are.'];
+        }
         $after = ed2_buildSongSnapshot($db, $songId);
         $songPart = is_array($normSnap['song'] ?? null) ? $normSnap['song'] : [];
         $fieldNames = ed2_restoredDetailFields($songPart, $report);
@@ -8105,6 +8109,7 @@ try {
             'kept'             => $report['kept'],
             'cleared'          => $report['cleared'],
             'notRestored'      => $notRestored,
+            'oldWords'         => $gaps['words'],
             'safetyRevisionId' => $safetyRevisionId,
         ]);
         break;

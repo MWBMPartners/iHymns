@@ -101,7 +101,8 @@ echo "\n3. the other ways a write names a song\n";
 foreach (['TST-2', 'TST-3', 'TST-4', 'TST-5', 'TST-6'] as $id) { mkSong($db, $id); }
 $r = call($ctx, $token, 'bulk_verify', ['songIds' => ['TST-2', 'TST-3'], 'verified' => true]);
 ok('a list of songs: each gets its copy', $r['status'] === 200 && actions($db, 'TST-2') === ['baseline'] && actions($db, 'TST-3') === ['baseline']);
-ok('...taken before the change', str_contains((string)(rows($db, 'TST-2')[0]['NewData'] ?? ''), '"Verified":0'));
+/* Decoded, not matched as text: MySQL and MariaDB space stored JSON differently. */
+ok('...taken before the change', (json_decode((string)(rows($db, 'TST-2')[0]['NewData'] ?? ''), true)['song']['Verified'] ?? null) === 0);
 $r = call($ctx, $token, 'delete_song', ['id' => 'TST-4']);
 ok('delete, which sends `id`, gets one', $r['status'] === 200 && in_array('baseline', actions($db, 'TST-4'), true));
 $db->query("INSERT INTO tblSongMedia (Id, SongId, Kind, FileName, MimeType, SizeBytes, Sha256, StorageBackend, StoragePath) VALUES (8001, 'TST-5', 'audio', 'a.mp3', 'audio/mpeg', 1, REPEAT('a', 64), 'filesystem', 'x/a.mp3')");

@@ -37,7 +37,7 @@ function localWhen(v) {
  *  what it could not carry over; this turns that answer into the message the
  *  person reads BEFORE the page reloads. Pure (no page needed), so Node tests it.
  *
- *  @param {{restored?:string[], kept?:string[], cleared?:string[], notRestored?:Array<{field:string,reason:string}>}} res
+ *  @param {{restored?:string[], kept?:string[], cleared?:string[], notRestored?:Array<{field:string,reason:string}>, oldWords?:string}} res
  *  @returns {{title:string, body:string}}
  * ========================================================================== */
 export function restoreSummary(res) {
@@ -55,10 +55,36 @@ export function restoreSummary(res) {
     if (not.length) {
         parts.push('Not restored:\n' + not.map((x) => '• ' + (x && x.field ? x.field + ': ' : '') + (x && x.reason ? x.reason : '')).join('\n'));
     }
+    if (r.oldWords) {
+        parts.push('The words that copy holds (select to copy them):\n' + r.oldWords);
+    }
     if (r.safetyRevisionId) {
         parts.push('A copy of the song as it was just before this restore is in the history, in case you want to go back.');
     }
     return { title: 'Restore finished', body: parts.join('\n\n') || 'The song was restored.' };
+}
+
+/* ==========================================================================
+ *  restoreScope(rev, side) — what the confirm dialog says a restore will replace (#1601).
+ *
+ *  ELI5: some old copies hold only the song's details. The dialog must not promise sections,
+ *  credits, tags or links that the copy never had, and it shows the copy's words so they can
+ *  be copied by hand.
+ * ========================================================================== */
+export function restoreScope(rev, side) {
+    const missing = side === 'before' && rev && Array.isArray(rev.beforeMissing) ? rev.beforeMissing : [];
+    if (!missing.length) {
+        return 'This replaces the current sections, metadata, credits, tags and links '
+            + 'with that version. (Media files are not affected.)\n\n'
+            + 'Line translations, notes on lines, voice parts and timing attached to any line that goes are removed with it. '
+            + 'The saved copies do not hold them; a record is kept in the activity log.\n\n';
+    }
+    const has = ['sections', 'credits', 'tags', 'links'].filter((p) => !missing.includes(p));
+    return 'This copy is not complete. It does NOT hold the ' + missing.join(', ') + ', so those stay as they are now. '
+        + 'It replaces only the song\u2019s details' + (has.length ? ' and ' + has.join(', ') : '') + '.\n\n'
+        + (rev.beforeWords
+            ? 'The words it holds are below. They are not put back for you; select them to copy:\n\n' + rev.beforeWords + '\n\n'
+            : '');
 }
 
 export function mountRevisionsTab(container, opts) {
@@ -170,10 +196,7 @@ export function mountRevisionsTab(container, opts) {
                 ? 'Restore the song to how it was before its first change (copy saved on ' + when + ')?\n\n'
                 : 'Restore the song to how it looked AFTER the ' + fmtAction(rev.action)
                     + ' on ' + when + '?\n\n')
-                + 'This replaces the current sections, metadata, credits, tags and links '
-                + 'with that version. (Media files are not affected.)\n\n'
-                + 'Line translations, notes on lines, voice parts and timing attached to any line that goes are removed with it. '
-                + 'The saved copies do not hold them; a record is kept in the activity log.\n\n'
+                + restoreScope(rev, side)
                 + (side === 'before' || rev.action === 'baseline' ? '' : 'Note: this restores the state AFTER that edit. '
                     + 'To undo that edit instead, restore the entry one row below this one.'),
             confirmLabel: 'Restore',

@@ -95,6 +95,25 @@ if (!function_exists('songSnapshotShapeOf')) {
     }
 }
 
+if (!function_exists('songSnapshotGaps')) {
+    /**
+     * PURE: which parts of a song a normalised copy does not hold at all, and, when it has no sections,
+     * the plain words it does hold (a bare database row keeps them in LyricsText). An empty list that
+     * IS in the copy is not a gap: it restores as empty.
+     *
+     * @return array{missing:list<string>, words:string}
+     */
+    function songSnapshotGaps(array $normalised): array
+    {
+        $missing = [];
+        foreach (['components' => 'sections', 'credits' => 'credits', 'tags' => 'tags', 'links' => 'links'] as $key => $word) {
+            if (!array_key_exists($key, $normalised)) { $missing[] = $word; }
+        }
+        $words = in_array('sections', $missing, true) ? (string)($normalised['song']['LyricsText'] ?? '') : '';
+        return ['missing' => $missing, 'words' => $words];
+    }
+}
+
 if (!function_exists('songSnapshotConvertComponent')) {
     /**
      * One old-editor section -> the shape ed2_persistComponents() takes.

@@ -361,12 +361,12 @@ function lyricLinesApplyDesired(\mysqli $db, string $songId, array $desired): in
         "INSERT INTO tblLyricLines
             (LyricsId, ComponentId, PartType, PartTypeSlug, PartNumber, SortOrder,
              LineText, ChordsJson, Note, LanguageCode, IsInstrumental)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+         VALUES (?, ?, ?, ?, ?, ?, ?, CONVERT(? USING utf8mb4), ?, ?, ?)"
     );
     $upd = $db->prepare(
         "UPDATE tblLyricLines
             SET ComponentId = ?, PartType = ?, PartTypeSlug = ?, PartNumber = ?, SortOrder = ?,
-                LineText = ?, ChordsJson = ?, Note = ?, LanguageCode = ?, IsInstrumental = ?
+                LineText = ?, ChordsJson = CONVERT(? USING utf8mb4), Note = ?, LanguageCode = ?, IsInstrumental = ?
           WHERE Id = ?"
     );
 
@@ -1004,12 +1004,16 @@ function lyricLinesUpsertComponents(\mysqli $db, string $songId, array $norm): a
 
     /* Prepare INSERT + UPDATE once (column set is fixed for this call). */
     $insCols  = array_merge(['SongId', 'Type', 'Number', 'SortOrder', 'Language'], $shadowCols, $extraCols);
-    $insPlace = implode(',', array_fill(0, count($insCols), '?'));
+    /* MySQL 8.0 keeps the type of a re-used prepared statement's parameter: after a NULL, a later string
+       arrives as "binary" and a JSON column refuses it (#1601). CONVERT gives it its character set back;
+       the same is done for tblLyricLines.ChordsJson below. */
+    $asText   = static fn(string $c): string => in_array($c, $shadowCols, true) ? 'CONVERT(? USING utf8mb4)' : '?';
+    $insPlace = implode(',', array_map($asText, $insCols));
     $insTypes = 'ssiis' . str_repeat('s', count($shadowCols)) . $extraTypes;
     $ins = $db->prepare('INSERT INTO tblSongComponents (' . implode(',', $insCols) . ") VALUES ({$insPlace})");
 
     $updSet   = 'Type = ?, Number = ?, SortOrder = ?, Language = ?'
-              . implode('', array_map(static fn($c) => ", {$c} = ?", $shadowCols))
+              . implode('', array_map(static fn($c) => ", {$c} = CONVERT(? USING utf8mb4)", $shadowCols))
               . implode('', array_map(static fn($c) => ", {$c} = ?", $extraCols));
     $updTypes = 'siis' . str_repeat('s', count($shadowCols)) . $extraTypes . 'i';
     $upd = $db->prepare("UPDATE tblSongComponents SET {$updSet} WHERE Id = ?");
@@ -1323,6 +1327,80 @@ function lyricLinesMergePreserved(array $desired, ?array $existingRow): array
         $desired['ChordsJson'] = $existingRow['ChordsJson'] ?? null;
     }
     return $desired;
+}
+
+/**
+ * PURE: which of a song's section-level extras belong to which incoming section of a re-flow, decided by
+ * the LINES, never by a section's place, number or size (rule #51, #1601).
+ *
+ * Old and new lines are paired by lyricLinesDiff(), the same identity the writer keeps a line's Id by.
+ *   - a line's own language override follows that line;
+ *   - a section's name and Work link go to a new section only when it is that same section: all its
+ *     paired lines come from one old section, and all of that section's surviving lines are in it.
+ * A split, a merge or rewritten words therefore gets nothing: missing is visible, on the wrong words is not.
+ * When identical lines or sections carry different values, which is which cannot be told, so none is given.
+ *
+ * @param list<array<string,mixed>> $existing ed2 editor shape (lines, lineIds, languages, label, sourceWorkId)
+ * @param list<array<string,mixed>> $incoming sections with type, number, lines
+ * @return list<array{languages:?array,label:?string,sourceWorkId:?int}> one per incoming section
+ */
+function lyricLinesCarrySectionExtras(array $existing, array $incoming): array
+{
+    $old = $new = [];
+    $oldAt = $newAt = [];            // line index => [section, offset]
+    foreach ($existing as $s => $c) {
+        foreach (array_values($c['lines'] ?? []) as $k => $text) {
+            $oldAt[] = [$s, $k];
+            $old[] = ['Id' => count($old) + 1, 'PartType' => (string)$c['type'], 'PartNumber' => (int)$c['number'], 'LineText' => (string)$text];
+        }
+    }
+    foreach ($incoming as $s => $c) {
+        foreach (array_values($c['lines'] ?? []) as $k => $text) {
+            $newAt[] = [$s, $k];
+            $new[] = ['PartType' => (string)$c['type'], 'PartNumber' => (int)$c['number'], 'LineText' => (string)$text];
+        }
+    }
+    $matched = lyricLinesDiff($old, $new)['matchedIds'];
+
+    $seen = [];                      // trimmed text => the different languages that text has had
+    foreach ($oldAt as $i => [$s, $k]) {
+        $seen[trim($old[$i]['LineText'])][(string)($existing[$s]['languages'][$k] ?? '')] = true;
+    }
+
+    $from = $to = $languages = [];
+    foreach ($matched as $j => $id) {
+        if ($id === null) { continue; }
+        [$os, $ok] = $oldAt[$id - 1];
+        [$ns, $nk] = $newAt[$j];
+        if (trim($new[$j]['LineText']) === '') { continue; }   // a blank line says nothing about a section
+        $from[$ns][$os] = true;
+        $to[$os][$ns] = true;
+        $lang = $existing[$os]['languages'][$ok] ?? null;
+        if ($lang !== null && count($seen[trim($old[$id - 1]['LineText'])]) === 1) { $languages[$ns][$nk] = $lang; }
+    }
+
+    $named = [];                     // section lines => the different names/works sections with those lines have
+    foreach ($existing as $c) {
+        $named[implode("\n", $c['lines'] ?? [])][json_encode([$c['label'] ?? null, $c['sourceWorkId'] ?? null])] = true;
+    }
+
+    $out = [];
+    foreach (array_values($incoming) as $s => $c) {
+        $row = ['languages' => null, 'label' => null, 'sourceWorkId' => null];
+        if (isset($languages[$s])) {
+            foreach (array_keys(array_values($c['lines'] ?? [])) as $k) { $row['languages'][] = $languages[$s][$k] ?? null; }
+        }
+        $sources = array_keys($from[$s] ?? []);
+        if (count($sources) === 1 && count($to[$sources[0]]) === 1) {
+            $was = $existing[$sources[0]];
+            if (count($named[implode("\n", $was['lines'] ?? [])]) === 1) {
+                $row['label'] = $was['label'] ?? null;
+                $row['sourceWorkId'] = $was['sourceWorkId'] ?? null;
+            }
+        }
+        $out[] = $row;
+    }
+    return $out;
 }
 
 /**
