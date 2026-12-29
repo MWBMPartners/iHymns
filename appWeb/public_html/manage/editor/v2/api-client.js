@@ -432,7 +432,8 @@ export const editorApi = {
        revision_snapshots doc-block. */
     listRevisionSnapshots: (songId, limit)       => getJson('revision_snapshots', { songId: songId, limit: limit }),
     getRevision:       (revisionId, songId)      => getJson('revision_get', { revisionId: revisionId, songId: songId }),
-    restoreRevision:   (revisionId, songId)      => postJson('revision_restore', { revisionId: revisionId, songId: songId }),
+    /* `side` 'before' restores the copy from before that edit (#1601). */
+    restoreRevision:   (revisionId, songId, side) => postJson('revision_restore', { revisionId: revisionId, songId: songId, side: side || 'after' }),
 
     /* Arrangement — the song's running order (#161 / #1627 item 2). `arrangement`
        is a list of 0-based indexes into the song's section list, e.g. [0,1,1,2]

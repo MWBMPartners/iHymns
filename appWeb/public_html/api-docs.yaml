@@ -24926,6 +24926,40 @@ paths:
         "405": { description: Not a POST }
         "500": { description: The songs could not be checked }
 
+  /manage/editor/api2.php?action=revision_restore:
+    post:
+      operationId: editorRevisionRestore
+      tags: [Editor API v2]
+      summary: Put a saved copy of a song back (#1601)
+      description: |
+        POST, editor role. A copy of the current song is saved first; if that
+        fails nothing is restored. `side` `after` (default) restores the song as
+        that edit left it; `before` restores the copy from before the edit, which
+        `revision_list` marks with `hasBefore` on a song's oldest row.
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [revision_restore] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revisionId]
+              properties:
+                revisionId: { type: integer }
+                songId: { type: string, description: Refused with 409 when the row belongs to another song. }
+                side: { type: string, enum: [before, after], default: after }
+      responses:
+        "200": { description: "Restored; lists what was and was not put back" }
+        "400": { description: No revisionId, or an unknown side }
+        "404": { description: No such revision or song }
+        "409": { description: "No copy on that side, or the wrong song" }
+        "422": { description: The copy is in a form that cannot be read }
+        "500": { description: The safety copy could not be saved }
+
   /manage/editor/api2.php?action=easyworship_export:
     get:
       operationId: editorEasyworshipExport

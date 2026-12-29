@@ -7686,6 +7686,22 @@ try {
             ];
         }
         $q->close();
+        /* #1601 — say whether the song's OLDEST row holds a readable copy from before that edit,
+           so the history can offer it. Only the oldest: for any later row the row below it
+           already is the "before". */
+        $first = $db->prepare('SELECT Id, PreviousData FROM tblSongRevisions WHERE SongId = ? ORDER BY CreatedAt ASC, Id ASC LIMIT 1');
+        $first->bind_param('s', $songId);
+        $first->execute();
+        $oldest = $first->get_result()->fetch_assoc();
+        $first->close();
+        if ($oldest && $oldest['PreviousData'] !== null) {
+            require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_snapshot.php';
+            $copy = json_decode((string)$oldest['PreviousData'], true);
+            if (is_array($copy) && songSnapshotNormalise($copy, ED2_META_FIELDS)['shape'] !== 'unknown') {
+                foreach ($rows as &$row) { if ($row['id'] === (int)$oldest['Id']) { $row['hasBefore'] = true; } }
+                unset($row);
+            }
+        }
         ed2_respond(['ok' => true, 'revisions' => $rows]);
         break;
     }
@@ -7932,8 +7948,13 @@ try {
         $revisionId   = (int)($body['revisionId'] ?? 0);
         $expectSongId = trim((string)($body['songId'] ?? ''));   // optional defense-in-depth
         if ($revisionId <= 0) { ed2_respond(['ok' => false, 'error' => 'revisionId is required.'], 400); }
+        /* #1601 — `after` (default) is the song as that edit left it; `before` is the copy the
+           old editor kept of the song as it was before the edit (PreviousData), which is the
+           only copy of a song's original on rows written before the `baseline` copy. */
+        $side = (string)($body['side'] ?? 'after');
+        if ($side !== 'after' && $side !== 'before') { ed2_respond(['ok' => false, 'error' => 'side must be "before" or "after".'], 400); }
 
-        $sel = $db->prepare('SELECT SongId, NewData FROM tblSongRevisions WHERE Id = ? LIMIT 1');
+        $sel = $db->prepare('SELECT SongId, PreviousData, NewData FROM tblSongRevisions WHERE Id = ? LIMIT 1');
         $sel->bind_param('i', $revisionId);
         $sel->execute();
         $rev = $sel->get_result()->fetch_assoc();
@@ -7944,7 +7965,8 @@ try {
         if ($expectSongId !== '' && $expectSongId !== $songId) {
             ed2_respond(['ok' => false, 'error' => 'Revision does not belong to the expected song.'], 409);
         }
-        $snap = $rev['NewData'] !== null ? json_decode((string)$rev['NewData'], true) : null;
+        $stored = $side === 'before' ? $rev['PreviousData'] : $rev['NewData'];
+        $snap = $stored !== null ? json_decode((string)$stored, true) : null;
         if (!is_array($snap)) { ed2_respond(['ok' => false, 'error' => 'This revision has no snapshot to restore.'], 409); }
         if (!ed2_songExists($db, $songId)) { ed2_respond(['ok' => false, 'error' => 'Song not found.'], 404); }
 
@@ -8028,7 +8050,7 @@ try {
         songMediaRecomputeFlags($db, $songId);
         pdRecomputeForSong($db, $songId);
 
-        logActivity('song.revision.restore', 'song', $songId, ['fromRevisionId' => $revisionId, 'safetyRevisionId' => $safetyRevisionId]);
+        logActivity('song.revision.restore', 'song', $songId, ['fromRevisionId' => $revisionId, 'side' => $side, 'safetyRevisionId' => $safetyRevisionId]);
 
         /* Read the song back and say what happened, in plain words. The answer comes
            from the stored song, not from what was asked for (rule #35). */

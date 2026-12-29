@@ -161,10 +161,12 @@ export function mountRevisionsTab(container, opts) {
      * `revision_list` above stays metadata-only by design, one concern per
      * endpoint).
      */
-    async function restore(rev) {
+    async function restore(rev, side) {
         const when = rev.createdAt ? localWhen(rev.createdAt) : 'this version';
         if (!(await confirmDialog({
-            body: (rev.action === 'baseline'
+            body: (side === 'before'
+                ? 'Restore the song to how it was BEFORE the ' + fmtAction(rev.action) + ' on ' + when + '?\n\n'
+                : rev.action === 'baseline'
                 ? 'Restore the song to how it was before its first change (copy saved on ' + when + ')?\n\n'
                 : 'Restore the song to how it looked AFTER the ' + fmtAction(rev.action)
                     + ' on ' + when + '?\n\n')
@@ -172,7 +174,7 @@ export function mountRevisionsTab(container, opts) {
                 + 'with that version. (Media files are not affected.)\n\n'
                 + 'Line translations, notes on lines, voice parts and timing attached to any line that goes are removed with it. '
                 + 'The saved copies do not hold them; a record is kept in the activity log.\n\n'
-                + (rev.action === 'baseline' ? '' : 'Note: this restores the state AFTER that edit. The legacy editor\'s '
+                + (side === 'before' || rev.action === 'baseline' ? '' : 'Note: this restores the state AFTER that edit. The legacy editor\'s '
                     + 'Restore went back to the state BEFORE it — so if you are used to the '
                     + 'old editor, you may want the entry one row below this one.'),
             confirmLabel: 'Restore',
@@ -184,7 +186,7 @@ export function mountRevisionsTab(container, opts) {
            (a test page) there is nothing waiting. */
         const proceed = async () => {
             try {
-                const res = await api.restoreRevision(rev.id, songId);
+                const res = await api.restoreRevision(rev.id, songId, side);
                 const sum = restoreSummary(res);
                 /* Say what happened BEFORE the page reloads, so nothing is lost in a toast. */
                 await chooseDialog({ title: sum.title, body: sum.body, choices: [{ id: 'ok', label: 'OK', primary: true }] });
@@ -444,6 +446,14 @@ export function mountRevisionsTab(container, opts) {
             btn.addEventListener('click', () => restore(rev));
 
             actions.append(changesBtn, btn);
+            if (rev.hasBefore) {
+                const beforeBtn = document.createElement('button');
+                beforeBtn.type = 'button';
+                beforeBtn.className = 'btn btn-sm btn-outline-secondary';
+                beforeBtn.innerHTML = '<i class="bi bi-skip-backward me-1" aria-hidden="true"></i>Restore the version before this edit';
+                beforeBtn.addEventListener('click', () => restore(rev, 'before'));
+                actions.append(beforeBtn);
+            }
             item.append(left, actions);
             list.appendChild(item);
             list.appendChild(diffPanel);

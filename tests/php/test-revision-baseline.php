@@ -19,6 +19,8 @@ declare(strict_types=1);
  *   3. writes that name a list of songs, a song `id` (delete) or a media file are covered too;
  *      a read that lists songs, or a song that does not exist, adds nothing;
  *   4. when the copy cannot be saved the write is refused (500 baseline_copy_failed).
+ *   5. `revision_restore` with side `before` puts back the old editor's pre-edit copy, offered
+ *      only on the song's oldest row.
  *
  * Part 0 reads the source and always runs. The rest needs IHYMNS_TEST_DSN; without it they are
  * NOT RUN (said loudly).
@@ -109,6 +111,33 @@ call($ctx, $token, 'export_songs', ['ids' => ['TST-6']]);
 ok('reading a list of songs adds nothing', actions($db, 'TST-6') === []);
 call($ctx, $token, 'component_upsert', ['songId' => 'TST-999', 'component' => ['type' => 'verse', 'lines' => ['x']]]);
 ok('a song that does not exist adds nothing', actions($db, 'TST-999') === []);
+
+echo "\n5. the copy from before the oldest edit (old-editor rows)\n";
+mkSong($db, 'TST-7');
+$old = json_encode(['id' => 'TST-7', 'title' => 'Title before the old edit']);
+$st = $db->prepare('INSERT INTO tblSongRevisions (SongId, Action, PreviousData, NewData) VALUES (?, ?, ?, ?)');
+$id7 = 'TST-7'; $act = 'edit'; $new = json_encode(['id' => 'TST-7', 'title' => 'Original title']);
+$st->bind_param('ssss', $id7, $act, $old, $new);
+$st->execute();
+$oldestId = (int)$db->insert_id;
+$st->execute();   // a later row with the same pair
+$laterId = (int)$db->insert_id;
+$ch = curl_init($ctx['servers']['alpha'] . '/manage/editor/api2.php?action=revision_list&songId=TST-7');
+curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $token]]);
+$list = array_column(json_decode((string)curl_exec($ch), true)['revisions'] ?? [], null, 'id');
+ok('the history says the oldest row has a "before" copy', ($list[$oldestId]['hasBefore'] ?? false) === true);
+ok('...and offers it on no other row', isset($list[$laterId]) && empty($list[$laterId]['hasBefore']));
+$r = call($ctx, $token, 'revision_restore', ['revisionId' => $oldestId, 'songId' => 'TST-7', 'side' => 'before']);
+ok('restoring the "before" copy puts the old title back', $r['status'] === 200 && $db->query("SELECT Title FROM tblSongs WHERE SongId = 'TST-7'")->fetch_row()[0] === 'Title before the old edit');
+ok('...after saving a safety copy', in_array('before-restore', actions($db, 'TST-7'), true));
+$r = call($ctx, $token, 'revision_restore', ['revisionId' => $oldestId, 'songId' => 'TST-7']);
+ok('with no side it still restores the "after" copy', $r['status'] === 200 && $db->query("SELECT Title FROM tblSongs WHERE SongId = 'TST-7'")->fetch_row()[0] === 'Original title');
+$r = call($ctx, $token, 'revision_restore', ['revisionId' => $oldestId, 'songId' => 'TST-1', 'side' => 'before']);
+ok('another song\'s row is refused', $r['status'] === 409);
+$r = call($ctx, $token, 'revision_restore', ['revisionId' => $oldestId, 'side' => 'sideways']);
+ok('an unknown side is refused', $r['status'] === 400);
+ok('the button asks for the "before" side', str_contains((string)file_get_contents($web . '/manage/editor/v2/revisions-tab.js'), "restore(rev, 'before')")
+    && str_contains((string)file_get_contents($web . '/manage/editor/v2/api-client.js'), "side: side || 'after'"));
 
 echo "\n4. the copy cannot be saved\n";
 $db->query("DELETE FROM tblSongRevisions WHERE Action = 'baseline'");
