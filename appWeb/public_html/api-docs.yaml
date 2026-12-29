@@ -15532,7 +15532,7 @@ paths:
                 postcode: { type: string }
                 country_code: { type: string, example: "GB", description: ISO-2. }
                 timezone: { type: string, example: "Europe/London" }
-                place_id: { type: integer, description: A tblPlaces id from the location autocomplete — wins over manual lat/lng. }
+                place_id: { type: integer, description: "A tblPlaces id (editors only). An address picked by a church admin is NOT saved to the places list: send address_line, city, postcode, country_code, latitude and longitude instead (D-139). Explicit latitude/longitude win over the place." }
                 latitude: { type: number }
                 longitude: { type: number }
                 radius_metres: { type: integer, description: "Convenience geofence radius, 0-50000. NOT the church service presence gate." }
@@ -15563,7 +15563,9 @@ paths:
                       timeZone: { type: string }
                       isActive: { type: boolean }
         "400":
-          description: Validation failure (missing name, unknown organisation, invalid timezone, etc.) — message is plain-English and safe to show
+          description: |
+            Validation failure (missing name, unknown organisation, invalid timezone, a latitude or longitude that is not a number or is out of range, only one of the two given, etc.) — message is plain-English and safe to show.
+            A body that is not a JSON object is also 400, with `reason: invalid_body` (read the HTTP status and `reason`, not the sentence).
         "401":
           description: Not authenticated
         "403":
@@ -15604,6 +15606,8 @@ paths:
                 properties:
                   ok: { type: boolean, example: true }
                   venue_id: { type: integer }
+        "400":
+          description: "The body is not a JSON object (reason invalid_body)"
         "401":
           description: Not authenticated
         "403":
@@ -15677,7 +15681,9 @@ paths:
                       timeZone: { type: string }
                       isActive: { type: boolean }
         "400":
-          description: Validation failure (invalid start time, missing day of week, malformed date, etc.)
+          description: |
+            Validation failure (invalid start time, missing day of week, malformed date, etc.).
+            A body that is not a JSON object is also 400, with `reason: invalid_body` (read the HTTP status and `reason`, not the sentence).
         "401":
           description: Not authenticated
         "403":
@@ -15718,6 +15724,8 @@ paths:
                 properties:
                   ok: { type: boolean, example: true }
                   schedule_id: { type: integer }
+        "400":
+          description: "The body is not a JSON object (reason invalid_body)"
         "401":
           description: Not authenticated
         "403":

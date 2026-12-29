@@ -368,6 +368,9 @@ function _placesFetchPhoton(string $query, int $limit, string $userAgent): array
             'lon'          => $lon,
             'address'      => [
                 'suburb'       => $props['district']   ?? null,
+                'road'         => $props['street']      ?? null,
+                'house_number' => $props['housenumber'] ?? null,
+                'postcode'     => $props['postcode']    ?? null,
                 'city'         => $props['city']       ?? null,
                 'town'         => $props['town']       ?? null,
                 'village'      => $props['locality']   ?? null,

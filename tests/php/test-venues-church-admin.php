@@ -113,6 +113,28 @@ try {
     $a6 = lh_call($ctx, 'alpha', 'org_admin_venue_save', ['bearer' => $adminA, 'body' => ['org_id' => 1, 'name' => 'Api Own', 'timezone' => 'UTC']]);
     ok($a6['status'] === 200, 'API: a church admin can still save a venue for their own church (status ' . $a6['status'] . ')');
 
+    /* ---- D-139 (#2423): a picked address is copied into the venue itself; the shared places list is never written ---- */
+    $placesBefore = (int)$db->query('SELECT COUNT(*) FROM tblPlaces')->fetch_row()[0];
+    $venueRow = static function (string $name) use ($db): ?array { $st = $db->prepare('SELECT AddressLine, City, Postcode, CountryCode, Latitude, Longitude, PlaceId FROM tblOrgVenues WHERE Name = ?'); $st->bind_param('s', $name); $st->execute(); $r = $st->get_result()->fetch_assoc(); return $r ?: null; };
+    $pick = ['address_line' => '1 High Street', 'city' => 'Leeds', 'postcode' => 'LS1 1AA', 'country_code' => 'gb', 'latitude' => '53.8008', 'longitude' => '-1.5491'];
+    $x = $P('/manage/venues.php', ['cookie' => $adminA, 'post' => ['action' => 'venue_save', 'org_id' => 1, 'name' => 'Pinned Page Hall', 'timezone' => 'UTC'] + $pick]);
+    $r = $venueRow('Pinned Page Hall');
+    ok($r !== null && $r['AddressLine'] === '1 High Street' && $r['City'] === 'Leeds' && $r['Postcode'] === 'LS1 1AA' && $r['CountryCode'] === 'GB'
+        && abs((float)$r['Latitude'] - 53.8008) < 1e-6 && abs((float)$r['Longitude'] + 1.5491) < 1e-6 && $r['PlaceId'] === null,
+        'page: a church admin saves a venue with the address and map pin in the venue itself (no shared place linked)');
+    $a9 = lh_call($ctx, 'alpha', 'org_admin_venue_save', ['bearer' => $adminA, 'body' => ['org_id' => 1, 'name' => 'Pinned Api Hall', 'timezone' => 'UTC', 'address_line' => '2 Low Road', 'city' => 'York', 'postcode' => 'YO1 1AA', 'country_code' => 'GB', 'latitude' => 53.96, 'longitude' => -1.08]]);
+    $r = $venueRow('Pinned Api Hall');
+    ok($a9['status'] === 200 && $r !== null && $r['City'] === 'York' && abs((float)$r['Latitude'] - 53.96) < 1e-6 && abs((float)$r['Longitude'] + 1.08) < 1e-6,
+        'API: a church admin saves a venue with the address and map pin (status ' . $a9['status'] . ')');
+    foreach ([['latitude' => 91, 'longitude' => 0], ['latitude' => 0, 'longitude' => 181], ['latitude' => 'abc', 'longitude' => 1], ['latitude' => 10, 'longitude' => '']] as $i => $bad) {
+        $nm = 'Bad Pin Hall ' . $i;
+        $b1 = lh_call($ctx, 'alpha', 'org_admin_venue_save', ['bearer' => $adminA, 'body' => ['org_id' => 1, 'name' => $nm, 'timezone' => 'UTC'] + $bad]);
+        ok($b1['status'] === 400 && $venueRow($nm) === null, "API: a bad map position #$i is refused and nothing is saved (status " . $b1['status'] . ')');
+        $b2 = $P('/manage/venues.php', ['cookie' => $adminA, 'post' => ['action' => 'venue_save', 'org_id' => 1, 'name' => $nm . 'p', 'timezone' => 'UTC'] + $bad]);
+        ok($venueRow($nm . 'p') === null, "page: a bad map position #$i is refused and nothing is saved");
+    }
+    ok((int)$db->query('SELECT COUNT(*) FROM tblPlaces')->fetch_row()[0] === $placesBefore, 'saving picked addresses never writes to the shared places list');
+
     /* ---- S2: a venue MOVE carries its service times, and a time is judged by its venue's church ---- */
     $schedOrg = static function (int $id) use ($db): ?int { $r = $db->query("SELECT OrgId FROM tblOrgServiceSchedules WHERE Id=$id")->fetch_row(); return $r ? (int)$r[0] : null; };
     $schedTitle = static function (int $id) use ($db): ?string { $r = $db->query("SELECT Title FROM tblOrgServiceSchedules WHERE Id=$id")->fetch_row(); return $r ? (string)$r[0] : null; };

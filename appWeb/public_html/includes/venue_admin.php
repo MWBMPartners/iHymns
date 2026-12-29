@@ -287,9 +287,26 @@ function venueAdminSaveVenue(\mysqli $db, array $input): array
 
     // Resolve coordinates: a geocoder pick (PlaceId) wins; else the
     // optional manual lat/lng. placesLoadById() returns {lat,lon}.
-    $lat = (($input['latitude']  ?? '') !== '') ? (float)$input['latitude']  : null;
-    $lng = (($input['longitude'] ?? '') !== '') ? (float)$input['longitude'] : null;
+    $latRaw = $input['latitude']  ?? '';
+    $lngRaw = $input['longitude'] ?? '';
+    $lat = null;
+    $lng = null;
+    /* #2423 D-139 — a picked address brings its own map position, so a bad one is refused in plain words
+       (never quietly dropped, which would leave a venue with no pin and no explanation). */
+    if ($latRaw !== '' || $lngRaw !== '') {
+        if ($latRaw === '' || $lngRaw === '') {
+            throw new \RuntimeException('Give both the latitude and the longitude, or leave both empty.');
+        }
+        if (!is_numeric($latRaw) || !is_numeric($lngRaw)) {
+            throw new \RuntimeException('Latitude and longitude must be numbers.');
+        }
+        $lat = (float)$latRaw;
+        $lng = (float)$lngRaw;
+        if ($lat < -90 || $lat > 90)   { throw new \RuntimeException('Latitude must be between -90 and 90.'); }
+        if ($lng < -180 || $lng > 180) { throw new \RuntimeException('Longitude must be between -180 and 180.'); }
+    }
     $placeIdOrNull = $placeId > 0 ? $placeId : null;
+    // A place-list pick (PlaceId, staff only) fills in a missing pin.
     if ($placeIdOrNull !== null && function_exists('placesLoadById')) {
         $place = placesLoadById($db, $placeIdOrNull);
         if ($place) {
@@ -297,9 +314,6 @@ function venueAdminSaveVenue(\mysqli $db, array $input): array
             if ($lng === null && isset($place['lon'])) { $lng = (float)$place['lon']; }
         }
     }
-    // Clamp coordinates to valid WGS84 ranges.
-    if ($lat !== null && ($lat < -90 || $lat > 90))   { $lat = null; }
-    if ($lng !== null && ($lng < -180 || $lng > 180)) { $lng = null; }
     $radius = (($input['radius_metres'] ?? '') !== '') ? max(0, min(50000, (int)$input['radius_metres'])) : null;
 
     $addrN = $addr !== '' ? $addr : null;

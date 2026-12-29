@@ -583,8 +583,8 @@ function venuesUrl(array $overrides = []): string
                             <input type="text" id="v-place" class="form-control" autocomplete="off"
                                    placeholder="Type an address or town to drop a map pin…"
                                    value="<?= htmlspecialchars(trim((($ev['City'] ?? '') . ' ' . ($ev['CountryCode'] ?? '')))) ?>">
-                            <input type="hidden" id="v-place-id" name="place_id" value="">
-                            <div class="form-text">Sets the map pin (lat/lng). A convenience only — not the attendance check.</div>
+                            <div class="form-text text-danger" id="v-place-error" role="alert" hidden></div>
+                            <div class="form-text">Picking a result fills in the address and the map pin (lat/lng) below. A convenience only — not the attendance check.</div>
                         </div>
 
                         <div class="col-md-6">
@@ -822,14 +822,22 @@ function venuesUrl(array $overrides = []): string
 
     <?php if ($schemaReady): ?>
     <!-- Reuse the shared location autocomplete (#681) — same module organisations.php
-         uses; resolves to a tblPlaces row and writes its Id into #v-place-id. -->
+         uses, in value mode (#2423 D-139): the pick fills THIS venue's own address + pin fields. -->
     <script src="/js/modules/place-search.js?v=<?= filemtime(dirname(__DIR__) . '/js/modules/place-search.js') ?>"></script>
+    <script src="/js/modules/venue-place-pick.js?v=<?= filemtime(dirname(__DIR__) . '/js/modules/venue-place-pick.js') ?>"></script>
     <script>
+        /* #2423 D-139 — a picked address is COPIED into this venue's own fields (value mode, no write to the
+           shared places list, which only editors may change). */
         (function () {
-            if (window.iHymnsPlaceSearch) {
-                var v = document.getElementById('v-place');
-                var h = document.getElementById('v-place-id');
-                if (v && h) { window.iHymnsPlaceSearch.attach(v, { hiddenIdInput: h }); }
+            if (window.iHymnsVenuePlacePick) {
+                window.iHymnsVenuePlacePick.attach(document.getElementById('v-place'), {
+                    fields: {
+                        address: document.getElementById('v-address'), city: document.getElementById('v-city'),
+                        postcode: document.getElementById('v-postcode'), country: document.getElementById('v-cc'),
+                        lat: document.getElementById('v-lat'), lng: document.getElementById('v-lng')
+                    },
+                    errorEl: document.getElementById('v-place-error')
+                });
             }
         })();
         // Show only the recurrence fields relevant to the chosen cadence.
@@ -919,7 +927,13 @@ function venuesUrl(array $overrides = []): string
                             <div class="mb-3">
                                 <label class="form-label" for="svcwiz-place">Find location (optional)</label>
                                 <input type="text" class="form-control" id="svcwiz-place" autocomplete="off" placeholder="Type an address or town to drop a map pin…">
-                                <input type="hidden" id="svcwiz-place-id" value="">
+                                <input type="hidden" id="svcwiz-address" value="">
+                                <input type="hidden" id="svcwiz-city" value="">
+                                <input type="hidden" id="svcwiz-postcode" value="">
+                                <input type="hidden" id="svcwiz-cc" value="">
+                                <input type="hidden" id="svcwiz-lat" value="">
+                                <input type="hidden" id="svcwiz-lng" value="">
+                                <div class="form-text text-danger" id="svcwiz-place-error" role="alert" hidden></div>
                                 <div class="form-text small">Sets the map pin — a convenience only, not the attendance check.</div>
                             </div>
                             <div class="mb-0">
@@ -1081,7 +1095,11 @@ function venuesUrl(array $overrides = []): string
         const orgSelect        = document.getElementById('svcwiz-org');
         const venueNameInput   = document.getElementById('svcwiz-venue-name');
         const placeInput       = document.getElementById('svcwiz-place');
-        const placeIdInput     = document.getElementById('svcwiz-place-id');
+        const pinFields        = {
+            address: document.getElementById('svcwiz-address'), city: document.getElementById('svcwiz-city'),
+            postcode: document.getElementById('svcwiz-postcode'), country: document.getElementById('svcwiz-cc'),
+            lat: document.getElementById('svcwiz-lat'), lng: document.getElementById('svcwiz-lng')
+        };
         const tzSelect          = document.getElementById('svcwiz-tz');
 
         const schedSkipEl      = document.getElementById('svcwiz-sched-skip');
@@ -1149,8 +1167,8 @@ function venuesUrl(array $overrides = []): string
            the manual venue form above already uses; place-search.js is
            already loaded on this page by that block, never re-loaded
            here. */
-        if (window.iHymnsPlaceSearch && placeInput && placeIdInput) {
-            window.iHymnsPlaceSearch.attach(placeInput, { hiddenIdInput: placeIdInput });
+        if (window.iHymnsVenuePlacePick && placeInput) {
+            window.iHymnsVenuePlacePick.attach(placeInput, { fields: pinFields, errorEl: document.getElementById('svcwiz-place-error') });
         }
 
         /* ---- review ------------------------------------------------- */
@@ -1275,7 +1293,15 @@ function venuesUrl(array $overrides = []): string
                 is_active: 1,
                 csrf_token: csrfToken,
             };
-            if (placeIdInput.value) { body.place_id = parseInt(placeIdInput.value, 10); }
+            /* #2423 D-139 — the picked address and map pin go into the venue itself. */
+            if (pinFields.address.value)  { body.address_line  = pinFields.address.value; }
+            if (pinFields.city.value)     { body.city          = pinFields.city.value; }
+            if (pinFields.postcode.value) { body.postcode      = pinFields.postcode.value; }
+            if (pinFields.country.value)  { body.country_code  = pinFields.country.value; }
+            if (pinFields.lat.value !== '' && pinFields.lng.value !== '') {
+                body.latitude  = parseFloat(pinFields.lat.value);
+                body.longitude = parseFloat(pinFields.lng.value);
+            }
             return svcwizApiCall('org_admin_venue_save', body).then(function (result) {
                 if (result.status === 200 && result.data && result.data.ok && result.data.venue) {
                     return result.data.venue;
@@ -1462,7 +1488,7 @@ function venuesUrl(array $overrides = []): string
             if (orgSelect) { orgSelect.value = orgDefaultValue; }
             venueNameInput.value = '';
             placeInput.value = '';
-            placeIdInput.value = '';
+            Object.keys(pinFields).forEach(function (k) { pinFields[k].value = ''; });
             tzSelect.value = 'Europe/London';
             if (schedSkipEl) { schedSkipEl.checked = false; }
             schedTitleInput.value = 'Sunday Service';
