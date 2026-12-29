@@ -1270,15 +1270,18 @@
      * may appear more than once.
      *
      * iHymns stores an order as a list of positions into the song's sections
-     * (`song.arrangement`, and `componentOrder` on a named arrangement). A
-     * position that does not exist is ignored. Section names are never used
+     * (`song.arrangement`). A position that does not exist is ignored. Section names are never used
      * to work out the structure (rule #45), so two sections with the same name
      * stay two different groups.
      *
+     * Stored NAMED running orders (`song.arrangements`) are deliberately not
+     * exported (#2296): nothing updates them when sections change, so their
+     * positions can point at the wrong words. They stay stored until there is
+     * an editor for them.
+     *
      * Returns a list of {name, indexes}, the first being the one to select:
-     * the song's chosen order (else the named default, else every section),
-     * then every named arrangement, then "All sections" if the chosen order is
-     * not already that. */
+     * the song's chosen order (else every section), then "All sections" if the
+     * chosen order is not already that. */
     function sectionIndexes(order, count) {
         if (!Array.isArray(order)) return [];
         var out = [];
@@ -1293,19 +1296,10 @@
         var all = [];
         for (var i = 0; i < count; i++) all.push(i);
 
-        var named = [];
-        (Array.isArray(song.arrangements) ? song.arrangements : []).forEach(function (a) {
-            var indexes = sectionIndexes(a && a.componentOrder, count);
-            if (indexes.length && a.name) named.push({ name: String(a.name), indexes: indexes, isDefault: !!a.isDefault });
-        });
-
         var chosen = sectionIndexes(song.arrangement, count);
-        if (!chosen.length) {
-            var preferred = named.filter(function (a) { return a.isDefault; })[0];
-            chosen = preferred ? preferred.indexes : all;
-        }
+        if (!chosen.length) chosen = all;
 
-        var plan = [{ name: 'Default', indexes: chosen }].concat(named);
+        var plan = [{ name: 'Default', indexes: chosen }];
         if (chosen.join(',') !== all.join(',')) plan.push({ name: 'All sections', indexes: all });
 
         /* Set-list orders (#2296 step 5): a set list may sing this song in its

@@ -14,7 +14,7 @@ with none of the behind-the-scenes technical detail.
 
 - Importing from ProPresenter now keeps the artist.
 - Slide notes now travel with ProPresenter files: imported notes are kept, and notes are included when an editor exports a song.
-- Importing from ProPresenter now keeps all of a song's running orders, tells you when a part with no words (such as an interlude) was not kept, and shows fewer needless warnings.
+- Importing from ProPresenter now tells you when a part with no words (such as an interlude) was not kept, and shows fewer needless warnings.
 - ProPresenter downloads can now start with a title slide (and an empty slide after it), and you can pick a look: large bold, coloured sections, words at the bottom, left aligned, or iHymns indigo. Your choice is remembered.
 - After a ProPresenter download you are told how to open it, and if a background picture could not be added. Songbook bundles and playlists are marked "Experimental" for now.
 - ProPresenter playlists from a set list now follow your own running order for each song, even when you sing one twice, and you can choose how many lines go on a slide.

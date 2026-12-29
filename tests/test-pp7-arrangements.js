@@ -124,23 +124,21 @@ await test('a section split over several slides is still one step', async () => 
     assert.equal(doc.cues.length, 7);
 });
 
-await test('named arrangements follow the chosen one; a clashing name is numbered', async () => {
+/* Nothing updates the stored named running orders when sections change, so
+   they could point at the wrong sections; they are left out of the file. */
+await test('stored named running orders are not exported', async () => {
     const { arr } = await run({
         arrangement: [0, 1],
-        arrangements: [
-            { name: 'Short', componentOrder: [0, 1, 0] },
-            { name: 'Default', componentOrder: [3] },
-            { name: 'Empty', componentOrder: [42] },
-        ],
+        arrangements: [{ name: 'Short', componentOrder: [0, 1, 0] }],
     });
-    assert.deepEqual(arr.map((a) => a.name), ['Default', 'Short', 'Default 2', 'All sections']);
-    assert.deepEqual(arr[1].names, ['Verse 1', 'Chorus', 'Verse 1']);
-    assert.deepEqual(arr[2].names, ['Bridge']);
+    assert.deepEqual(arr.map((a) => a.name), ['Default', 'All sections']);
+    assert.deepEqual(arr[0].names, ['Verse 1', 'Chorus']);
 });
 
-await test('with no stored order, the named default is selected', async () => {
+await test('with no stored order, a named default is not used', async () => {
     const { arr } = await run({ arrangements: [{ name: 'Sunday', isDefault: true, componentOrder: [2, 1] }] });
-    assert.deepEqual(arr[0].names, ['Verse 2', 'Chorus']);
+    assert.deepEqual(arr.map((a) => a.name), ['Default']);
+    assert.equal(arr[0].names.length, 5);
 });
 
 await test('title and blank slides lead every arrangement', async () => {
