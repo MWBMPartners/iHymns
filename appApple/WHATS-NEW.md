@@ -21,24 +21,26 @@ Plain-language notes for the iPhone, iPad, Mac, Apple TV, Apple Watch and Apple 
 - Ask Siri to find a hymn by some of its words.
 - On Mac, the View menu has Bigger Text, Smaller Text and Actual Size.
 
-### Favourites, set lists and leading a service
+### Favourites, set lists and live sessions
 
 - Favourites and set lists, with Undo, Recently deleted, Duplicate and earlier versions.
 - Page through a set list during a service, with what comes next shown, and continue on another of your devices.
-- Drive a set list from Apple Watch, Siri, the keyboard or the Lock Screen card.
-- Join a live service with the code on the screen. No account needed to follow along.
+- Drive a set list from Apple Watch, Siri or the keyboard.
+- While you are hosting a live session, change sections from the Lock Screen card.
+- Join a live session with the code on the screen. No account needed to follow along.
 - A short note tells you whether your changes have reached your account, and signing out asks first if something has not.
 
 ### Screens, windows and folding phones
 
-- On iPhone and iPad, put the words on a projector, TV or AirPlay screen while your phone is the remote.
+- On iPhone and iPad with iOS 27 or later, put the words on a projector, TV or AirPlay screen while your phone is the remote.
 - On iPad and iPhone Duo, open a second window to read another song or a set list.
 - On iPhone Duo, the song you tapped stays on screen when you open or close the phone.
 
 ### Apple TV
 
 - A home screen with large tiles for the last song shown, today's song, your songbooks and what was shown lately.
-- Use your iPhone or Apple Watch as the remote: sections, word previews, song numbers, search by words and set lists.
+- Use your iPhone as the remote: sections, word previews, song numbers, search by words and set lists.
+- Use Apple Watch as a simple remote: previous and next verse, lyrics, black and logo, plus previous and next song on its service screen.
 - Sign in the TV with a code, a QR picture, or one tap on your paired iPhone.
 - VoiceOver, larger text, high contrast, background choices and a quiet resting screen.
 
@@ -59,7 +61,7 @@ Welcome to iHymns, a reader for public-domain hymns.
 • Browse songbooks and search by title, number or songbook
 • Read the words clearly, with your own text size and letter style
 • Mark favourites, build set lists and save songs for offline reading
-• Lead or join a live service
+• Lead or join a live session
 • Show songs on Apple TV, with your iPhone or Apple Watch as the remote
 • Optional account to keep your favourites and set lists with you
 ```
