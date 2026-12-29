@@ -452,8 +452,8 @@ function _ogResolveSetlistBranding(string $shareId): ?array
    design — a social unfurler carries no auth; a present congregant's
    ihymns_sf_presence_token cookie still rides the org CCLI licence. DORMANT
    no-op today: with content_gating_enabled='0' the gate allows every song and
-   the card renders byte-identically (rule #28A). checkContentAccess is
-   fail-open internally, so a probe error also renders the song unchanged. */
+   the card renders byte-identically (rule #28A). While locking is on, a
+   failed check gives the plain card (D-176). */
 if ($mode === 'song' && $songId !== null) {
     $ogPresence = null;
     if (isset($_COOKIE['ihymns_sf_presence_token'])

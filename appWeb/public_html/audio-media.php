@@ -161,8 +161,8 @@ if (audioSigningEnabled()) {
 
     /* Then the song's access rules — a present congregant rides the org CCLI
        licence via the same presence token cookie song.php reads. Anonymous →
-       null user → anonymous entity gate. checkContentAccess never throws (it is
-       fail-open internally); a deny → 403. */
+       null user → anonymous entity gate. A deny → 403; rules that cannot be read
+       throw, so the file is not served (D-176). */
     $presenceToken = null;
     if (isset($_COOKIE['ihymns_sf_presence_token'])
         && preg_match('/^[A-Za-z0-9_\-]{43}$/D', (string)$_COOKIE['ihymns_sf_presence_token'])) {

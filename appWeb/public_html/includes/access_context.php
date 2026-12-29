@@ -28,12 +28,10 @@ declare(strict_types=1);
  *
  *   - Throw semantics match the old delegates EXACTLY. bypass + tier resolution
  *     may THROW — they are NOT internally caught here, so the throw propagates to
- *     the delegate's try/catch which fail-opens (returns the song/serves the
- *     bytes), identical to today. hasCcli (contentGating_userHasCcli) and the
+ *     the delegate's try/catch, which withholds the words or file (D-176). hasCcli (contentGating_userHasCcli) and the
  *     presence block are internally caught (deny-on-error), as before. The
- *     licences read is a NEW read this path didn't do before, so it is caught
- *     internally → [] — a throw there must NOT change the apply outcome (else the
- *     song would fail-open differently than today).
+ *     licences read is caught internally → [] and noted with accessCheckFailed(),
+ *     so it too ends in check_failed (D-176).
  *   - caps are resolved through the shared registry-backed checkTierAccess()
  *     (rule #28B), never a local tier matrix, and WITHOUT the presence OR-grant —
  *     the OR is a per-decision refinement the resolver applies, so the raw tier
@@ -114,7 +112,7 @@ function accessViewerContext(?int $userId, string $platform = 'PWA', ?string $pr
 {
     /* (1) bypass — a `content:gated` API key reads gated content unstripped.
        NOT internally caught: a throw here (getDbMysqli / apiKeyVerify) propagates
-       to the delegate's try/catch which fail-opens — identical to CG:214–220. */
+       to the delegate's try/catch, which withholds (D-176). */
     $bypass = false;
     if ($apiKeyScopes === null) {
         /* Self-resolve from the request (payload path). */
@@ -145,8 +143,7 @@ function accessViewerContext(?int $userId, string $platform = 'PWA', ?string $pr
     }
 
     /* (3) Effective tier: anonymous → 'public'; else highest of personal/org.
-       NOT internally caught (a throw propagates to the delegate → fail-open),
-       matching CG:222–224. */
+       NOT internally caught (a throw propagates to the delegate, which withholds: D-176). */
     $tier = ($userId === null) ? 'public' : resolveEffectiveTier($userId);
     if ($tier === '') { $tier = 'public'; }
 
@@ -169,18 +166,20 @@ function accessViewerContext(?int $userId, string $platform = 'PWA', ?string $pr
             }
         } catch (\Throwable $_e) {
             $presenceCcli = false;
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+            accessCheckFailed($_e);   /* D-176 */
         }
     }
 
-    /* (5) licences — a NEW read this path didn't do before P2, so it MUST be
-       caught internally → []: a throw here cannot be allowed to change the apply
-       outcome (which would be a different fail-open than today). Presence 'ccli'
+    /* (5) licences — caught here → [], and noted so the answer is "could not check" (D-176). Presence 'ccli'
        is injected by assemble (the ONE injection point), so raw licences pass. */
     try {
         $licences = getUserEffectiveLicenceTypes($userId);
         if (!is_array($licences)) { $licences = []; }
     } catch (\Throwable $_e) {
         $licences = [];
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+        accessCheckFailed($_e);   /* D-176 */
     }
 
     /* (7) D-164 — the person's OWN licence that covers lyrics. */
@@ -213,6 +212,8 @@ function accessViewerOwnLyricsLicence(?int $userId): bool
         }
     } catch (\Throwable $e) {
         error_log('[access_context] own-licence check failed: ' . $e->getMessage());
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+        accessCheckFailed($e);   /* D-176 */
     }
     return false;
 }

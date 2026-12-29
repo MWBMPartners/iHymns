@@ -1759,6 +1759,8 @@ function serviceMode_orgCcliNumber(\mysqli $db, int $orgId): ?string
         return licenceCcliQualifies($number, false) ? $number : null;
     } catch (\Throwable $e) {
         error_log('[service_mode/orgCcli] ' . $e->getMessage());
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+        accessCheckFailed($e);   /* D-176 */
         return null;
     }
 }

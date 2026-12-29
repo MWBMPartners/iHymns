@@ -553,7 +553,7 @@ if ($cgUnit !== null) {
     }
     ok('D5  …and runs no SQL of its own', $ownSql === false);
     ok('D6  …and still fails CLOSED (catches Throwable, returns false)',
-       str_contains($cgSrc, 'catch') && preg_match('/catch[^{]*\{\s*(?:\/\*.*?\*\/\s*)*return\s+false\s*;/s', $cgSrc) === 1);
+       str_contains($cgSrc, 'catch') && preg_match('/catch[^{]*\{\s*(?:\/\*.*?\*\/\s*)*(?:require_once[^;]*access_check_failure[^;]*;\s*accessCheckFailed\(\$\w+\)\s*;\s*)?return\s+false\s*;/s', $cgSrc) === 1);
 }
 
 /* api.php's tier_check case must ask the resolver. */

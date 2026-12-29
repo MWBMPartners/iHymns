@@ -255,6 +255,11 @@ function resolveEffectiveTier(int $userId): string
             $stmt->close();
         }
     } catch (\Throwable $_e) {
+        /* 1064 = an old server without WITH RECURSIVE. Anything else is a failed read (D-176). */
+        if (!($_e instanceof \mysqli_sql_exception && $_e->getCode() === 1064)) {
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+            accessCheckFailed($_e);
+        }
         /* MySQL < 8.0 / MariaDB without recursive CTE — fall back to
          * the direct-membership query so the page keeps working.
          * F-2 (2026-08-30 correctness review) — this fallback reads

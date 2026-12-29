@@ -72,9 +72,9 @@ declare(strict_types=1);
  * "what would happen" query endpoint for the native apps, not a gate.
  *
  * ────────────────────────────────────────────────────────────────────────────
- * FAIL-OPEN / STRICT-SAFE POSTURE
+ * FAILURES AND STRICT MODE
  * ────────────────────────────────────────────────────────────────────────────
- * ELI5: when we are unsure, we show the song rather than break the page.
+ * ELI5: a table that was never created holds no rules; if the rules cannot be read, the words stay locked (D-176).
  *
  * The three docroots share ONE MySQL and migrations are web-run, never
  * auto-applied (rule #19), so a live request can land on a half-migrated
@@ -219,14 +219,10 @@ function contentAccessSongId(string $given): string
  * THE entity gate (rule #8). Never inline a `tblContentRestrictions` query
  * anywhere else; call this.
  *
- * CONTRACT — this function is fail-open by construction. It returns
- * `['allowed' => true, 'reason' => '']` whenever it cannot establish a
- * positive reason to deny: no rules for the entity, no rule that MATCHES the
- * viewer, an un-migrated per-action column, an absent optional licence table.
- * Callers rely on that (`song.php` wraps the call in try/catch and leaves the
- * lyrics untouched on a throw; `audio-media.php:145` documents the same
- * expectation). A deny is always the deliberate consequence of a rule a
- * curator wrote — never of an environment glitch.
+ * CONTRACT — returns `['allowed' => true, 'reason' => '']` when there is no positive reason to deny: no rules
+ * for the entity (or no rules table), no rule that MATCHES the viewer, an un-migrated per-action column.
+ * It THROWS when the rules cannot be read; while locking is on every caller keeps the words or file locked
+ * then (D-176). Optional licence lookups note a failed read with accessCheckFailed().
  *
  * The `reason` is CURATOR-AUTHORED text (`tblContentRestrictions.Reason`) and
  * is surfaced to the end user by every caller, including in 403 bodies on

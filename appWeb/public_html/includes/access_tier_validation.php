@@ -247,6 +247,8 @@ if (!function_exists('gatingCapabilitiesTableExists')) {
             $cached = $stmt->get_result()->fetch_row() !== null;
             $stmt->close();
         } catch (\Throwable $_e) {
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+            accessCheckFailed($_e);   /* D-176 */
             $cached = false;
         }
         return $cached;
@@ -285,6 +287,8 @@ if (!function_exists('gatingCapEnforceColumnExists')) {
             $cached = $stmt->get_result()->fetch_row() !== null;
             $stmt->close();
         } catch (\Throwable $_e) {
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+            accessCheckFailed($_e);   /* D-176 */
             $cached = false;
         }
         return $cached;
@@ -358,6 +362,8 @@ if (!function_exists('_tierCapsUnionAndEmit')) {
                 }
             }
         } catch (\Throwable $_e) {
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+            accessCheckFailed($_e);   /* D-176 */
             /* ANY failure — no credentials, un-migrated table, transient DB
                error — degrades to the code registry alone. */
             $merged = null;
@@ -684,6 +690,8 @@ if (!function_exists('tierCapsColumnExists')) {
             $cached = $stmt->get_result()->fetch_row() !== null;
             $stmt->close();
         } catch (\Throwable $_e) {
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+            accessCheckFailed($_e);   /* D-176 */
             /* ELI5: if the probe itself fails, assume not-migrated.
                WHY: false is the safe degrade — writers skip the column,
                readers fall back to defaults; never let the probe throw up. */

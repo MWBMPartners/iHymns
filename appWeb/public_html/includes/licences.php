@@ -446,6 +446,8 @@ function getUserEffectiveLicences(?int $userId): array
                    than throwing/catching for every user we resolve, and
                    degrade to "no licence from store 3" — never to a 500. */
                 $orgLicencesMissing = true;
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+                accessCheckFailed($_e);   /* D-176: a missing table is not noted */
             }
         }
     }

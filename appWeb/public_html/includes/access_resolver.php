@@ -35,8 +35,8 @@ declare(strict_types=1);
  *   - accessResolve(), the general primitive P3/P6 will wire; NOTHING calls it
  *     in P2.
  *
- * Fail-open posture (rule #28C) is preserved: gating off → the input unchanged;
- * any throw → the input unchanged (apply) / serve the bytes (media), logged.
+ * Failures (D-176): gating off → the input unchanged. While it is on, a failed check or any throw withholds
+ * the words and files (accessWithholdWords() / false), logged.
  *
  * @link .claude/gating-p2-design.md  §"includes/access_resolver.php" — the design
  * @see  includes/access_context.php  the viewer struct this consumes
@@ -218,8 +218,7 @@ function accessApplySong(array $song, array $viewer): array
         /* D-176: the strip rules (or a level one of them asks about) could not be read. */
         return accessCheckFailed() ? accessWithholdWords($song) : $song;
     } catch (\Throwable $_e) {
-        /* (C) fail-open, logged — returns the part-mutated local, matching the
-           pre-P2 monolithic contentGatingApply (which mutated $song in place). */
+        /* D-176: logged, and the words are withheld. */
         error_log('[content_gating] apply failed: ' . $_e->getMessage());
         return accessWithholdWords($song);
     }
@@ -229,7 +228,7 @@ function accessApplySong(array $song, array $viewer): array
  * Is this ONE media row's kind serveable to the viewer? — the replacement for
  * the pre-P2 contentGatingMediaAllowed core (#1388).
  *
- * FAIL-OPEN (rule #28C): gating off, an unknown kind, or any throw ⇒ true.
+ * Gating off or an unknown kind ⇒ true. A failed check or any throw ⇒ false (D-176).
  * Does NOT consult bypass — the pre-P2 byte gate had no bypass branch, and the
  * media viewer is always built with apiKeyScopes=[] (bypass=false) anyway.
  *

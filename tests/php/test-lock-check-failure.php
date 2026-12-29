@@ -31,7 +31,7 @@ if ($ctx === null) {
     exit(0);
 }
 try {
-    lh_seed($ctx);
+    $tokens = lh_seed($ctx);
     $db = $ctx['db'];
     require_once $web . '/includes/lyric_lines_sync.php';
     foreach (['CP-1', 'CP-2', 'CP-3'] as $id) {   /* every song, so a random pick always has words to hide */
@@ -84,7 +84,8 @@ try {
             $strip = $what === 'the strip rules';
             if (!$strip) {
                 $r = $page('CP-2');
-                ok($r['status'] === 200 && !$hasWords($r), 'song page');
+                /* 503, so no copy of this page can be stored over a saved one (the worker stores only OK replies). */
+                ok($r['status'] === 503 && !$hasWords($r) && str_contains($r['headers']['cache-control'] ?? '', 'no-store'), 'song page: no words, never stored');
             }
             foreach (['song_detail', 'song_data'] as $action) {
                 $r = $call($action, '&id=CP-2');
@@ -111,6 +112,50 @@ try {
             $db->query($mend);
         }
     }
+
+    echo "4b. a strip rule on an ability an administrator made: its failed read hides the words too\n";
+    $db->query("INSERT INTO tblGatingCapabilities (CapKey, Label, DefaultValue, Enabled) VALUES ('CanSeeExtra', 'Extra', 0, 1)");
+    $db->query("INSERT INTO tblGatingRules (CapKey, BehaviorKind, ParamsJson, Enabled) VALUES ('CanSeeExtra', 'strip_payload_keys', '{\"keys\":[\"components\"]}', 1)");
+    $locking(true);
+    $r = $call('song_detail', '&id=CP-2');
+    ok($r['status'] === 200 && !$hasWords($r), 'healthy: the rule strips the words');
+    $db->query('ALTER TABLE tblGatingCapabilities RENAME COLUMN Label TO LabelX');
+    try {
+        $r = $call('song_detail', '&id=CP-2');
+        ok(!$hasWords($r) && ($r['data']['song']['restrictionReason'] ?? '') === 'check_failed', 'song_detail: ability list unreadable, no words');
+    } finally {
+        $db->query('ALTER TABLE tblGatingCapabilities RENAME COLUMN LabelX TO Label');
+    }
+    $db->query('DELETE FROM tblGatingRules');
+    $db->query('DELETE FROM tblGatingCapabilities');
+
+    echo "4c. a church licence that cannot be read is a failed check, not a refusal\n";
+    $db->query('INSERT INTO tblOrganisationMembers (UserId, OrgId) VALUES (2, 1)');
+    $db->query('UPDATE tblAccessTiers SET CanViewLyrics = 1, CanViewCopyrighted = 1, CanOfflineSave = 1');
+    $db->query("INSERT INTO tblOrganisationLicences (OrganisationId, LicenceType, LicenceNumber) VALUES (1, 'ccli', '123456')");
+    $db->query("INSERT INTO tblContentRestrictions (EntityType, EntityId, RestrictionType, TargetType, TargetId, Effect) VALUES ('song', 'CP-2', 'require_licence', 'licence_type', 'ccli', 'deny')");
+    $member = static fn(string $action, string $q): array => lh_call($ctx, 'production', $action, ['query' => $q, 'bearer' => $tokens['token2']]);
+    $r = $member('offline_songs', '&songbook=CP&ids=CP-2');
+    ok(($r['data']['results'][0]['status'] ?? '') === 'ok' && $hasWords($r), 'healthy: the member may save the song');
+    /* Two different reads: the level (ExpiresAt breaks both) and the licence list alone (only it reads the number). */
+    foreach (['ExpiresAt', 'LicenceNumber'] as $column) {
+        $db->query("ALTER TABLE tblOrganisationLicences RENAME COLUMN $column TO {$column}X");
+        try {
+            $r = $member('offline_songs', '&songbook=CP&ids=CP-2');
+            ok(!$hasWords($r) && ($r['data']['results'][0]['status'] ?? '') === 'check_failed', "offline download ($column unreadable): check_failed, so the saved copy stays");
+            $r = $member('song_detail', '&id=CP-2');
+            ok(($r['data']['song']['restrictionReason'] ?? '') === 'check_failed', "song_detail ($column unreadable) says check_failed");
+        } finally {
+            $db->query("ALTER TABLE tblOrganisationLicences RENAME COLUMN {$column}X TO $column");
+        }
+    }
+    $db->query('DELETE FROM tblContentRestrictions');
+
+    echo "4d. the worker stores a fetched song page only when the reply is OK\n";
+    $sw = (string)file_get_contents($web . '/service-worker.js.php');
+    preg_match_all('/const (\w+) = await fetch\((?:url|event\.data\.url)[^\n]*\n(.{0,600}?)\.put\(/s', $sw, $m, PREG_SET_ORDER);
+    $unchecked = array_filter($m, static fn(array $h): bool => !preg_match('/\b' . $h[1] . '\.(ok\b|status === 200)/', $h[2]));
+    ok(count($m) >= 3 && $unchecked === [], count($m) . ' fetch-then-store places, ' . count($unchecked) . ' without an OK check');
 
     echo "5. a table that has not been created is not a failure\n";
     $locking(true);

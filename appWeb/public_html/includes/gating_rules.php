@@ -47,7 +47,7 @@ declare(strict_types=1);
  *       capValueForTierAction() (ccli_validator.php) — the SAME
  *       registry-backed resolver the built-in trims use — never a bespoke
  *       lookup. It returns null for anything it can't resolve, and this
- *       loop treats null as "skip" (fail-open), never "deny".
+ *       loop treats null as "skip". A failed READ is noted, and the caller withholds (D-176).
  *
  *   (C) STRICT-SAFE. Every optional read is wrapped; any failure anywhere
  *       in this file degrades to "change nothing" for that rule (or for the
@@ -444,7 +444,7 @@ function gatingRuleAssertNoEscalation(array $before, array $after): bool
 }
 
 /* ========================================================================
- * Registry I/O — existence-gated, request-cached, fail-open on any error.
+ * Registry I/O — existence-gated, request-cached; a failed read is noted (D-176).
  * ======================================================================== */
 
 /**
@@ -477,8 +477,8 @@ function gatingRulesTableExists(\mysqli $db): bool
  * Fetch every Enabled=1 tblGatingRules row, decoded + request-cached.
  *
  * ANY failure (no credentials, un-migrated table, a transient DB error)
- * degrades to an empty list — the caller then applies zero rules, which is
- * the fail-open direction (rule C).
+ * degrades to an empty list. A failed database read is also noted with accessCheckFailed(), so while locking
+ * is on the words are withheld (D-176); an un-migrated table is not a failure.
  *
  * @param ?\mysqli $db Optional connection (test seam); null = getDbMysqli().
  * @return array<int,array{CapKey:string,BehaviorKind:string,Params:array}>
@@ -564,8 +564,8 @@ function gatingRulesEnabled(): bool
  *      manage/feature-gating.php already refuses to CREATE one).
  *   2. Skip an unrecognised BehaviorKind.
  *   3. Resolve $v = capValueForTierAction($tier, CapKey).
- *        $v === null → SKIP (fail-open — an un-migrated / unresolvable cap
- *                      changes nothing, exactly like the built-in trims).
+ *        $v === null → SKIP (an un-migrated / unknown cap changes nothing;
+ *                      a failed read was noted and is handled by the caller).
  *        $v === true → SKIP (the tier already has this capability — nothing
  *                      to enforce; rules are DENY-only, never an override
  *                      that takes something away from a tier that has it...

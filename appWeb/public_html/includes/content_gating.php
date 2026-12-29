@@ -47,11 +47,9 @@ declare(strict_types=1);
  *   (C) STRICT-SAFE. Migrations are NOT auto-applied and the 3 docroots
  *       share one MySQL, so a request can hit an un-migrated / edge env.
  *       mysqli runs under STRICT (db_mysql.php) → a bad read THROWS. Every
- *       optional read is wrapped; the helper defaults to FAIL-OPEN (return
- *       the song unchanged) on any uncertainty so a half-migrated env never
- *       throws and never blanks legitimate content. (Fail-open is correct
- *       here because the master switch is the real gate; this module only
- *       trims within an already-opted-in deployment.)
+ *       optional read is wrapped. With the switch off nothing changes. With it on,
+ *       a failed check withholds the words and files (D-176); a table never created
+ *       still means "no rules".
  *
  * COPYRIGHTED-SONG DETECTION:
  * A song is treated as copyrighted when its lyrics are NOT public domain —
@@ -156,9 +154,7 @@ function contentGatingEnabled(): bool
  *
  * Anonymous (null id) is always false.
  *
- * DENY-ON-ERROR IS PRESERVED — deliberately. The rest of this module is
- * fail-OPEN (rule C: an un-migrated read degrades to "the song unchanged"),
- * but this one predicate goes the other way: on any throw we return false,
+ * DENY-ON-ERROR: on any throw we return false and note the failed check (D-176),
  * i.e. we do NOT hand out the CCLI unlock. A licensing gate must fail CLOSED,
  * and a false here can only ever REMOVE an unlock, never grant one.
  *
@@ -174,7 +170,9 @@ function contentGating_userHasCcli(?int $userId): bool
     try {
         return userHasValidCcli($userId);
     } catch (\Throwable $_e) {
-        /* Un-migrated schema / DB blip — deny the ccli unlock (safe). */
+        /* Deny the ccli unlock, and note a failed read so the answer says "could not check" (D-176). */
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+        accessCheckFailed($_e);
         return false;
     }
 }
@@ -184,8 +182,7 @@ function contentGating_userHasCcli(?int $userId): bool
  * immediately before it is emitted.
  *
  * NO-OP (returns $song unchanged) when the master switch is off (rule A) or
- * when anything needed to make a decision can't be resolved (rule C —
- * fail-open). Otherwise it resolves the requester's effective tier (anonymous
+ * a failed check withholds the words and files (D-176). Otherwise it resolves the requester's effective tier (anonymous
  * → 'public') and trims:
  *
  *   - !view_lyrics      → strip the lyric BODY (components) + per-line
@@ -231,8 +228,7 @@ function contentGatingApply(array $song, ?int $userId, string $platform = 'PWA',
     /* #1769 P2 Model 2 — the ONE resolver + ONE pipeline. accessViewerContext()
        resolves "who is asking?" (tier / caps / ccli / presence / bypass, with the
        EXACT throw semantics the old inline resolution had — bypass + tier throws
-       propagate here → fail-open; the licences read is caught internally so it
-       cannot change the outcome); accessApplySong() makes every field-level
+       propagate here and withhold the words, D-176); accessApplySong() makes every field-level
        decision from that struct. Both are lazy-required — the master switch is
        already on by here, and CG keeps NO file-scope dependency on them (which is
        what breaks the require cycle: this file loads fully first, then these). */
@@ -241,8 +237,7 @@ function contentGatingApply(array $song, ?int $userId, string $platform = 'PWA',
     try {
         $viewer = accessViewerContext($userId, $platform, $presenceToken);
     } catch (\Throwable $_e) {
-        /* (C) bypass / tier resolution threw — return the song UNCHANGED (the
-           same fail-open + log as the pre-P2 delegate's catch). */
+        /* bypass / tier resolution threw: logged, words withheld. */
         error_log('[content_gating] apply failed: ' . $_e->getMessage());
         return accessWithholdWords($song);   /* D-176: who is asking could not be worked out */
     }
@@ -258,7 +253,6 @@ function contentGatingApply(array $song, ?int $userId, string $platform = 'PWA',
                 'song', (string)($song['id'] ?? ''), $userId, $platform, $presenceToken
             )['allowed']);
         } catch (\Throwable $_e) {
-            /* Fail-open, as the song page does (#28 rule C). */
             error_log('[content_gating] special-rule check failed: ' . $_e->getMessage());
             return accessWithholdWords($song);   /* D-176 */
         }
@@ -268,7 +262,8 @@ function contentGatingApply(array $song, ?int $userId, string $platform = 'PWA',
     }
     $viewer['caps']['view_lyrics'] = false;
     $out = accessApplySong($song, $viewer);
-    $out['restrictionReason'] = 'restricted_by_rule';
+    /* A refusal reached because something could not be read stays check_failed: that answer keeps saved copies. */
+    $out['restrictionReason'] = accessCheckFailed() ? 'check_failed' : 'restricted_by_rule';
     return $out;
 }
 
@@ -294,10 +289,7 @@ function contentGatingApply(array $song, ?int $userId, string $platform = 'PWA',
  * are resolved through the shared registry-backed `checkTierAccess()`; there is
  * no local tier matrix here (rule #28B).
  *
- * FAIL-OPEN, like every other path in this file (rule #28C): gating off, an
- * unknown kind, a missing helper, or any throw ⇒ true. The 3 docroots share one
- * MySQL and migrations are web-run, so an un-migrated read must degrade to the
- * pre-gating behaviour, never to a broken media endpoint.
+ * Gating off or an unknown kind ⇒ true. A failed check or any throw ⇒ false (D-176).
  *
  * @param string  $kind          tblSongMedia.Kind — audio | midi | sheet-music | musicxml
  * @param ?int    $userId        Resolved user, or null for anonymous
@@ -321,7 +313,6 @@ function contentGatingMediaAllowed(string $kind, ?int $userId, ?string $presence
     try {
         $viewer = accessViewerContext($userId, 'PWA', $presenceToken, []);
     } catch (\Throwable $_e) {
-        /* Fail open + log, matching the pre-P2 (C) branch. */
         error_log('[content_gating] media gate failed: ' . $_e->getMessage());
         return false;   /* D-176 */
     }

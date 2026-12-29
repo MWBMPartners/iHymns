@@ -871,6 +871,12 @@ if ($page !== null) {
                 break;
             }
             require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pages' . DIRECTORY_SEPARATOR . 'song.php';
+            /* D-176: 503 so that no copy of a page whose lock check failed is stored over a saved one (the
+               service worker stores only OK replies). The router still shows the page's own message. */
+            if (!empty($songCheckFailed)) {
+                http_response_code(503);
+                header('Cache-Control: private, no-store');
+            }
             break;
 
         case 'search':
@@ -2734,6 +2740,14 @@ if ($action !== null) {
                 }
                 $osResults[] = ['id' => $osId, 'status' => 'ok', 'version' => $osVersion, 'html' => $osHtml];
             }
+            /* D-176: after a failed check no answer here may tell the device to delete a saved copy. */
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+            if (accessCheckFailed()) {
+                foreach ($osResults as &$osResult) {
+                    if (in_array($osResult['status'] ?? '', ['unavailable', 'gone'], true)) { $osResult['status'] = 'check_failed'; }
+                }
+                unset($osResult);
+            }
             sendJson(['songbook' => $osBook, 'as' => $osAs, 'results' => $osResults], 200, 'private, no-store');
             break;
 
@@ -2826,7 +2840,7 @@ if ($action !== null) {
                NO-OP when content_gating_enabled='0' (default), so the offline
                audio bundle is byte-identical to today on every live env. The SW
                fetches anonymously → userId resolves null → anonymous entity gate.
-               Fail-open on any error (the master switch is the real gate). NOTE:
+               A failed check empties the list (D-176). NOTE:
                this stops a RESTRICTED song's audio being PRE-CACHED, but the
                static /data/audio/*.mp3 file itself is still directly fetchable —
                sealing that needs the signed-URL / move-behind-song-media work
@@ -2854,8 +2868,7 @@ if ($action !== null) {
                        this resolves once and empties the manifest wholesale
                        rather than per entry. The presence token rides along for
                        the Service-Mode unlock (rule #26), same cookie + shape
-                       validation as :857/:974. Fail-open on a throw, consistent
-                       with content_gating.php (rule #28C). */
+                       validation as :857/:974. A failed check refuses (D-176). */
                     require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'content_gating.php';
                     if ($manifest && function_exists('contentGatingMediaAllowed')) {
                         $audioPres = null;
