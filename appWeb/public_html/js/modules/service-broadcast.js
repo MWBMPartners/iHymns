@@ -130,7 +130,45 @@ export class ServiceBroadcaster {
                 ? ('Search ' + this.index.length + ' songs…')
                 : 'Song list unavailable';
         }
-        if (this.runEnabled) { await this._loadSetlists(); }
+        if (this.runEnabled) {
+            await this._loadSetlists();
+            await this._readResume();
+        }
+    }
+
+    /**
+     * Pick the service's place back up after a reload, or on a second leader device (review fix M1). The server keeps where the
+     * service is (song, section, and the set-list place as a position number); this reads it and shows the song the service is
+     * on without sending anything. The place itself is restored when the leader chooses the set list again and the list
+     * matches (same length, same song or step at that slot): the place is a slot NUMBER, never guessed from a song id (rule #51).
+     */
+    async _readResume() {
+        let cur = null;
+        try {
+            const d = await this.apiCall('service_code_current', { method: 'GET', query: '&sessionId=' + encodeURIComponent(String(this.sessionId)) });
+            cur = d && d.ok && d.current && typeof d.current === 'object' ? d.current : null;
+        } catch (_e) { cur = null; }
+        if (this._destroyed || !cur || this.currentSong || this._lastSongId || this._pending) { return; }
+        const run = cur.run && typeof cur.run === 'object' && Number.isInteger(cur.run.position) && cur.run.position >= 1 ? cur.run : null;
+        this._resume = { songId: cur.songId ? String(cur.songId) : null, run: run };
+        if (this._resume.songId) {
+            const tok = ++this._selTok;
+            let song = null;
+            try {
+                const d = await this.apiCall('song_detail', { method: 'GET', query: '&id=' + encodeURIComponent(this._resume.songId) });
+                song = d && d.song ? d.song : null;
+            } catch (_e) { song = null; }
+            if (tok !== this._selTok || this._destroyed || this.currentSong) { return; }
+            if (song) {
+                this.currentSong  = song;
+                this.sections     = projectSections(song);
+                this.currentIndex = Number.isInteger(cur.componentIndex) && cur.componentIndex >= 0 ? Math.min(cur.componentIndex, Math.max(0, this.sections.length - 1)) : 0;
+                this._lastSongId  = String(song.id || this._resume.songId);
+                this._lastIndex   = this.currentIndex;
+                this._lastKey     = this._keyFor(this._lastSongId, this._lastIndex);
+                this._renderNowPlaying();
+            }
+        }
     }
 
     /** Tear down timers/handlers + clear the DOM (host calls on end / unload). */
@@ -194,6 +232,9 @@ export class ServiceBroadcaster {
         const next = Math.max(0, Math.min(max, idx));
         if (next === this.currentIndex && next !== 0) { return; }
         this.currentIndex = next;
+        /* Moving to a section sends a state with NO round, exactly as before the set-list work (review fix S5): a round step
+           belongs to the section it was set on. The page's round panel offers it again if the leader wants it there. */
+        this._round = null;
         this._highlightSection();
         this.broadcast(this.currentSong.id, next);
     }
@@ -254,6 +295,8 @@ export class ServiceBroadcaster {
 
     /** The round step changed (null clears it): resend the SAME song and section with the new state. */
     setRound(round) {
+        /* A step card has no round: a late round step (a still-running auto-play) must not put a round onto it (review fix M3). */
+        if (round && !this.currentSong) { return Promise.resolve(); }
         this._round = round || null;
         return this.resend();
     }
@@ -270,6 +313,13 @@ export class ServiceBroadcaster {
         clearTimeout(this._retryTimer);
         const sent = this._pending;
         const state = this._stateBody();              // built NOW, so a retry carries the newest place
+        if (!sent.songId && !state && !sent.clear) {
+            /* A queued step card whose place has since gone (the set list was dropped): sending it now would blank the whole
+               service for everyone. Nothing to send (review fix M2). */
+            this._sending = false;
+            if (this._pending && this._pending.seq === sent.seq) { this._pending = null; }
+            return;
+        }
         const key = this._keyFor(sent.songId, sent.componentIndex);
         const body = { sessionId: this.sessionId, songId: sent.songId, componentIndex: sent.componentIndex };
         if (state) { body.state = state; }
@@ -346,6 +396,7 @@ export class ServiceBroadcaster {
     /** Choose (or, with an empty id, drop) the set list the service runs from. Nothing is sent until a song is chosen. */
     chooseSetList(id) {
         const list = (id && this.setlists) ? this.setlists.find((l) => String(l.id) === String(id)) : null;
+        const hadRun = !!this._buildState().run;
         if (!list) {
             this.runList = null; this.order = []; this.unplaced = []; this.place = -1; this.offList = false;
         } else {
@@ -358,9 +409,29 @@ export class ServiceBroadcaster {
             /* A song already showing that is in the list gives the place (rule #51: the slot, by the place rules). */
             const cur = this.currentSong && this.currentSong.id ? findPlace(this.order, String(this.currentSong.id), -1) : -1;
             if (cur >= 0) { this.place = cur; }
+            /* A reload (or another leader device) found the service already at a numbered place: take it back when this list
+               is the same shape (same length, and the same song or step at that slot). Never guessed otherwise. */
+            const rs = this._resume;
+            if (rs && rs.run && rs.run.total === this.order.length) {
+                const slot = this.order[rs.run.position - 1];
+                const fits = slot && (slot.kind === 'cue'
+                    ? (rs.run.currentKind === 'cue' && String(slot.title || '').slice(0, 60) === rs.run.currentLabel)
+                    : (rs.run.currentKind === 'song' && String(slot.id) === String(rs.songId)));
+                if (fits) { this.place = rs.run.position - 1; this.offList = false; }
+            }
         }
         this._renderRun();
-        if (this._lastSongId || (this._buildState().run)) { this.resend(); }
+        if (!list && hadRun && !this._lastSongId) {
+            /* The list was dropped while the service was on a step card (Prayer...): the screens must not keep showing the step. */
+            this._sendClear();
+        } else if (this._lastSongId || (this._buildState().run)) { this.resend(); }
+    }
+
+    /** Send an explicit "nothing is showing" (no song, no state). The ONLY way an empty change is sent. */
+    _sendClear() {
+        this._lastSongId = null; this._lastIndex = null;
+        this._pending = { songId: null, componentIndex: null, seq: ++this._seq, clear: true };
+        return this._flush();
     }
 
     /** Previous song / Next song, from the place the leader is at (a song found by search does not move the place). */
