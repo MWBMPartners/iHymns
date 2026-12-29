@@ -12,6 +12,7 @@ with none of the behind-the-scenes technical detail.
 
 ## 1.4.0 — 28 September 2026
 
+- The previous version of the Song Editor has been retired. Old bookmarks open the current editor.
 - Locked songs stay locked however you reach them, and if the site cannot check whether a song's words may be shown, it now keeps them hidden and asks you to try again.
 - Song Editor fixes: restoring an old copy now tells you exactly what it does not include and shows its words; splitting or merging sections no longer moves names or languages onto the wrong lines; some chord saves that failed now work.
 - For administrators: Scan Import is much better at telling the hymns in a scanned book apart and finding their numbers.

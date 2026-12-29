@@ -115,7 +115,7 @@ These are project conventions worth knowing when touching adjacent code, establi
 
 - **IETF BCP 47 composite language picker (#681 / #687).** Both `/manage/songbooks` (songbook-level) and `/manage/editor` (per-song) consume one shared partial + module: `manage/includes/partials/ietf-language-picker.php` + `js/modules/ietf-language-picker.js`. Three sub-fields (Language / Script / Region) compose into a single saved tag. Vocabulary is sourced live from `tblLanguageScripts` (ISO 15924; renamed from `tblScripts` in #738) + `tblRegions` (ISO 3166-1 alpha-2 + M.49 numeric area codes), seeded by migration card 3o. Public clients (Apple / Android / FireOS) hit the equivalent listings at `/api?action=scripts` and `/api?action=regions`. Server-side, every save path tidies and checks the tag with the shared language rule, `mediaLanguageTagForStorage()` in `includes/media_language.php` (#2137; this line used to name `validateBcp47()` in `includes/bcp47.php`, which no branch of this repository has ever contained). The rules themselves: `docs/standards/media-language-bcp47-policy.md`.
 
-- **INSERT-only bulk-import contract (#664 / #676).** `/manage/editor/api?action=bulk_import_zip` never overwrites existing songbook or song rows. Pre-flight existence check; mismatches reported in the three-counter response shape `{songs_created, songs_skipped_existing, songs_failed}`. Decompression-bomb caps live in `_BULK_IMPORT_MAX_ENTRY_UNCOMPRESSED` (5 MiB) + `_BULK_IMPORT_MAX_TOTAL_UNCOMPRESSED` (500 MiB) plus the `_BULK_IMPORT_MAX_ENTRIES = 100,000` entry-count cap. Async path uses `tblBulkImportJobs` + the `bulk_import_status` polling endpoint + the persistent progress widget.
+- **INSERT-only bulk-import contract (#664 / #676).** `/manage/editor/api2?action=import_zip` never overwrites existing songbook or song rows. Pre-flight existence check; mismatches reported in the three-counter response shape `{songs_created, songs_skipped_existing, songs_failed}`. Decompression-bomb caps live in `_BULK_IMPORT_MAX_ENTRY_UNCOMPRESSED` (5 MiB) + `_BULK_IMPORT_MAX_TOTAL_UNCOMPRESSED` (500 MiB) plus the `_BULK_IMPORT_MAX_ENTRIES = 100,000` entry-count cap. Async path uses `tblBulkImportJobs` + the `import_zip_status` polling endpoint + the persistent progress widget.
 
 - **Cross-source integrity check workflow (#699 Phase C).** When two sources cover the same songbook (e.g. ChristInSong.app + sdahymnal.org for SDAH/CH/HASD/HA), use `SDAHymnals_SDAHymnal.org.py --prefer-source {sidebar|sdah|cis}` to compare. `cis` mode is read-only audit and writes the report to `_integrity-check.md` in the songbook folder. Audit reports — committable summaries — live under `.importers/audits/`. Per-songbook detail files (`.SourceSongData/<book>/_integrity-check.md`) are gitignored.
 
@@ -403,7 +403,7 @@ The heaviest sessionless public reads are throttled by `enforceReadRateLimit($sc
 
 ### 18.6 CSRF — `validateCsrfRequest()` for state-changing AJAX
 
-`validateCsrfRequest(?string $token)` in `manage/includes/auth.php` is the robust CSRF check for same-origin writes (#1352). It accepts the request when EITHER (a) a valid session token was supplied (back-compat with `validateCsrf()`), OR (b) it is a genuine same-origin AJAX request: `X-Requested-With` is present (a browser cannot set it cross-origin without a CORS preflight this server never grants) AND any present `Origin`/`Referer` host matches `HTTP_HOST` (explicit cross-origin host rejected; absent header allowed, since the custom header already proves same-origin and some privacy setups strip Referer). The `X-Requested-With` route **never goes stale**, which fixes the SPORADIC "CSRF error" on long-lived editor pages — a baked `$_SESSION['csrf_token']` rotates / GCs / changes across multi-tab sessions while the page stays open, so a legitimate merge/delete/save then carries a stale token and is rejected. Wired into `/manage/duplicate-songs` merge/delete, `/manage/places-api.php`, and a top-level POST gate on ALL legacy `/manage/editor/api.php` writes (clients send `X-Requested-With`). The whole-song save moved to the v2 editor API: it is now `editorSaveSongCore()` in `manage/editor/save_song_core.php`, served by BOTH `manage/editor/api.php` (back-compat shim) and `manage/editor/api2.php`, and the editor POSTs the save to api2 under its `X-Requested-With` CSRF gate. New state-changing AJAX endpoints call `validateCsrfRequest()` — never re-bake a per-render session token into a long-lived page and compare with `validateCsrf()` alone, and don't hand-roll a bespoke same-origin check inline instead of calling the shared helper.
+`validateCsrfRequest(?string $token)` in `manage/includes/auth.php` is the robust CSRF check for same-origin writes (#1352). It accepts the request when EITHER (a) a valid session token was supplied (back-compat with `validateCsrf()`), OR (b) it is a genuine same-origin AJAX request: `X-Requested-With` is present (a browser cannot set it cross-origin without a CORS preflight this server never grants) AND any present `Origin`/`Referer` host matches `HTTP_HOST` (explicit cross-origin host rejected; absent header allowed, since the custom header already proves same-origin and some privacy setups strip Referer). The `X-Requested-With` route **never goes stale**, which fixes the SPORADIC "CSRF error" on long-lived editor pages — a baked `$_SESSION['csrf_token']` rotates / GCs / changes across multi-tab sessions while the page stays open, so a legitimate merge/delete/save then carries a stale token and is rejected. Wired into `/manage/duplicate-songs` merge/delete, `/manage/places-api.php`, and every POST to the editor API `manage/editor/api2.php` (clients send `X-Requested-With`). The whole-song save is `editorSaveSongCore()` in `manage/editor/save_song_core.php`, served by api2. New state-changing AJAX endpoints call `validateCsrfRequest()` — never re-bake a per-render session token into a long-lived page and compare with `validateCsrf()` alone, and don't hand-roll a bespoke same-origin check inline instead of calling the shared helper.
 
 ### 18.7 Model 2 — the ONE resolver + ONE pipeline (#1769 P2, branch `claude/gating-model-review`)
 
@@ -455,74 +455,18 @@ Two consequences worth internalising:
 - **The top of `CHANGELOG.md` is a user-facing surface.** A malformed or duplicated top header ships straight to testers — exactly what happened when a consolidation merge left two `## [unreleased]` headers and the page showed *unreleased, unreleased, April* (#1586).
 - **`markdown_lite.php` is deliberately tiny and escape-first**: it escapes the input, then applies a small closed set of inline rules. Do **not** swap in a full Markdown library. The input is a repo file today, but the renderer's safety property should not depend on that staying true.
 
-## 20. The v2 Song Editor cutover (epic #1601, 2026-07-30)
+## 20. The old Song Editor is gone (epic #1601, D-173, 29 December 2026)
 
-`/manage/editor/` now serves the **v2** editor. `manage/editor/index.php` (v1) 302-redirects to
-`editor2.php`, forwarding the query string. v1 is **not** deleted.
+There is one editor, `manage/editor/editor2.php`. `manage/editor/index.php` only
+forwards (302, never 301) to it, keeping the query string, because other pages
+and bookmarks still link to `/manage/editor/`. The old editor, its API and its
+media script were deleted; `/manage/editor/api(.php)` answers 410. There is no
+`?legacy=1` and nothing reads `editor_v2_default` (the database row stays until
+beta and live have this change, because they read the same database).
 
-### 20.1 Why the route, not the nav
-
-Six surfaces link into `/manage/editor/` with instructions in the URL: `admin-links.php`,
-`manage/index.php`'s dashboard card, `revisions.php` (`?song=&tab=history`), `missing-numbers.php`
-(`?songbook=` + `#number=`), `duplicate-songs.php` (`?song=`), and the public song page's Edit
-button. Changing only the nav href leaves the other five on v1 — and after retirement, on nothing.
-
-**302, never 301.** A 301 is cached by the browser, sometimes indefinitely; on a revert, everyone
-who visited once keeps being sent to v2 *from their own cache*, with no server-side way to stop it.
-
-### 20.2 The three escape hatches, in order of how fast they act
-
-1. `?legacy=1` — per-visit, immediate, no state. **`editor2.php`'s "Legacy" button must carry it**;
-   a bare `/manage/editor/` link bounces straight back and reads as a broken button.
-2. `tblAppSettings.editor_v2_default = '0'` — fleet-wide, no deploy. An **absent** key means v2, so
-   no migration is required (rule #19 governs *schema*; this is a key-value row). `getAppSetting()`
-   returns its default on ANY DB error, so a database wobble sends people to v2 rather than throwing
-   on the way in.
-3. Reverting the commit.
-
-### 20.3 Why v1 is still there
-
-Retirement (#1601 scope item 3) is a separate change, for two reasons that outlive this pass:
-
-- **None of the cutover was runtime-verified.** It was built in a container with no MySQL and no
-  browser; every check is static analysis or a source-derived test. Deleting the fallback in the
-  same change that makes v2 the default leaves no way back if something only appears under real
-  curator load.
-- **The three docroots share ONE database** and `beta`/`main` sit on unrelated histories a month
-  behind. Retirement depends on cross-branch state that cannot be established from a build
-  container. The weakest branch decides.
-
-### 20.4 What v1 still owns
-
-`manage/editor/api.php` remains a back-compat shim (rule #29 — it serves `editorSaveSongCore()`).
-Before deleting it, re-run the consumer sweep: #1629 found four consumers, and a **fifth** — inside
-v2 itself (`v2/export.js`'s EasyWorship export, #1678) — was missed because that audit looked for
-consumers *outside* the editor. `tests/php/test-v1-consumer-deorphan.php` covers the known set.
-
-### 20.5 Two clear-semantics traps in `component_upsert`
-
-It decides "did the caller supply this field?" with `isset()`, and `isset()` is **false** for a JSON
-`null`. So **sending `null` PRESERVES the stored value** rather than clearing it:
-
-- clearing chords requires `[]` (an empty array replaces);
-- clearing the last per-line language override requires an **array of `null`s**, not `null`.
-
-Neither mistake produces an error at any layer — the save "succeeds" and the field silently keeps its
-old value, permanently un-clearable.
-
-### 20.6 Arrangement ordinals index the ASSEMBLED list
-
-`tblSongs.ArrangementJson` holds 0-based indexes into the song's section list, and repetition is the
-point (`[0,1,1,2]`). Two component lists exist: **assembled** (what gate G4 and the public render
-index) and **editable** (what the editor indexes). They are equal *except* when a zero-line component
-exists, where editable is longer. `arrangement_update` therefore validates against the **assembled**
-count and returns **422** while the two diverge, rather than storing ordinals that mean different
-things to each side. Clearing is always allowed — you must be able to get out of that state.
-
-The validator is the shared `includes/arrangement.php`; the write side (`_sanitiseArrangement()`) and
-gate G4 both call it. Its int-vs-digit-string asymmetry is deliberate: `arrangementSanitise()`
-coerces because it handles INPUT, `arrangementViolations()` is strict because it judges data already
-STORED, where a digit-string means the writer was bypassed.
+`tests/test-editor-v1-gone.js` fails if the files or a link to them come back.
+`includes/song_snapshot.php` still reads history rows the old editor wrote; keep
+it for good.
 
 ## 21. Conventions from the `claude/issue-sweep-fixes-89` batch (2026-08, #89/#91)
 

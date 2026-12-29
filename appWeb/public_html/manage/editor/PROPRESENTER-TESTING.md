@@ -164,7 +164,7 @@ cookie), save it to a file, then point `--json` at it:
 
 ```bash
 # In a browser logged into /manage/editor/, visit (or curl with the
-# session cookie): /manage/editor/api.php?action=songbook_export&abbr=CP
+# session cookie): /manage/editor/api2.php?action=songbook_export&abbr=CP
 # Save the response as cp-export.json, then:
 node tools/export-pro-sample.js --json cp-export.json --songbook CP --limit 3 --zip CP-samples.zip
 ```
@@ -201,15 +201,10 @@ against the schema, and confirms `Presentation.name` and
 > stub. The **live** editor is `/manage/editor/` — DB-direct, no JSON
 > load step, and (as of this rewrite) no export-options modal: the
 > ProPresenter dropdown items export immediately with fixed defaults.
-> The steps below are based on reading `manage/editor/index.php` and
-> its inline ProPresenter wiring script, plus `propresenter-export.js`
-> and `editor.js` — **not** a live click-through, so treat exact toast
-> wording as "verified from source, worth a quick spot-check" rather
-> than gospel. This validates the dropdown wiring and the lazy-load of
-> the protobuf runtime + descriptor; it does **not** offer a
-> slide-layout / pre-slide-order picker in the UI — those options
-> still exist in the underlying exporter and are reachable from
-> `tools/export-pro-sample.js` (§3), just not from this page.
+> The steps below were written from the old editor's source. That editor was
+> removed (#1601, D-173); the current one is `manage/editor/editor2.php`, with
+> its ProPresenter choices in the Export menu. Treat button names and messages
+> below as unchecked until somebody has clicked through them.
 
 1. Log into `/manage/editor/` as a user with `edit_songs` (or
    `global_admin`) — the song list loads automatically from the live
@@ -476,7 +471,7 @@ ChordPro text parser (`tests/test-pp7-routing.js` guards the fix
 described here — see that file if this section ever needs re-verifying
 against source).
 
-1. **Client-side (convenience only):** `editor.js`'s file picker reads
+1. **Client-side (convenience only):** the import page's file picker reads
    the first 4096 bytes of a `.pro` upload and sniffs:
    - Decodes as UTF-8 with no control bytes → text:
      - Starts with `<?xml` or contains `<RVPresentationDocument` →

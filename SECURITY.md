@@ -20,7 +20,7 @@ We will credit reporters who wish to be credited once a fix is released.
 ## Scope
 
 In scope: the web/PWA application under `appWeb/public_html/` (PHP 8 + the
-vanilla-JS PWA), its API (`api.php`, `manage/editor/api.php`,
+vanilla-JS PWA), its API (`api.php`,
 `manage/editor/api2.php`), the importers, and the build/deploy tooling. The
 native Apple/Android apps under `appApple/` and `appAndroid/` are tracked
 separately.
@@ -177,8 +177,8 @@ These are enforced conventions; new code must follow them (see
   cross-origin door shut. It gates duplicate-songs merge/delete, places-api,
   musician-duplicates merge/dismiss (#1785), publishers CRUD (#93), licence-types
   CRUD and the tiers/restrictions/entitlements gating pages (#1769), the set-list
-  share-link mint/update/revoke (#1791), `live_follow_extend` (#1798), a
-  single top-level POST guard over all legacy `/manage/editor/api.php` writes,
+  share-link mint/update/revoke (#1791), `live_follow_extend` (#1798), the
+  editor API `manage/editor/api2.php` (every POST),
   and (2026-08-30 audit finding L-1) the Database Setup dashboard's `?action=`
   links (Install, Apply-all-migrations, Backup, Restore, and every
   per-migration card) — previously the only defence against a forged

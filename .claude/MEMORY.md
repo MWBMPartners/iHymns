@@ -1,5 +1,7 @@
 # 🧠 iHymns — Claude Memory
 
+> **29 December 2026 (D-173, #1601):** the old Song Editor was removed on the working branch. Older notes below that mention `?legacy=1`, `editor_v2_default`, `manage/editor/api.php` or `editor.js` are history.
+
 > **Portable working memory** for picking the project up on any device. High-signal
 > quick-reference: current state, the live workflow, and hard-won gotchas. Pairs with
 > `CLAUDE.md` (rules / guardrails — auto-loaded), `ProjectBrief.md` (full state snapshot),

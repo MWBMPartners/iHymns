@@ -1,5 +1,7 @@
 # 📋 iHymns — Project Brief
 
+> **29 December 2026 (D-173, #1601):** the old Song Editor was removed on the working branch. Older notes below that mention `?legacy=1`, `editor_v2_default`, `manage/editor/api.php` or `editor.js` are history.
+
 ## 📌 Current state — 2026-12-25 (newest; older sections below are history)
 
 - Current state, owner steps and what is next: `docs/HANDOFF.md` (the one handoff). Accounts programme (#2300): plan `docs/plans/accounts-ux-2300.md`, rules 54 to 56, 61 and 62 in `.claude/CLAUDE.md`, decisions D-035 to D-049 in `docs/decisions/`. Pointer only; the figures below are older.
