@@ -73,7 +73,7 @@ function exportViewer(?array $user, string $platform = 'PWA', ?string $presenceT
 {
     $id  = (int)($user['Id'] ?? $user['id'] ?? 0);
     $uid = $id > 0 ? $id : null;
-    $viewer = [
+    $who = [
         'basis'         => 'none',
         'userId'        => $uid,
         'platform'      => $platform,
@@ -83,15 +83,15 @@ function exportViewer(?array $user, string $platform = 'PWA', ?string $presenceT
     try {
         $db = getDbMysqli();
         if (!exportRuleOnHere($db)) {
-            $viewer['basis'] = 'off';
-            return $viewer;
+            $who['basis'] = 'off';
+            return $who;
         }
-        $viewer['pdBasis'] = exportPdBasisFor($db, $uid);
-        $viewer['basis'] = _exportViewerBasis($uid, (string)($user['Role'] ?? $user['role'] ?? ''));
+        $who['pdBasis'] = exportPdBasisFor($db, $uid);
+        $who['basis'] = _exportViewerBasis($uid, (string)($user['Role'] ?? $user['role'] ?? ''));
     } catch (\Throwable $e) {
         error_log('[export_scope] could not work out the reason to export, treating as none: ' . $e->getMessage());
     }
-    return $viewer;
+    return $who;
 }
 
 /** The order of the reasons. Throws are the caller's 'none'. */
@@ -128,14 +128,58 @@ function exportUnreadableSong(string $id): array
     return ['id' => $id, 'exportUnreadable' => true];
 }
 
+/** The most songs one `song_export` request may name. */
+const EXPORT_MAX_SONGS_PER_REQUEST = 50;
+
+/**
+ * Read the FULL songs an export names, in order, with the optional `include=` blocks. A moved song is followed to its
+ * new id (and remembers the old one); an unknown or hidden song, or one that cannot be read, becomes a place-holder.
+ * Feed the result straight to exportPartition(). Changes nothing.
+ *
+ * @param list<string> $ids
+ */
+function exportLoadSongs(\SongData $songData, \mysqli $db, array $ids, string $includeRaw = ''): array
+{
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_detail_build.php';
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_redirects.php';
+    $read = [];
+    $out  = [];
+    foreach ($ids as $id) {
+        $id = (string)$id;
+        if (!isset($read[$id])) {
+            try {
+                $song = $songData->getSongById($id);
+                if ($song === null) {
+                    $moved = songRedirectResolve($db, $id);
+                    if ($moved['redirected'] && $moved['target'] !== null) {
+                        $song = $songData->getSongById((string)$moved['target']);
+                    }
+                }
+                if ($song === null) {
+                    $song = exportMissingSong($id);
+                } else {
+                    $song = songDetailAddIncludes($songData, $song, $id, $includeRaw);
+                    if (strcasecmp((string)($song['id'] ?? ''), $id) !== 0) { $song['redirectedFrom'] = $id; }
+                }
+            } catch (\Throwable $e) {
+                error_log('[export_scope] a song could not be read: ' . $e->getMessage());
+                $song = exportUnreadableSong($id);
+            }
+            $read[$id] = $song;
+        }
+        $out[] = $read[$id];
+    }
+    return $out;
+}
+
 /**
  * Split songs into what may be exported and what is left out. Order and repeats are kept.
  *
  * @param array<int,array> $songs  full songs as read, or the place-holders above
- * @param array            $viewer from exportViewer()
+ * @param array            $who from exportViewer()
  * @return array{songs:list<array>,leftOut:array{count:int,songs:list<array{id:string,reason:string}>}}
  */
-function exportPartition(\mysqli $db, array $songs, array $viewer): array
+function exportPartition(\mysqli $db, array $songs, array $who): array
 {
     $kept = [];
     $left = [];
@@ -148,9 +192,9 @@ function exportPartition(\mysqli $db, array $songs, array $viewer): array
     /* The id to report is the one the caller asked for, even if the song has since moved. */
     $asked = static fn(array $s): string => (string)($s['redirectedFrom'] ?? $s['id'] ?? '');
 
-    $basis  = (string)($viewer['basis'] ?? 'none');
+    $basis  = (string)($who['basis'] ?? 'none');
     $exempt = $basis === 'admin';
-    $uid    = isset($viewer['userId']) ? (int)$viewer['userId'] : null;
+    $uid    = isset($who['userId']) ? (int)$who['userId'] : null;
     $ids    = [];
     foreach ($songs as $s) {
         if (is_array($s) && (string)($s['id'] ?? '') !== '' && empty($s['exportMissing']) && empty($s['exportUnreadable'])) {
@@ -172,15 +216,15 @@ function exportPartition(\mysqli $db, array $songs, array $viewer): array
         $own = [];
         $ownOk = true;
         if ($basis === 'none') {
-            $own = pdScopeSongFactsMany($db, $ids, (string)($viewer['pdBasis'] ?? 'confirmed'), $ownOk);
+            $own = pdScopeSongFactsMany($db, $ids, (string)($who['pdBasis'] ?? 'confirmed'), $ownOk);
         }
         $rules = [];
         if ($lockOn && !$exempt && $ids !== []) {
-            $rules = checkBulkAccess('song', $ids, $uid, (string)($viewer['platform'] ?? 'PWA'), 'export');
+            $rules = checkBulkAccess('song', $ids, $uid, (string)($who['platform'] ?? 'PWA'), 'export');
         }
         $screen = null;
         if ($lockOn) {
-            $screen = accessViewerContext($uid, (string)($viewer['platform'] ?? 'PWA'), $viewer['presenceToken'] ?? null);
+            $screen = accessViewerContext($uid, (string)($who['platform'] ?? 'PWA'), $who['presenceToken'] ?? null);
         }
         if (!$viewingOk || !$ownOk) {
             throw new \RuntimeException('public-domain facts could not be read');

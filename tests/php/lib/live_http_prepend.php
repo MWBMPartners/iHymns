@@ -22,4 +22,8 @@ if (!defined('DB_HOST') && getenv('LH_DB_NAME') !== false && getenv('LH_DB_NAME'
     if (isset($_SERVER['HTTP_X_TEST_REMOTE_ADDR'])) {
         $_SERVER['REMOTE_ADDR'] = (string)$_SERVER['HTTP_X_TEST_REMOTE_ADDR'];
     }
+    /* #2439: lets a test run the export rule before it is part of a release (includes/export_settings.php). */
+    if (getenv('LH_EXPORT_RULE') === '1') {
+        $GLOBALS['ihymnsExportRuleReleased'] = true;
+    }
 }

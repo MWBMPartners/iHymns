@@ -88,7 +88,7 @@ chk('no stale entry in the named list', $stale === [], 'stale: ' . implode(', ',
 echo "4b. the replies that hand over words by another route attach the flag through the ONE helper\n";
 chk('random attaches the flag with captureAttachFlags()', isset($cases['random']) && str_contains($cases['random'], 'captureAttachFlags('));
 chk('songbook_export attaches the flag with captureAttachFlags() AFTER the gating (so it is not stripped away)',
-    isset($cases['songbook_export']) && ($p1 = strrpos($cases['songbook_export'], 'accessApplySong')) !== false && ($p2 = strpos($cases['songbook_export'], 'captureAttachFlags(')) !== false && $p2 > $p1);
+    isset($cases['songbook_export']) && ($p1 = strrpos($cases['songbook_export'], 'exportPartition(')) !== false && ($p2 = strpos($cases['songbook_export'], 'captureAttachFlags(')) !== false && $p2 > $p1);
 chk('captureAttachFlags() asks for the facts of the whole list in one query (prime) and falls back to protected',
     preg_match('/function captureAttachFlags\(.*?captureSongFlagsPrime\(.*?\x27words\x27 => true, \x27music\x27 => true/s', $core) === 1);
 

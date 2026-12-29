@@ -33,7 +33,8 @@ declare(strict_types=1);
  *   - includes/pages/song.php     — the public lyric gate (+ the CCL notice)
  *   - song-media.php              — sheet music / MIDI / MusicXML bytes (#853)
  *   - audio-media.php             — signed-URL audio bytes (#1358)
- *   - api.php `songbook_export`   — per-song EXPORT gate (via checkBulkAccess)
+ *   - includes/export_scope.php   — per-song EXPORT gate (via checkBulkAccess), used by
+ *                                   api.php `songbook_export` and `song_export`
  *   - api.php `bulk_audio`        — offline manifest (via checkBulkAccess)
  *   - api.php `content_access`    — the native-app query endpoint
  *   - includes/song_relocate.php  — rewrites EntityId on a song move, because
@@ -607,7 +608,7 @@ function checkContentAccess(string $entityType, string $entityId, ?int $userId, 
 /**
  * Bulk check access for multiple entities (used for filtering song lists).
  *
- * Callers: api.php `songbook_export` (action 'export', #1120) and `bulk_audio`
+ * Callers: includes/export_scope.php (action 'export', #1120/#2439) and api.php `bulk_audio`
  * (the PWA offline manifest). Both are entity-only — the TIER axis is applied
  * separately alongside, by contentGatingApply() / contentGatingMediaAllowed()
  * respectively, because a per-song entity gate that the bulk endpoint beside it

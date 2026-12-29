@@ -1613,87 +1613,50 @@ if ($action !== null) {
                 $bid = strtoupper((string)($b['id'] ?? $b['abbreviation'] ?? ''));
                 if ($bid === $abbr) { $sbSongbook = $b; break; }
             }
-            /* #2280 — public-domain rule: a words-only song loses its music in an
-               export too (same pre-pass the single-song reads use). Visibility is
-               already applied by getSongs(). No-op for licensed viewers / rule off. */
-            if ($sbSongs && function_exists('pdScopeApplyForGating')) {
-                $sbSongs = array_values(array_map('pdScopeApplyForGating', $sbSongs));
-            }
-            /* #1120/#1141 — per-action EXPORT gating (dormant unless the flag is on). */
-            if ($sbSongs && function_exists('getAppSetting')
-                && contentLockEnabledHere()) {
-                require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'content_access.php';
-                if (function_exists('checkBulkAccess')) {
-                    $exAuth = getAuthenticatedUser();
-                    $exUid  = $exAuth ? (int)$exAuth['Id'] : null;
-                    $exPlat = trim((string)($_GET['platform'] ?? 'PWA'));
-                    $exKey  = static fn(array $s): string => (string)($s['id'] ?? $s['songId'] ?? $s['SongId'] ?? '');
-                    $exIds  = array_values(array_filter(array_map($exKey, $sbSongs), static fn($v) => $v !== ''));
-                    $exAllow = checkBulkAccess('song', $exIds, $exUid, $exPlat, 'export');
-                    $sbSongs = array_values(array_filter($sbSongs, static fn($s) => $exAllow[$exKey($s)] ?? true));
-                }
-
-                /* #1388 — TIER gate, on top of the entity gate above.
-                   checkBulkAccess() answers "is this SONG restricted?"; it says
-                   nothing about the caller's tier. Without this, songbook_export
-                   was the widest lyric leak in the API the moment gating went
-                   live: song_detail carefully strips a copyrighted lyric body for
-                   a public-tier reader, and then the SAME reader pulls the entire
-                   songbook here — every surviving song with full `components` —
-                   in one request. A per-song gate that the bulk endpoint beside
-                   it doesn't honour is not a gate.
-
-                   The pipeline is the same registry-backed resolver the
-                   single-song path uses (rule #28B — never a second matrix), and
-                   fail-opens per song, so a malformed row degrades to unchanged
-                   rather than emptying the export. The presence token rides along
-                   for the Service-Mode CCLI unlock (rule #26), read from the same
-                   cookie and shape-validated exactly as :857/:974 do.
-
-                   #1769 P3 — this loop builds the #1769 viewer ONCE (it is
-                   song-independent) and maps accessApplySong per song, instead of
-                   contentGatingApply rebuilding the whole viewer
-                   (resolveEffectiveTier's recursive CTE + userHasValidCcli +
-                   licences + presence + api-key probe) N times — a pure perf win.
-                   Byte-identical: same (uid, plat, pres) → same viewer →
-                   accessApplySong(s, V) === contentGatingApply(s, …) per song
-                   (proven by test-gating-equivalence). apiKeyScopes stays the
-                   default null so the content:gated bypass is self-resolved once,
-                   exactly as the per-song delegate did. */
-                require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'content_gating.php';
-                require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'access_context.php';
-                require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'access_resolver.php';
-                if (function_exists('accessViewerContext') && function_exists('accessApplySong')) {
-                    $exAuth2 = $exAuth ?? getAuthenticatedUser();
-                    $exUid2  = $exAuth2 ? (int)$exAuth2['Id'] : null;
-                    $exPlat2 = $exPlat ?? trim((string)($_GET['platform'] ?? 'PWA'));
-                    $exPres  = null;
-                    if (isset($_COOKIE['ihymns_sf_presence_token'])
-                        && preg_match('/^[A-Za-z0-9_\-]{43}$/', (string)$_COOKIE['ihymns_sf_presence_token'])) {
-                        $exPres = (string)$_COOKIE['ihymns_sf_presence_token'];
-                    }
-                    /* Viewer built ONCE, in try/catch: a bypass/tier-resolution
-                       throw fails open for the whole export (leave $sbSongs
-                       unstripped) + logs — the delegate's per-song fail-open,
-                       collapsed to all-or-nothing (a mid-loop transient can no
-                       longer yield a mixed export; the deterministic output is
-                       unchanged). Per-song accessApplySong keeps its own
-                       try/catch, so a malformed row still degrades alone. */
-                    try {
-                        $exViewer = accessViewerContext($exUid2, $exPlat2, $exPres);
-                        $sbSongs  = array_map(
-                            static fn(array $s): array => accessApplySong($s, $exViewer),
-                            $sbSongs
-                        );
-                    } catch (\Throwable $_e) {
-                        error_log('[content_gating] apply failed: ' . $_e->getMessage());
-                    }
-                }
-            }
+            /* #2439 — the ONE export core decides which songs go in (includes/export_scope.php): the
+               public-domain viewing rule (#2280), the special rules and tier gate where content locking
+               is on (#1120, #1388) and, once released, the export rule itself. A song that cannot be
+               checked is left out, never sent. `leftOut` says which and why. The presence token is the
+               Service-Mode unlock for the screen rules (rule #26); it is no reason to export. */
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'export_scope.php';
+            $exViewer = exportViewer(getAuthenticatedUser(), trim((string)($_GET['platform'] ?? 'PWA')), pdScopeRequestPresenceToken());
+            $exResult = exportPartition(getDbMysqli(), is_array($sbSongs) ? array_values($sbSongs) : [], $exViewer);
+            $sbSongs  = $exResult['songs'];
             /* #2418 review: an export carries the words, so every song carries the screenshot flag (one query for the book). */
             require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'capture_protection.php';
-            $sbSongs = captureAttachFlags(getDbMysqli(), is_array($sbSongs) ? array_values($sbSongs) : []);
-            sendJson(['songs' => $sbSongs, 'songbook' => $sbSongbook]);
+            $sbSongs = captureAttachFlags(getDbMysqli(), $sbSongs);
+            sendJson(['songs' => $sbSongs, 'songbook' => $sbSongbook, 'leftOut' => $exResult['leftOut']]);
+            break;
+
+        /* -----------------------------------------------------------------
+         * The songs for an export or printout, by id (#2439, D-150).
+         * POST {ids: [...1-50], include?: "tune,arrangements,…"}; signed in or not.
+         * Answers {songs, leftOut}. A read: it changes nothing. Private, never stored.
+         * ----------------------------------------------------------------- */
+        case 'song_export':
+            /* @lang-unfiltered: songs the reader named by id (a set list, a printout). Leaving one out for a
+               language preference would silently drop it from their file. */
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            enforceReadRateLimitKeyed('export', 60);
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'export_scope.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'capture_protection.php';
+            $seBody = json_decode((string)file_get_contents('php://input'), true);
+            $seIds  = is_array($seBody) ? ($seBody['ids'] ?? null) : null;
+            $seBad  = !is_array($seIds) || $seIds === [] || count($seIds) > EXPORT_MAX_SONGS_PER_REQUEST
+                || array_filter($seIds, static fn($v): bool => !is_string($v) || trim($v) === '' || strlen($v) > 64) !== [];
+            if ($seBad) {
+                sendJson(['error' => 'Send between 1 and ' . EXPORT_MAX_SONGS_PER_REQUEST . ' song ids.', 'reason' => 'bad_ids'], 400);
+                break;
+            }
+            $seDb      = getDbMysqli();
+            $seInclude = is_string($seBody['include'] ?? null) ? $seBody['include'] : '';
+            $seViewer  = exportViewer(getAuthenticatedUser(), trim((string)($_GET['platform'] ?? 'PWA')), pdScopeRequestPresenceToken());
+            $seResult  = exportPartition($seDb, exportLoadSongs($songData, $seDb, array_map('trim', array_values($seIds)), $seInclude), $seViewer);
+            $seResult['songs'] = captureAttachFlags($seDb, $seResult['songs']);
+            sendJson($seResult, 200, 'private, no-store');
             break;
 
         /* -----------------------------------------------------------------

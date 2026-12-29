@@ -29,6 +29,24 @@ function songDetailPresenceToken(): ?string
 }
 
 /**
+ * Add the optional `include=` blocks a caller asked for (unknown names are ignored). Shared with `song_export`.
+ */
+function songDetailAddIncludes(\SongData $songData, array $song, string $songId, string $includeRaw): array
+{
+    if ($includeRaw !== '') {
+        $requested = array_filter(array_map('trim', explode(',', $includeRaw)));
+        $allowed   = array_values(array_intersect($requested, \SongData::songDetailIncludeBlocks()));
+        if ($allowed !== []) {
+            $extras = $songData->getSongDetailExtras((string)($song['id'] ?? $songId), $allowed);
+            foreach ($extras as $blockKey => $blockVal) {
+                $song[$blockKey] = $blockVal;
+            }
+        }
+    }
+    return $song;
+}
+
+/**
  * Turn a stored song into the reply a given reader may have.
  *
  * @param SongData    $songData   the song reader
@@ -48,16 +66,7 @@ function songDetailBuildForReader(
     string $platform,
     ?string $presence
 ): array {
-    if ($includeRaw !== '') {
-        $requested = array_filter(array_map('trim', explode(',', $includeRaw)));
-        $allowed   = array_values(array_intersect($requested, \SongData::songDetailIncludeBlocks()));
-        if ($allowed !== []) {
-            $extras = $songData->getSongDetailExtras((string)($song['id'] ?? $songId), $allowed);
-            foreach ($extras as $blockKey => $blockVal) {
-                $song[$blockKey] = $blockVal;
-            }
-        }
-    }
+    $song = songDetailAddIncludes($songData, $song, $songId, $includeRaw);
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'content_gating.php';
     $built = contentGatingApply($song, $userId, $platform, $presence);
     /* #2418 — which parts of this song are protected from screenshots, from the confirmed public-domain facts

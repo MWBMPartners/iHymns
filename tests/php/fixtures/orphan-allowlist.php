@@ -56,6 +56,10 @@ return [
      * ===================================================================== */
     'actions' => [
 
+        /* #2439 step 3: the screens that call it are later steps of the same work (browser export,
+           set lists, print). The guard fails on this entry as soon as one of them is wired. */
+        'song_export'                           => '#2439 export rule: server half first; the browser export, set list and print callers follow',
+
         /* ---------------------------------------------------------------
          * 1a. The admin / org JSON API-parity family — 53 actions (§2.1).
          *

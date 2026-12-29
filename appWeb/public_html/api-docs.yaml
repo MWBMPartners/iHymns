@@ -1281,9 +1281,12 @@ paths:
         **Export gating (#1120/#1141), dormant by default.** When
         `content_gating_enabled` is on, songs the caller may not EXPORT
         (a restriction whose `AppliesToAction` is `export` or `all`) are
-        silently dropped from the `songs` list rather than erroring. With
-        the flag off (the default) every song in the songbook is
-        returned unfiltered.
+        removed from the `songs` list rather than erroring, and named in
+        `leftOut` with the reason `special_rule`.
+
+        **Export rule (#2439), not yet in force.** See `song_export` for
+        the rule and the `leftOut` object; this endpoint uses the same
+        check.
 
         **Tier gating (#1388), also dormant by default, layered on top of the
         export gate above.** When `content_gating_enabled` is on, each
@@ -1296,8 +1299,8 @@ paths:
         the entity (restriction-row) gate above, so a single request handed
         back every surviving song's full lyric body regardless of the
         caller's tier — the same content `song_detail` carefully strips for
-        that caller one song at a time. Fails open per song on any error, so
-        a malformed row degrades to unchanged rather than emptying the export.
+        that caller one song at a time. A song whose restrictions or facts
+        cannot be checked is left out (`check_failed`), never sent.
         Never returns `403` for a tier denial — the response stays `200` with
         the affected song's gated fields removed/emptied.
       parameters:
@@ -1329,8 +1332,81 @@ paths:
                   songbook:
                     type: object
                     nullable: true
+                  leftOut: { $ref: "#/components/schemas/ExportLeftOut" }
         "400":
           description: Missing or invalid abbr
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /api.php?action=song_export:
+    post:
+      operationId: songExport
+      tags: [Songs]
+      summary: The songs for an export or printout, by id (#2439)
+      description: |
+        Full song records for up to 50 ids, for building a file or a
+        printout in the client. Order and repeats are kept. A moved song is
+        followed to its new id and carries `redirectedFrom`. It is a read:
+        it changes nothing. Signed in (session or Bearer) or not. As for
+        every POST, send `X-Requested-With: XMLHttpRequest`. The answer is
+        `private, no-store`; do not keep it for offline use. Shares the
+        `export` rate limit with `songbook_export` (60 a minute).
+
+        Songs that may not be exported are removed and named in
+        `leftOut`; they are never sent with blank words. Act on the
+        `reason` word, never on a sentence.
+
+        **The export rule (#2439) is not yet in force.** Until it is, this
+        endpoint leaves out only what `songbook_export` leaves out today.
+        Once in force, and unless a site has it switched off: admins,
+        approved partner keys, account levels that may view copyrighted
+        songs, and licences covering lyrics get whole songs; everyone else
+        gets public-domain songs only, without music where only the words
+        are public domain.
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [song_export] }
+        - name: platform
+          in: query
+          required: false
+          schema: { type: string, default: PWA, example: PWA }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items: { type: string, maxLength: 64, example: CP-1 }
+                include:
+                  type: string
+                  description: Comma-separated optional blocks, the same as `song_data`.
+                  example: tune,arrangements
+      responses:
+        "200":
+          description: The songs that may be exported, and those left out
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  songs:
+                    type: array
+                    items: { $ref: "#/components/schemas/Song" }
+                  leftOut: { $ref: "#/components/schemas/ExportLeftOut" }
+        "400":
+          description: Missing, empty or more than 50 ids (`reason` = `bad_ids`)
+        "403":
+          description: Missing X-Requested-With header
+        "405":
+          description: Not a POST
         "429":
           $ref: "#/components/responses/RateLimited"
 
@@ -29049,6 +29125,20 @@ components:
                 example: 60
 
   schemas:
+    ExportLeftOut:
+      type: object
+      description: Songs that were not put into an export, and why (#2439).
+      properties:
+        count: { type: integer, example: 1 }
+        songs:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string, description: The id that was asked for., example: CP-2 }
+              reason:
+                type: string
+                enum: [not_licensed, special_rule, not_available, check_failed]
     # -------------------------------------------------------------------------
     # Outbound webhooks (#1909) — the body iHymns POSTs to a partner's endpoint
     # -------------------------------------------------------------------------
