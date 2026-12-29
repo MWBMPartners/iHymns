@@ -5728,23 +5728,19 @@ $ietfPickerVer    = is_file($_ietfPickerPath) ? (string)filemtime($_ietfPickerPa
          songbook } shape the editor's endpoint did, so this is a pure
          repoint with no shape adaptation.
 
-         ⚠️ GATING CAVEAT (#1629) — record this, don't fix it here: the
-         public endpoint runs its export through contentGatingApply()
-         (#1388) when tblAppSettings.content_gating_enabled = '1'. That
-         flag is OFF by default today, so this repoint is byte-identical
-         behaviour. But the day gating goes live, THIS ADMIN BUTTON'S
-         OUTPUT BECOMES TIER-DEPENDENT ON THE CLICKING ADMIN'S OWN
-         ACCOUNT — an admin without an elevated tier could silently get a
-         bundle with lyrics/media stripped from some songs. Before gating
-         is switched on, either (a) make the admin export tier-exempt
-         (e.g. bypass contentGatingApply for an authenticated admin/
-         global_admin caller), or (b) give api2.php its own editor-gated
-         songbook_export that never runs the gate. Do NOT pre-build
-         either now — just don't lose this note when that day comes. -->
+         WHICH SONGS COME OUT (#2439): the public endpoint asks the one
+         export check (includes/export_scope.php). Admins and global admins
+         are exempt from the export rule and from the special rules, so
+         their words come whole. Two things can still leave a song out for
+         them: the public-domain viewing rule where it restricts the request,
+         and a failed check. With content locking on, the lists of attached
+         files still follow what the admin's own account may see. Whatever is
+         left out is in `leftOut`, shown by export-left-out.js below. -->
     <script type="module">
     import {
         songbookExportFilename,
     } from '/js/modules/export-filename.js';
+    import { showLeftOut, leftOutCount } from '/js/modules/export-left-out.js';
 
     document.querySelectorAll('.songbook-export-btn').forEach((btn) => {
         btn.addEventListener('click', async () => {
@@ -5770,6 +5766,12 @@ $ietfPickerVer    = is_file($_ietfPickerPath) ? (string)filemtime($_ietfPickerPa
                 const data = await res.json();
 
                 const songs = data.songs || [];
+                /* #2439 — show what was left out before saving; if that was
+                   every song, stop there (the pop-up has said why). */
+                if (leftOutCount(data.leftOut)
+                    && !(await showLeftOut(data.leftOut, { total: songs.length + leftOutCount(data.leftOut), kept: songs.length }))) {
+                    return;
+                }
                 if (songs.length === 0) {
                     window.iHymnsToast.show('No songs reference "' + abbr + '" — nothing to export.', 'warning');
                     return;

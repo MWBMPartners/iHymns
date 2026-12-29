@@ -12,6 +12,7 @@ with none of the behind-the-scenes technical detail.
 
 ## 1.4.0 — 28 September 2026
 
+- If some songs cannot go into a file you are exporting, you are now told how many and why, before the file is saved.
 - Importing from ProPresenter now keeps the artist.
 - Slide notes now travel with ProPresenter files: imported notes are kept, and notes are included when an editor exports a song.
 - Importing from ProPresenter now tells you when a part with no words (such as an interlude) was not kept, and shows fewer needless warnings.

@@ -73,7 +73,7 @@ globalThis.window = {
         exportSongAsBundle: async (song, options) => { songOptions = options; return bundleResult; },
     },
 };
-globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ song: { id: 'T-1' } }) });
+globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ songs: [{ id: 'T-1' }], leftOut: { count: 0, songs: [] } }) });
 
 const ui = await import(pathToFileURL(path.join(PUB, 'js', 'modules', 'export-ui.js')).href);
 

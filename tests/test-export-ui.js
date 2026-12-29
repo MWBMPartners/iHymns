@@ -75,11 +75,13 @@ function makeMenu(items) {
    state from a previous one (each test also installs its own globals). */
 let toasts;
 let fetchLog;
+let bodies; // parsed POST bodies, in order
 let fetchFixture; // (url) => response body object
 
 function resetRecorders() {
     toasts = [];
     fetchLog = [];
+    bodies = [];
     fetchFixture = () => ({});
 }
 
@@ -105,8 +107,9 @@ function installGlobals({ document, formatExport, confirmImpl }) {
         iHymnsApp: { showToast: (msg, type) => toasts.push({ msg, type }) },
         confirm: confirmImpl || (() => { throw new Error('window.confirm() was not expected to be called in this test'); })
     };
-    globalThis.fetch = async (url) => {
+    globalThis.fetch = async (url, init) => {
         fetchLog.push(url);
+        if (init && init.body) { bodies.push(JSON.parse(init.body)); }
         return { ok: true, json: async () => fetchFixture(url) };
     };
 }
@@ -145,7 +148,7 @@ async function test(name, fn) {
 
     await test('wires the openSong item, fetches song_data, calls the format spy', async () => {
         resetRecorders();
-        const SONG_FIXTURE = { song: { id: 'MP-1008', title: 'A Test Song' } };
+        const SONG_FIXTURE = { songs: [{ id: 'MP-1008', title: 'A Test Song' }], leftOut: { count: 0, songs: [] } };
         fetchFixture = () => SONG_FIXTURE;
 
         const exportSongCalls = [];
@@ -162,14 +165,16 @@ async function test(name, fn) {
         initSongExport('MP-1008');
         await item.click();
 
-        assert.deepEqual(fetchLog, ['/api?action=song_data&id=MP-1008']);
+        /* #2439 — the export check, never the reading copy (song_data). */
+        assert.deepEqual(fetchLog, ['/api?action=song_export']);
+        assert.deepEqual(bodies, [{ ids: ['MP-1008'] }]);
         assert.equal(exportSongCalls.length, 1, 'expected exportSong to be called exactly once');
-        assert.deepEqual(exportSongCalls[0].song, SONG_FIXTURE.song);
+        assert.deepEqual(exportSongCalls[0].song, SONG_FIXTURE.songs[0]);
     });
 
-    await test('encodeURIComponent()s the song id in the song_data URL', async () => {
+    await test('sends an awkward song id in the body, not in the address', async () => {
         resetRecorders();
-        fetchFixture = () => ({ song: { id: 'MP 1008/x' } });
+        fetchFixture = () => ({ songs: [{ id: 'MP 1008/x' }] });
         const formatExport = { openSong: { exportSong: () => {} } };
         const item = makeItem('openSong');
         const menu = makeMenu([item]);
@@ -181,12 +186,13 @@ async function test(name, fn) {
         initSongExport('MP 1008/x');
         await item.click();
 
-        assert.deepEqual(fetchLog, ['/api?action=song_data&id=MP%201008%2Fx']);
+        assert.deepEqual(fetchLog, ['/api?action=song_export']);
+        assert.deepEqual(bodies, [{ ids: ['MP 1008/x'] }]);
     });
 
     await test('calling initSongExport twice binds each item\'s listener once (dataset.wired guard)', async () => {
         resetRecorders();
-        fetchFixture = () => ({ song: { id: 'MP-1008' } });
+        fetchFixture = () => ({ songs: [{ id: 'MP-1008' }] });
         const formatExport = { openSong: { exportSong: () => {} } };
         const item = makeItem('openSong');
         const menu = makeMenu([item]);

@@ -8,8 +8,9 @@
  *  format-export.js is a plain global script (sets window.iHymnsFormatExport),
  *  NOT an ES module, and depends on propresenter-export.js for the ZIP writer.
  *  We load BOTH on demand (first export click) so pages that never export pay
- *  nothing. Song data comes from the public ?action=song_data endpoint; whole
- *  songbooks from ?action=songbook_export (both DB-direct, rule #17).
+ *  nothing. A single song comes from ?action=song_export; whole songbooks from
+ *  ?action=songbook_export (both DB-direct, rule #17; both decide which songs
+ *  may go into a file, #2439).
  *
  *  Wiring is ROUTER-driven (#1565), NOT fragment-inline. `initSongExport()` /
  *  `initSongbookExport()` / `initSongbookListExport()` (#1607) used to be
@@ -66,6 +67,10 @@ import { apiFetch } from '../utils/api-client.js';
    Loaded up front (not lazily inside loadExportLibs() below) so it's ready
    the moment format-export.js is, whichever export path fires first. */
 import './export-filename.js';
+/* #2439 — the songs for a file come from the export check, and whatever it
+   leaves out is SHOWN before the file is saved. */
+import { fetchSongsForExport, exportOfflineMessage } from './export-songs.js';
+import { showLeftOut, leftOutCount } from './export-left-out.js';
 /* The ProPresenter choices shown in each export menu (#2296 step 7). Also
    sets window.iHymnsPP7Looks, which the exporter reads. */
 import { mountPp7Options } from './pp7-options.js';
@@ -213,6 +218,7 @@ async function fetchJson(url) {
  */
 function exportFailureMessage(err, what) {
     const status = (err && typeof err.status === 'number') ? err.status : 0;
+    if (!status && exportOfflineMessage()) { return exportOfflineMessage(); }
     /* 401 = not signed in. 403 can also reach someone who IS signed in
        (an access rule, an expired page), so it must not tell them to sign in. */
     if (status === 401) { return 'Sign in to export this ' + what + '.'; }
@@ -290,9 +296,11 @@ export function initSongExport(songId) {
                 toast('Preparing export…', 'info');
                 /* `include=arrangements` so ProPresenter gets the song's
                    named running orders too (#1081). */
-                const data = await fetchJson('/api?action=song_data&id=' + encodeURIComponent(songId)
-                    + (fmtKey === 'proPresenter7' ? '&include=arrangements' : ''));
-                if (!data || !data.song) { throw new Error('song not found'); }
+                const got = await fetchSongsForExport([songId],
+                    fmtKey === 'proPresenter7' ? 'arrangements' : '');
+                if (!(await showLeftOut(got.leftOut, { total: 1, kept: got.songs.length }))) { return; }
+                const data = { song: got.songs[0] };
+                if (!data.song) { throw new Error('song not found'); }
                 if (fmtKey === 'proPresenter7') {
                     await loadPP7();
                     /* #1566 — exportSong() is async (it encodes the protobuf
@@ -368,6 +376,14 @@ async function exportSongbookAs(abbr, fmtKey, linesPerSlide, knownSongCount) {
  */
 export async function buildSongbookExport(data, abbr, fmtKey, linesPerSlide, knownSongCount, extraOptions) {
     const songs = data && data.songs;
+    /* #2439 — say what was left out BEFORE anything is saved. Every song left
+       out: the pop-up gives the reason and no file is made (quiet return, not
+       the "couldn't create that file" error). A really empty book (nothing
+       left out either) keeps the "no songs" path below. */
+    const leftOut = data && data.leftOut;
+    if (Array.isArray(songs) && leftOutCount(leftOut)) {
+        if (!(await showLeftOut(leftOut, { total: songs.length + leftOutCount(leftOut), kept: songs.length }))) { return; }
+    }
     if (!Array.isArray(songs) || !songs.length) { throw new Error('no songs to export'); }
     /* #1571 post-fetch belt: only re-consult the confirm when the caller's
        OWN DOM-first count was unavailable (an older cached fragment missing
