@@ -202,3 +202,4 @@ machine-detectable:
 | [D-156](156-save-for-offline-is-not-a-download.md) | 2026-12-29 | Save for offline is not a download under the export rule | In force, not built |
 | [D-157](157-shared-song-details-stay-on-each-copy.md) | 2026-12-29 | Shared song details stay on each songbook's copy, applied by a tool | In force, not built |
 | [D-158](158-editor-mentions-other-copies-after-save.md) | 2026-12-29 | After a save, the editor mentions the song's other copies in one line | In force, not built |
+| [D-159](159-fix-the-restore-year-fault-on-the-live-site.md) | 2026-12-29 | The restore-year fault is fixed on the live site now | In force |
