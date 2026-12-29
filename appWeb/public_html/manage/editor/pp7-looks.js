@@ -19,6 +19,7 @@
  * left alignment and a slide background colour have not been tried in
  * ProPresenter itself yet.
  */
+/* global module */
 (function (global) {
     'use strict';
 

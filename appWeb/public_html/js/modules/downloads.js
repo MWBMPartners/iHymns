@@ -108,7 +108,6 @@ export function shouldAnnounce(prev, next) {
  * ------------------------------------------------------------------------- */
 
 const state = { jobs: new Map(), shown: new Map(), notice: null, announcer: null };
-const RUNNABLE = new Set(['waiting', 'downloading', 'waiting-connection', 'waiting-space']);
 const FINAL = new Set(['finished', 'finished-problems', 'cancelled']);
 const OTHER_BOTTOM_BARS = ['live-host-bar', 'setlist-song-nav'];
 
@@ -255,7 +254,7 @@ export function renderDownloadBar() {
         t.className = 'small flex-grow-1';
         t.textContent = state.notice.text;
         row.appendChild(t);
-        if (state.notice.actionLabel) row.appendChild(button(state.notice.actionLabel, () => { const a = state.notice.action; state.notice = null; renderDownloadBar(); a && a(); }, 'btn-primary'));
+        if (state.notice.actionLabel) row.appendChild(button(state.notice.actionLabel, () => { const a = state.notice.action; state.notice = null; renderDownloadBar(); if (a) a(); }, 'btn-primary'));
         row.appendChild(button('Dismiss', () => { state.notice = null; renderDownloadBar(); }));
         bar.appendChild(row);
     }

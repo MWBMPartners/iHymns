@@ -14,6 +14,7 @@
  *
  * @see https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API
  */
+/* global self */
 (function (root) {
     'use strict';
 

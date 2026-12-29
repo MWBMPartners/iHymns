@@ -3729,6 +3729,8 @@ function creditEntryAsString(entry) {
 /* A copy of a song with every credit as plain text, for the file exporters.
    Drawing the credits form turns each name into {first, surname, suffix},
    and an exporter that joins those writes "[object Object]" (#2296). */
+/* Called by the export handlers in index.php. */
+// eslint-disable-next-line no-unused-vars
 function songWithTextCredits(song) {
     var copy = Object.assign({}, song);
     ['writers', 'composers', 'arrangers', 'adaptors', 'translators', 'artists'].forEach(function (key) {
@@ -5863,6 +5865,10 @@ function deleteSongConfirmed(idToDelete) {
        can never lie again. */
     var btn = document.getElementById('btn-delete-song');
     if (btn) { btn.disabled = true; }
+
+    /* Read the title now: the song leaves the list before the message is written. */
+    var song  = findSongById(idToDelete);
+    var title = song ? song.title : idToDelete;
 
     ed2EnrichApi('delete_song', { songId: idToDelete })
         .then(function (res) {

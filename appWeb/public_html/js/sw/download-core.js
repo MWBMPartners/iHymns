@@ -28,6 +28,7 @@
  *
  * @see docs/decisions/128-offline-download-answers-mobile-data-cancel-live-card-push-alert.md
  */
+/* global module, self */
 (function (root) {
     'use strict';
 

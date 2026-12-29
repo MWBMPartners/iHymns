@@ -56,7 +56,7 @@
 
 import { escapeHtml } from '../utils/html.js';
 import { apiFetch } from '../utils/api-client.js';
-import { serverTimestampToMs, formatInstant } from '../utils/datetime.js';
+import { formatInstant } from '../utils/datetime.js';
 import { EVT_AUTH_CHANGED } from '../constants.js';
 
 const ENDPOINT = '/api?action=my_song_requests';

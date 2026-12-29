@@ -238,15 +238,14 @@ export function mountAltTitlesPanel(container, opts) {
         const dup = shownRows().some(({ row }) => String(row.title).toLowerCase() === title.toLowerCase());
         if (dup) { toast('Already recorded.', 'info'); return; }
         queueWrite(q, 'add:' + (++altSeq), { op: 'add', title: title, language: language, note: note }, async () => {
-            let res;
-            try { res = await api.addAltTitle(songId, title, language, note); } catch (e) {
+            try { await api.addAltTitle(songId, title, language, note); } catch (e) {
                 /* Rule #35 — the STATUS picks the toast kind, never a prose match; the server's own sentence is
                    still what's shown (for a 422 it says what was wrong, e.g. "That is already the song's main title.").
                    A refused change stays in the list so it is not silently lost. */
                 toast(e.message, e.status === 422 ? 'warning' : 'danger');
                 return false;
             }
-            /* `created === false` -> this exact title already existed (uq_song_title, INSERT IGNORE): the intent is met. */
+            /* A title that already exists is accepted and ignored (uq_song_title, INSERT IGNORE) (uq_song_title, INSERT IGNORE): the intent is met. */
             if (q.view) { q.view.reload(); }
             return true;
         });

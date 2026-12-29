@@ -87,8 +87,8 @@ export function wireOfflineSwitches(doc, deps) {
 
     const saved = (key, on) => {
         const stored = writeSwitch(key, on, storage);
-        try { syncStorage && syncStorage(key); } catch { /* the sync is best effort */ }
-        try { tellWorker && tellWorker(); } catch { /* the worker may not be running yet */ }
+        try { if (syncStorage) syncStorage(key); } catch { /* the sync is best effort */ }
+        try { if (tellWorker) tellWorker(); } catch { /* the worker may not be running yet */ }
         return stored;
     };
     const say = (text) => { if (alertNote) alertNote.textContent = text || ''; };

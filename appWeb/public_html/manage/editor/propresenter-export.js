@@ -54,6 +54,7 @@
  * distribution, or modification of this file, via any medium, is
  * strictly prohibited.
  */
+/* global require */
 (function (global) {
     'use strict';
 
