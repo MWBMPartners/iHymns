@@ -1369,8 +1369,8 @@ body[data-page-transition="blur"] ::view-transition-new(root) {
 /* Loading progress bar (#149) */
 .page-loading-bar {
     position: fixed;
-    top: 0;
-    left: 0;
+    top: env(safe-area-inset-top, 0px);   /* native-feel R4: below the notch, not under it */
+    left: env(safe-area-inset-left, 0px);
     height: 3px;
     background: linear-gradient(90deg, var(--accent-start, #6366f1), var(--accent-end, #8b5cf6));
     z-index: 9999;
@@ -2303,13 +2303,21 @@ body[data-page-transition="blur"] ::view-transition-new(root) {
    Live-Follow host bar.
    --------------------------------------------------------------------------- */
 .song-markup-popover {
+    /* native-feel R4: the layer the box is placed in stops short of the notch and home bar;
+       the backdrop below still dims the whole screen. song-markup.js measures from this layer. */
     position: fixed;
-    inset: 0;
+    top: env(safe-area-inset-top, 0px);
+    right: env(safe-area-inset-right, 0px);
+    bottom: env(safe-area-inset-bottom, 0px);
+    left: env(safe-area-inset-left, 0px);
     z-index: 1070; /* Bootstrap 5.3's own --bs-popover-zindex */
 }
 .song-markup-popover-backdrop {
     position: absolute;
-    inset: 0;
+    top: calc(-1 * env(safe-area-inset-top, 0px));
+    right: calc(-1 * env(safe-area-inset-right, 0px));
+    bottom: calc(-1 * env(safe-area-inset-bottom, 0px));
+    left: calc(-1 * env(safe-area-inset-left, 0px));
     background: rgba(15, 23, 42, 0.35);
 }
 [data-bs-theme="dark"] .song-markup-popover-backdrop {
@@ -2334,7 +2342,7 @@ body[data-page-transition="blur"] ::view-transition-new(root) {
     .song-markup-popover-box {
         top: 50% !important;
         left: 50% !important;
-        width: min(340px, calc(100vw - 1.5rem)) !important;
+        width: min(340px, calc(100% - 1.5rem)) !important;
         transform: translate(-50%, -50%);
     }
 }
@@ -3353,6 +3361,8 @@ body.presentation-active .scroll-to-top-btn {
     align-items: center;
     justify-content: center;
     gap: 1rem;
+    /* native-feel R4: the background fills the screen; the timer stays clear of notch and home bar */
+    padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
     background: var(--bs-body-bg, #fff);
     color: var(--bs-body-color, #000);
     text-align: center;
@@ -3385,8 +3395,8 @@ body.presentation-active .scroll-to-top-btn {
 
 .quick-jump-indicator {
     position: fixed;
-    top: 80px;
-    right: 20px;
+    top: calc(80px + env(safe-area-inset-top, 0px));     /* native-feel R4 */
+    right: calc(20px + env(safe-area-inset-right, 0px));
     z-index: 1080;
     background: var(--accent-fill);
     color: var(--accent-on-fill);
@@ -3420,8 +3430,11 @@ body.presentation-active .scroll-to-top-btn {
 /* Quick-jump songbook picker */
 .quick-jump-picker {
     position: fixed;
-    top: 50%;
-    left: 50%;
+    /* native-feel R4: centred in the space between the notch, home bar and side insets */
+    top: calc(50% + (env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) / 2);
+    left: calc(50% + (env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)) / 2);
+    max-height: calc(100% - 2rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    overflow-y: auto;
     transform: translate(-50%, -50%) scale(0.9);
     z-index: 1085;
     background: var(--bs-body-bg, #fff);
@@ -3534,6 +3547,8 @@ body.reduce-motion .compare-overlay {
 .shortcuts-overlay {
     position: fixed;
     inset: 0;
+    /* native-feel R4: the dim fills the screen; the dialog stays inside the insets */
+    padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
     z-index: 1090;
     background: rgba(0, 0, 0, 0.5);
     display: flex;
@@ -4287,8 +4302,8 @@ body.reduce-motion .related-songs-chevron {
 
 .gesture-peek {
     position: fixed;
-    top: 0;
-    bottom: 0;
+    top: env(safe-area-inset-top, 0px);        /* native-feel R4 */
+    bottom: env(safe-area-inset-bottom, 0px);
     width: 40px;
     z-index: 9999;
     pointer-events: none;
@@ -4298,6 +4313,7 @@ body.reduce-motion .related-songs-chevron {
 
 .gesture-peek--left {
     left: 0;
+    width: calc(40px + env(safe-area-inset-left, 0px));    /* the glow reaches past a side notch */
     background: linear-gradient(to right,
         var(--accent-solid),
         transparent);
@@ -4305,6 +4321,7 @@ body.reduce-motion .related-songs-chevron {
 
 .gesture-peek--right {
     right: 0;
+    width: calc(40px + env(safe-area-inset-right, 0px));
     background: linear-gradient(to left,
         var(--accent-solid),
         transparent);
@@ -4326,11 +4343,12 @@ body.reduce-motion .related-songs-chevron {
 
 .analytics-consent-banner {
     position: fixed;
-    bottom: var(--footer-total-height, 88px);
+    /* native-feel R4: above the footer and the home bar, text clear of a side notch */
+    bottom: calc(var(--footer-total-height, 88px) + env(safe-area-inset-bottom, 0px));
     left: 0;
     right: 0;
     z-index: 1045; /* Above footer (1030) but below modals (1050+) */
-    padding: 12px 16px;
+    padding: 12px max(16px, env(safe-area-inset-right, 0px)) 12px max(16px, env(safe-area-inset-left, 0px));
     background: var(--glass-bg);
     border-top: 1px solid var(--glass-border);
     -webkit-backdrop-filter: blur(16px) saturate(180%);
@@ -4451,7 +4469,7 @@ body.reduce-motion .related-songs-chevron {
 
 .presentation-overlay .present-nav {
     position: fixed;
-    bottom: 2rem;
+    bottom: calc(2rem + env(safe-area-inset-bottom, 0px));   /* native-feel R4 */
     display: flex;
     gap: 1rem;
 }
@@ -4485,8 +4503,8 @@ body.reduce-motion .related-songs-chevron {
 
 .presentation-overlay .present-close {
     position: fixed;
-    top: 1rem;
-    right: 1rem;
+    top: calc(1rem + env(safe-area-inset-top, 0px));      /* native-feel R4 */
+    right: calc(1rem + env(safe-area-inset-right, 0px));
     background: none;
     border: none;
     color: #888;

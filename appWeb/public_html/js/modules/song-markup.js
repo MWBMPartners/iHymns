@@ -594,20 +594,23 @@ function closePopoverNow() {
 }
 
 /** Positions `.song-markup-popover-box` just under (or, if there is not
- *  enough room, just above) `anchorEl`, clamped to the viewport. Overridden
+ *  enough room, just above) `anchorEl`, clamped to the popover layer. Overridden
  *  entirely by a `max-width: 576px` media query, which just centres it —
  *  there is rarely room to anchor sensibly next to a line on a phone. */
 function positionPopover(el, anchorEl) {
     const box = el.querySelector('.song-markup-popover-box');
     const rect = anchorEl.getBoundingClientRect();
     const margin = 8;
-    const boxWidth = Math.min(320, window.innerWidth - margin * 2);
+    /* The popover layer stops short of the notch and home bar (app.css, #2308), and the box is
+       placed inside it, so both the space and the line's position are measured from that layer. */
+    const area = el.getBoundingClientRect();
+    const boxWidth = Math.min(320, area.width - margin * 2);
     const estimatedHeight = 260; /* rough — the box scrolls internally if the note is long */
 
-    let left = Math.max(margin, Math.min(rect.left, window.innerWidth - boxWidth - margin));
-    let top = rect.bottom + margin;
-    if (top + estimatedHeight > window.innerHeight - margin) {
-        top = Math.max(margin, rect.top - estimatedHeight - margin);
+    let left = Math.max(margin, Math.min(rect.left - area.left, area.width - boxWidth - margin));
+    let top = rect.bottom - area.top + margin;
+    if (top + estimatedHeight > area.height - margin) {
+        top = Math.max(margin, rect.top - area.top - estimatedHeight - margin);
     }
 
     box.style.left = `${left}px`;

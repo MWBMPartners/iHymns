@@ -78,18 +78,7 @@ const PENDING = {
 };
 
 /** R4: fixed rules not safe-area aware YET: "file selector" -> reason with the issue (every entry must name an issue). */
-const ALLOW_FIXED = new Map([
-    ['app.css .page-loading-bar', 'gap, #2308'],
-    ['app.css .song-markup-popover', 'gap, #2308'],
-    ['app.css .presentation-countdown', 'gap, #2308'],
-    ['app.css .quick-jump-indicator', 'gap, #2308'],
-    ['app.css .quick-jump-picker', 'gap, #2308'],
-    ['app.css .shortcuts-overlay', 'gap, #2308'],
-    ['app.css .gesture-peek', 'gap, #2308'],
-    ['app.css .analytics-consent-banner', 'gap, #2308'],
-    ['app.css .presentation-overlay .present-nav', 'gap, #2308'],
-    ['app.css .presentation-overlay .present-close', 'gap, #2308'],
-]);
+const ALLOW_FIXED = new Map();
 
 /** R6: 100vh declarations that lack a 100dvh twin YET: "file selector property" -> reason with the issue. */
 const PENDING_VH = new Map([
@@ -156,7 +145,7 @@ const lastCompound = (sel) => sel.trim().split(/\s+/).pop();
 /* The checker: pure, takes the sources, returns plain-English problems */
 /* ------------------------------------------------------------------ */
 
-export function runChecks(src) {
+export function runChecks(src, { allowFixed = ALLOW_FIXED } = {}) {
     const out = [];       // problems
     const passed = {};    // ruleId -> true when the rule is genuinely met
     const bad = (id, msg) => { out.push(`${id}: ${msg}`); };
@@ -223,11 +212,11 @@ export function runChecks(src) {
         for (const [sel, e] of bySel) {
             if (!e.fixedEdge || e.safe) continue;
             const key = `${file} ${sel}`;
-            if (ALLOW_FIXED.has(key)) { seenAllow.add(key); continue; }
+            if (allowFixed.has(key)) { seenAllow.add(key); continue; }
             bad('R4', `${key} is position:fixed on a screen edge with no env(safe-area-inset-*)`);
         }
     }
-    for (const k of ALLOW_FIXED.keys()) if (!seenAllow.has(k)) bad('R4', `ALLOW_FIXED entry "${k}" no longer matches a real unsafe rule: remove it`);
+    for (const k of allowFixed.keys()) if (!seenAllow.has(k)) bad('R4', `ALLOW_FIXED entry "${k}" no longer matches a real unsafe rule: remove it`);
 
     // R5 fingertip size in the strict family
     {
@@ -331,6 +320,43 @@ const no = (m) => { failures++; console.log('  FAIL  ' + m); };
 const problems = runChecks(real);
 if (problems.length) problems.forEach((p) => no(p)); else ok('every native-feel rule is met or pending with an issue');
 
+/* The pop-up is placed by script, so it must measure from the inset layer, not from the screen (#2308). */
+{
+    const js = read('js/modules/song-markup.js');
+    const from = js.indexOf('function positionPopover(');
+    const to = js.indexOf('\nfunction ', from + 10);
+    const place = new Function('window', `${js.slice(from, to)}; return positionPopover;`)({ innerWidth: 390, innerHeight: 844 });
+    const box = { style: {} };
+    // A phone with a 47px notch and a 34px home bar: the layer covers only the part between them.
+    const layer = { querySelector: () => box, getBoundingClientRect: () => ({ left: 0, top: 47, width: 390, height: 763 }) };
+    place(layer, { getBoundingClientRect: () => ({ left: 40, top: 100, bottom: 120 }) });
+    if (box.style.top === '81px' && box.style.left === '40px') ok('song pop-up is placed below its line, measured from the inset layer');
+    else no(`song pop-up placed at ${box.style.top} / ${box.style.left}, expected 81px / 40px`);
+    place(layer, { getBoundingClientRect: () => ({ left: 40, top: 30, bottom: 800 }) });
+    if (box.style.top === '8px') ok('song pop-up with no room stays 8px inside the inset layer');
+    else no(`song pop-up with no room placed at ${box.style.top}, expected 8px`);
+}
+
+/* ---- R4 proof for every safe fixed bar: take its inset away and the checker must notice ---- */
+{
+    const safe = [];
+    for (const r of parseCss(real.appCss)) {
+        if ((r.decls.position || []).at(-1) !== 'fixed' || !/env\(\s*safe-area-inset/.test(r.body)) continue;
+        safe.push(...r.selectors);
+    }
+    let missed = 0;
+    for (const sel of safe) {
+        // Blank the insets in every rule that names this selector (comments removed first, as the checker does).
+        const css = stripBlockComments(real.appCss).replace(/([^{}]+)\{([^{}]*)\}/g, (all, head, body) => (
+            head.split(',').map((x) => x.trim()).includes(sel) ? `${head}{${body.replace(/env\(\s*safe-area-inset[\w-]*(\s*,\s*[\d.a-z]+)?\s*\)/g, '0px')}}` : all));
+        if (!runChecks({ ...real, appCss: css }).some((p) => p.includes(`app.css ${sel} is position:fixed`))) { missed++; no(`mutation NOT caught: inset removed from ${sel}`); }
+    }
+    if (safe.length >= 10 && !missed) ok(`mutation caught: inset removed from each of ${safe.length} safe fixed selectors`);
+    else if (safe.length < 10) no(`only ${safe.length} safe fixed selectors found: the reader has stopped matching`);
+    if (runChecks(real, { allowFixed: new Map([['app.css .gone-bar', 'gap, #1']]) }).some((p) => /no longer matches/.test(p))) ok('mutation caught: stale ALLOW_FIXED entry');
+    else no('mutation NOT caught: stale ALLOW_FIXED entry');
+}
+
 /* ---- mutation proof: break one thing, the checker must go red ---- */
 const mutations = [
     ['R1 viewport-fit removed', (s) => ({ ...s, indexPhp: s.indexPhp.replace('viewport-fit=cover', '') }), /R1/],
@@ -345,7 +371,6 @@ const mutations = [
     ['R6 new 100vh', (s) => ({ ...s, appCss: s.appCss + '\n.some-overlay { max-height: 100vh; }\n' }), /R6/],
     ['R7 stale pending (now met)', (s) => ({ ...s, appCss: s.appCss + '\nbody { overscroll-behavior-y: none; }\n' }), /R7.*now met/],
     ['R12 stale pending (now met)', (s) => ({ ...s, jsFiles: [...s.jsFiles, 'navigator.vibrate(10);'] }), /R12.*now met/],
-    ['R4 stale allow entry (gap fixed, list not shrunk)', (s) => ({ ...s, appCss: s.appCss + '\n.page-loading-bar { padding-top: env(safe-area-inset-top, 0px); }\n' }), /no longer matches/],
     ['R10 reduce-motion block removed', (s) => ({ ...s, appCss: s.appCss.replaceAll('prefers-reduced-motion: reduce', 'prefers-reduced-motion: no-preference') }), /R10/],
     ['R11 focus ring removed', (s) => ({ ...s, appCss: s.appCss.replaceAll(':focus-visible', '.never-focus-visible') }), /R11/],
 ];
