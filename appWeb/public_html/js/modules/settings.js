@@ -1572,7 +1572,7 @@ export class Settings {
             /* D-128 answer 1 — "Wi-Fi only" keeps even song words off mobile data. */
             if (!downloadAllowedOnConnection('words', readMobileDataSetting(), navigator.connection).allowed) {
                 this.app.showToast('Your setting keeps downloads off mobile data. Connect to Wi-Fi to download.', 'info', 4000);
-                if (statusEl) statusEl.textContent = 'Waiting for Wi-Fi.';
+                this._resetDownloadUi('Waiting for Wi-Fi.');   /* #2433 — give the button back */
                 return;
             }
 
@@ -1586,6 +1586,8 @@ export class Settings {
                 type: 'CACHE_ALL_SONGS',
                 songbooks: songbooks,
                 totalSongs: songs.length,
+                /* #2433 — each book's size, so every watching tab knows the whole total from the start. */
+                counts: songs.reduce((m, s) => { if (s.songbook) m[s.songbook] = (m[s.songbook] || 0) + 1; return m; }, {}),
             });
 
             /* If audio-offline is on, dispatch per-songbook audio pre-cache
@@ -1645,6 +1647,7 @@ export class Settings {
                 type: 'CACHE_ALL_SONGS',
                 songbooks: [songbookId],
                 totalSongs: songbookSongs.length,
+                counts: { [songbookId]: songbookSongs.length },
             });
 
             if (this.get('includeAudioOffline')) {
@@ -1681,7 +1684,7 @@ export class Settings {
         /* One book of several finished but another is still running: show the totals so far, end nothing, no toast yet. */
         if (data.done === true && data.last === false) {
             data = this._neverBackwards({ ...data, done: false, status: undefined });
-            this._downloadState = { active: true, completed: data.completed, failed: data.failed, total: data.total };
+            this._downloadState = { active: true, completed: data.completed, failed: data.failed, total: data.total, books: data.books, cancelled: data.cancelled };
             this.updateDownloadProgress(data);
             return;
         }
@@ -1693,6 +1696,8 @@ export class Settings {
             completed: data.completed,
             failed: data.failed,
             total: data.total,
+            books: data.books,
+            cancelled: data.cancelled,
         };
         /* Try to update the settings page UI (may not exist) */
         this.updateDownloadProgress(data);
@@ -1702,6 +1707,10 @@ export class Settings {
     _neverBackwards(data) {
         const prev = this._downloadState;
         if (!prev || !prev.active) return data;
+        /* #2433 — a book removed or cancelled really does lower the total: holding the old one stops the bar short. */
+        const shrunk = (prev.books || []).some((b) => !(data.books || []).includes(b))
+            || (data.cancelled || []).some((b) => !(prev.cancelled || []).includes(b));
+        if (shrunk) return data;
         return {
             ...data,
             total: Math.max(Number(data.total) || 0, Number(prev.total) || 0),
@@ -1805,6 +1814,9 @@ export class Settings {
         const progressBar = document.getElementById('download-songs-bar');
 
         const { completed, failed, total } = data;
+        /* #2433 — books left paused or cancelled: never say "All songs downloaded" over them. */
+        const unfinished = Number(data.unfinished) || 0;
+        const leftText = `${unfinished} ${unfinished === 1 ? 'songbook is' : 'songbooks are'} paused or cancelled`;
         const done = Settings.downloadIsComplete(data);
         /* Guard the divide: `total` is 0 on the "nothing to download" path and
            the bar would otherwise be set to `NaN%`, which browsers drop —
@@ -1845,7 +1857,7 @@ export class Settings {
                 } else {
                     statusEl.textContent = failed > 0
                         ? `Done — ${completed} saved, ${failed} failed`
-                        : `All ${completed} songs saved for offline use`;
+                        : (unfinished ? `${completed} songs saved. ${leftText}.` : `All ${completed} songs saved for offline use`);
                 }
             }
             /* Re-enable all songbook buttons */
@@ -1858,8 +1870,8 @@ export class Settings {
                     ? `Download stopped — ${data.error}`
                     : (failed > 0
                         ? `Downloaded ${completed} songs (${failed} failed)`
-                        : `All ${completed} songs downloaded for offline use`),
-                (data.error || failed > 0) ? 'warning' : 'success'
+                        : (unfinished ? `${completed} songs downloaded. ${leftText}.` : `All ${completed} songs downloaded for offline use`)),
+                (data.error || failed > 0) ? 'warning' : (unfinished ? 'info' : 'success')
             );
             this.updateCacheStatus();
             this.updateSongbookCacheStatus();

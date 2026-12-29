@@ -2372,9 +2372,10 @@ self.addEventListener('message', (event) => {
            waitUntil. Only if its files did not load does the basic path below run (unchanged). */
         if (swDownloads()) {
             const names = (event.data.names && typeof event.data.names === 'object') ? event.data.names : {};
+            const counts = (event.data.counts && typeof event.data.counts === 'object') ? event.data.counts : {};
             swKeepAliveFor(event, async (mgr) => {
                 for (const songbook of songbooks) {
-                    await mgr.start({ songbook, name: typeof names[songbook] === 'string' ? names[songbook] : songbook, includeFiles: !!event.data.includeFiles });
+                    await mgr.start({ songbook, name: typeof names[songbook] === 'string' ? names[songbook] : songbook, total: Number(counts[songbook]) || 0, includeFiles: !!event.data.includeFiles });
                 }
             });
             return;

@@ -193,17 +193,46 @@
             }
         }
         if (!active) return null;
-        var cur = currentJobs(jobs, since);
-        var completed = 0, failed = 0, total = 0;
-        cur.forEach(function (j) { completed += j.done || 0; failed += j.failed || 0; total += j.total || 0; });
-        return {
+        var msg = {
             type: 'CACHE_ALL_SONGS_PROGRESS', songbook: active.songbook, songbookName: active.name,
-            completed: completed, failed: failed, total: total, status: 'Downloading ' + active.name + '...', done: false
+            status: 'Downloading ' + active.name + '...', done: false
         };
+        return addTotals(msg, currentJobs(jobs, since));
+    }
+    /** One job per songbook, the newest: an earlier job for the same book is old news and must not be counted again (#2433). */
+    function latestPerBook(jobs) {
+        var by = {};
+        (jobs || []).forEach(function (j) {
+            var key = String(j.songbook).toUpperCase();
+            if (!by[key] || (j.createdAt || 0) >= (by[key].createdAt || 0)) by[key] = j;
+        });
+        return (jobs || []).filter(function (j) { return by[String(j.songbook).toUpperCase()] === j; });
     }
     /** Only this round's jobs count: every job still running, plus finished/stopped ones touched since the round began. */
     function currentJobs(jobs, since) {
-        return (jobs || []).filter(function (j) { return isRunnable(j.state) || (j.updatedAt || 0) >= since; });
+        return latestPerBook(jobs).filter(function (j) { return isRunnable(j.state) || (j.updatedAt || 0) >= since; });
+    }
+    /** Will this book's remaining songs not be fetched: cancelled, or its song list could not be read. */
+    function givenUp(j) { return j.state === STATE.CANCELLED || j.problem === 'manifest'; }
+    /**
+     * Add the round's counts to a message. A given-up book counts only what it saved, so the bar can still reach the end.
+     * `books` and `cancelled` let the page tell that a lower total is real and not a late-arriving one (#2433).
+     */
+    function addTotals(msg, cur) {
+        msg.completed = 0; msg.failed = 0; msg.total = 0; msg.books = []; msg.cancelled = [];
+        cur.forEach(function (j) {
+            var saved = (j.saved !== undefined ? j.saved : j.done) || 0;
+            msg.completed += saved; msg.failed += j.failed || 0; msg.total += givenUp(j) ? saved : (j.total || 0);
+            msg.books.push(j.songbook);
+            if (givenUp(j)) msg.cancelled.push(j.songbook);
+        });
+        return msg;
+    }
+    /** Books of this round that are NOT saved in full: paused (from any time), cancelled, or their list failed. */
+    function unfinishedCount(jobs, cur) {
+        return latestPerBook(jobs).filter(function (j) {
+            return j.state === STATE.PAUSED || (givenUp(j) && cur.indexOf(j) !== -1);
+        }).length;
     }
     /**
      * The "finished" message for a job that just ended (finished, or finished with problems). When the caller passes the
@@ -218,9 +247,9 @@
         if (jobs) {
             var last = !jobs.some(function (j) { return isRunnable(j.state); });
             var cur = currentJobs(jobs, job.createdAt || 0);
-            var c = 0, f = 0, t = 0;
-            cur.forEach(function (j) { c += (j.saved !== undefined ? j.saved : j.done) || 0; f += j.failed || 0; t += j.total || 0; });
-            msg.last = last; msg.completed = c; msg.failed = f; msg.total = t;
+            msg.last = last;
+            addTotals(msg, cur);
+            msg.unfinished = unfinishedCount(jobs, cur);
         }
         return msg;
     }
@@ -238,9 +267,9 @@
            message (and toast) carrying the totals, instead of a quiet stop. */
         if (latest && latest.problem === 'empty' && !jobs.some(function (j) { return isRunnable(j.state); })) {
             var cur = currentJobs(jobs, latest.createdAt || 0).filter(function (j) { return j !== latest; });
-            var c = 0, f = 0, t = 0;
-            cur.forEach(function (j) { c += (j.saved !== undefined ? j.saved : j.done) || 0; f += j.failed || 0; t += j.total || 0; });
-            if (c > 0) return { type: 'CACHE_ALL_SONGS_PROGRESS', songbook: latest.songbook, songbookName: latest.name, completed: c, failed: f, total: t, done: true, last: true };
+            var end = addTotals({ type: 'CACHE_ALL_SONGS_PROGRESS', songbook: latest.songbook, songbookName: latest.name, done: true, last: true }, cur);
+            end.unfinished = unfinishedCount(jobs, cur);
+            if (end.completed > 0) return end;
         }
         var status = '';
         if (latest) {
@@ -311,7 +340,8 @@
 
         /** Start (or find) the job for one songbook. A running or paused one is returned, never duplicated. */
         async function start(opts) {
-            var jobs = await deps.store.listJobs();
+            /* Read under the lock: a Pause just before this has already asked for the lock, so its "paused" is seen (#2433). */
+            var jobs = await lock(function () { return deps.store.listJobs(); });
             for (var i = 0; i < jobs.length; i++) {
                 if (jobs[i].songbook === opts.songbook && !isFinal(jobs[i].state)) {
                     /* Pressing Download on a paused book is a request to carry on: resume it (under the lock), never leave it idle. */
@@ -324,7 +354,9 @@
                 id: newId(), songbook: opts.songbook, name: opts.name || opts.songbook,
                 state: STATE.WAITING, generation: await deps.store.getGeneration(),
                 scope: undefined, queue: null, attempts: 0, pass: 0,
-                total: 0, saved: 0, failed: 0, unavailable: 0, updateAvailable: 0,
+                /* The page's own count, until the song list arrives: without it a tab watching "Download All" saw the total
+                   grow book by book and its bar go backwards (#2433). */
+                total: opts.total > 0 ? opts.total : 0, saved: 0, failed: 0, unavailable: 0, updateAvailable: 0,
                 includeFiles: !!opts.includeFiles, problem: null, createdAt: deps.now()
             };
             await save(job);
@@ -476,7 +508,8 @@
                         if (!next) return;
                         await runJob(next.id);
                         var after = await deps.store.getJob(next.id);
-                        if (after && isRunnable(after.state)) skip[after.id] = true;
+                        /* "waiting" here means it was resumed while the stopped run was still unwinding: run it again (#2433). */
+                        if (after && isRunnable(after.state) && after.state !== STATE.WAITING) skip[after.id] = true;
                     }
                 } finally { draining = false; }
             })();
