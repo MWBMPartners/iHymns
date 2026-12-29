@@ -222,3 +222,5 @@ machine-detectable:
 | [D-176](176-hide-the-words-when-the-lock-check-fails.md) | 2026-12-29 | A failed lock check hides the words while locking is on | In force |
 | [D-177](177-failed-read-never-clears-saved-songs.md) | 2026-12-29 | A failed licence check never clears saved songs | In force |
 | [D-178](178-sweep-every-swallowed-error-on-the-lock-path.md) | 2026-12-29 | Every swallowed error on the lock path dealt with at once | In force |
+| [D-179](179-unreadable-lock-switch-counts-as-on.md) | 2026-12-29 | Unreadable lock switch: hide words, keep saved copies | In force, being built |
+| [D-180](180-whats-new-logs-kept-current-for-web-and-each-app.md) | 2026-12-29 | What's New logs for web and each app, always current | In force, being built |
