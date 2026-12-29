@@ -2149,7 +2149,7 @@ function _bulkImport_processZip(string $zipPath, ?\mysqli $jobDb = null, ?int $j
                 $songsFailed++;
                 continue;
             }
-            [$p7Parsed, $p7Reason] = _bulkImport_parsePro7($p7body);
+            [$p7Parsed, $p7Reason] = _bulkImport_parsePro7($p7body, $p7Arrangements);
             if ($p7Parsed === null) {
                 $errors[] = ['entry' => $name, 'error' => 'ProPresenter 7+ parse failed: ' . $p7Reason];
                 $songsFailed++;
@@ -2178,6 +2178,7 @@ function _bulkImport_processZip(string $zipPath, ?\mysqli $jobDb = null, ?int $j
             $p7Song = _bulkImport_assembleSong($p7Parsed, $p7Abbr, $p7Name, $p7Number);
             [$p7Action, $p7Err] = _bulkImport_saveSong($db, $p7Song);
             if ($p7Action === 'create') {
+                _bulkImport_pp7SaveArrangements($db, (string)$p7Song['id'], $p7Arrangements);
                 $songsCreated++;
                 $songsParsedByKind['propresenter7']++;
                 $_perBookBump($p7Abbr, $p7Name, 'created');

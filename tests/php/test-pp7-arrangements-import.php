@@ -201,6 +201,19 @@ try {
     while ($row = $q->fetch_row()) { $rows[] = [(string)$row[0], (int)$row[1], json_decode((string)$row[2], true)]; }
     $check('both running orders are saved', $rows === [['Full', 1, [0, 0, 1, 2]], ['Short', 0, [0]]], json_encode($rows));
 
+    /* The same file inside a ZIP keeps its running orders too. */
+    $zipPath = (string)tempnam(sys_get_temp_dir(), 'ihymns-t2296-zip');
+    $zip = new ZipArchive();
+    $zip->open($zipPath, ZipArchive::OVERWRITE);
+    $zip->addFromString('Zipped Lantern.pro', $bytes);
+    $zip->close();
+    $count = static fn(): int => (int)$db->query('SELECT COUNT(*) FROM `tblSongArrangements`')->fetch_row()[0];
+    $before = $count();
+    $z = _bulkImport_processZip($zipPath);
+    @unlink($zipPath);
+    $check('the song in the ZIP is created', ($z['songs_created'] ?? 0) === 1, json_encode($z));
+    $check('its running orders are saved', $count() === $before + 2, (string)($count() - $before));
+
 } catch (\Throwable $e) {
     $check('no unexpected error', false, $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine());
 } finally {
