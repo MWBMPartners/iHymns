@@ -12,6 +12,7 @@ with none of the behind-the-scenes technical detail.
 
 ## 1.4.0 — 28 September 2026
 
+- A song whose words are locked no longer offers a Show translation button.
 - The analytics question now says plainly what the analytics services receive.
 - On a phone with a notch, Present keeps the words and buttons clear of it.
 - Joining a live session that has only just started now shows the first song straight away.

@@ -1,4 +1,5 @@
 ## [unreleased] — alpha
+- fix(songs): **no "Show translation" button when the words are locked** (#2439) — the song page offered it with nothing to show.
 - fix(privacy): **the analytics banner no longer says no personal data is collected** (#2406) — the banner, the Settings switch and the Do Not Track comment in config.php now say the analytics services receive the network address.
 - fix(present): **the notch gap is added to Present's own spacing** (#2308) — the overlay padding took the bigger of the two, so on a notched phone the words and toolbar could sit under the notch. It is now the sum, and the Countdown/Blank toolbar includes the inset.
 - fix(live): **joiners get the first song of a brand-new session** (#2435) — a new session is at revision 0, so asking with `since=0` answered "unchanged". Followers ask with `since=-1` (first picture, a failed first picture, and after a reload); `service_poll` now accepts -1.

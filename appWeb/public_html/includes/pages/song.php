@@ -596,7 +596,8 @@ try {
  * one control that says "show me the extra reading aids for this
  * song", one flip reveals whichever of them a curator has actually
  * entered. */
-$hasLineTranslations = !empty($lineTranslationsByLineId);
+/* #2439 — locked words have nothing to translate: no button, no attribute (the rows are not drawn either). */
+$hasLineTranslations = !$lyricsGated && !empty($lineTranslationsByLineId);
 
 /* #299 — inline chord charts. A song "has chords" when ANY component carries a
    non-empty chord line (the `chords` parallel array to `lines`). This is a
