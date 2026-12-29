@@ -1042,7 +1042,7 @@ function swDownloads() {
             /* Older pages (settings.js, offline-ui.js) still listen for the old progress message; keep sending it,
                now naming the songbook so one button cannot react to another book's progress. */
             if (msg && msg.type === D.MSG.STATE) {
-                const legacy = D.legacyProgressMessage(msg.jobs || []);
+                const legacy = D.legacyStateMessage(msg.jobs || []);
                 if (legacy) notifyClients(legacy);
             }
         },
@@ -1080,7 +1080,9 @@ function swDownloads() {
         },
         onJobDone: async (job) => {
             /* The one "finished" message for the older progress listeners (only a job that really ended gets it). */
-            notifyClients(D.legacyDoneMessage(job));
+            let allJobs = null;
+            try { allJobs = await swDownloads().list(); } catch (e) { allJobs = null; }
+            notifyClients(D.legacyDoneMessage(job, allJobs));
             /* #1962 G4 — warm this songbook's own page too, so browsing INTO it works offline. Best effort. */
             try {
                 const pageUrl = `/api?page=songbook&id=${encodeURIComponent(job.songbook)}`;

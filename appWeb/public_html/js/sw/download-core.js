@@ -185,29 +185,73 @@
      */
     function legacyProgressMessage(jobs) {
         jobs = jobs || [];
-        var active = null;
-        for (var i = 0; i < jobs.length; i++) { if (isRunnable(jobs[i].state)) { active = jobs[i]; break; } }
+        var active = null, since = Infinity;
+        for (var i = 0; i < jobs.length; i++) {
+            if (isRunnable(jobs[i].state)) {
+                if (!active) active = jobs[i];
+                if ((jobs[i].createdAt || 0) < since) since = jobs[i].createdAt || 0;
+            }
+        }
         if (!active) return null;
+        var cur = currentJobs(jobs, since);
         var completed = 0, failed = 0, total = 0;
-        jobs.forEach(function (j) { completed += j.done || 0; failed += j.failed || 0; total += j.total || 0; });
+        cur.forEach(function (j) { completed += j.done || 0; failed += j.failed || 0; total += j.total || 0; });
         return {
             type: 'CACHE_ALL_SONGS_PROGRESS', songbook: active.songbook, songbookName: active.name,
             completed: completed, failed: failed, total: total, status: 'Downloading ' + active.name + '...', done: false
         };
     }
-    /** The single "finished" message for a job that just ended (finished, or finished with problems). */
-    function legacyDoneMessage(job) {
-        return {
+    /** Only this round's jobs count: every job still running, plus finished/stopped ones touched since the round began. */
+    function currentJobs(jobs, since) {
+        return (jobs || []).filter(function (j) { return isRunnable(j.state) || (j.updatedAt || 0) >= since; });
+    }
+    /**
+     * The "finished" message for a job that just ended (finished, or finished with problems). When the caller passes the
+     * list of jobs, `last` says whether it was the final one of this round (no other job is still running), and the
+     * counts add up this round's jobs only, so the page shows ONE end (one toast) however many books were started.
+     */
+    function legacyDoneMessage(job, jobs) {
+        var msg = {
             type: 'CACHE_ALL_SONGS_PROGRESS', songbook: job.songbook, songbookName: job.name,
             completed: job.saved || 0, failed: job.failed || 0, total: job.total || 0, done: true
         };
+        if (jobs) {
+            var last = !jobs.some(function (j) { return isRunnable(j.state); });
+            var cur = currentJobs(jobs, job.createdAt || 0);
+            var c = 0, f = 0, t = 0;
+            cur.forEach(function (j) { c += (j.saved !== undefined ? j.saved : j.done) || 0; f += j.failed || 0; t += j.total || 0; });
+            msg.last = last; msg.completed = c; msg.failed = f; msg.total = t;
+        }
+        return msg;
     }
+    /**
+     * A quiet "it stopped" message (no toast) for every way a round ends WITHOUT a finished message: Cancel, Pause, Remove,
+     * Clear cache, an empty book, a song list that could not be fetched, a change of reading rights. The page uses it to put
+     * its button, status line and bar back. Null when the newest job really finished (its finished message follows).
+     */
+    function legacyStoppedMessage(jobs) {
+        jobs = jobs || [];
+        var latest = null;
+        for (var i = 0; i < jobs.length; i++) { if (!latest || (jobs[i].updatedAt || 0) >= (latest.updatedAt || 0)) latest = jobs[i]; }
+        if (latest && (latest.state === 'finished' || latest.state === 'finished-problems') && !latest.problem) return null;
+        var status = '';
+        if (latest) {
+            if (latest.problem === 'empty') status = 'Nothing to save yet.';
+            else if (latest.problem === 'manifest') status = 'The song list could not be fetched. Try again later.';
+            else if (latest.problem === 'reading-rights-changed') status = 'Download stopped because what you may read changed.';
+            else if (latest.state === 'paused') status = 'Download paused.';
+            else if (latest.state === 'cancelled') status = 'Download cancelled.';
+        }
+        return { type: 'CACHE_ALL_SONGS_PROGRESS', songbook: latest ? latest.songbook : '', stopped: true, quiet: true, done: true, completed: 0, failed: 0, total: 0, status: status };
+    }
+    /** What the older page listeners should hear for one STATE message: progress while a job runs, otherwise the quiet stop. */
+    function legacyStateMessage(jobs) { return legacyProgressMessage(jobs) || legacyStoppedMessage(jobs); }
 
     /** The small, safe description of a job a page may show (no queue, no internals). */
     function publicJob(job) {
         var done = job.saved || 0;
         return {
-            id: job.id, songbook: job.songbook, name: job.name, state: job.state,
+            id: job.id, songbook: job.songbook, name: job.name, state: job.state, createdAt: job.createdAt || 0, updatedAt: job.updatedAt || 0,
             total: job.total || 0, done: done, failed: job.failed || 0,
             unavailable: job.unavailable || 0, updateAvailable: job.updateAvailable || 0,
             problem: job.problem || null, includeFiles: !!job.includeFiles
@@ -286,23 +330,27 @@
             await save(job);
             return job;
         }
-        async function pause(id) { abort(id); return setState(id, STATE.PAUSED, null); }
+        /* abort first (stops the request now), then read + write under the lock, so a batch being saved cannot write an older copy over this. */
+        async function pause(id) { abort(id); return lock(function () { return setState(id, STATE.PAUSED, null); }); }
         async function resume(id) {
-            var job = await deps.store.getJob(id);
-            if (job && job.state === STATE.PAUSED) {
-                await setState(id, STATE.WAITING, null);
-                drain();
-            }
+            var go = await lock(async function () {
+                var job = await deps.store.getJob(id);
+                if (job && job.state === STATE.PAUSED) { await setState(id, STATE.WAITING, null); return true; }
+                return false;
+            });
+            if (go) drain();
         }
         /** Cancel keeps every song already saved (D-128 answer 2). */
         async function cancel(id) {
             abort(id);
-            var job = await deps.store.getJob(id);
-            if (!job || isFinal(job.state)) return job;
-            job.state = STATE.CANCELLED;
-            job.queue = [];
-            await save(job);
-            return job;
+            return lock(async function () {
+                var job = await deps.store.getJob(id);
+                if (!job || isFinal(job.state)) return job;
+                job.state = STATE.CANCELLED;
+                job.queue = [];
+                await save(job);
+                return job;
+            });
         }
 
         /** Pick up unfinished work (page load, worker start). Paused jobs stay paused. */
@@ -658,6 +706,7 @@
         retryPlan: retryPlan, acceptReply: acceptReply, mayRemoveSaved: mayRemoveSaved, enoughSpace: enoughSpace,
         normaliseSettings: normaliseSettings, connectionAllows: connectionAllows, finishAlertPlan: finishAlertPlan,
         legacyProgressMessage: legacyProgressMessage, legacyDoneMessage: legacyDoneMessage,
+        legacyStoppedMessage: legacyStoppedMessage, legacyStateMessage: legacyStateMessage,
         publicJob: publicJob, createMutex: createMutex, createDownloadManager: createDownloadManager,
         createMemoryStore: createMemoryStore
     };

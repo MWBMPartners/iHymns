@@ -1667,6 +1667,20 @@ export class Settings {
      * @param {object} data Progress data: { completed, failed, total }
      */
     _handleDownloadProgress(data) {
+        /* A quiet "it stopped" report (Cancel, Pause, Remove, Clear cache, an empty book, a failed list): put the button, the
+           status line and the bar back, with no toast. Ignored when nothing was running here. */
+        if (data.quiet) {
+            if (!this._downloadState.active) return;
+            this._downloadState = { active: false, completed: 0, failed: 0, total: 0 };
+            this._resetDownloadUi(data.status || '');
+            return;
+        }
+        /* One book of several finished but another is still running: show the totals so far, end nothing, no toast yet. */
+        if (data.done === true && data.last === false) {
+            this._downloadState = { active: true, completed: data.completed, failed: data.failed, total: data.total };
+            this.updateDownloadProgress({ ...data, done: false, status: undefined });
+            return;
+        }
         this._downloadState = {
             active: !Settings.downloadIsComplete(data),
             completed: data.completed,
@@ -1675,6 +1689,31 @@ export class Settings {
         };
         /* Try to update the settings page UI (may not exist) */
         this.updateDownloadProgress(data);
+    }
+
+    /** Put the Settings download controls back to rest (no toast): used when a download stops without finishing. */
+    _resetDownloadUi(statusText) {
+        const btn = document.getElementById('download-all-songs-btn');
+        const statusEl = document.getElementById('download-songs-status');
+        const progressWrap = document.getElementById('download-songs-progress');
+        const progressBar = document.getElementById('download-songs-bar');
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fa-solid fa-cloud-arrow-down me-1" aria-hidden="true"></i> Download All Songbooks';
+        }
+        if (statusEl) statusEl.textContent = statusText || '';
+        if (progressBar) {
+            progressBar.style.width = '0%';
+            progressBar.setAttribute('aria-valuenow', '0');
+            progressBar.classList.remove('progress-bar-animated', 'progress-bar-striped', 'bg-success', 'bg-warning');
+        }
+        if (progressWrap) progressWrap.classList.add('d-none');
+        document.querySelectorAll('.btn-download-songbook').forEach(b => {
+            b.disabled = false;
+            b.innerHTML = '<i class="fa-solid fa-cloud-arrow-down" aria-hidden="true"></i>';
+        });
+        this.updateCacheStatus?.();
+        this.updateSongbookCacheStatus?.();
     }
 
     /**

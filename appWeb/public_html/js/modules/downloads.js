@@ -78,7 +78,7 @@ export function describeJob(job) {
             }
             return { ...base, text: `${job.name} is waiting for a connection · ${n(job.done)} of ${n(job.total)}`, canPause: true, canCancel: true, tone: 'warn' };
         case 'finished':
-            return { ...base, text: `${job.name} saved for offline use · ${n(job.total)} songs`, showBar: false, tone: 'done' };
+            return { ...base, text: job.problem === 'empty' ? `${job.name}: nothing to save yet` : `${job.name} saved for offline use · ${n(job.total)} songs`, showBar: false, tone: 'done' };
         case 'finished-problems': {
             const bad = job.failed || 0;
             return { ...base, text: `${job.name}: ${n(job.done)} saved, ${n(bad)} could not be downloaded`, showBar: false, canRetry: true, tone: 'warn' };
