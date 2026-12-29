@@ -340,6 +340,13 @@ ok('WHATS-NEW.md: at least one release heading', wnHeadings.length >= 1,
     `got ${wnHeadings.length}`);
 ok('WHATS-NEW.md: within the byte cap', wn.bytes.length <= MAX_BYTES);
 
+/* Nothing in the newest five releases may be trimmed off the real page. */
+const wnSource = readFileSync(WHATS_NEW, 'utf8').split(/^(?=## )/m)
+    .filter((s) => s.startsWith('## ')).slice(0, 5).join('');
+const bulletCount = (s) => (s.match(/^- /gm) || []).length;
+check('WHATS-NEW.md: every bullet of the newest 5 releases reaches the page',
+    bulletCount(wnText), bulletCount(wnSource));
+
 /* No-internals scan on the EXTRACTED, user-visible text (the `## ` headings +
    `- ` bullets only — the awk already drops the developer note at the top of
    WHATS-NEW.md, which intentionally names files). Patterns are chosen to catch

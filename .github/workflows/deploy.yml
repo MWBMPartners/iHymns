@@ -632,8 +632,8 @@ jobs:
           WHATS_NEW_FILE="${WHATS_NEW_DIR}/whats-new.md"
           WHATS_NEW_MAX_BYTES=49152
           WHATS_NEW_MAX_SECTIONS=5
-          WHATS_NEW_PER_SECTION=10
-          WHATS_NEW_MAX_ENTRIES=50
+          WHATS_NEW_PER_SECTION=40
+          WHATS_NEW_MAX_ENTRIES=100
 
           # Source of the user-facing What's New page. Prefer the hand-written,
           # plain-language WHATS-NEW.md (no internals — owner directive
