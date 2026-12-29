@@ -35,7 +35,7 @@ with none of the behind-the-scenes technical detail.
 - **Better offline downloads** — A bar on every page shows progress, with Pause, Resume and Cancel. Downloads carry on where they stopped next time you open iHymns, counts are truer, and you can choose what may use mobile data and be told when a download finishes. The mobile data choice does not work in Safari or Firefox.
 - **ProPresenter slides show their words** — Songs for ProPresenter 7 and newer open with the lyrics on the slides. Please export again any ProPresenter 7 files you saved earlier.
 - **ProPresenter downloads do more** — Title slide, several looks, lines per slide, and much more of each song travels with the file, including translators, notes and your running order. Songbook bundles and playlists are "Experimental" for now.
-- **ProPresenter importing keeps more** — Artist, notes and running orders are kept, numbered songs go into the right songbook, and "skip existing" only skips an exact title match.
+- **ProPresenter importing keeps more** — For song editors. Artist, notes and running orders are kept, numbered songs go into the right songbook, and "skip existing" only skips an exact title match.
 - **Present fits the screen** — Long verses are split over more slides, and on phones with a notch the words and buttons stay clear of it.
 - **Going live is simpler** — **Go Live** starts a quick session, a church's own session is a **church service**, **Join live** is the button to follow, and a code that does not work now says why.
 - **Church services run as long as they need** — Add 30 minutes, see a warning before the end, and a sleeping phone or poor signal no longer ends things for everyone.
@@ -63,28 +63,28 @@ with none of the behind-the-scenes technical detail.
 
 ## 1.4.0 — 18 November 2026
 
-- **Songs where different groups sing different lines** — Hymns and worship songs often mark parts for different groups: the women sing two lines, then the men, then everyone together. Until now those markings were stored as if they were words of the song, so screen readers read them out as lyrics and projectors displayed them as though they were sung. They are now recorded properly as who sings what, shown as a clear label above each group's lines, and announced correctly to screen readers. Songs with an echo — a short phrase answered back by another group — are handled too, as are songs sung in a round, where groups sing the same words starting at different times. If you import a song from OpenLP or a similar program that already records these markings, they now come across instead of being quietly dropped.
+- **Songs where different groups sing different lines** — Hymns and worship songs often mark parts for different groups: the women sing two lines, then the men, then everyone together. These show as a clear label above each group's lines and are announced to screen readers. Echoes and rounds are handled too, and markings in songs imported from OpenLP or similar programs come across.
 - **Your languages first** — If you've told iHymns which languages you read, the "Also in" list on a song page now puts those first, in the order you chose, then the original, then everything else from A to Z. Your language choices also keep the order you set, and can now be as specific as "Brazilian Portuguese".
-- **Chords stay with their words** — When a curator edits or reorders a song, each chord stays attached to the line it belongs to.
-- **Shared computers** — Saved songs, set lists and history stay with your own account. If someone else signs in on the same computer, yours are put safely aside until you sign in again.
+- **Chords stay with their words** — For song editors. When you edit or reorder a song, each chord stays attached to the line it belongs to.
+- **Shared computers** — If someone else signs in on the same computer, your saved songs, set lists and history are put safely aside. What is saved in your account comes back when you sign in.
 - **Set lists and favourites with no signal** — Set lists and favourites saved to your device open offline, like the rest of the app.
 - **The screen stays awake while a song is on display** — iHymns asks your device to stay awake while you present, while a set list is playing and on the projector screen, and lets go when you finish. Some devices and low-battery settings can refuse.
 - **Blank the screen between songs, and count down to the start** — While presenting, press **B** (or tap **Blank**) to black out the screen, and again to bring the words back. A countdown menu shows a "Service begins in…" clock before you start.
 - **See your own notes and highlights on a song** — When you're signed in, you can now mark up any song's words just for yourself: colour-highlight a line, or attach a short note to a line or to the whole song. It's a private layer only you can see — nobody else looking at the same song sees your marks or notes.
-- **Turn pages hands-free while you play** — If you use a Bluetooth foot pedal, or a MIDI foot controller plugged into your device, you can now step forward and back through a song's verses and choruses without touching the screen — handy when your hands are busy with an instrument. Works on a song page and in Presentation mode.
+- **Turn pages hands-free while you play** — Use a Bluetooth foot pedal, or a MIDI foot controller, to step through a song. For a MIDI controller, switch on **Foot Pedal / MIDI Input** in Settings (not available in Safari). In a running service a pedal scrolls the song.
 - **More ways to display chords** — Chords can now be shown as Nashville numbers or as Do-Re-Mi (solfège) instead of plain letters, a capo setting shows you the exact shape to play while the chord name stays correct for however the song actually sounds, an octave marker for singers reading an octave up or down, and — on a wider screen — an optional two-column layout that fits more of a song's chords in view at once. All are personal preferences that stick between visits.
-- **Language choices that respect writing systems** — If you choose a language in one particular script, such as Chinese in Simplified characters or Serbian in Latin letters, the song lists no longer show you songs written in the other script, which you may not be able to read. Song of the Day now follows your full language choices too, just like the rest of the app.
+- **Language choices that respect writing systems** — If you choose a language in one particular script, such as Chinese in Simplified characters or Serbian in Latin letters, the song lists leave out songs written in the other script, which you may not be able to read. Song of the Day follows your full language choices too, just like the rest of the app.
 - **Translations in regional forms and scripts** — A song can be linked to a translation in a particular form of a language, such as Brazilian Portuguese or Chinese written in Traditional characters.
 - **Languages called by their full names** — A song's language is shown as, for example, "Portuguese (Brazil)" or "Chinese (Traditional)", beside the language's own name, and the original version of a song is marked as the original.
-- **A song with no known language is no longer labelled English** — New songs whose language nobody has given are marked "not known" instead of being filed as English, and they still appear whichever languages you filter by.
-- **Right-to-left text the right way round** — A song written in a right-to-left script now runs right to left even when its language usually uses another script, and romanised text in a normally right-to-left language runs left to right.
+- **Songs with no known language** — A song whose language nobody has given is marked "not known", and it appears whichever languages you filter by.
+- **Right-to-left songs** — Text runs in the direction of the script it is written in, including romanised text in a normally right-to-left language.
 - **Shuffle follows your chosen languages** — Shuffle offers songs in the languages you chose in Settings, plus songs with no language marked. If nothing matches, iHymns tells you that is why.
 - **Sing-along spelling for other alphabets** — Where someone has added a Greek or Korean song's words written out in Latin letters, they show on the song page, clearly marked as the same words respelled rather than a translation.
-- **Imports now keep a hymn's exact singing order** — Some worship-software files record a very specific order to sing a song in — perhaps a chorus that repeats between verses, or a verse that's meant to be skipped. Importing a song like that now keeps its intended order instead of just listing its sections in file order.
+- **Imports keep a hymn's singing order** — For song editors. Where a file records the order to sing a song in, such as a chorus repeated between verses, importing keeps that order.
 - **Searching from a link** — A shared search link lists each song once and says "Searching…" while it works.
 - **Clear messages** — If a page cannot load, you see why in plain words, with a **Try again** button, and pages with nothing to show say so.
-- **Shared links show the right name** — When you share a song, songbook, writer or tune, the preview now shows its proper name, apostrophes and all, instead of the app's general title.
-- **Easier to read and tap on a phone** — Very long song titles now wrap instead of running off the edge of the screen, the menu and song buttons are bigger to tap, and buttons use the iHymns purple throughout.
+- **Shared links show the right name** — When you share a song, songbook, writer or tune, the preview shows its proper name.
+- **Easier to read and tap on a phone** — Long song titles wrap, the menu and song buttons are bigger to tap, and buttons use the iHymns purple.
 - **Dark themes from the first moment** — Your dark, high contrast or colour-blind-friendly theme is applied before anything is drawn.
 - **Your language choice carries over** — A language you pick before having an account stays when you sign in.
 - **Settings changes stick** — Your changes are kept when you move to another page or change two settings at once.
@@ -99,209 +99,72 @@ with none of the behind-the-scenes technical detail.
 
 ## 1.1.0 — 28 August 2026
 
-- **A guided helper for starting a new song** — Adding a new song to the
-  catalogue can now be a short, friendly walkthrough: pick the songbook,
-  check the number you want is actually free, add a title (and any other
-  names the song is known by), and start it off with a verse/chorus shape —
-  then it opens straight in the editor ready for the words. The plain "New"
-  button is still there if you'd rather jump straight in.
-- **A guided setup helper for new organisations** — Setting up a brand-new
-  organisation is now a short, friendly, step-by-step walkthrough: give it a
-  name, add its licence details, and invite its first members, all in one
-  guided flow — with a summary at the end showing exactly what was created.
-  The familiar form is still there if you'd rather fill everything in
-  yourself.
-- **A guided setup helper for live services** — Organisation admins can now
-  set up a venue and its regular service time in a few friendly steps, with
-  plain-language help explaining the two ways to go live: a quick, no-setup
-  session you start from any song, or a full service with a join code your
-  whole congregation can follow. The step-by-step forms you already know are
-  still there if you'd rather fill them in yourself.
-- **A friendlier start on empty lists** — Landing on an empty list of link
-  types, songbooks, venues or organisations now shows a "Get started" card
-  pointing you straight at the matching guided helper, instead of just a bare
-  "nothing here yet" message.
-- **Bring songs in from ProPresenter** — You can now import songs, bundles and
-  service playlists straight from ProPresenter 7, keeping their verses,
-  choruses, arrangements and copyright details. A ProPresenter service playlist
-  arrives as a ready-made set list.
-- **Chords travel with ProPresenter files** — Importing a song from ProPresenter
-  now brings its chords across, and exporting a song that has chords sends them
-  along too — ready to show on a stage display, while the words stay clean for
-  the congregation.
-- **Your background video travels with a ProPresenter export** — When you send a
-  song that has a background video or image to ProPresenter, that media now goes
-  inside the file, so it's ready to play on the other machine instead of turning
-  up missing.
-- **Name your signed-in devices** — The Signed-in devices list now gives each
-  device a friendly name on its own — like "Chrome on Windows" instead of
-  "Unnamed device" — and you can rename any of them, so it's easy to spot and
-  sign out one you don't recognise.
-- **Record more than one licence for your church** — An organisation can now hold
-  several licences side by side — for example one for the words and a separate
-  one for the music — each with its own number and expiry date, all managed in
-  one place.
-- **Easier to use with a screen reader or keyboard** — A round of accessibility
-  work makes the app and the admin area clearer for people who use a screen
-  reader or navigate by keyboard: buttons and form fields now announce what they
-  do, collapsible sections open from the keyboard, a "skip to main content" link
-  jumps past the menus, admin tables read out their column headings, decorative
-  icons no longer clutter the reading order, and text and badges have stronger
-  colour contrast so they're easier to read.
-- **Make links stand out** — A new accessibility setting under Settings →
-  Appearance lets you turn on stronger, higher-contrast colouring for the links
-  in song details and descriptions, so they're easier to pick out from the words
-  around them. It's off by default and remembered on your device.
-- **Add a new link provider yourself** — Curators managing Link Types can now
-  add a brand-new provider (not just edit the existing ones) with a guided,
-  step-by-step helper that suggests a matching web-address pattern and tests it
-  live against real examples before you save — or fill in the same details
-  yourself with a plain form if you'd rather skip the guided steps.
-- **A guided helper for adding a songbook** — Curators can now add a new
-  songbook with a step-by-step helper that checks the short code as you type
-  and warns you if it's already taken, includes a digit, or would clash with
-  an internal code — so it's right the first time. It also explains, in plain
-  language, that the code becomes part of every song's web address in that
-  book and is best treated as permanent, while the separate display label
-  shown to everyone can be changed any time. The original one-page form is
-  still there too, for anyone who'd rather fill everything in at once.
+- **A guided helper for starting a new song** — For song editors. Pick the songbook, check the number is free, add a title and any other names, and choose a verse and chorus shape. The song opens in the editor and is saved when you first press **Save**.
+- **A guided setup helper for new organisations** — For site administrators. Name the organisation, add its licence details and add existing users as its first members, with a summary at the end.
+- **A guided setup helper for live services** — Organisation admins can set up a venue and its regular service time in a few steps, with plain help on the two ways to go live: a quick session you start from any song, or a full service with a join code your congregation can follow.
+- **A friendlier start on empty lists** — For administrators. An empty list of link types, songbooks, venues or organisations shows a "Get started" card that opens the matching guided helper.
+- **Bring songs in from ProPresenter** — For song editors. Import songs, bundles and service playlists from ProPresenter 7, keeping verses, choruses, running orders and copyright details. A service playlist arrives as a ready-made set list.
+- **Chords travel with ProPresenter files** — Exporting a song that has chords sends them along for a stage display, while the words stay clean for the congregation. For song editors, importing brings chords across.
+- **Your background video travels with a ProPresenter 7 export** — Export a song from its page's **Export** menu and its background video or picture goes inside the file.
+- **Name your signed-in devices** — Each device in the Signed-in devices list has a friendly name, such as "Chrome on Windows", and you can rename it, so it is easy to spot and sign out one you do not recognise.
+- **More than one licence for your church** — For administrators. An organisation can hold several licences side by side, such as one for words and one for music, each with its own number and expiry date.
+- **Easier to use with a screen reader or keyboard** — Buttons and boxes announce what they do, sections open from the keyboard, a "skip to main content" link jumps past the menus, tables read out their column headings, and text has stronger contrast.
+- **Make links stand out** — Turn on **Emphasise Links** under Settings, Appearance, to colour and underline the links in song details and descriptions. It is off by default and remembered on your device.
+- **Add a new link provider** — For administrators. A guided helper for Link Types suggests a web address pattern and tests it on examples before you save.
+- **A guided helper for adding a songbook** — For administrators. It checks the short code as you type and explains that the code becomes part of each song's web address, while the label shown to everyone can be changed at any time.
 
 ## 1.0.0 — 24 August 2026
 
-- **Search suggestions as you type** — Start typing in the search box and a short
-  list of matching song titles now drops down; tap one to jump straight to that
-  song. The full results list is still right below it, and you can press the down
-  arrow to step through the results with the keyboard.
-- **Full songbook names everywhere** — The home page's popular and recently-viewed
-  songs, and a musician's list of songs, now show each songbook's full name (like
-  "Seventh-day Adventist Hymnal") instead of just a short code — matching the rest
-  of the app.
-- **Browse every theme** — A new Themes page lists every theme from A to Z with a
-  quick filter box and letter jumps, so you can find a thematic collection without
-  scrolling a wall of tags. Each theme's song count now always matches what you see
-  when you open it.
-- **Add songs to a shared set list** — When someone shares a set list you're allowed
-  to help edit, you can now add songs to it directly, and everyone's changes stay in
-  step more reliably even when a few people edit at once.
-- **Your church's logo in more places** — Beyond printed song sheets, a church's logo
-  can now appear in the app header for signed-in members, as a subtle mark in the
-  corner of the live projection screen, and — with a chosen brand colour — on the
-  preview picture of a shared set list.
-- **Big exports check with you first** — Exporting a very large songbook now asks
-  before it starts and shows progress while it builds, so a huge download never looks
-  frozen.
-- **Imports keep their details** — Bringing songs in from other worship software now
-  keeps the copyright line, song number and public-domain markings the file came
-  with, instead of leaving them blank.
-- **Faster and safer behind the scenes** — The catalogue refreshes more efficiently
-  on repeat visits, and signing in has extra protection against repeated wrong-guess
-  attempts.
-
-## 0.5300.0 — 18 August 2026
-
-- **See your own church's CCLI report** — Organisation admins can now pull their
-  own church's printed-copy usage report straight from the admin area, without
-  needing full system-wide report access.
-- **Less form-filling in the Song Editor** — Copyright lines, public-domain
-  status, and audio/sheet-music indicators now fill themselves in from what the
-  catalogue already knows, instead of asking a curator to type or tick them by
-  hand.
-- **Fewer duplicate entries** — When adding a song, songbook, publisher, tune,
-  or person, you now pick from a live search list instead of typing a name —
-  so two curators typing the same thing slightly differently no longer creates
-  two separate entries for the same thing.
-- **Search that shrugs off accents and apostrophes** — Searching for songs,
-  songwriters, tunes or places now looks past accents and curly quotes, so
-  "Cafe" finds "Café" and "dont" finds "don't". It works the same whether
-  you're online or using songs you've saved for offline.
-- **Shared set lists stop sharing when they expire** — If you put an end date
-  on a set list you've shared, the link now stops showing it once that date
-  passes, however it's opened — so an out-of-date set list won't keep going
-  round.
-- **Reliability and security touch-ups** — Signed-in members no longer see a
-  stray "sign in to sync" prompt in Settings, and a round of behind-the-scenes
-  security work keeps the app safe without changing anything you'll notice.
-- **Name your own song sections** — A curator can give any part of a song its
-  own name — "Kyrie", or its language ("isiZulu") in a multilingual song — in
-  place of the usual "Verse 1 / Chorus". It's just a label: the app still knows
-  it's a verse or a chorus underneath.
-- **Medleys** — A song that stitches several hymns together can now be recorded
-  as a medley — an ordered list of the songs it's made from — and its page shows
-  a "Medley of: …" line so everyone can see what it's built from.
-- **Alternative titles now survive export and re-import** — If you export a
-  song and bring it back in later, any alternative titles it had travel with
-  it instead of being quietly dropped.
-- **Keyboard-friendly search results** — On the search page, press the down
-  arrow from the search box to move into the results list, keep arrowing to
-  step between them, and press Enter to open the one you've landed on.
-- **See what changed before you restore an old version** — The Song Editor's
-  history list now shows exactly what each past edit changed, so you can tell
-  what you're restoring before you commit to it.
-- **Handle several songs at once** — In the Song Editor you can now select a
-  batch of songs and move, delete, or export them together in one go.
-- **Preview a bulk import before it saves anything** — When importing a ZIP
-  of songs, tick "preview only" first to see what would be added or skipped
-  without actually saving it — useful for checking an unfamiliar bundle before
-  committing to it.
-- **More than one copyright holder** — A song can now list several copyright
-  holders in order, for the cases where credit is genuinely shared.
+- **Search suggestions as you type** — A short list of matching song titles drops down as you type. Tap one to open it, or press the down arrow to step through with the keyboard.
+- **Full songbook names everywhere** — Popular and recently viewed songs, and a musician's list of songs, show each songbook's full name.
+- **Browse every theme** — A Themes page lists every theme from A to Z, with a filter box, letter jumps and a song count for each.
+- **Add songs to a shared set list** — If someone shares a set list you may help edit, you can add songs to it directly.
+- **Your church's logo in more places** — A church's logo can appear in the app header for signed-in members, in a corner of the projection screen, and, with a brand colour, on the preview picture of a shared set list.
+- **Big exports check with you first** — Exporting a very large songbook asks before it starts and shows progress.
+- **Imports keep their details** — For song editors. Importing from other worship software keeps the copyright line, song number and public domain markings in the file.
+- **Faster repeat visits** — The catalogue refreshes more efficiently when you come back.
+- **Your church's CCLI report** — Organisation admins can see their own church's printed copy report.
+- **Less form-filling** — For song editors. Copyright lines, public domain status and audio and sheet music marks fill themselves in from what the catalogue knows.
+- **Fewer duplicate entries** — For song editors. Pick songbooks, publishers, tunes and people from a live search list.
+- **Search that shrugs off accents and apostrophes** — "Cafe" finds "Café" and "dont" finds "don't". Offline, search covers song titles.
+- **Shared set lists can expire** — Give a shared set list an end date and the link stops showing it after that date.
+- **Name your own song sections** — For song editors. Give a section its own name, such as "Kyrie" or "isiZulu".
+- **Medleys** — A song made of several hymns can be recorded as a medley, and its page shows "Medley of: …".
+- **Alternative titles in exports** — For song editors. An iHymns JSON export keeps a song's alternative titles.
+- **Keyboard-friendly search results** — Press the down arrow from the search box to move into the results, and Enter to open one.
+- **See what changed before restoring** — For song editors. The history list shows what each past edit changed.
+- **Several songs at once** — For song editors. Select songs and move, delete or export them together.
+- **Preview a bulk import** — For song editors. Tick "preview only" to see what a ZIP of songs would add or skip before saving.
+- **More than one copyright holder** — For song editors. A song can list several copyright holders in order.
 
 ## 0.5160.0 — 12 August 2026
 
-- **A more inspiring Song of the Day** — The little lyric taster on the home
-  page now shows a fuller opening phrase instead of just the first line (which
-  is often the same as the song's title), so the daily quote reads as a complete
-  thought. On smaller screens it trims neatly with a "…" rather than wrapping.
+- **A fuller Song of the Day** — The lyric taster on the home page shows a full opening phrase, trimmed neatly on small screens.
 
 ## 0.5150.0 — 12 August 2026
 
-- **Your church's logo on printed song sheets** — Organisations can now upload
-  their logo in several shapes (a main version, wide and stacked layouts, a
-  symbol on its own, and more) and add it to a print template, so your printed
-  song sheets and PDFs can carry your own branding.
-- **Missing Numbers now highlights hidden songs** — When you check a songbook
-  for gaps, any number whose only song has been deleted is now flagged, with a
-  quick link to review it — so a number isn't quietly held by a hidden song.
-- **Clearer, safer help** — The in-app Help &amp; Guides have been rewritten in
-  plain, everyday language, with less behind-the-scenes technical detail.
+- **Your church's logo on printed song sheets** — Organisations can upload their logo in several shapes, and songbook managers can add it to a print template.
+- **Missing Numbers highlights hidden songs** — For song editors. A number whose only song has been deleted is flagged, with a link to review it.
+- **Clearer help** — The Help and Guides are written in plain everyday language.
 
 ## 0.5100.0 — 12 August 2026
 
-- **A clearer admin area** — If you help look after songs, songbooks or live
-  services, the Manage menu and its pages now use plain, everyday language
-  instead of technical terms, and related tools are grouped together so they're
-  easier to find.
-- **Plain-language What's New** — This very page now describes updates in simple
-  terms, focused on what you can do rather than how it works behind the scenes.
-- **Reliability fixes** — A round of behind-the-scenes fixes so updates install
-  cleanly and the site keeps running smoothly.
+- **A clearer admin area** — For administrators and song editors. The Manage menu and its pages use plain language, with related tools grouped together.
+- **Plain-language What's New** — This page describes updates in simple terms, focused on what you can do.
 
 ## 0.5050.0 — 11 August 2026
 
-- **Print and PDF** — Print a single song or a whole set list with a clean,
-  easy-to-read layout, or save it as a PDF to email, keep or hand out.
-- **Share a set list with a link** — Send your team one link to a set list.
-  They can open it, tap straight to any song, and — if you choose to allow it —
-  help edit the list too. No account or sign-up needed to follow along.
-- **Sort your lists your way** — A new **Sort** button lets you reorder
-  songbooks, favourites, search results and more — by name, number, date added
-  and other options. Your choice is remembered on your device and your account.
-- **Clearer songbooks** — Official and community songbooks now appear together
-  with clear labels, and each book shows richer publisher and edition details.
-  You can also explore the publishers behind them.
-- **Better live services** — When a service is running live, your congregation
-  can follow along on their own phones and stay in step with the current song.
-- **Smoother export to worship software** — Sending songs to ProPresenter and
-  other presentation apps is more reliable.
+- **Print and PDF** — Print a song or a whole set list with a clean layout, or save it as a PDF from your browser. Signed-in people can also get a PDF made by iHymns.
+- **Share a set list with a link** — Anyone with the link can open it and tap to any song, with no account. If you choose, you can let others help edit it.
+- **Sort your lists your way** — A **Sort** button reorders songbooks, favourites, search results and more, and your choice is remembered.
+- **Clearer songbooks** — Official and community songbooks appear together with clear labels.
+- **Better live services** — While a service is running, your congregation can follow the current song on their own phones.
+- **Smoother export to worship software** — Sending songs to ProPresenter and other presentation apps is reliable.
 
 ## Earlier updates — 2026
 
-- **Set lists** — Build a running order, drag songs to reorder it, present it on
-  screen, and share it with your team.
-- **Works offline** — Save songs and whole songbooks to your device so they're
-  there even with no signal.
-- **Fast search and favourites** — Search the full text of every song, and tap
-  the heart to keep favourites that sync to your account.
-- **Comfortable to read anywhere** — Dark mode, a high-contrast option, and
-  colour-blind-friendly modes.
-- **Sign in your way** — Including Sign in with Apple.
+- **Set lists** — Build a running order, drag songs to reorder it, present it on screen, and share it with your team.
+- **Works offline** — Save songs and whole songbooks to your device so they are there with no signal.
+- **Fast search and favourites** — Search the words of every song (titles when offline), and tap the heart to keep favourites in your account.
+- **Comfortable to read anywhere** — Dark mode, a high contrast option and colour-blind-friendly modes.
+- **Sign in your way** — Including Sign in with Apple, where a site has switched it on.

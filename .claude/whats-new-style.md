@@ -4,8 +4,7 @@ The in-app **What's New** page (`/whats-new`) is written for **worshippers and
 worship leaders**, not developers. Its source is the hand-written **`WHATS-NEW.md`**
 at the repo root — the deploy turns the top few releases into
 `appWeb/public_html/data/whats-new.md` and `includes/pages/whats-new.php` renders
-it. (`CHANGELOG.md` stays the technical, developer-facing record and is only the
-*fallback* source if `WHATS-NEW.md` is ever missing.)
+it. (There is no other source: if the file is missing, the page shows an empty card.)
 
 Owner directive (2026-08-11): the What's New page must be **plain "average-Joe"
 language with no technical inside information**. This is both a UX concern (users
@@ -37,22 +36,16 @@ appears in the source at all."**
 1. Add a new `## <version> — <friendly date>` section at the TOP of `WHATS-NEW.md`.
 2. Summarise only the **user-visible** changes from that release's `CHANGELOG.md`
    section — most technical/internal/dormant items collapse to nothing here.
-3. Keep it to a handful of bullets. The deploy shows roughly the newest 5
-   releases; older ones scroll off naturally, so there is no need to prune history.
+3. Keep it to a handful of bullets. Every release is shown on the page
+   (D-182), so never remove older releases.
 
-**Adding a bullet to a release that already exists: put it at the TOP of that
-release's list, not the bottom.** The deploy does not ship the whole file. It
-copies at most the newest **5** release sections, at most **40** bullets from each
-one, at most 100 bullets in total, and at most 48 KB — whichever limit it hits
-first (the exact numbers are the four `WHATS_NEW_…` settings at the top of the
-"Extract What's New for the app" step in `.github/workflows/deploy.yml` —
-`WHATS_NEW_MAX_SECTIONS`, `WHATS_NEW_PER_SECTION`, `WHATS_NEW_MAX_ENTRIES` and
-`WHATS_NEW_MAX_BYTES`; `tests/test-whats-new-extraction.js` lifts that
-same trimming program straight out of the workflow file and runs it, so the test
-cannot drift from what the deploy actually does). So if a release section
-already has forty bullets and you append a forty-first at the end, it is quietly left
-out of the page users see — no error, nothing to notice. Put new bullets first and
-the oldest ones drop off instead, which is what you want anyway.
+**The limits.** The deploy step copies at most **60** releases, **40** bullets
+from each one, **500** bullets in total and **128 KB** — whichever it hits first
+(the four `WHATS_NEW_…` settings in the "Extract What's New for the app" step of
+`.github/workflows/deploy.yml`). Anything over a limit is left off the page with
+no error, so merge related bullets rather than going past 40. Put new bullets at
+the TOP of a release. `tests/test-whats-new-logs.js` and
+`tests/test-whats-new-extraction.js` fail if anything would be left off.
 
 If in doubt whether a line is too technical: if a person who has never seen the
 codebase couldn't picture what it means, cut it or rewrite it as a plain benefit.

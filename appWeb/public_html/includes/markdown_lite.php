@@ -9,7 +9,7 @@ declare(strict_types=1);
  *
  * WHY THIS FILE EXISTS:
  *   The "What's New" page (`includes/pages/whats-new.php`) renders an
- *   excerpt of CHANGELOG.md that `.github/workflows/deploy.yml` copies into
+ *   text of WHATS-NEW.md that `.github/workflows/deploy.yml` copies into
  *   `data/whats-new.md` at deploy time. CHANGELOG.md is free-text written by
  *   whoever authors a commit — today that's trusted contributors, but a
  *   future typo, a pasted log snippet, or a compromised CI step could all

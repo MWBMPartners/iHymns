@@ -225,3 +225,5 @@ machine-detectable:
 | [D-179](179-unreadable-lock-switch-counts-as-on.md) | 2026-12-29 | Unreadable lock switch: hide words, keep saved copies | In force, being built |
 | [D-180](180-whats-new-logs-kept-current-for-web-and-each-app.md) | 2026-12-29 | What's New logs for web and each app, always current | In force, being built |
 | [D-181](181-release-holding-current-work-is-1-9-0.md) | 2026-12-29 | The release holding the current work is 1.9.0 | In force |
+| [D-182](182-older-whats-new-entries-checked-and-every-release-shown.md) | 2026-12-29 | Older What's New entries checked, every release shown | In force |
+| [D-183](183-linked-song-screens-first-match-scores-tested-later.md) | 2026-12-29 | Linked-song screens first, match scores tested later | In force |

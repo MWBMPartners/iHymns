@@ -8,8 +8,9 @@
  * WHY THIS EXISTS
  * ---------------
  * `.github/workflows/deploy.yml` builds `public_html/data/whats-new.md` from
- * `CHANGELOG.md` on every deploy, and `includes/pages/whats-new.php` renders
- * it. The original extractor took the first THREE top-level `## ` sections and
+ * `WHATS-NEW.md` on every deploy, and `includes/pages/whats-new.php` renders
+ * it. It once used `CHANGELOG.md`, and the original extractor took the first
+ * THREE top-level `## ` sections and
  * hard-capped the result at 49152 bytes:
  *
  *     awk '/^## / { section++; if (section > 3) exit }
@@ -31,8 +32,8 @@
  * failure this project has already shipped once. The workflow step is located
  * by name, its `run:` body is dedented, the one `${{ }}` expression is
  * substituted with a scratch directory, and the result is run under `bash -e`
- * (matching the Actions default shell) from the repo root, against the REAL
- * `CHANGELOG.md` in the working tree.
+ * (matching the Actions default shell), against the REAL `WHATS-NEW.md` and
+ * against a made-up file big enough to hit every limit.
  *
  * PROVEN ABLE TO FAIL: the historical three-section program is run through the
  * exact same assertions as a control and MUST violate them — see section 5,
@@ -49,7 +50,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync, rmSync, existsSync, copyFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -57,13 +58,12 @@ import { fileURLToPath } from 'node:url';
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const WORKFLOW = process.env.WHATS_NEW_WORKFLOW
     || join(REPO_ROOT, '.github', 'workflows', 'deploy.yml');
-const CHANGELOG = join(REPO_ROOT, 'CHANGELOG.md');
 const WHATS_NEW = join(REPO_ROOT, 'WHATS-NEW.md');
 const STEP_NAME = "Extract What's New for the app";
 
 /* The cap deploy.yml enforces. Asserted against the workflow text below so a
    future edit to one number cannot silently desync this suite from reality. */
-const MAX_BYTES = 49152;
+const MAX_BYTES = 131072;
 
 let passed = 0;
 let failed = 0;
@@ -134,26 +134,10 @@ function extractRunBlock(workflowPath, stepName) {
    doing so would test a stricter shell than the one that actually deploys.
    https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#defaultsrunshell
    ------------------------------------------------------------------------ */
-function runExtractor(script, { srcName, changelogText } = {}) {
+function runExtractor(script, files) {
     const scratch = mkdtempSync(join(tmpdir(), 'whats-new-'));
     try {
-        /* When a specific source is requested, place ONLY that file in the
-           scratch cwd and run there — so the step's "prefer WHATS-NEW.md, else
-           CHANGELOG.md" selection resolves deterministically to it. Without a
-           srcName the block runs at REPO_ROOT (both files present → it picks
-           WHATS-NEW.md, same as a real deploy); the legacy control below relies
-           on that REPO_ROOT behaviour. */
-        if (srcName) {
-            copyFileSync(join(REPO_ROOT, srcName), join(scratch, srcName));
-        }
-        /* An inline CHANGELOG.md — used by the legacy control (section 5) to feed
-           the historical extractor a deterministic #1589 shape (a first section
-           that alone overflows the cap) regardless of where the live CHANGELOG's
-           bulk currently sits, mirroring 4b's largest-section robustness. */
-        if (changelogText !== undefined) {
-            writeFileSync(join(scratch, 'CHANGELOG.md'), changelogText);
-        }
-        const runInScratch = srcName !== undefined || changelogText !== undefined;
+        for (const [name, text] of Object.entries(files)) writeFileSync(join(scratch, name), text);
         const shell = script.replace(
             /\$\{\{\s*steps\.target\.outputs\.source_dir\s*\}\}/g,
             `${scratch}/`,
@@ -162,7 +146,7 @@ function runExtractor(script, { srcName, changelogText } = {}) {
             throw new Error(`unsubstituted workflow expression remains: ${shell.match(/\$\{\{[^}]*\}\}/)[0]}`);
         }
         const stdout = execFileSync('bash', ['-e', '-c', shell], {
-            cwd: runInScratch ? scratch : REPO_ROOT,
+            cwd: scratch,
             encoding: 'utf8',
             env: { ...process.env, GITHUB_OUTPUT: join(scratch, 'gh-output') },
         });
@@ -185,12 +169,9 @@ function runExtractor(script, { srcName, changelogText } = {}) {
       Returns the number of failures so the control in section 5 can demand
       that the OLD extractor produces some.
    ------------------------------------------------------------------------ */
-const changelogLines = new Set(
-    readFileSync(CHANGELOG, 'utf8').split('\n'),
-);
-
-function assertExcerpt(result, label, record) {
+function assertExcerpt(result, source, label, record) {
     const before = failed;
+    const sourceLines = new Set(source.split('\n'));
     const text = result.bytes.toString('utf8');
     const lines = text.split('\n');
     const nonEmpty = lines.filter(l => l.trim() !== '');
@@ -215,10 +196,10 @@ function assertExcerpt(result, label, record) {
 
     /* (c) Ends at an entry boundary, not mid-word. Checked structurally
        rather than by sniffing for sentence punctuation: EVERY line in the
-       output must exist verbatim as a whole line in CHANGELOG.md. A byte
+       output must exist verbatim as a whole line in the source. A byte
        cut mid-line produces a prefix that matches nothing. */
-    const orphans = nonEmpty.filter(l => !changelogLines.has(l));
-    ok(`${label}: every emitted line is a complete line from CHANGELOG.md`,
+    const orphans = nonEmpty.filter(l => !sourceLines.has(l));
+    ok(`${label}: every emitted line is a complete line from the source`,
         orphans.length === 0,
         orphans.length ? `first truncated/foreign line: ${JSON.stringify(orphans[0].slice(-90))}` : '');
 
@@ -259,93 +240,55 @@ function assertExcerpt(result, label, record) {
 
 /* ======================================================================== */
 
-console.log('#1589 — What\'s New extraction from CHANGELOG.md\n');
+console.log('#1589 — What\'s New extraction\n');
 
 const notes = [];
 const record = m => notes.push(m);
 
 /* 4. The real, current deploy.yml extractor. */
 const script = extractRunBlock(WORKFLOW, STEP_NAME);
+const setting = (name) => Number((script.match(new RegExp(`WHATS_NEW_${name}=(\\d+)`)) || [])[1]);
 
-ok('the lifted step still enforces the byte cap this suite asserts',
-    script.includes(String(MAX_BYTES)),
-    `MAX_BYTES=${MAX_BYTES} not found in the step body — update the constant or the workflow`);
+check('byte cap', setting('MAX_BYTES'), MAX_BYTES);
+check('release cap', setting('MAX_SECTIONS'), 60);
+check('per-release cap', setting('PER_SECTION'), 40);
+check('bullet cap', setting('MAX_ENTRIES'), 500);
 ok('the lifted step still normalises UTF-8 with iconv (rule: ENT_SUBSTITUTE needs valid input)',
     script.includes('iconv -f UTF-8 -t UTF-8 -c'));
 ok('the lifted step still keeps head -c as a byte backstop',
     script.includes('head -c'));
 
-/* Exercise the TRUNCATION LOGIC (the #1589 guard) against CHANGELOG.md — the
-   large fallback source. WHATS-NEW.md is small by design and can't reproduce the
-   byte-cap-mid-section-one scenario, so it can't stand in for this. */
-const current = runExtractor(script, { srcName: 'CHANGELOG.md' });
-assertExcerpt(current, 'current extractor', record);
+/* Made-up releases, so each limit can be reached whatever the real files hold. */
+const made = (releases, bullets, width) => Array.from({ length: releases }, (_, r) =>
+    `## 9.${releases - r}.0 — 1 May 2026\n\n` + Array.from({ length: bullets }, (_, b) =>
+        `- Release ${r} bullet ${b} — ${'é'.repeat(width)}\n`).join('') + '\n').join('');
+const count = (result, mark) => result.bytes.toString('utf8').split('\n').filter(l => l.startsWith(mark)).length;
+const run = (text) => runExtractor(script, { 'WHATS-NEW.md': text });
 
-/* 4b. Sanity on the *source*: this test is only meaningful while the real
-   CHANGELOG.md contains a single section bigger than the cap — that is the
-   exact #1589 shape (one `## ` section whose bytes alone overflow `head -c`,
-   cutting mid-section). If no section is that big, the truncation assertions
-   above become trivially satisfiable and this suite would protect nothing —
-   fail loudly instead of quietly passing.
+/* 4a. A first release far over the byte cap: whole bullets, and later releases still shown (#1589). */
+const oversized = made(3, 100, 900);
+const current = run(oversized);
+assertExcerpt(current, oversized, 'current extractor', record);
+check('at most 40 bullets from a release', count(current, '- Release 0 '), 40);
+/* 4b. Release, bullet and byte limits. */
+check('at most 60 releases', count(run(made(70, 1, 1)), '## '), 60);
+check('at most 500 bullets', count(run(made(20, 40, 1)), '- '), 500);
+ok('at most 128 KB', run(made(10, 40, 400)).bytes.length <= MAX_BYTES);
 
-   Measured over the LARGEST section, NOT section 1: the top of CHANGELOG.md is
-   whatever release was cut most recently, which may be a small follow-up entry
-   (e.g. a version-bump-only release), while the reproducing bulk sits lower in
-   the file. Keying this on position once made the guard fail the moment a small
-   release landed on top (rule #34 — derive the check from the tree, not from an
-   assumed ordering). */
-const { largestSectionBytes, largestSectionHeading, largestSectionStart } = (() => {
-    const text = readFileSync(CHANGELOG).toString('utf8');
-    const starts = [];
-    const re = /^## /gm;
-    let m;
-    while ((m = re.exec(text)) !== null) starts.push(m.index);
-    let maxBytes = 0;
-    let maxHeading = '(none)';
-    let maxStart = 0;
-    for (let i = 0; i < starts.length; i++) {
-        const end = i + 1 < starts.length ? starts[i + 1] : text.length;
-        const bytes = Buffer.byteLength(text.slice(starts[i], end), 'utf8');
-        if (bytes > maxBytes) {
-            maxBytes = bytes;
-            maxHeading = text.slice(starts[i], text.indexOf('\n', starts[i]));
-            maxStart = starts[i];
-        }
-    }
-    return { largestSectionBytes: maxBytes, largestSectionHeading: maxHeading, largestSectionStart: maxStart };
-})();
-record(`CHANGELOG.md largest section is ${largestSectionBytes} bytes (${largestSectionHeading})`);
-ok('CHANGELOG.md still has a section that exceeds the cap (so this test is not vacuous)',
-    largestSectionBytes > MAX_BYTES,
-    `largest section is only ${largestSectionBytes} bytes — the #1589 scenario can no longer be reproduced from this fixture`);
+/* 4c. No WHATS-NEW.md: nothing is written, even with a CHANGELOG.md beside it,
+   so the page shows its own empty card. */
+check('CHANGELOG.md is never used', runExtractor(script, { 'CHANGELOG.md': made(2, 2, 1) }).exists, false);
 
-/* ------------------------------------------------------------------------
-   4c. The REAL user-facing source — WHATS-NEW.md, through the SAME lifted step
-   (which prefers it). It is small and curated, so the truncation asserts above
-   don't apply; instead it MUST (i) produce a valid non-empty excerpt and (ii)
-   leak NO technical internals into what users see. (ii) is the whole reason the
-   dedicated file exists (owner directive 2026-08-11; house style
-   .claude/whats-new-style.md) — mechanise it so a future edit can't quietly
-   reintroduce file names, table names, issue numbers or code paths.
-   ------------------------------------------------------------------------ */
-ok('the lifted step prefers WHATS-NEW.md as its source',
-    /WHATS_NEW_SRC=/.test(script) && script.includes('WHATS-NEW.md'),
-    'the step no longer selects WHATS-NEW.md — user-facing notes would fall back to the technical CHANGELOG');
-
-const wn = runExtractor(script, { srcName: 'WHATS-NEW.md' });
+/* 4d. The REAL file. Every release and every bullet must reach the page (D-182). */
+const whatsNew = readFileSync(WHATS_NEW, 'utf8');
+const wn = run(whatsNew);
 ok('WHATS-NEW.md: extractor writes a non-empty excerpt', wn.bytes.length > 0);
 const wnText = wn.bytes.toString('utf8');
-const wnHeadings = wnText.split('\n').filter(l => l.startsWith('## '));
-ok('WHATS-NEW.md: at least one release heading', wnHeadings.length >= 1,
-    `got ${wnHeadings.length}`);
 ok('WHATS-NEW.md: within the byte cap', wn.bytes.length <= MAX_BYTES);
-
-/* Nothing in the newest five releases may be trimmed off the real page. */
-const wnSource = readFileSync(WHATS_NEW, 'utf8').split(/^(?=## )/m)
-    .filter((s) => s.startsWith('## ')).slice(0, 5).join('');
-const bulletCount = (s) => (s.match(/^- /gm) || []).length;
-check('WHATS-NEW.md: every bullet of the newest 5 releases reaches the page',
-    bulletCount(wnText), bulletCount(wnSource));
+const published = whatsNew.split(/^(?=## )/m).filter((s) => s.startsWith('## ')).join('');
+const total = (s, mark) => s.split('\n').filter(l => l.startsWith(mark)).length;
+check('WHATS-NEW.md: every release reaches the page', total(wnText, '## '), total(published, '## '));
+check('WHATS-NEW.md: every bullet reaches the page', total(wnText, '- '), total(published, '- '));
 
 /* No-internals scan on the EXTRACTED, user-visible text (the `## ` headings +
    `- ` bullets only — the awk already drops the developer note at the top of
@@ -406,18 +349,9 @@ let legacyFailures;
 let legacyChecks;
 try {
     console.error = () => {};
-    /* Feed the historical extractor the CHANGELOG FROM ITS LARGEST SECTION
-       onward, so that section is section 1 for the legacy `head -c` and alone
-       overflows the cap — the exact #1589 shape (a mid-section byte cut) — no
-       matter where that bulk currently sits in the file. A small release
-       landing on top must not silently push the reproducing section past the
-       legacy extractor's 3-section window and make this control stop failing
-       (rule #34 — the same section-ordering robustness 4b above already uses;
-       the slice is real CHANGELOG text, so the emitted lines are genuine lines
-       and the failure is a true truncation, not a foreign-line artefact). */
-    const legacyChangelog = readFileSync(CHANGELOG, 'utf8').slice(largestSectionStart);
     legacyFailures = assertExcerpt(
-        runExtractor(LEGACY_STEP, { changelogText: legacyChangelog }),
+        runExtractor(LEGACY_STEP, { 'CHANGELOG.md': oversized }),
+        oversized,
         'legacy 3-section extractor',
         m => legacyNotes.push(m),
     );

@@ -5,8 +5,8 @@
  *
  * PURPOSE:
  * Shows visitors a short, human-readable excerpt of recent changes —
- * pulled from CHANGELOG.md at DEPLOY time (see `.github/workflows/
- * deploy.yml`'s "Extract What's New from CHANGELOG.md" step), rendered
+ * built from WHATS-NEW.md at DEPLOY time (see `.github/workflows/
+ * deploy.yml`'s "Extract What's New for the app" step), rendered
  * through the escape-first `markdown_lite.php`. There is no database
  * involved and nothing is generated at request time: this page just reads
  * one small static file that CI already produced and prepared for it.
@@ -32,7 +32,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . '..' . DIRECTORY_SEPARATOR . 'markd
  * usable one.
  *
  * ELI5: try to read the "what's new" text file CI wrote; if it's not
- * there (a fresh checkout, or a deploy where CHANGELOG.md itself was
+ * there (a fresh checkout, or a deploy where WHATS-NEW.md itself was
  * missing), just say so — the page never breaks, it just has less to show.
  *
  * DETAIL: `is_file()` (not `file_exists()`) so a directory accidentally
@@ -87,7 +87,7 @@ $whatsNewHtml = _whatsNewRenderExcerpt($whatsNewFile);
 ?>
 
 <!-- ================================================================
-     WHAT'S NEW PAGE — deploy-time CHANGELOG.md excerpt (#1583)
+     WHAT'S NEW PAGE — deploy-time WHATS-NEW.md text (#1583)
      ================================================================ -->
 <section class="page-whats-new" aria-label="What's New">
 
@@ -110,7 +110,7 @@ $whatsNewHtml = _whatsNewRenderExcerpt($whatsNewFile);
         </div>
     <?php else: ?>
         <!-- Fallback — no data/whats-new.md yet (fresh checkout, or a
-             deploy that ran with no CHANGELOG.md to excerpt). Themed like
+             deploy that ran with no WHATS-NEW.md to copy). Themed like
              the shared-set-list "no longer shared" fallback
              (includes/pages/setlist-shared.php) rather than an error, since
              an absent excerpt is an expected, non-error state. -->
