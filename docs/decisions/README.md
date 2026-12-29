@@ -198,4 +198,7 @@ machine-detectable:
 | [D-152](152-export-rule-also-covers-attached-files.md) | 2026-12-29 | The export rule also covers attached files (sheet music, MIDI and similar) | In force, not built |
 | [D-153](153-admin-full-backup-is-all-songs-and-songbooks.md) | 2026-12-29 | An admin's full backup holds all songs and songbooks only | In force, not built |
 | [D-154](154-file-download-limits-global-organisation-and-level.md) | 2026-12-29 | File downloads: site ceiling, organisation ceiling, then the account level; follows the level's settings by default | In force, not built |
+| [D-155](155-no-viewing-of-files-without-access-by-default.md) | 2026-12-29 | Without access, a song's files cannot be viewed or played by default (a setting) | In force, not built |
 | [D-156](156-save-for-offline-is-not-a-download.md) | 2026-12-29 | Save for offline is not a download under the export rule | In force, not built |
+| [D-157](157-shared-song-details-stay-on-each-copy.md) | 2026-12-29 | Shared song details stay on each songbook's copy, applied by a tool | In force, not built |
+| [D-158](158-editor-mentions-other-copies-after-save.md) | 2026-12-29 | After a save, the editor mentions the song's other copies in one line | In force, not built |
