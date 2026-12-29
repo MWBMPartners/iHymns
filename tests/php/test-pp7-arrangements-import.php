@@ -6,8 +6,8 @@ declare(strict_types=1);
  * tests/php/test-pp7-arrangements-import.php — what a ProPresenter 7 import
  * keeps of a song's running orders and unusual sections (#2296).
  *
- * ELI5: a wordless Interlude stays in the song, every named running order is
- * kept, our own "Title" slide is not a section, and normal things do not
+ * ELI5: a wordless Interlude is not saved (the person is told), every named
+ * running order is kept, our own "Title" slide is not a section, and normal things do not
  * produce warnings.
  *
  * Detail: the file is built here, field by field, with a small protobuf writer
@@ -99,18 +99,19 @@ $check('the file parses', $parsed !== null, (string)$reason);
 $parsed ??= ['components' => [], 'arrangement' => null, 'warnings' => []];
 $c = $parsed['components'];
 $types = array_map(static fn(array $x): string => $x['type'] . ':' . $x['number'] . ':' . count($x['lines']), $c);
-$check('"Title" is not a section; the wordless Interlude is', $types === ['verse:1:1', 'interlude:0:0', 'chorus:0:1', 'refrain:0:1'], implode(' ', $types));
+$check('neither "Title" nor the wordless Interlude is a section', $types === ['verse:1:1', 'chorus:0:1', 'refrain:0:1'], implode(' ', $types));
 $check('the artist is read as one name', ($parsed['artists'] ?? null) === ['The Lamp Makers, Invented'], json_encode($parsed['artists'] ?? null));
 $check('a slide\'s notes are kept against its line', ($c[0]['notes'] ?? null) === ['Start softly'], json_encode($c[0]['notes'] ?? null));
-$check('a section whose slides have no notes gets none', !array_key_exists('notes', $c[2] ?? []));
-$check('"Final Chorus" is a chorus that keeps its name', ($c[2]['label'] ?? null) === 'Final Chorus');
-$check('a Bible passage keeps its name and gets no number', ($c[3]['label'] ?? null) === 'Romans 7:24-25');
-$check('the selected running order keeps the Interlude', $parsed['arrangement'] === [0, 1, 0, 2, 3], json_encode($parsed['arrangement']));
+$check('a section whose slides have no notes gets none', !array_key_exists('notes', $c[1] ?? []));
+$check('"Final Chorus" is a chorus that keeps its name', ($c[1]['label'] ?? null) === 'Final Chorus');
+$check('a Bible passage keeps its name and gets no number', ($c[2]['label'] ?? null) === 'Romans 7:24-25');
+$check('the selected running order leaves the Interlude out', $parsed['arrangement'] === [0, 0, 1, 2], json_encode($parsed['arrangement']));
 $warnings = implode(' | ', $parsed['warnings']);
 $check('no "unresolved group" warning for parts left out on purpose', !str_contains($warnings, 'unresolved'), $warnings);
+$check('the Interlude is reported as not kept', str_contains($warnings, 'group "Interlude" had no lyric text'), $warnings);
 $check('a wordless group that is not music is still reported', str_contains($warnings, 'group "Other" had no lyric text'), $warnings);
 $check('both running orders are kept, the selected one marked', $named === [
-    ['name' => 'Full', 'indexes' => [0, 1, 0, 2, 3], 'isDefault' => true],
+    ['name' => 'Full', 'indexes' => [0, 0, 1, 2], 'isDefault' => true],
     ['name' => 'Short', 'indexes' => [0], 'isDefault' => false],
 ], json_encode($named));
 
@@ -181,7 +182,16 @@ try {
     $rows = [];
     $q = $db->query('SELECT `Type` FROM `tblSongComponents` WHERE `SongId` = \'' . $db->real_escape_string($sid) . '\' ORDER BY `SortOrder`');
     while ($row = $q->fetch_row()) { $rows[] = (string)$row[0]; }
-    $check('the wordless Interlude is saved as a section', $rows === ['verse', 'interlude', 'chorus', 'refrain'], implode(' ', $rows));
+    $check('no empty section is saved', $rows === ['verse', 'chorus', 'refrain'], implode(' ', $rows));
+    /* Read it back the way the public page does: every position in the running
+       order must exist and point at the section the file meant. */
+    require_once $inc . 'SongData.php';
+    $song = (new SongData())->getSongById($sid);
+    $sung = array_map(
+        static fn($i): string => (string)($song['components'][$i]['type'] ?? 'MISSING'),
+        (array)($song['arrangement'] ?? [])
+    );
+    $check('the song reads back in the file\'s running order', $sung === ['verse', 'verse', 'chorus', 'refrain'], implode(' ', $sung));
     $artists = $db->query('SELECT `Name` FROM `tblSongArtists` WHERE `SongId` = \'' . $db->real_escape_string($sid) . '\'')->fetch_all();
     $check('the artist is saved', $artists === [['The Lamp Makers, Invented']], json_encode($artists));
     $note = $db->query('SELECT l.`Note` FROM `tblLyricLines` l JOIN `tblSongComponents` c ON c.`Id` = l.`ComponentId` WHERE c.`SongId` = \'' . $db->real_escape_string($sid) . '\' AND l.`Note` IS NOT NULL')->fetch_all();
@@ -189,7 +199,7 @@ try {
     $rows = [];
     $q = $db->query('SELECT `Name`, `IsDefault`, `ComponentOrderJson` FROM `tblSongArrangements` WHERE `SongId` = \'' . $db->real_escape_string($sid) . '\' ORDER BY `Name`');
     while ($row = $q->fetch_row()) { $rows[] = [(string)$row[0], (int)$row[1], json_decode((string)$row[2], true)]; }
-    $check('both running orders are saved', $rows === [['Full', 1, [0, 1, 0, 2, 3]], ['Short', 0, [0]]], json_encode($rows));
+    $check('both running orders are saved', $rows === [['Full', 1, [0, 0, 1, 2]], ['Short', 0, [0]]], json_encode($rows));
 
 } catch (\Throwable $e) {
     $check('no unexpected error', false, $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine());

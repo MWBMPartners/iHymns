@@ -6061,14 +6061,10 @@ function _bulkImport_parsePro7(string $body, ?array &$namedArrangements = null):
             array_pop($lines);
             array_pop($chords);
         }
-        /* A wordless Interlude (or other music-only part) is a real step in
-           the running order, so it stays as an empty section (#2296). */
-        $musicOnly = empty($lines) && in_array(
-            _bulkImport_pro7GroupType($groupName)['type'],
-            ['interlude', 'instrumental', 'vamp', 'solo', 'breakdown', 'intro', 'outro'],
-            true
-        );
-        if (empty($lines) && !$musicOnly) {
+        /* A wordless section (an Interlude too) is not saved: the public
+           reader drops empty sections, which would shift every later position
+           in the running order (#2296). */
+        if (empty($lines)) {
             $leftOutGroupUuids[(string)($group['groupUuid'] ?? '')] = true;
             $warnings[] = $trimmedName !== ''
                 ? "group \"{$trimmedName}\" had no lyric text — skipped"
@@ -6133,7 +6129,7 @@ function _bulkImport_parsePro7(string $body, ?array &$namedArrangements = null):
         }
     }
 
-    if (implode('', array_merge([], ...array_column($components, 'lines'))) === '') {
+    if (empty($components)) {
         return [null, 'no lyric text found in ProPresenter 7+ document'];
     }
 
