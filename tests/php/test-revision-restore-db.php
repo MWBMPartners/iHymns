@@ -72,7 +72,7 @@ $_SERVER['SCRIPT_FILENAME'] = 'test';
 foreach (['db_mysql', 'media_language', 'arrangement', 'lyric_lines_read', 'lyric_lines_sync', 'line_enrichment', 'external_link_helpers',
           'musician_helpers', 'identifier_normalize', 'media_identifiers', 'song_external_ids', 'tune_helpers', 'publisher_helpers',
           'song_relocate', 'song_importers', 'pd_confirm', 'pd_suggest', 'work_admin', 'song_media_flags', 'song_snapshot',
-          'song_alt_titles', 'places', 'vocal_parts', 'lyric_rounds', 'song_soft_delete', 'songbook_count', 'activity_log'] as $inc) {
+          'song_alt_titles', 'song_translations_schema', 'song_translations_panel', 'places', 'vocal_parts', 'lyric_rounds', 'song_soft_delete', 'songbook_count', 'activity_log'] as $inc) {
     $f = $web . '/includes/' . $inc . '.php';
     if (is_file($f)) { require_once $f; }
 }

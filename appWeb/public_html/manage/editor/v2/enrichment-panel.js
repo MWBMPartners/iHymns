@@ -179,7 +179,7 @@ let enrichFormSeq = 0;
  * @param {string} initialTag  saved BCP 47 tag to pre-fill, or ''
  * @returns {{el:HTMLElement, getTag:function():string, ready:Promise<void>}}
  */
-function buildIetfPicker(initialTag) {
+export function buildIetfPicker(initialTag) {
     const tag = initialTag || '';
     const id = 'v2-ietf-' + (++ietfPickerSeq);
     const wrap = document.createElement('div');

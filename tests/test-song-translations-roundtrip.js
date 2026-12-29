@@ -30,7 +30,7 @@
  * Exit status 0 = all pass, 1 = at least one failure.
  */
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -50,6 +50,12 @@ const editorSrc = readFileSync(EDITOR_JS, 'utf8');
 const songDataSrc = readFileSync(SONG_DATA, 'utf8');
 const schemaSrc = readFileSync(SCHEMA_SQL, 'utf8');
 const syncSrc = readFileSync(SYNC_PHP, 'utf8');
+/* #1601 / D-144 — the table probe now lives with the schema helpers (both the whole-song save and the v2 panel use it),
+   and the panel's server half is its own file. */
+const SCHEMA_PHP = join(WEB, 'includes', 'song_translations_schema.php');
+const PANEL_PHP = join(WEB, 'includes', 'song_translations_panel.php');
+const schemaPhpSrc = readFileSync(SCHEMA_PHP, 'utf8');
+const panelPhpSrc = readFileSync(PANEL_PHP, 'utf8');
 
 let passed = 0;
 let failed = 0;
@@ -208,10 +214,11 @@ function linksCallOutsideOwnTry(phpSrc) {
 
 check('the write is gated on the table existing (un-migrated env degrades)',
     /_songTranslationsTableExists\(\$db\)/.test(transBlock)
-    && /function _songTranslationsTableExists/.test(saveSrc));
+    && /function _songTranslationsTableExists/.test(schemaPhpSrc)
+    && !/function _songTranslationsTableExists/.test(saveSrc));
 
 check('the gate probes INFORMATION_SCHEMA rather than try/catching a query',
-    /_songTranslationsTableExists[\s\S]{0,500}?INFORMATION_SCHEMA\.TABLES/.test(saveSrc));
+    /_songTranslationsTableExists[\s\S]{0,500}?INFORMATION_SCHEMA\.TABLES/.test(schemaPhpSrc));
 
 check('an ABSENT translations key is a no-op (never deletes a stub-save\'s links)',
     /is_array\(\$song\['translations'\] \?\? null\)/.test(transBlock));
@@ -484,6 +491,29 @@ check('a vanished target song is skipped with a warning',
 r = run([{ songId: 'GONE-1', language: 'es' }], [{ id: 7, songId: 'SDAH-123', language: 'es' }], SONGS);
 check('…and the link stored for that language is NOT deleted (#2137 review)',
     r.deletes.length === 0 && r.updates.length === 0);
+
+/* #1601 / D-144 — the v2 panel's save is the SECOND caller of the shared core. Derive every caller from the tree
+   (never a typed list) and hold each to the same rule: called inside the transaction's own try only, whose catch rolls back. */
+{
+    const callers = [];
+    const walk = (dir) => {
+        for (const name of readdirSync(dir)) {
+            const full = join(dir, name);
+            if (statSync(full).isDirectory()) { walk(full); continue; }
+            if (!name.endsWith('.php') || full === SYNC_PHP) { continue; }
+            const src = readFileSync(full, 'utf8');
+            if (!/songTranslationsSaveLinksAllOrNothing/.test(src)) { continue; }   // cheap pre-filter: only these files are parsed
+            if (/\bsongTranslationsSaveLinksAllOrNothing\s*\(/.test(blankPhpCommentsAndStrings(src))) { callers.push(full); }
+        }
+    };
+    walk(WEB);
+    check('the shared save core has exactly the two known callers (whole-song save, translation panel)',
+        callers.length === 2 && callers.includes(SAVE_CORE) && callers.includes(PANEL_PHP), callers.map((c) => c.replace(WEB, '')).join(', '));
+    for (const c of callers) {
+        const why = linksCallOutsideOwnTry(readFileSync(c, 'utf8'));
+        check(`${c.replace(WEB, '')}: the links are saved in no try of its own — only the transaction's, whose catch rolls back`, why === '', why);
+    }
+}
 
 /* A bad entry must not take its valid siblings down with it. */
 r = run([{ songId: 'SDAH-123', language: 'es' }, { songId: 'GONE-1', language: 'fr' }], []);

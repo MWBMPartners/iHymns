@@ -465,6 +465,7 @@ require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_
    read half (SongData::_songAltTitlesMap(), the #832 search boost) has been
    live for a while; only the ADD/DELETE side was missing. */
 require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_alt_titles.php';
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_translations_panel.php';
 /* #1741 P5c — tuneFindOrCreateByName() (P4b's find-or-create funnel, the
    TuneName<->TuneId lockstep every write path here consumes, never re-forks
    — rule #22) + ihymns_meter_normalize() (this phase's addition, tune_search's
@@ -690,7 +691,7 @@ const ED2_GET_SAFE_ACTIONS = [
     'load_song', 'load_index',
     'song_copyright_holders', 'tag_list', 'tag_search', 'tune_search',
     'publisher_search', 'work_search', 'song_links', 'song_link_suggestions',
-    'song_external_ids', 'song_alt_titles', 'media_list',
+    'song_external_ids', 'song_alt_titles', 'song_translations', 'song_search', 'media_list',
     'import_zip_status', 'import_zip_skipped_csv',
     'credit_search', 'user_search', 'org_search', 'easyworship_export',
     'revision_list', 'revision_snapshots', 'revision_get',
@@ -2314,6 +2315,14 @@ function ed2_touchRevision(\mysqli $db, string $songId, ?int $userId, string $ac
         $previousData = $prevRow !== null ? $prevRow[0] : null;
 
         $snapshot = ed2_buildSongSnapshot($db, $songId);
+        /* #1601 / D-144 — the saved copy also lists the translation links (outward from this song), so
+           a person can see what they were; a restore never changes them (the normaliser says so). */
+        if ($snapshot !== null && _songTranslationsTableExists($db)) {
+            $snapshot['translations'] = array_map(
+                static fn(array $t): array => ['songId' => $t['songId'], 'language' => $t['language']],
+                songTranslationsPanelList($db, $songId)
+            );
+        }
         $newData  = $snapshot !== null ? json_encode($snapshot, JSON_UNESCAPED_UNICODE) : null;
 
         $rev = $db->prepare(
@@ -2326,6 +2335,7 @@ function ed2_touchRevision(\mysqli $db, string $songId, ?int $userId, string $ac
         $rev->close();
         return $newRevId;
     } catch (\Throwable $_e) {
+        if (songRelocateIsTransactionFatal($_e)) { throw $_e; }
         /* #1601 / D-144 — a caller that needs the copy to EXIST (the safety copy a restore
            takes first) passes $strict and gets the error instead of a quiet nothing. */
         if ($strict) { throw $_e; }
@@ -5478,6 +5488,48 @@ try {
      * delete_song.
      * ===================================================================== */
 
+    /* ---- song_translations (GET) — the links from one song to its other-language songs (#1601, D-144). ---- */
+    case 'song_translations': {
+        $songId = trim((string)($_GET['id'] ?? ''));
+        if ($songId === '') { ed2_respond(['ok' => false, 'error' => 'id is required.'], 400); }
+        if (!ed2_songExists($db, $songId)) { ed2_respond(['ok' => false, 'error' => 'Song not found.'], 404); }
+        if (!_songTranslationsTableExists($db)) {
+            ed2_respond(['ok' => true, 'translations' => [], 'tableMissing' => true]);
+        }
+        ed2_respond(['ok' => true, 'translations' => songTranslationsPanelList($db, $songId)]);
+        break;
+    }
+
+    /* ---- song_search (GET) — find a song to link to; pick-only, never creates (#1601, D-144). ---- */
+    case 'song_search': {
+        ed2_requireEntitlement('edit_songs');
+        $q       = (string)($_GET['q'] ?? '');
+        $limit   = (int)($_GET['limit'] ?? 20);
+        $exclude = trim((string)($_GET['exclude'] ?? ''));
+        ed2_respond(['ok' => true, 'songs' => songTranslationsPanelSearch($db, $q, $limit, $exclude)]);
+        break;
+    }
+
+    /* ---- song_translations_save (POST) — save the whole wanted list, only if unchanged since loaded (#1601, D-144). ---- */
+    case 'song_translations_save': {
+        ed2_requireEntitlement('edit_songs');
+        $songId = trim((string)($body['songId'] ?? ''));
+        if ($songId === '') { ed2_respond(['ok' => false, 'error' => 'songId is required.'], 400); }
+        if (!ed2_songExists($db, $songId)) { ed2_respond(['ok' => false, 'error' => 'Song not found.'], 404); }
+        $res = songTranslationsPanelSave(
+            $db,
+            $songId,
+            array_key_exists('translations', $body) ? $body['translations'] : null,
+            array_key_exists('base', $body) ? $body['base'] : null
+        );
+        if ($res['status'] === 200) {
+            ed2_touchRevision($db, $songId, $ed2UserId, 'translations');
+            logActivity('song.translations.save', 'song', $songId, ['count' => count($res['body']['translations'] ?? [])]);
+        }
+        ed2_respond($res['body'], $res['status']);
+        break;
+    }
+
     /* ---- song_alt_titles (GET) — a song's alternative titles. ---- */
     case 'song_alt_titles': {
         $songId = trim((string)($_GET['id'] ?? ''));
@@ -7494,6 +7546,7 @@ try {
             try {
                 $safetyRevisionId = ed2_touchRevision($db, $songId, $ed2UserId, 'before-restore', true, true);
             } catch (\Throwable $_safety) {
+                if (songRelocateIsTransactionFatal($_safety)) { throw $_safety; }
                 $db->rollback();
                 ed2_respond(['ok' => false, 'reason' => 'safety_copy_failed', 'error' => 'A copy of the current song could not be saved first, so nothing was restored.'], 500);
             }

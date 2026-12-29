@@ -26168,6 +26168,158 @@ paths:
           description: The song external IDs (#1741 D5) migration card has not been applied
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
+  /manage/editor/api2.php?action=song_translations:
+    get:
+      operationId: editorSongTranslations
+      tags: [Editor API v2]
+      summary: The translation links from one song to the same hymn in other languages (#1601, D-144)
+      description: |
+        GET, editor role. Links go from this song outward (this song is the source). Each row carries the other song's
+        title, songbook and number so the editor can show it, plus the translator and the verified flag. Sorted by
+        language with the shared language-sort rule. `tableMissing:true` (empty list, not an error) on an install that
+        has not applied the translations migration.
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [song_translations] }
+        - name: id
+          in: query
+          required: true
+          schema: { type: string, example: MP-0001 }
+      responses:
+        "200":
+          description: The links
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  translations:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        songId: { type: string }
+                        language: { type: string }
+                        title: { type: string }
+                        songbook: { type: string }
+                        number: { type: integer, nullable: true }
+                        translator: { type: string }
+                        verified: { type: boolean }
+                  tableMissing: { type: boolean }
+        "400":
+          description: Missing id
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: Song not found
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  /manage/editor/api2.php?action=song_search:
+    get:
+      operationId: editorSongSearch
+      tags: [Editor API v2]
+      summary: Find a song to link to (pick-only; never creates a song) (#1601, D-144)
+      description: |
+        GET, needs the `edit_songs` entitlement. Matches the song id, the title and the number (two characters at
+        least; `%` and `_` in the term are plain characters). Hidden (deleted or disabled) songs are never offered.
+        `exclude` leaves one song out (the song being edited). At most 20 results.
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [song_search] }
+        - name: q
+          in: query
+          required: true
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 20, default: 20 }
+        - name: exclude
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Matching songs
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  songs:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        title: { type: string }
+                        songbook: { type: string }
+                        number: { type: integer, nullable: true }
+                        language: { type: string }
+        "403":
+          description: Missing the edit_songs entitlement
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  /manage/editor/api2.php?action=song_translations_save:
+    post:
+      operationId: editorSongTranslationsSave
+      tags: [Editor API v2]
+      summary: Save a song's whole list of translation links, only if nobody changed them since they were loaded (#1601, D-144)
+      description: |
+        POST, needs the `edit_songs` entitlement. `translations` is the COMPLETE wanted list (`[{songId, language}]`;
+        an empty list means "none"; the key must be present). `base` is the list as the screen loaded it (same
+        shape; must be present). Inside one transaction the stored links are locked and compared with `base`
+        (ignoring capitals); if they differ nothing is written and the answer is `409` with `reason: "changed"` and
+        the current list. Otherwise the shared all-or-nothing save runs (languages tidied by the shared rules,
+        translator and verified flag kept, links it cannot write protected, reported in `warnings`).
+        A missing `translations` is `400` `translations_required` and a missing `base` is `400` `base_required`:
+        a missing list never means "delete everything". `409` `not_migrated` when the table is not there.
+        Clients branch on the status and `reason`, not on the sentence.
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [song_translations_save] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [songId, translations, base]
+              properties:
+                songId: { type: string }
+                translations:
+                  type: array
+                  items: { type: object, properties: { songId: { type: string }, language: { type: string } } }
+                base:
+                  type: array
+                  items: { type: object, properties: { songId: { type: string }, language: { type: string } } }
+      responses:
+        "200":
+          description: Saved; `translations` is what is stored now, `warnings` lists anything skipped
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  songId: { type: string }
+                  translations: { type: array, items: { type: object } }
+                  warnings: { type: array, items: { type: string } }
+        "400":
+          description: Missing songId, `translations` or `base` (`reason` says which)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: Song not found
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: "`reason: changed` (the stored links are no longer `base`; the current list is returned) or `reason: not_migrated`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
   /manage/editor/api2.php?action=song_alt_titles:
     get:
       operationId: editorSongAltTitles

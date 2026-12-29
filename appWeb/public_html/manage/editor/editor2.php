@@ -381,7 +381,7 @@ $pdSuggestForJs = [
                 <div class="tab-pane fade show active" id="pane-structure"><div id="v2-structure"></div><div id="v2-arrangement" class="mt-3"></div></div>
                 <div class="tab-pane fade" id="pane-metadata"><div id="v2-metadata"></div></div>
                 <div class="tab-pane fade" id="pane-credits"><div id="v2-credits"></div></div>
-                <div class="tab-pane fade" id="pane-links"><div id="v2-links"></div><div id="v2-counterparts" class="mt-4"></div></div>
+                <div class="tab-pane fade" id="pane-links"><div id="v2-links"></div><div id="v2-counterparts" class="mt-4"></div><div id="v2-translations" class="mt-4"></div></div>
                 <div class="tab-pane fade" id="pane-tags"><div id="v2-tags"></div></div>
                 <div class="tab-pane fade" id="pane-media"><div id="v2-media"></div></div>
                 <div class="tab-pane fade" id="pane-preview"><div id="v2-preview"></div></div>
@@ -706,6 +706,7 @@ $pdSuggestForJs = [
         import { mountCreditsTab }   from './v2/credits-tab.js';
         import { mountLinksTab }     from './v2/links-tab.js';
         import { mountCounterpartsPanel } from './v2/counterparts-panel.js';
+        import { mountTranslationsPanel } from './v2/translations-panel.js';
         import { mountTagsTab }      from './v2/tags-tab.js';
         import { setPendingHost }    from './v2/pending-host.js';   // #2287 P8: lets the panels inside the Metadata tab join the Save list
         import { mountMediaTab }     from './v2/media-tab.js';
@@ -1156,6 +1157,8 @@ $pdSuggestForJs = [
                    connects this song to other things", per the plan; no new
                    nav-tabs entry. */
                 mountCounterpartsPanel(byId('v2-counterparts'), ctx),
+                /* #1601 / D-144 — the same hymn in other languages (translation links). */
+                mountTranslationsPanel(byId('v2-translations'), ctx),
                 mountTagsTab(byId('v2-tags'), ctx),
                 mountMediaTab(byId('v2-media'), ctx),
                 mountPreviewTab(byId('v2-preview'), ctx),

@@ -145,6 +145,7 @@ const NEEDS_A_SAVED_SONG = {
     'v2-credits': 'credits',
     'v2-links': 'links',
     'v2-counterparts': null,
+    'v2-translations': 'translation links',
     'v2-tags': 'tags',
     'v2-media': 'recordings and sheet music',
     'v2-preview': 'the preview',

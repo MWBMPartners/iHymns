@@ -92,36 +92,8 @@ if (!function_exists('_songArtistsTableExists')) {
     }
 }
 
-/**
- * Cached check for the tblSongTranslations table (#352 / #1626).
- *
- * ELI5: "does the translations table exist here yet?" — asked once per request.
- *
- * Same partly-migrated tolerance as _songArtistsTableExists() above, and for the
- * same reason: the three docroots share ONE MySQL and migrations are web-run,
- * never auto-applied on deploy, so "it is in schema.sql" does NOT mean "it exists
- * on this env". mysqli runs under MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT
- * (includes/db_mysql.php), so touching a missing table THROWS rather than
- * returning false — an unguarded write here would 500 the whole save (the #1228
- * lesson). Probing first degrades to "skip the translation links" instead.
- *
- * @see https://dev.mysql.com/doc/refman/8.0/en/information-schema-tables-table.html
- */
-if (!function_exists('_songTranslationsTableExists')) {
-    function _songTranslationsTableExists(\mysqli $db): bool
-    {
-        static $cached = null;
-        if ($cached !== null) return $cached;
-        $stmt = $db->prepare(
-            "SELECT 1 FROM INFORMATION_SCHEMA.TABLES
-              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblSongTranslations' LIMIT 1"
-        );
-        $stmt->execute();
-        $cached = $stmt->get_result()->fetch_row() !== null;
-        $stmt->close();
-        return $cached;
-    }
-}
+/* #1601 / D-144 — _songTranslationsTableExists() now lives in includes/song_translations_schema.php
+   (required above), so this save and the v2 editor's translation-links panel ask it the same way. */
 
 if (!function_exists('editorSaveSongCore')) {
 /**

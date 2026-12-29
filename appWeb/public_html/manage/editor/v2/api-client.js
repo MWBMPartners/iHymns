@@ -391,6 +391,12 @@ export const editorApi = {
     addAltTitle:       (songId, title, language, note)   => postJson('song_alt_title_add', { songId: songId, title: title, language: language || '', note: note || '' }),
     deleteAltTitle:    (songId, id)                       => postJson('song_alt_title_delete', { songId: songId, id: id }),
 
+    /* Translation links — the same hymn in other languages (#1601, D-144). The save sends the whole wanted list
+       AND the list as it was loaded (`base`); the server refuses with 409 reason "changed" when the stored
+       links no longer match `base` (rule #35: status + reason, never the sentence), and 409 "not_migrated". */
+    listTranslations:  (songId)                          => getJson('song_translations', { id: songId }),
+    saveTranslations:  (songId, translations, base)      => postJson('song_translations_save', { songId: songId, translations: translations, base: base }),
+
     /* Media — file metadata reads; upload is multipart; only annotation is mutable. */
     listMedia:         (songId)                  => getJson('media_list', { id: songId }),
     uploadMedia:       (songId, kind, file, annotation) => {
