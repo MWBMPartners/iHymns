@@ -676,6 +676,10 @@ $MAPPING = [
         'wizard_create_type'  => 'api:admin_external_link_type_create',
     ],
 
+    'export-settings.php' => [
+        'save_export_settings' => 'web_only:gating switches stay web-only (#2439 plan section 3)',
+    ],
+
     /* feature-gating.php — the master content-gating rule CRUD. Plan §6:
        "flipping gating remotely defeats its dormancy discipline (rule #28)".
        Marked "(can be revisited)" in the plan but never revisited by any of

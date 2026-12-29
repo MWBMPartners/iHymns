@@ -55,6 +55,7 @@ const ACCESS_AREA_TABS = [
             'levels'   => ['label' => 'Membership levels', 'page' => 'tiers',          'entitlement' => 'manage_access_tiers'],
             'licences' => ['label' => 'Licences',          'page' => 'licence-types',  'entitlement' => 'manage_licence_types'],
             'features' => ['label' => 'Feature access',    'page' => 'feature-gating', 'entitlement' => 'manage_feature_gating'],
+            'exports'  => ['label' => 'Exports',           'page' => 'export-settings', 'entitlement' => 'manage_configuration'],
         ],
     ],
     'groups' => [
@@ -87,6 +88,7 @@ const ACCESS_AREA_LEGACY = [
     'tiers'          => ['who', 'levels'],
     'licence-types'  => ['who', 'licences'],
     'feature-gating' => ['who', 'features'],
+    'export-settings' => ['who', 'exports'],
     'groups'         => ['groups', 'main'],
     'capture-exceptions' => ['groups', 'exceptions'],
     'restrictions'   => ['rules', 'main'],
