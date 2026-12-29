@@ -1765,7 +1765,7 @@ try {
                 await _loadSongsFull([currentSongId]);
                 song = (songData.songs || []).find(function (s) { return s.id === currentSongId; }) || song;
             }
-            var result = await window.iHymnsProPresenter.exportSong(song, { padNumber: paddingForSong(song) });
+            var result = await window.iHymnsProPresenter.exportSong(songWithTextCredits(song), { padNumber: paddingForSong(song) });
             notify('Exported ' + result.filename, 'success');
         }
 
@@ -1860,7 +1860,7 @@ try {
                 await _loadSongsFull([currentSongId]);
                 song = currentFullSong() || song;
             }
-            var r = window.iHymnsFormatExport[formatKey].exportSong(song, exportOptions());
+            var r = window.iHymnsFormatExport[formatKey].exportSong(songWithTextCredits(song), exportOptions());
             notify('Exported ' + r.filename, 'success');
         }
         async function exportSongbook(formatKey, label) {
