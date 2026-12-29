@@ -1,0 +1,153 @@
+/**
+ * iHymns — the editors ask before they make a file (#2439 step 8)
+ *
+ * ELI5: only admins may export every song. Both editors build files from songs
+ * they already hold, so each of them has to ask the server first, leave out
+ * what it is told to, and take the music off a words-only song.
+ *
+ *   node tests/test-editor-export-check.js
+ *
+ * Mutation-proven: words-only not applied; a left-out song kept; the unsaved
+ * check removed; the question removed from one editor file; EasyWorship started
+ * without asking. Each went red.
+ */
+
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { stripBlockComments } from './lib/strip-source.js';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const PUB = path.join(ROOT, 'appWeb', 'public_html');
+const load = (rel) => import(pathToFileURL(path.join(PUB, rel)).href);
+
+let dialogs = [];
+let asked = [];
+let reply = () => ({});
+let status = 200;
+globalThis.window = { confirm: (text) => { dialogs.push(text); return true; }, iHymnsApp: { showToast: () => {} } };
+globalThis.document = { querySelector: () => null };
+globalThis.fetch = async (url, opts) => {
+    const body = JSON.parse(opts.body);
+    asked.push(body);
+    return { ok: status === 200, status: status, json: async () => reply(body) };
+};
+
+const { allowedScreenSongs, askBeforeServerFile, exportSongsFor } = await load('manage/editor/v2/export-check.js');
+
+let pass = 0;
+let fail = 0;
+async function test(name, fn) {
+    dialogs = []; asked = []; status = 200;
+    try { await fn(); pass++; console.log('  ✓ ' + name); }
+    catch (e) { fail++; console.error('  ✗ ' + name + '\n    ' + e.message); }
+}
+
+const song = (id) => ({ id: id, title: 'T ' + id, tuneName: 'TUNE', hasAudio: true, media: [1], composers: ['C'],
+    components: [{ lines: ['a'], chords: ['G'] }] });
+const answer = (extra) => () => Object.assign({ ok: true, checked: true, songs: [], leftOut: { count: 0, songs: [] },
+    wordsOnly: [], musicKeys: ['tuneName', 'hasAudio', 'media'] }, extra);
+
+await test('not checked (admin, or the rule is off): the songs are used exactly as they are', async () => {
+    reply = answer({ checked: false, leftOut: { count: 1, songs: [{ id: 'B', reason: 'not_available' }] } });
+    const songs = [song('A'), song('B'), song('draft:1')];
+    assert.equal(await allowedScreenSongs(songs), songs);
+    assert.equal(dialogs.length, 0);
+});
+
+await test('a left-out song is told to the person and not kept; a words-only song loses its music only', async () => {
+    reply = answer({ leftOut: { count: 1, songs: [{ id: 'B', reason: 'not_licensed' }] }, wordsOnly: ['A'] });
+    const got = await allowedScreenSongs([song('A'), song('B')]);
+    assert.deepEqual(got.map((s) => s.id), ['A']);
+    assert.equal(dialogs.length, 1);
+    assert.deepEqual([got[0].tuneName, got[0].hasAudio, got[0].media, got[0].composers], ['', false, [], ['C']]);
+    assert.equal(got[0].components[0].chords, null);
+    assert.deepEqual(got[0].components[0].lines, ['a']);
+});
+
+await test('every song left out: nothing to make', async () => {
+    reply = answer({ leftOut: { count: 1, songs: [{ id: 'A', reason: 'not_licensed' }] } });
+    assert.equal(await allowedScreenSongs([song('A')]), null);
+});
+
+await test('an unsaved new song: an editor being checked is asked to save it first', async () => {
+    reply = answer({});
+    await assert.rejects(() => allowedScreenSongs([song('draft:1')]), /Save this song first/);
+    assert.deepEqual(asked, [{ ids: [] }]);
+});
+
+await test('no proper answer: it throws, so no file is made', async () => {
+    reply = answer({});
+    status = 500;
+    await assert.rejects(() => allowedScreenSongs([song('A')]), /Could not check/);
+    status = 200;
+    reply = () => ({});
+    await assert.rejects(() => allowedScreenSongs([song('A')]), /Could not check/);
+});
+
+await test('long lists are asked for 50 at a time', async () => {
+    reply = answer({});
+    await exportSongsFor(Array.from({ length: 120 }, (_, i) => 'S-' + i));
+    assert.deepEqual(asked.map((b) => b.ids.length), [50, 50, 20]);
+});
+
+await test('before a server-built file: told what is left out; nothing left stops the download', async () => {
+    reply = answer({ checked: false });
+    assert.equal(await askBeforeServerFile({ abbr: 'CP' }), true);
+    reply = answer({ kept: 2, leftOut: { count: 1, songs: [{ id: 'B', reason: 'not_licensed' }] } });
+    assert.equal(await askBeforeServerFile({ abbr: 'CP' }), true);
+    reply = answer({ kept: 0, leftOut: { count: 1, songs: [{ id: 'B', reason: 'not_licensed' }] } });
+    assert.equal(await askBeforeServerFile({ abbr: 'CP' }), false);
+    assert.equal(dialogs.length, 2);
+});
+
+/* ---- every place the editors make a file of songs, found from the tree ---- */
+const editorDir = path.join(PUB, 'manage', 'editor');
+const files = ['editor.js', 'editor2.php', 'index.php']
+    .concat(fs.readdirSync(path.join(editorDir, 'v2')).filter((f) => f.endsWith('.js')).map((f) => 'v2/' + f));
+/* The serializers themselves, and the module that asks. */
+const notCallers = new Set(['v2/export-check.js']);
+const MAKES = /\.exportSong(book)?\(|\.exportAllAsBundle\(|easyworship_export|downloadBlob\(\s*JSON\.stringify\(\{\s*songs|buildSongbookExport\(|new Blob\(\[JSON\.stringify\(data\.document\)|(?<!function )writeCurrentSongExport\(/g;
+const ASKS = /allowedScreenSongs\(|await screenSong\(\)|askBeforeServerFile\(|exportSongsFor\(|songbook_export|songbookExport\(|accessLeftOut/;
+/* A named function or a listener: an unnamed callback inside one belongs to it. */
+const OWNER = /(\bfunction\s+[\w$]+\s*\([^()]*\)\s*$)|(addEventListener\(\s*['"]\w+['"],\s*(async\s+)?(function\s*\([^()]*\)|\([^()]*\)\s*=>)\s*$)/;
+
+/** The text of the named function or listener holding position `at`, from its start up to `at`, and its name line. */
+function owner(src, at) {
+    let depth = 0;
+    for (let i = at; i >= 0; i--) {
+        if (src[i] === '}') { depth++; }
+        else if (src[i] === '{') {
+            if (depth > 0) { depth--; continue; }
+            const head = src.slice(Math.max(0, i - 200), i);
+            if (OWNER.test(head)) { return { body: src.slice(i, at), head: head }; }
+        }
+    }
+    return { body: '', head: '' };
+}
+
+const code = (rel) => stripBlockComments(fs.readFileSync(path.join(editorDir, rel), 'utf8')).replace(/(^|[^:\\])\/\/[^\n]*/g, '$1');
+
+await test('each one asks first', () => {
+    let found = 0;
+    const bare = [];
+    for (const rel of files) {
+        if (notCallers.has(rel)) { continue; }
+        const src = code(rel);
+        for (const m of src.matchAll(MAKES)) {
+            const where = owner(src, m.index);
+            /* This one only saves what it is given; the call to it is checked instead. */
+            if (/function writeCurrentSongExport\b/.test(where.head)) { continue; }
+            found++;
+            if (!ASKS.test(where.body)) { bare.push(rel + ': ' + src.slice(Math.max(0, m.index - 60), m.index + 40).replace(/\s+/g, ' ')); }
+        }
+    }
+    assert.ok(found >= 10, 'found only ' + found + ' places');
+    assert.deepEqual(bare, []);
+    /* The shared "song on screen" step of the new editor's menu really asks. */
+    assert.match(code('v2/export.js'), /async function screenSong\(\) \{\s*const allowed = await allowedScreenSongs\(/);
+});
+
+console.log('\neditor export check: ' + pass + ' passed, ' + fail + ' failed');
+process.exit(fail ? 1 : 0);

@@ -13,7 +13,7 @@ declare(strict_types=1);
  * Without IHYMNS_TEST_DSN this prints SKIP and exits 0: NOT RUN.
  *
  * Mutation-proven: the check removed from the shared bundle, from api2's iHymns and EasyWorship files, from the
- * old editor's EasyWorship file and from admin_export. Each went red.
+ * old editor's EasyWorship file and from admin_export; export_songs without its check. Each went red.
  */
 
 require_once __DIR__ . '/lib/live_http_harness.php';
@@ -81,6 +81,28 @@ foreach (['1', '0'] as $released) {
                 ok($e['status'] === 200 && $has($et) && !str_contains($e['raw'], '"not_licensed"'), "$name: unchanged for an editor (" . $e['status'] . ')');
             }
         }
+
+        /* export_songs: what the editors ask before they build a file from their own copy (#2439 step 8). */
+        $ask = static function (string $who, array $body) use ($ctx): array {
+            $ch = curl_init($ctx['servers']['production'] . '/manage/editor/api2.php?action=export_songs');
+            curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_TIMEOUT => 30, CURLOPT_COOKIE => 'ihymns_auth=' . $who,
+                CURLOPT_POSTFIELDS => json_encode($body), CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'X-Requested-With: XMLHttpRequest', 'Origin: ' . $ctx['servers']['production']]]);
+            $raw = (string)curl_exec($ch);
+            $data = json_decode($raw, true);
+            return ['status' => (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE), 'data' => is_array($data) ? $data : [], 'raw' => $raw];
+        };
+        $r = $ask($admin, ['ids' => ['CP-2', 'CP-1', 'NOPE-1']])['data'];
+        ok(($r['checked'] ?? null) === false && array_column($r['songs'] ?? [], 'id') === ['CP-2', 'CP-1'] && array_column($r['leftOut']['songs'] ?? [], 'id') === ['NOPE-1'], 'export_songs, admin: not checked, every song found: ' . json_encode($r['leftOut'] ?? null));
+        $r = $ask($editor, ['ids' => ['CP-2', 'CP-1']])['data'];
+        if ($released === '1') {
+            ok(($r['checked'] ?? null) === true && array_column($r['songs'] ?? [], 'id') === ['CP-1'] && array_column($r['leftOut']['songs'] ?? [], 'reason', 'id') === ['CP-2' => 'not_licensed'], 'export_songs, editor: only what they may export: ' . json_encode($r['leftOut'] ?? null));
+            ok(($r['wordsOnly'] ?? null) === ['CP-1'] && in_array('tuneName', $r['musicKeys'] ?? [], true) && ($r['songs'][0]['hasAudio'] ?? null) === false, 'a words-only song is named, and has no music: ' . json_encode($r['wordsOnly'] ?? null));
+            $r = $ask($editor, ['abbr' => 'CP'])['data'];
+            ok(($r['kept'] ?? null) === 1 && ($r['leftOut']['count'] ?? null) === 2 && ($r['songs'] ?? null) === [], 'export_songs by songbook: counts only');
+        } else {
+            ok(($r['checked'] ?? null) === false && array_column($r['songs'] ?? [], 'id') === ['CP-2', 'CP-1'] && ($r['wordsOnly'] ?? null) === [], 'export_songs, editor, rule off: everything, as it is');
+        }
+        ok($ask($editor, ['ids' => array_fill(0, 51, 'CP-1')])['status'] === 400 && $ask($editor, ['ids' => 'CP-1'])['status'] === 400 && $ask($editor, ['ids' => []])['status'] === 200, 'export_songs: 50 ids at most, ids or a book, none is allowed');
 
         if ($released === '1') {
             $d = json_decode($routes['songbook (editor)']($editor)['raw'], true);

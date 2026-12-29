@@ -178,9 +178,11 @@ function exportLoadSongs(\SongData $songData, \mysqli $db, array $ids, string $i
  *
  * @param array<int,array> $songs  full songs as read, or the place-holders above
  * @param array            $who from exportViewer()
+ * @param list<string>     $wordsOnly filled with the ids of kept songs whose music was taken off (#2439), for a
+ *                                    screen that builds the file from its own copy of the song
  * @return array{songs:list<array>,leftOut:array{count:int,songs:list<array{id:string,reason:string}>}}
  */
-function exportPartition(\mysqli $db, array $songs, array $who): array
+function exportPartition(\mysqli $db, array $songs, array $who, array &$wordsOnly = []): array
 {
     $kept = [];
     $left = [];
@@ -242,12 +244,14 @@ function exportPartition(\mysqli $db, array $songs, array $who): array
         if (!empty($song['exportMissing'])) { $drop($id, 'not_available'); continue; }
         if ($id === '' || !empty($song['exportUnreadable'])) { $drop($id, 'check_failed'); continue; }
         $askedId = $asked($song);
+        $noMusic = false;
         try {
             /* 1. The public-domain VIEWING rule, when it applies to this request (admins included). */
             if ($viewingRestricted) {
                 $f = $viewing[$id] ?? ['lyrics' => false, 'music' => false];
                 $song = pdScopeShapeSong($song, $f['lyrics'], $f['music']);
                 if ($song === null) { $drop($askedId, 'not_available'); continue; }
+                $noMusic = empty($f['music']);
             }
             /* 2. No reason to export copyrighted songs: public domain only. */
             if ($basis === 'none') {
@@ -255,6 +259,7 @@ function exportPartition(\mysqli $db, array $songs, array $who): array
                 $shaped = pdScopeShapeSong($song, $f['lyrics'], $f['music']);
                 if ($shaped === null) { $drop($askedId, 'not_licensed'); continue; }
                 $song = $shaped;
+                $noMusic = $noMusic || empty($f['music']);
             }
             /* 3. Special rules and attached files, only where content locking is on. */
             if ($lockOn) {
@@ -265,6 +270,7 @@ function exportPartition(\mysqli $db, array $songs, array $who): array
                 $onScreen = accessApplySong($song, $screen);
                 if ($basis === 'off') {
                     /* Switch off: exactly what the viewing rules give, as exports did before this rule. */
+                    if ($noMusic) { $wordsOnly[] = $askedId; }
                     $kept[] = $onScreen;
                     continue;
                 }
@@ -288,6 +294,7 @@ function exportPartition(\mysqli $db, array $songs, array $who): array
                     $song = $ruled;
                 }
             }
+            if ($noMusic) { $wordsOnly[] = $askedId; }
             $kept[] = $song;
         } catch (\Throwable $e) {
             error_log('[export_scope] song check failed: ' . $e->getMessage());

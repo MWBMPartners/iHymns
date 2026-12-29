@@ -10,6 +10,7 @@
 import { confirmLargeExport, buildSongbookExport } from '../../../js/modules/export-ui.js';
 import { songbookExportFilename } from '../../../js/modules/export-filename.js';
 import { downloadIHymnsExport, experimentalLabel } from './export.js';
+import { askBeforeServerFile } from './export-check.js';   // #2439
 
 /** [value, label] — the client-built formats come from the registry, never a second list of names. */
 export function bookExportFormats() {
@@ -39,6 +40,8 @@ export async function exportWholeSongbook({ api, abbr, name, key, songCount, toa
     if (!(await confirmLargeExport(songCount))) { return false; }
     const lines = linesPerSlide();
     if (key === 'easyWorship') {
+        /* #2439 — a plain download cannot show a refusal, so ask first. */
+        if (!(await askBeforeServerFile({ abbr: abbr }))) { return false; }
         const a = document.createElement('a');
         a.href = '/manage/editor/api2?action=easyworship_export&abbr=' + encodeURIComponent(abbr)
             + '&maxLinesPerSlide=' + encodeURIComponent(String(lines));

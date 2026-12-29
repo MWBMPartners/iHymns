@@ -150,7 +150,9 @@ await test('title and blank slides lead every arrangement', async () => {
 /* Song Editor v2's Export menu: the open song's own order (the stored ArrangementJson text) must reach the file. */
 await test('the v2 editor Export menu passes the song\'s running order to ProPresenter', async () => {
     const dom = new JSDOM('<!doctype html><ul id="m"></ul>');
-    const saved = { window: globalThis.window, document: globalThis.document };
+    const saved = { window: globalThis.window, document: globalThis.document, fetch: globalThis.fetch };
+    /* The menu asks the server first (#2439); here it answers "not checked". */
+    globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ ok: true, checked: false }) });
     globalThis.window = dom.window;
     globalThis.document = dom.window.document;
     try {

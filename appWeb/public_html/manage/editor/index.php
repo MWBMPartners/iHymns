@@ -1859,7 +1859,12 @@ try {
                 await _loadSongsFull([currentSongId]);
                 song = (songData.songs || []).find(function (s) { return s.id === currentSongId; }) || song;
             }
-            var result = await window.iHymnsProPresenter.exportSong(song, { padNumber: paddingForSong(song), linesPerSlide: ppLinesPerSlide() });
+            /* #2439 — the server says first whether this person may export it. */
+            var padding = paddingForSong(song);
+            var check = await import('/manage/editor/v2/export-check.js');
+            var allowed = await check.allowedScreenSongs([song]);
+            if (!allowed) { return; }
+            var result = await window.iHymnsProPresenter.exportSong(allowed[0], { padNumber: padding, linesPerSlide: ppLinesPerSlide() });
             notify('Exported ' + result.filename + '. ' + (window.iHymnsProPresenter.howToOpen || ''), 'success');
         }
 
@@ -1876,6 +1881,11 @@ try {
             if (!resp.ok) { notify('Failed to load songbook ' + abbr + ' (HTTP ' + resp.status + ').', 'danger'); return; }
             var payload = await resp.json();
             var songs = payload.songs || [];
+            if (payload.leftOut && payload.leftOut.count) {   /* #2439 — shown before anything is saved */
+                var leftOutUi = await import('/js/modules/export-left-out.js');
+                var shown = { total: songs.length + payload.leftOut.count, kept: songs.length };
+                if (!(await leftOutUi.showLeftOut(payload.leftOut, shown))) { return; }
+            }
             if (!songs.length) { notify('Songbook ' + abbr + ' has no songs to export.', 'warning'); return; }
             /* Post-fetch belt (#1571): only re-consult when the sidebar
                meta's count wasn't available — mirrors export-ui.js's
@@ -1985,7 +1995,11 @@ try {
                 await _loadSongsFull([currentSongId]);
                 song = currentFullSong() || song;
             }
-            var r = window.iHymnsFormatExport[formatKey].exportSong(song, exportOptions());
+            /* #2439 — the server says first whether this person may export it. */
+            var check = await import('/manage/editor/v2/export-check.js');
+            var allowed = await check.allowedScreenSongs([song]);
+            if (!allowed) { return; }
+            var r = window.iHymnsFormatExport[formatKey].exportSong(allowed[0], exportOptions());
             notify('Exported ' + r.filename, 'success');
         }
         async function exportSongbook(formatKey, label) {
@@ -2001,6 +2015,11 @@ try {
             if (!resp.ok) { notify('Failed to load songbook ' + abbr + ' (HTTP ' + resp.status + ').', 'danger'); return; }
             var payload = await resp.json();
             var songs = payload.songs || [];
+            if (payload.leftOut && payload.leftOut.count) {   /* #2439 — shown before anything is saved */
+                var leftOutUi = await import('/js/modules/export-left-out.js');
+                var shown = { total: songs.length + payload.leftOut.count, kept: songs.length };
+                if (!(await leftOutUi.showLeftOut(payload.leftOut, shown))) { return; }
+            }
             if (!songs.length) { notify('Songbook ' + abbr + ' has no songs to export.', 'warning'); return; }
             if (!Number.isFinite(sbMetaPre ? sbMetaPre.songCount : NaN) && !(await iHymnsConfirmLargeExport(songs.length))) { return; }
             var sb = payload.songbook || {};
@@ -2055,7 +2074,15 @@ try {
                through bindFormat()/format-export.js. The dropdown items trigger
                a download of the generated Songs.db. BETA — see the button title.
                Honours the same lines-per-slide value. */
-            function triggerEwExport(query) {
+            async function triggerEwExport(query, question) {
+                /* #2439 — a plain download cannot show a refusal, so ask first. */
+                try {
+                    var check = await import('/manage/editor/v2/export-check.js');
+                    if (!(await check.askBeforeServerFile(question))) { return; }
+                } catch (e) {
+                    notify((e && e.message) || String(e), 'danger');
+                    return;
+                }
                 var url = EDITOR_API_URL + '?action=easyworship_export&' + query
                         + '&maxLinesPerSlide=' + encodeURIComponent(linesPerSlide());
                 var a = document.createElement('a');
@@ -2071,14 +2098,14 @@ try {
                 e.preventDefault();
                 if (!currentSongId) { notify('Open a song first, then export it.', 'warning'); return; }
                 notify('Building EasyWorship Songs.db (beta — verify it opens in EasyWorship)…', 'info');
-                triggerEwExport('id=' + encodeURIComponent(currentSongId));
+                triggerEwExport('id=' + encodeURIComponent(currentSongId), { ids: [currentSongId] });
             });
             if (ewBook) ewBook.addEventListener('click', function (e) {
                 e.preventDefault();
                 var abbr = (typeof getSelectedSongbookFilter === 'function') ? getSelectedSongbookFilter() : '';
                 if (!abbr) { notify('Filter the song list to one songbook first, then export it.', 'warning'); return; }
                 notify('Building EasyWorship Songs.db for ' + abbr + ' (beta — verify it opens in EasyWorship)…', 'info');
-                triggerEwExport('abbr=' + encodeURIComponent(abbr));
+                triggerEwExport('abbr=' + encodeURIComponent(abbr), { abbr: abbr });
             });
         });
     })();

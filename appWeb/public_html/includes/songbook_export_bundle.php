@@ -78,11 +78,11 @@ function editorExportViewer(?array $user): ?array
  * @param iterable<array<int,array>> $pages full songs, a page at a time
  * @return Generator<int,array<int,array>>
  */
-function editorExportAllowedPages(iterable $pages, ?array $viewer, array &$leftOut): Generator
+function editorExportAllowedPages(iterable $pages, ?array $viewer, array &$leftOut, array &$wordsOnly = []): Generator
 {
     foreach ($pages as $page) {
         if ($viewer !== null) {
-            $checked = exportPartition(getDbMysqli(), $page, $viewer);
+            $checked = exportPartition(getDbMysqli(), $page, $viewer, $wordsOnly);
             foreach ($checked['leftOut']['songs'] as $one) { $leftOut[] = $one; }
             $page = $checked['songs'];
         }

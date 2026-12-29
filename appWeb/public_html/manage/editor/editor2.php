@@ -748,6 +748,8 @@ $pdSuggestForJs = [
         import { mountReflowModal }  from './v2/reflow-modal.js';
         import { mountExportMenu, experimentalLabel }   from './v2/export.js';
         import { bookExportFormats, exportWholeSongbook } from './v2/book-export.js';   // #1601 D
+        import { exportSongsFor }          from './v2/export-check.js';   // #2439
+        import { showLeftOut }             from '/js/modules/export-left-out.js';
         import { mountPp7Options }    from '/js/modules/pp7-options.js';   // #2296 step 7
         import { mountRevisionsTab } from './v2/revisions-tab.js';
         import { mountNewSongWizard } from './v2/new-song-wizard.js';
@@ -1512,10 +1514,9 @@ $pdSuggestForJs = [
 
         /* ---- bulk export ----
            Bounded by construction: the selection can never exceed the
-           sidebar's own RENDER_CAP (300, sidebar.js), and every song is
-           fetched by its OWN single-record load_song call, sequentially in
-           chunks of 5 — never a corpus/whole-songbook read (rule #17's
-           named anti-pattern is v1's _loadSongsFull()). */
+           sidebar's own RENDER_CAP (300, sidebar.js), and the songs are
+           asked for 50 at a time, each read on its own — never a corpus or
+           whole-songbook read (rule #17). */
         const bulkExportModalEl = byId('v2-bulk-export-modal');
         const bulkExportModal = (window.bootstrap && window.bootstrap.Modal) ? new window.bootstrap.Modal(bulkExportModalEl) : null;
 
@@ -1526,48 +1527,6 @@ $pdSuggestForJs = [
            second copy of it). */
         function prettyFormatKey(key) {
             return String(key).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase());
-        }
-
-        /* Convert one load_song response into the flat {title, number,
-           songbook, writers[], components[…]} shape format-export.js's
-           exportSongbook() consumes — the SAME transform v2/export.js's
-           buildExportSong(store) does for the currently-open song, but
-           reading a PLAIN load_song response instead of the reactive store
-           (bulk export fetches songs that are not necessarily the one open
-           right now). Kept local rather than imported: export.js's version
-           reads the STORE and isn't exported as a standalone function, and
-           this commit's file scope is api-client.js / editor2.php /
-           api-docs.yaml only — extracting a shared pure adapter is a fine
-           follow-up next time export.js itself is touched. */
-        function flattenLoadedSongForExport(data) {
-            const s = data.song || {};
-            const credits = data.credits || {};
-            const names = (role) => (Array.isArray(credits[role]) ? credits[role] : [])
-                .map((c) => c.name).filter(Boolean);
-            const components = (data.components || []).slice()
-                .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0))
-                .map((c) => ({
-                    type:   c.type,
-                    number: c.number,
-                    lines:  Array.isArray(c.lines)  ? c.lines  : [],
-                    chords: Array.isArray(c.chords) ? c.chords : null,
-                }));
-            return {
-                id:           s.SongId || s.id || '',
-                title:        s.Title || '',
-                number:       (s.Number != null && s.Number !== '') ? s.Number : '',
-                songbook:     s.SongbookAbbr || '',
-                songbookName: s.SongbookName || s.SongbookAbbr || '',
-                language:     s.Language || '',
-                copyright:    s.Copyright || '',
-                ccli:         s.Ccli || '',
-                tuneName:     s.TuneName || '',
-                writers:      names('writers'),
-                composers:    names('composers'),
-                arrangers:    names('arrangers'),
-                artists:      names('artists'),
-                components:   components,
-            };
         }
 
         byId('v2-bulk-export').addEventListener('click', () => {
@@ -1603,22 +1562,29 @@ $pdSuggestForJs = [
 
             const goBtn = byId('v2-bulk-export-go');
             goBtn.disabled = true;
-            const songs  = [];
-            const failed = [];
-            /* SEQUENTIAL chunks of 5 — each chunk's fetches run concurrently,
-               but the NEXT chunk waits for this one to finish, so at most 5
-               single-record load_song reads are ever in flight at once. */
-            for (let i = 0; i < ids.length; i += 5) {
-                const chunk = ids.slice(i, i + 5);
-                progressEl.textContent = 'Loading ' + Math.min(i + chunk.length, ids.length) + ' of ' + ids.length + '…';
-                const results = await Promise.all(chunk.map((id) =>
-                    editorApi.loadSong(id)
-                        .then((data) => ({ id: id, ok: true, song: flattenLoadedSongForExport(data) }))
-                        .catch((e) => ({ id: id, ok: false, error: e.message, status: e.status }))
-                ));
-                results.forEach((r) => { if (r.ok) { songs.push(r.song); } else { failed.push(r); } });
+            /* #2439 — the songs come from the server's export read (at most 50 a time), which leaves out
+               what this account may not export and takes the music off words-only songs. */
+            progressEl.textContent = 'Loading ' + ids.length + ' songs…';
+            let got;
+            try {
+                got = await exportSongsFor(ids);
+            } catch (e) {
+                progressEl.textContent = '';
+                errEl.textContent = e.message;
+                return;
+            } finally {
+                goBtn.disabled = false;
             }
-            goBtn.disabled = false;
+            const songs  = got.songs;
+            const failed = got.checked ? [] : got.leftOut.songs.map((s) => ({ id: s.id, error: 'could not be read' }));
+            if (got.checked && got.leftOut.count) {
+                const titles = {};
+                sidebar.getAllSongs().forEach((s) => { titles[s.id] = s.title; });
+                if (!(await showLeftOut(got.leftOut, { total: ids.length, kept: songs.length, titles: titles }))) {
+                    progressEl.textContent = '';
+                    return;
+                }
+            }
 
             if (!songs.length) {
                 progressEl.textContent = '';

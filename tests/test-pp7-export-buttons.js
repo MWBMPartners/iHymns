@@ -124,8 +124,10 @@ await test('a bundle with its background says it is experimental', async () => {
 });
 
 await test('the song editor (v2) passes lines per slide to ProPresenter', () => {
-    assert.match(read('manage', 'editor', 'v2', 'export.js'),
-        /pp7\.exportSong\(buildExportSong\(store\), \{ linesPerSlide: linesPerSlide\(\) \}\)/);
+    const src = read('manage', 'editor', 'v2', 'export.js');
+    /* The song is the one on screen, after the export check (#2439). */
+    assert.match(src, /allowedScreenSongs\(\[buildExportSong\(store\)\]\)/);
+    assert.match(src, /const song = await screenSong\(\);[\s\S]{0,80}pp7\.exportSong\(song, \{ linesPerSlide: linesPerSlide\(\) \}\)/);
 });
 
 await test('the old editor passes lines per slide for a song and a songbook', async () => {
@@ -165,8 +167,10 @@ await test('the old editor passes lines per slide for a song and a songbook', as
         showToast: (m) => said.push(m),
         console, encodeURIComponent, Number, Math, parseInt, Promise,
     };
+    /* The sandbox cannot import(); this stands in for the export check (#2439), answering "all allowed". */
+    sb.__import = async () => ({ allowedScreenSongs: async (songs) => songs });
     vm.createContext(sb);
-    vm.runInContext(script, sb);
+    vm.runInContext(script.replace(/\bimport\(/g, '__import('), sb);
     ready.forEach((f) => f());
     for (const id of ['pp-export-song', 'pp-export-songbook']) clicks[id]({ preventDefault() {} });
     await new Promise((r) => setTimeout(r, 20));

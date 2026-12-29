@@ -35,6 +35,7 @@ declare(strict_types=1);
  *                               [{abbr,name}] for EVERY book incl. empty ones
  *                               (#1679 A2 — the move target list cannot come
  *                               from the song index, or a new book is unreachable)
+ *   POST export_songs {ids:[<=50]} | {abbr} -> { ok, checked, songs, kept, leftOut, wordsOnly, musicKeys } (#2439)
  *   GET  easyworship_export?id=<SongId>|abbr=<BOOK>[&maxLinesPerSlide=N] -> streams an EasyWorship Songs.db (#1059/#1678)
  *   POST bulk_verify            { songIds:[...], verified? }  -> { ok, count, verified }
  *   POST bulk_tag_attach        { songIds:[...], name }       -> { ok, tag, attached, count }
@@ -7375,6 +7376,59 @@ try {
         } catch (\Throwable $e) {
             error_log('[editor-v2-api songbook_export] ' . $e->getMessage());
             ed2_respond(['ok' => false, 'error' => 'Failed to export songbook.'], 500);
+        }
+        break;
+    }
+
+    /* ---- export_songs (POST {ids:[…≤50]} | {abbr}) — what this person may export (#2439 step 8).
+           With ids: the songs themselves, as they may go into a file (the selected-songs export), plus what
+           was left out and which lost their music (the screens that build from their own copy). With
+           abbr: only the counts, asked before a server-built download. It changes nothing.
+           `checked` false = an admin, or the export rule is off: everything may be used as it is. */
+    case 'export_songs': {
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') { ed2_respond(['ok' => false, 'error' => 'POST required.'], 405); }
+        require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'songbook_export_bundle.php';
+        require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'export_scope.php';
+        $body = json_decode((string)file_get_contents('php://input'), true);
+        $body = is_array($body) ? $body : [];
+        $abbr = strtoupper(trim((string)($body['abbr'] ?? '')));
+        $ids  = $body['ids'] ?? null;
+        $badIds = !is_array($ids) || count($ids) > EXPORT_MAX_SONGS_PER_REQUEST
+            || array_filter($ids, static fn($v): bool => !is_string($v) || $v === '' || strlen($v) > 64) !== [];
+        if ($badIds && preg_match('/^[A-Z0-9]{1,20}$/', $abbr) !== 1) {
+            ed2_respond(['ok' => false, 'error' => 'Send up to ' . EXPORT_MAX_SONGS_PER_REQUEST . ' song ids, or a songbook.'], 400);
+        }
+        try {
+            $viewer    = editorExportViewer($currentUser);
+            $leftOut   = [];
+            $wordsOnly = [];
+            $songs     = [];
+            $kept      = 0;
+            if ($badIds) {
+                if ($viewer !== null) {
+                    foreach (editorExportAllowedPages(editorSongbookSongPages($abbr), $viewer, $leftOut) as $page) { $kept += count($page); }
+                }
+            } else {
+                /* The staff reader, so a disabled songbook's songs are still found. */
+                $loaded = exportLoadSongs(SongData::forAdmin(), getDbMysqli(), array_values($ids));
+                if ($viewer === null) {
+                    foreach ($loaded as $song) {
+                        if (!empty($song['exportMissing']))        { $leftOut[] = ['id' => $song['id'], 'reason' => 'not_available']; }
+                        elseif (!empty($song['exportUnreadable'])) { $leftOut[] = ['id' => $song['id'], 'reason' => 'check_failed']; }
+                        else                                       { $songs[] = $song; }
+                    }
+                } else {
+                    foreach (editorExportAllowedPages([$loaded], $viewer, $leftOut, $wordsOnly) as $page) { array_push($songs, ...$page); }
+                }
+                $kept = count($songs);
+            }
+            ed2_respond([
+                'ok' => true, 'checked' => $viewer !== null, 'songs' => $songs, 'kept' => $kept,
+                'leftOut' => editorExportLeftOut($leftOut), 'wordsOnly' => $wordsOnly, 'musicKeys' => PD_SCOPE_MUSIC_KEYS,
+            ]);
+        } catch (\Throwable $e) {
+            error_log('[editor-v2-api export_songs] ' . $e->getMessage());
+            ed2_respond(['ok' => false, 'error' => 'Could not check the songs.'], 500);
         }
         break;
     }

@@ -4078,6 +4078,19 @@ function exportCurrentSong() {
         return s.songbook === song.songbook;
     });
 
+    /* #2439 — the server says first whether this person may export it. No answer, no file. */
+    import('/manage/editor/v2/export-check.js')
+        .then(function (check) { return check.allowedScreenSongs([song]); })
+        .then(function (allowed) {
+            if (allowed) { writeCurrentSongExport(allowed[0], bookSongs); }
+        })
+        .catch(function (err) {
+            showToast((err && err.message) || String(err), 'danger');
+        });
+}
+
+/** Save one song as JSON, once exportCurrentSong() has had it checked. */
+function writeCurrentSongExport(song, bookSongs) {
     import('/js/modules/export-filename.js?v=' + Date.now())
         .then(function (m) {
             var name = m.songExportFilename(song, bookSongs);
@@ -6712,9 +6725,13 @@ function bindMultiSelectListeners() {
         if (!ids.length) return;
         /* WS-D #1016 — load full records first so the export file holds
            COMPLETE songs (components, credits, …), not slim sidebar stubs. */
-        _loadSongsFull(ids).then(function () {
+        _loadSongsFull(ids).then(async function () {
             var idSet = new Set(ids);
             var subset = (songData.songs || []).filter(function (s) { return idSet.has(s.id); });
+            /* #2439 — the server says first which of these may be exported; it asks 50 at a time. */
+            var check = await import('/manage/editor/v2/export-check.js');
+            subset = await check.allowedScreenSongs(subset);
+            if (!subset || !subset.length) return;
 
             return import('/js/modules/export-filename.js?v=' + Date.now())
                 .then(function (m) {

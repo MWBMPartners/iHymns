@@ -24,6 +24,8 @@
    side-effect import of combobox-a11y.js. */
 import '../../../js/modules/export-filename.js';
 import { mountPp7Options } from '../../../js/modules/pp7-options.js';
+import { showLeftOut, leftOutCount } from '../../../js/modules/export-left-out.js';
+import { allowedScreenSongs, askBeforeServerFile } from './export-check.js';   // #2439
 
 /* Formats never opened in the real app are labelled Experimental until real
    samples prove them (D-029). One list for every export picker in this editor. */
@@ -44,6 +46,13 @@ export const IHYMNS_JSON_LEAVES_OUT = 'The iHymns JSON file holds words and main
  */
 export async function downloadIHymnsExport(api, params, toast, filename) {
     const data = await api.ihymnsExport(params);
+    /* #2439 — what this account may not export is shown before the file is saved. (`leftOut` below is
+       different: songs this FORMAT cannot hold.) */
+    if (leftOutCount(data.accessLeftOut)) {
+        const kept = ((data.document && data.document.songs) || []).length;
+        const total = kept + leftOutCount(data.accessLeftOut);
+        if (!(await showLeftOut(data.accessLeftOut, { total: total, kept: kept }))) { return; }
+    }
     const url = URL.createObjectURL(new Blob([JSON.stringify(data.document)], { type: 'application/json' }));
     const a = document.createElement('a');
     a.href = url;
@@ -195,9 +204,17 @@ export function mountExportMenu(menuEl, opts) {
         return (!isNaN(v) && v > 0) ? Math.min(v, 20) : 0;
     }
 
-    function runFmt(key) {
+    /* The song on screen as it may be exported (#2439: the server is asked first), or null to stop. */
+    async function screenSong() {
+        const allowed = await allowedScreenSongs([buildExportSong(store)]);
+        return allowed ? allowed[0] : null;
+    }
+
+    async function runFmt(key) {
         try {
-            const r = fmt[key].exportSong(buildExportSong(store), { maxLinesPerSlide: linesPerSlide() });
+            const song = await screenSong();
+            if (!song) { return; }
+            const r = fmt[key].exportSong(song, { maxLinesPerSlide: linesPerSlide() });
             toast('Exported ' + r.filename, 'success');
         } catch (e) {
             toast('Export failed: ' + e.message, 'danger');
@@ -207,7 +224,9 @@ export function mountExportMenu(menuEl, opts) {
     async function exportPP7() {
         try {
             if (typeof pp7.init === 'function') { await pp7.init(); }
-            const r = await pp7.exportSong(buildExportSong(store), { linesPerSlide: linesPerSlide() });
+            const song = await screenSong();
+            if (!song) { return; }
+            const r = await pp7.exportSong(song, { linesPerSlide: linesPerSlide() });
             toast('Exported ' + r.filename + '. ' + (pp7.howToOpen || ''), 'success');
         } catch (e) {
             toast('ProPresenter 7 export failed: ' + e.message, 'danger');
@@ -233,8 +252,15 @@ export function mountExportMenu(menuEl, opts) {
        at the v2 API (api2.php), not the legacy api.php: v1's `easyworship_export`
        action was one of the endpoints epic #1601's retirement would have broken,
        so #1678 gave api2.php its own case backed by the same shared helpers. */
-    function exportEasyWorship() {
+    async function exportEasyWorship() {
         if (!songId) { toast('Open a song first.', 'danger'); return; }
+        /* #2439 — a plain download cannot show a refusal, so ask first. */
+        try {
+            if (!(await askBeforeServerFile({ ids: [songId] }))) { return; }
+        } catch (e) {
+            toast(e.message, 'danger');
+            return;
+        }
         /* Same setting as the client-side formats (#1628 item 5) — EasyWorship is
            generated server-side, so it travels as a query param instead of an
            options object, but it must honour the same number or the one
