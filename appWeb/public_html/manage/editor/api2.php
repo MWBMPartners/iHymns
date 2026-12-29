@@ -3502,6 +3502,10 @@ try {
                can still write TuneName alone, which is exactly the drift
                this phase retires. */
             if (in_array($column, ['Iswc', 'OriginCity', 'Isrc', 'Subtitle'], true) && $value === '') { $value = null; }
+            /* #1601 — a song must keep a title (the old editor refused too). 422 is the contract. */
+            if ($column === 'Title' && $value === '') {
+                ed2_respond(['ok' => false, 'error' => 'A song needs a title, so this was not saved.'], 422);
+            }
         }
 
         /* #2280 — decided BEFORE the transaction opens (it reads the entitlement table). */

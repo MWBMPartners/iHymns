@@ -374,15 +374,41 @@ export function mountMetadataTab(container, opts) {
             return true;
         }).catch((e) => {
             toast('Could not save ' + field + ': ' + e.message, 'danger');
+            if (field === 'title' && e.status === 422) showTitleRefusal(e.message);
             if (typeof onError === 'function') { try { onError(e); } catch (_e) {} }
             return false;
         });
     }
+    /** #1601 — put the server's refusal of a title beside the box; '' takes it away. */
+    function showTitleRefusal(message) {
+        const input = document.getElementById('meta-title');
+        if (!input) return;
+        let note = document.getElementById('meta-title-error');
+        if (!message) {
+            input.classList.remove('is-invalid');
+            input.removeAttribute('aria-describedby');
+            input.removeAttribute('aria-invalid');
+            if (note) note.remove();
+            return;
+        }
+        if (!note) {
+            note = document.createElement('div');
+            note.id = 'meta-title-error';
+            note.className = 'invalid-feedback';
+            input.after(note);
+        }
+        note.textContent = message;
+        input.classList.add('is-invalid');
+        input.setAttribute('aria-describedby', 'meta-title-error');
+        input.setAttribute('aria-invalid', 'true');
+    }
+
     /**
      * Queue a text/number change. It is sent on Save (or after the auto-save delay), never on its own.
      * ELI5: typing no longer writes to the database; it puts the new value in the waiting list.
      */
     function debouncedSave(field, value) {
+        if (field === 'title') showTitleRefusal('');
         pw.queue(field, value, (v) => save(field, v), { base: loadedBase[field] });
     }
 
