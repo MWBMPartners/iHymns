@@ -204,3 +204,6 @@ machine-detectable:
 | [D-158](158-editor-mentions-other-copies-after-save.md) | 2026-12-29 | After a save, the editor mentions the song's other copies in one line | In force, not built |
 | [D-159](159-fix-the-restore-year-fault-on-the-live-site.md) | 2026-12-29 | The restore-year fault is fixed on the live site now | In force |
 | [D-160](160-free-viewing-of-files-follows-the-account-level.md) | 2026-12-29 | Viewing and playing a song's files follows the account level | In force, not built |
+| [D-161](161-restore-fixes-go-to-alpha-and-beta-now.md) | 2026-12-29 | The restore-year fix goes to alpha and beta now | In force |
+| [D-162](162-fix-the-old-editor-ccli-wipe-everywhere.md) | 2026-12-29 | The old editor's CCLI wipe on restore is fixed on all three sites | In force |
+| [D-163](163-skip-existing-songs-needs-the-same-title.md) | 2026-12-29 | Skip songs already there needs the same title | In force, not built |
