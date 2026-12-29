@@ -407,7 +407,10 @@ function capsForTierFromRegistry(string $userTier): ?array
         }
         return $cache[$userTier] = $out;
     } catch (\Throwable $_e) {
-        /* Any failure (un-migrated table, DB blip) → fall back to matrix. */
+        /* Any failure → fall back to matrix, and note it: while locking is on the words are then withheld
+           (D-176, access_check_failure.php). A missing table is not noted. */
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+        accessCheckFailed($_e);
         return $cache[$userTier] = null;
     }
 }
@@ -481,6 +484,8 @@ function capValueForTierAction(string $userTier, string $action): ?bool
         }
         return tierCapRead($row, $capKey) === 1;
     } catch (\Throwable $_e) {
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+        accessCheckFailed($_e);   /* D-176 */
         return null;
     }
 }

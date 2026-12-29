@@ -9714,7 +9714,7 @@ paths:
                       type: object
                       properties:
                         id:      { type: string }
-                        status:  { type: string, enum: [ok, moved, gone, unavailable] }
+                        status:  { type: string, enum: [ok, moved, gone, unavailable, check_failed] }
                         version: { type: integer }
                         to:      { type: string, description: New id when `status` is `moved` }
                         song:    { type: object, description: "`as=json` only" }
@@ -29482,8 +29482,10 @@ components:
         restrictionReason:
           type: string
           nullable: true
-          enum: [lyrics_not_available_on_tier, copyrighted_requires_higher_tier, restricted_by_rule]
+          enum: [lyrics_not_available_on_tier, copyrighted_requires_higher_tier, restricted_by_rule, check_failed]
           description: |
+            `check_failed`: content locking is on and the site could not check this song, so the words are
+            withheld; try again later.
             Present only alongside `contentRestricted: true`. Distinguishes
             "this tier never sees lyrics" from "this song is copyrighted
             and needs a higher tier" so the client can render a tailored

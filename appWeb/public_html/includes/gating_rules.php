@@ -461,18 +461,15 @@ function gatingRulesTableExists(\mysqli $db): bool
     if ($cached !== null) {
         return $cached;
     }
-    try {
-        $stmt = $db->prepare(
-            "SELECT 1 FROM INFORMATION_SCHEMA.TABLES
-              WHERE TABLE_SCHEMA = DATABASE()
-                AND TABLE_NAME = 'tblGatingRules' LIMIT 1"
-        );
-        $stmt->execute();
-        $cached = $stmt->get_result()->fetch_row() !== null;
-        $stmt->close();
-    } catch (\Throwable $_e) {
-        $cached = false;
-    }
+    /* Not caught here: gatingRulesFetchEnabled() must hear about a failed look-up (D-176). */
+    $stmt = $db->prepare(
+        "SELECT 1 FROM INFORMATION_SCHEMA.TABLES
+          WHERE TABLE_SCHEMA = DATABASE()
+            AND TABLE_NAME = 'tblGatingRules' LIMIT 1"
+    );
+    $stmt->execute();
+    $cached = $stmt->get_result()->fetch_row() !== null;
+    $stmt->close();
     return $cached;
 }
 
@@ -525,7 +522,9 @@ function gatingRulesFetchEnabled(?\mysqli $db = null): array
             }
         }
     } catch (\Throwable $_e) {
-        $out = [];   /* fail-open: zero rules applied */
+        $out = [];   /* zero rules applied; noted, so that while locking is on the words are withheld (D-176) */
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+        accessCheckFailed($_e);
     }
 
     if ($useCache) {
@@ -644,6 +643,8 @@ function gatingRulesApply(array $song, string $tier): array
             $song = $after;
         } catch (\Throwable $e) {
             error_log("[gating_rules] rule '{$capKey}'/'{$kind}' enforce failed: " . $e->getMessage());
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+            accessCheckFailed($e);   /* D-176 */
             /* keep $song exactly as it was before this rule */
         }
     }

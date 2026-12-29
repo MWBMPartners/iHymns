@@ -218,3 +218,5 @@ machine-detectable:
 | [D-172](172-book-import-is-for-system-admins-only.md) | 2026-12-29 | Book import is for system admins only | In force |
 | [D-173](173-old-editor-removed-from-alpha-in-this-set-of-work.md) | 2026-12-29 | Old Song Editor removed from alpha in this set of work | In force, not built |
 | [D-174](174-all-editor-gaps-closed-before-old-editor-goes.md) | 2026-12-29 | Every editor gap closed before the old editor goes | In force, being built |
+| [D-175](175-fix-and-check-the-last-lock-fault-after-the-third-round.md) | 2026-12-29 | The last serious lock fault is fixed and checked | In force |
+| [D-176](176-hide-the-words-when-the-lock-check-fails.md) | 2026-12-29 | A failed lock check hides the words while locking is on | In force |

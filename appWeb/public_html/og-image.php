@@ -461,13 +461,15 @@ if ($mode === 'song' && $songId !== null) {
         $ogPresence = (string)$_COOKIE['ihymns_sf_presence_token'];
     }
     try {
-        $ogGate = checkContentAccess('song', (string)$songId, null, 'PWA', $ogPresence);
+        $ogGate = checkContentAccess('song', (string)($songInfo['id'] ?? $songId), null, 'PWA', $ogPresence);
         if (empty($ogGate['allowed'])) {
             $mode = 'generic';   // gated → branding card, not the lyric preview
         }
     } catch (\Throwable $e) {
-        /* fail-open — a gate probe error must not blank the share card (#28C) */
-        error_log('[og-image] content gate probe failed, rendering unchanged: ' . $e->getMessage());
+        /* While locking is on a failed check gives the plain card (D-176); otherwise nothing changes. */
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'content_lock_sites.php';
+        if (contentLockEnabledHere()) { $mode = 'generic'; }
+        error_log('[og-image] content gate check failed: ' . $e->getMessage());
     }
 }
 

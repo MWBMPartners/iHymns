@@ -169,7 +169,7 @@ if (audioSigningEnabled()) {
         $presenceToken = (string)$_COOKIE['ihymns_sf_presence_token'];
     }
     $userId = _audioMedia_resolveUserId();
-    $gate   = checkContentAccess('song', $id, $userId, 'PWA', $presenceToken);
+    $gate   = checkContentAccess('song', contentAccessSongId($id), $userId, 'PWA', $presenceToken);   /* real id (D-175) */
     if (empty($gate['allowed'])) {
         http_response_code(403);
         header('Content-Type: text/plain; charset=UTF-8');

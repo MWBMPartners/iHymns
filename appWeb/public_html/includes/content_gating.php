@@ -244,7 +244,7 @@ function contentGatingApply(array $song, ?int $userId, string $platform = 'PWA',
         /* (C) bypass / tier resolution threw — return the song UNCHANGED (the
            same fail-open + log as the pre-P2 delegate's catch). */
         error_log('[content_gating] apply failed: ' . $_e->getMessage());
-        return $song;
+        return accessWithholdWords($song);   /* D-176: who is asking could not be worked out */
     }
 
     /* The special rules (tblContentRestrictions) the song page applies: a song one of them refuses keeps no
@@ -260,6 +260,7 @@ function contentGatingApply(array $song, ?int $userId, string $platform = 'PWA',
         } catch (\Throwable $_e) {
             /* Fail-open, as the song page does (#28 rule C). */
             error_log('[content_gating] special-rule check failed: ' . $_e->getMessage());
+            return accessWithholdWords($song);   /* D-176 */
         }
     }
     if (!$refused) {
@@ -322,7 +323,7 @@ function contentGatingMediaAllowed(string $kind, ?int $userId, ?string $presence
     } catch (\Throwable $_e) {
         /* Fail open + log, matching the pre-P2 (C) branch. */
         error_log('[content_gating] media gate failed: ' . $_e->getMessage());
-        return true;
+        return false;   /* D-176 */
     }
     return accessMediaAllowed($kind, [], $viewer);
 }

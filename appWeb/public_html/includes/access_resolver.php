@@ -57,6 +57,46 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
    cycle (see access_context.php doc-block for the full load-order proof). */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'content_gating.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'ccli_validator.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+
+/**
+ * Take every lyric-body block out of a song payload. The ONE list of what counts as words.
+ */
+function accessStripWords(array $song): array
+{
+    /* #2073 — 'rounds'/'vocalWords' joined this list alongside the
+       pre-existing 'translations'/'annotations'/'vocalParts': every
+       one of them shows "who sings which line" or "what a line
+       says", so they are lyric BODY facts and must be stripped
+       together. The per-line `voices`/`voiceSpans` keys a
+       component can carry ride INSIDE 'components' and need no
+       entry of their own — stripping 'components' already removes
+       them. `tests/php/test-lyric-body-strip-lockstep.php` asserts
+       this array is a superset of SongData::lyricBodyIncludeBlocks()
+       (rule #35 — a new block added to one side and not the other
+       is a silent content-gating leak, not a compile error). */
+    foreach (['components', 'translations', 'annotations', 'vocalParts', 'rounds', 'vocalWords'] as $bodyKey) {
+        if (array_key_exists($bodyKey, $song)) {
+            unset($song[$bodyKey]);
+        }
+    }
+    return $song;
+}
+
+/**
+ * A song with no words and no files: what goes out when a lock check failed while locking is on (D-176).
+ */
+function accessWithholdWords(array $song, string $reason = 'check_failed'): array
+{
+    $song = accessStripWords($song);
+    $song['contentRestricted'] = true;
+    $song['restrictionReason'] = $reason;
+    $song['offlineAllowed']    = false;
+    if (array_key_exists('media', $song)) { $song['media'] = []; }
+    if (array_key_exists('hasAudio', $song)) { $song['hasAudio'] = false; }
+    if (array_key_exists('hasSheetMusic', $song)) { $song['hasSheetMusic'] = false; }
+    return $song;
+}
 
 /**
  * Apply tier-based gating to ONE built song payload from a viewer struct — the
@@ -83,6 +123,11 @@ function accessApplySong(array $song, array $viewer): array
         /* content:gated bypass → strip nothing (CG:216–219). */
         if (!empty($viewer['bypass'])) {
             return $song;
+        }
+
+        /* D-176: the viewer's level could not be read, so what follows would rest on a fallback. */
+        if (accessCheckFailed()) {
+            return accessWithholdWords($song);
         }
 
         $caps         = is_array($viewer['caps'] ?? null) ? $viewer['caps'] : [];
@@ -125,22 +170,7 @@ function accessApplySong(array $song, array $viewer): array
             || ($isCopyrighted && !$canViewCopyrighted)
             || $factRequiresLyricLicence;
         if ($denyLyricBody) {
-            /* #2073 — 'rounds'/'vocalWords' joined this list alongside the
-               pre-existing 'translations'/'annotations'/'vocalParts': every
-               one of them shows "who sings which line" or "what a line
-               says", so they are lyric BODY facts and must be stripped
-               together. The per-line `voices`/`voiceSpans` keys a
-               component can carry ride INSIDE 'components' and need no
-               entry of their own — stripping 'components' already removes
-               them. `tests/php/test-lyric-body-strip-lockstep.php` asserts
-               this array is a superset of SongData::lyricBodyIncludeBlocks()
-               (rule #35 — a new block added to one side and not the other
-               is a silent content-gating leak, not a compile error). */
-            foreach (['components', 'translations', 'annotations', 'vocalParts', 'rounds', 'vocalWords'] as $bodyKey) {
-                if (array_key_exists($bodyKey, $song)) {
-                    unset($song[$bodyKey]);
-                }
-            }
+            $song = accessStripWords($song);
             $song['contentRestricted'] = true;
             /* Reason precedence matches the pre-P2 2-way for every golden input
                (the fact branch is never the reason there); the 3rd reason only
@@ -185,12 +215,13 @@ function accessApplySong(array $song, array $viewer): array
            feature_gating_rules_enabled internally. */
         $song = gatingRulesApply($song, (string)($viewer['tier'] ?? 'public'));
 
-        return $song;
+        /* D-176: the strip rules (or a level one of them asks about) could not be read. */
+        return accessCheckFailed() ? accessWithholdWords($song) : $song;
     } catch (\Throwable $_e) {
         /* (C) fail-open, logged — returns the part-mutated local, matching the
            pre-P2 monolithic contentGatingApply (which mutated $song in place). */
         error_log('[content_gating] apply failed: ' . $_e->getMessage());
-        return $song;
+        return accessWithholdWords($song);
     }
 }
 
@@ -216,12 +247,13 @@ function accessMediaAllowed(string $kind, array $songFacts, array $viewer): bool
     try {
         $cap = contentGatingMediaKindCap($kind);
         if ($cap === null) { return true; }   /* unknown kind — leave it */
+        if (accessCheckFailed()) { return false; }   /* D-176 */
         $caps         = is_array($viewer['caps'] ?? null) ? $viewer['caps'] : [];
         $presenceCcli = !empty($viewer['presenceCcli']);
         /* Audio keeps its Service-Mode presence OR-grant (byte-gate-specific). */
         return !empty($caps[$cap]) || ($cap === 'play_audio' && $presenceCcli);
     } catch (\Throwable $_e) {
-        return true;
+        return false;   /* D-176 */
     }
 }
 
@@ -249,6 +281,10 @@ function accessResolve(array $viewer, array $facts, string $action): array
     }
     if (!empty($viewer['bypass'])) {
         return ['allowed' => true, 'reason' => '', 'upgradeTo' => null, 'source' => 'bypass'];
+    }
+
+    if (accessCheckFailed()) {   /* D-176 */
+        return ['allowed' => false, 'reason' => 'check_failed', 'upgradeTo' => null, 'source' => 'check-failed'];
     }
 
     $tier         = (string)($viewer['tier'] ?? 'public');

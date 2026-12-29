@@ -2559,6 +2559,11 @@ if ($action !== null) {
                 ob_start();
                 require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pages' . DIRECTORY_SEPARATOR . 'song.php';
                 $rendered[$songId] = ob_get_clean();
+                /* D-176: a failed lock check must not overwrite a saved book with pages that have no words. */
+                if (!empty($songCheckFailed)) {
+                    sendJson(['error' => 'We could not check which songs may be saved. Please try again.', 'reason' => 'check_failed'], 503);
+                    break 2;
+                }
             }
 
             /* Use streaming-friendly output with gzip */
@@ -2699,6 +2704,11 @@ if ($action !== null) {
                     isset($_GET['include']) ? (string)$_GET['include'] : '',
                     $osUid, $osPlat, songDetailPresenceToken()
                 );
+                /* A failed check is not "you may no longer have this": that answer deletes the saved copy (D-176). */
+                if (($osBuilt['restrictionReason'] ?? '') === 'check_failed') {
+                    $osResults[] = ['id' => $osId, 'status' => 'check_failed'];
+                    continue;
+                }
                 if (!empty($osBuilt['contentRestricted']) || ($osBuilt['offlineAllowed'] ?? true) === false) {
                     $osResults[] = ['id' => $osId, 'status' => 'unavailable'];
                     continue;
@@ -2718,6 +2728,10 @@ if ($action !== null) {
                 ob_start();
                 require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pages' . DIRECTORY_SEPARATOR . 'song.php';
                 $osHtml = ob_get_clean();
+                if (!empty($songCheckFailed)) {
+                    $osResults[] = ['id' => $osId, 'status' => 'check_failed'];
+                    continue;
+                }
                 $osResults[] = ['id' => $osId, 'status' => 'ok', 'version' => $osVersion, 'html' => $osHtml];
             }
             sendJson(['songbook' => $osBook, 'as' => $osAs, 'results' => $osResults], 200, 'private, no-store');
@@ -2894,6 +2908,7 @@ if ($action !== null) {
                     }
                 } catch (\Throwable $_e) {
                     error_log('[bulk_audio] gating failed: ' . $_e->getMessage());
+                    $manifest = [];   /* D-176: what may be heard could not be checked */
                 }
             }
 
@@ -11757,6 +11772,9 @@ if ($action !== null) {
 
             $authUser = getAuthenticatedUser();
             $userId = $authUser ? $authUser['Id'] : null;
+
+            /* Rules are filed under the song's real id, not the form asked for (D-175). */
+            if ($entityType === 'song') { $entityId = contentAccessSongId($entityId); }
 
             $result = checkContentAccess($entityType, $entityId, $userId, $platform);
             sendJson($result);

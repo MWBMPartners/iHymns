@@ -201,6 +201,19 @@ function contentAccessActionApplies(string $ruleAction, string $action): bool
 }
 
 /**
+ * The song's real id, for a caller holding whatever the address said.
+ *
+ * ELI5: "CP-2", "CP-0002" and the song's short permanent id are one song. Rules are filed under the real id,
+ * so asking with another form would miss them (D-175). An id that names no song comes back unchanged.
+ */
+function contentAccessSongId(string $given): string
+{
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'SongData.php';
+    $song = (new SongData())->getSongById($given);
+    return (string)($song['id'] ?? $given);
+}
+
+/**
  * Check if a user has access to a specific entity (song, songbook, or feature).
  *
  * THE entity gate (rule #8). Never inline a `tblContentRestrictions` query
@@ -294,13 +307,8 @@ function checkContentAccess(string $entityType, string $entityId, ?int $userId, 
        specific rule over a wildcard, so an equal-priority pair is decided by
        Effect alone (deny winning, #1769 — see the ORDER BY note below).
 
-       ⚠️ UNWRAPPED READ — the one exception to this file's fail-open posture.
-       `tblContentRestrictions` is treated as always-present, and under mysqli
-       STRICT its absence is a THROW, not a false. It can be absent:
-       song_relocate.php:1095 documents "a minimal install has no restrictions
-       to lose" and probes for the table before touching it. song.php catches;
-       song-media.php, audio-media.php and api.php's `content_access` do not.
-       Flagged during the #1158 annotation pass, deliberately not changed here.
+       A MISSING TABLE means no rules; any other error is thrown, and every caller treats a throw as
+       "keep it locked" while locking is on (D-176).
 
        `ORDER BY … Effect DESC` sorts 'deny' BEFORE 'allow' (d > a), and the
        loop below returns on the FIRST rule that matches — so at equal Priority
@@ -320,16 +328,24 @@ function checkContentAccess(string $entityType, string $entityId, ?int $userId, 
        moves from allow to deny. */
     $cols = 'RestrictionType, TargetType, TargetId, Effect, Priority, Reason'
           . ($hasActionCol ? ', AppliesToAction' : '');
-    $stmt = $db->prepare(
-        "SELECT {$cols}
-         FROM tblContentRestrictions
-         WHERE EntityType = ? AND (EntityId = ? OR EntityId = '*')
-         ORDER BY Priority DESC, Effect DESC"
-    );
-    $stmt->bind_param('ss', $entityType, $entityId);
-    $stmt->execute();
-    $rules = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
-    $stmt->close();
+    try {
+        $stmt = $db->prepare(
+            "SELECT {$cols}
+             FROM tblContentRestrictions
+             WHERE EntityType = ? AND (EntityId = ? OR EntityId = '*')
+             ORDER BY Priority DESC, Effect DESC"
+        );
+        $stmt->bind_param('ss', $entityType, $entityId);
+        $stmt->execute();
+        $rules = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $stmt->close();
+    } catch (\mysqli_sql_exception $e) {
+        /* A table that was never created holds no rules (D-176). Anything else goes to the caller,
+           which keeps the words locked. */
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+        if (!accessCheckTableMissing($e)) { throw $e; }
+        $rules = [];
+    }
 
     /* Drop rules that don't govern the requested action (only when the axis
        exists — otherwise all rules apply, as before). */

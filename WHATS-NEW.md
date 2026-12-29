@@ -12,6 +12,7 @@ with none of the behind-the-scenes technical detail.
 
 ## 1.4.0 — 28 September 2026
 
+- Locked songs stay locked however you reach them, and if the site cannot check whether a song's words may be shown, it now keeps them hidden and asks you to try again.
 - Song Editor fixes: restoring an old copy now tells you exactly what it does not include and shows its words; splitting or merging sections no longer moves names or languages onto the wrong lines; some chord saves that failed now work.
 - For administrators: Scan Import is much better at telling the hymns in a scanned book apart and finding their numbers.
 - In the Song Editor you can once more download the songs you tick as one file with every detail about them. The file is for keeping; it cannot be imported back.

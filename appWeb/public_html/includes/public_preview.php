@@ -74,16 +74,23 @@ function songWordsScope(?array $user = null, ?string $presenceToken = null, stri
         /* The special rules: read them once, group songs that carry the same ones, ask once per group. */
         $perSong = [];
         $wholeCatalogue = false;
-        foreach ($db->query("SELECT * FROM `tblContentRestrictions` WHERE `EntityType` = 'song'")->fetch_all(MYSQLI_ASSOC) as $rule) {
+        try {
+            $rules = $db->query("SELECT * FROM `tblContentRestrictions` WHERE `EntityType` = 'song'")->fetch_all(MYSQLI_ASSOC);
+        } catch (\mysqli_sql_exception $e) {
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+            if (!accessCheckTableMissing($e)) { throw $e; }
+            $rules = [];   /* never created: no rules (D-176) */
+        }
+        foreach ($rules as $rule) {
             $songId = strtoupper(trim((string)$rule['EntityId']));
             if ($songId === '*') { $wholeCatalogue = true; continue; }
             $perSong[$songId][] = implode("\x1f", array_map(static fn($k) => (string)($rule[$k] ?? ''),
                 ['RestrictionType', 'TargetType', 'TargetId', 'Effect', 'Priority', 'AppliesToAction']));
         }
         $groups = [];
-        foreach ($perSong as $songId => $rules) {
-            sort($rules);
-            $groups[implode("\x1e", $rules)][] = (string)$songId;
+        foreach ($perSong as $songId => $songRules) {
+            sort($songRules);
+            $groups[implode("\x1e", $songRules)][] = (string)$songId;
         }
         $may = static fn(string $id): bool
             => !empty(checkContentAccess('song', $id, $uid, $platform, $presenceToken)['allowed']);

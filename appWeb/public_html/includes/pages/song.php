@@ -272,6 +272,7 @@ try {
 $lyricsGated = false;
 $gateReason  = '';
 $serviceCcliNumber = null;   /* #1335 — set when a present congregant rides the org's CCLI licence; drives the per-song CCL notice. */
+$songCheckFailed = false;     /* D-176 — read by bulk_songs / offline_songs, so a failed check never replaces a saved copy. */
 if (function_exists('getAppSetting') && contentLockEnabledHere()
     && function_exists('checkContentAccess')) {
     try {
@@ -282,7 +283,7 @@ if (function_exists('getAppSetting') && contentLockEnabledHere()
            API can't drift, and the decision is replayable DB-free against a golden
            matrix. This file keeps only the entity gate + the copyrighted-only CCL
            presence NUMBER (the viewer carries just the presence BOOL). Still entirely
-           dormant behind content_gating_enabled; fail-open via the outer catch. */
+           dormant behind the locking switch; a failed check keeps the words locked (D-176, below). */
         require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'content_gating.php';
         require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'access_context.php';
         require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'song_page_gating.php';
@@ -302,7 +303,7 @@ if (function_exists('getAppSetting') && contentLockEnabledHere()
 
         /* ENTITY gate (per-song legal restriction — the authoritative denial). */
         $gateAccess    = checkContentAccess(
-            'song', (string)$songId, $tierViewerId, 'PWA',
+            'song', (string)($song['id'] ?? $songId), $tierViewerId, 'PWA',   /* the real id, never as typed (D-175) */
             $presenceTok !== '' ? $presenceTok : null
         );
         $entityAllowed = !empty($gateAccess['allowed']);
@@ -346,8 +347,19 @@ if (function_exists('getAppSetting') && contentLockEnabledHere()
             $song['media'] = $__gate['media'];
         }
     } catch (\Throwable $_e) {
-        /* Gating must never break a song render — fail open (show lyrics). */
+        /* The page still renders, without the words (D-176). */
         error_log('[song.php] content-gate check failed: ' . $_e->getMessage());
+        $songCheckFailed = true;
+    }
+    require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+    if ($songCheckFailed || accessCheckFailed()) {
+        $songCheckFailed   = true;
+        $lyricsGated       = true;
+        $gateReason        = 'We could not check whether these words may be shown. Please try again.';
+        $hasAudio          = false;
+        $hasSheet          = false;
+        $serviceCcliNumber = null;
+        if (array_key_exists('media', $song)) { $song['media'] = []; }
     }
 }
 
