@@ -10,6 +10,6 @@
 
 **Where:** plan #2434; not built.
 
-**Supersedes:** Nothing. Completes the open Apple Maps point in D-140.
+**Supersedes:** Nothing.
 
-**Related:** D-140, #2434.
+**Related:** D-140 (this settles its open Apple Maps point), #2434.
