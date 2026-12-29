@@ -13,3 +13,5 @@
 **Supersedes:** D-146 in part (it named only organisation and personal licences).
 
 **Related:** #2439, D-020.
+
+**Superseded in part by:** D-154.

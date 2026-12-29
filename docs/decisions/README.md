@@ -197,3 +197,5 @@ machine-detectable:
 | [D-151](151-export-rule-has-a-per-site-switch-on-by-default.md) | 2026-12-29 | The export rule is on from release, with a per-site switch for Global Admins | In force, not built |
 | [D-152](152-export-rule-also-covers-attached-files.md) | 2026-12-29 | The export rule also covers attached files (sheet music, MIDI and similar) | In force, not built |
 | [D-153](153-admin-full-backup-is-all-songs-and-songbooks.md) | 2026-12-29 | An admin's full backup holds all songs and songbooks only | In force, not built |
+| [D-154](154-file-download-limits-global-organisation-and-level.md) | 2026-12-29 | File downloads: site ceiling, organisation ceiling, then the account level; follows the level's settings by default | In force, not built |
+| [D-156](156-save-for-offline-is-not-a-download.md) | 2026-12-29 | Save for offline is not a download under the export rule | In force, not built |
