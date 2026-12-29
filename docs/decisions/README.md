@@ -209,3 +209,5 @@ machine-detectable:
 | [D-163](163-skip-existing-songs-needs-the-same-title.md) | 2026-12-29 | Skip songs already there needs the same title | In force |
 | [D-164](164-a-personal-licence-lets-its-holder-view-the-words.md) | 2026-12-29 | A valid personal licence lets its holder view the words | In force |
 | [D-165](165-no-pull-request-before-the-local-check.md) | 2026-12-29 | No pull request until the independent check has finished locally | In force |
+| [D-166](166-import-work-website-first-then-mac-helper.md) | 2026-12-29 | Import work: website first, then the Mac helper | In force, not built |
+| [D-167](167-quick-fixes-and-next-improvements-approved.md) | 2026-12-29 | Quick fixes and next website and admin improvements approved | In force, being built |
