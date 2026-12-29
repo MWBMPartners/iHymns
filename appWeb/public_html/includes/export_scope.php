@@ -1,0 +1,232 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * iHymns - which songs may go into an export or a printout (#2439)
+ * ============================================================================
+ *
+ * Copyright (c) 2026 iHymns. All rights reserved.
+ *
+ * ELI5
+ * ----
+ * A file or printout may only hold songs the person is allowed to have. This is the ONE place that decides it:
+ * exportViewer() works out WHY a person may export (or that they have no reason at all), and exportPartition()
+ * splits a list of songs into "goes in" and "left out, and why".
+ *
+ * Decisions: D-146 to D-153 (docs/decisions/).
+ *
+ * This file holds NO licence, membership level or public-domain logic of its own. It asks the functions that
+ * already answer those questions (pd_scope.php, ccli_validator.php, licences.php, content_access.php,
+ * access_resolver.php). It names no membership level except 'public', which means "signed out".
+ *
+ * RULES
+ *   - Admins and global admins are exempt, recognised by ROLE, never by a permission (D-149).
+ *   - A level that may view copyrighted songs may export them, licence or not (D-147).
+ *   - A licence that covers lyrics, the person's own or their organisation's, is enough.
+ *   - Being at a live church service does NOT count.
+ *   - Anyone else gets public-domain songs only; words confirmed but not music = words without music.
+ *   - An export never holds more than the person may view: the public-domain viewing rule and the special
+ *     rules still apply.
+ *   - A song that is not allowed is REMOVED, never sent with blank words.
+ *   - Any error leaves the song out. This fails CLOSED.
+ *
+ * Give this file the FULL song as read from the database, not a copy already trimmed for viewing: a person whose
+ * only reason is their own licence number would otherwise get blank words.
+ *
+ * @see tests/php/test-export-scope-core.php
+ */
+
+if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
+    http_response_code(403);
+    exit('Access denied.');
+}
+
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'db_mysql.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'maintenance.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'pd_scope.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'ccli_validator.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'licences.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'content_lock_sites.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'content_gating.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'content_access.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_context.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_resolver.php';
+
+/** The reason words a left-out song carries. Clients act on these words, never on a sentence (rule #35). */
+const EXPORT_LEFT_OUT_REASONS = ['not_licensed', 'special_rule', 'not_available', 'check_failed'];
+
+/** The reply fields the viewing rules control that an export also follows (attached files and saving offline). */
+const EXPORT_VIEWING_MEDIA_KEYS = ['media', 'hasAudio', 'hasSheetMusic', 'offlineAllowed'];
+
+/**
+ * Why may this person export? The first reason that applies, or 'none'.
+ *
+ * @param array|null $user the signed-in person (Id/Role or id/role), or null when signed out
+ * @return array{basis:string,userId:?int,platform:string,presenceToken:?string,pdBasis:string}
+ *         basis: 'admin' | 'key' | 'level' | 'licence' | 'none'
+ */
+function exportViewer(?array $user, string $platform = 'PWA', ?string $presenceToken = null): array
+{
+    $id  = (int)($user['Id'] ?? $user['id'] ?? 0);
+    $uid = $id > 0 ? $id : null;
+    $viewer = [
+        'basis'         => 'none',
+        'userId'        => $uid,
+        'platform'      => $platform,
+        'presenceToken' => $presenceToken,
+        'pdBasis'       => 'confirmed',
+    ];
+    try {
+        $viewer['basis'] = _exportViewerBasis($uid, (string)($user['Role'] ?? $user['role'] ?? ''));
+    } catch (\Throwable $e) {
+        error_log('[export_scope] could not work out the reason to export, treating as none: ' . $e->getMessage());
+    }
+    return $viewer;
+}
+
+/** The order of the reasons. Throws are the caller's 'none'. */
+function _exportViewerBasis(?int $uid, string $role): string
+{
+    if ($uid !== null) {
+        if (!function_exists('hasRole')) {
+            require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
+        }
+        if (hasRole($role, 'admin')) { return 'admin'; }
+    }
+    if (pdScopeRequestHasGatedKey()) { return 'key'; }
+
+    $tier = $uid === null ? 'public' : resolveEffectiveTier($uid);
+    if ($tier === '') { $tier = 'public'; }
+    /* Both checks are needed: the first reads the live level and fails closed but knows nothing about "needs a CCLI
+       number"; the second honours that but falls back to a built-in table on an error. */
+    if (pdScopeTierAllowsCopyrighted($tier)
+        && !empty(checkTierAccess($tier, 'view_copyrighted', userHasValidCcli($uid))['allowed'])) {
+        return 'level';
+    }
+    return pdScopeUserLicenceCoversLyrics($uid) ? 'licence' : 'none';
+}
+
+/** A place-holder for a song the reader did not return (unknown or hidden), so it is reported without saying which. */
+function exportMissingSong(string $id): array
+{
+    return ['id' => $id, 'exportMissing' => true];
+}
+
+/** A place-holder for a song that could not be read. */
+function exportUnreadableSong(string $id): array
+{
+    return ['id' => $id, 'exportUnreadable' => true];
+}
+
+/**
+ * Split songs into what may be exported and what is left out. Order and repeats are kept.
+ *
+ * @param array<int,array> $songs  full songs as read, or the place-holders above
+ * @param array            $viewer from exportViewer()
+ * @return array{songs:list<array>,leftOut:array{count:int,songs:list<array{id:string,reason:string}>}}
+ */
+function exportPartition(\mysqli $db, array $songs, array $viewer): array
+{
+    $kept = [];
+    $left = [];
+    $drop = static function (string $id, string $reason) use (&$left): void {
+        $left[] = ['id' => $id, 'reason' => $reason];
+    };
+    $done = static function () use (&$kept, &$left): array {
+        return ['songs' => $kept, 'leftOut' => ['count' => count($left), 'songs' => $left]];
+    };
+    /* The id to report is the one the caller asked for, even if the song has since moved. */
+    $asked = static fn(array $s): string => (string)($s['redirectedFrom'] ?? $s['id'] ?? '');
+
+    $basis  = (string)($viewer['basis'] ?? 'none');
+    $exempt = $basis === 'admin';
+    $uid    = isset($viewer['userId']) ? (int)$viewer['userId'] : null;
+    $ids    = [];
+    foreach ($songs as $s) {
+        if (is_array($s) && (string)($s['id'] ?? '') !== '' && empty($s['exportMissing']) && empty($s['exportUnreadable'])) {
+            $ids[] = (string)$s['id'];
+        }
+    }
+    $ids = array_values(array_unique($ids));
+
+    /* Everything needed for the whole list is read once, up front. Any failure here leaves every song out. */
+    try {
+        $viewingRestricted = pdScopeViewerState($uid, pdScopeRequestPresenceToken()) === 'restricted';
+        $lockOn = in_array(ihymns_environment(), contentLockSitesStrict($db), true);
+
+        $viewing = [];
+        $viewingOk = true;
+        if ($viewingRestricted) {
+            $viewing = pdScopeSongFactsMany($db, $ids, 'confirmed', $viewingOk);
+        }
+        $own = [];
+        $ownOk = true;
+        if ($basis === 'none') {
+            $own = pdScopeSongFactsMany($db, $ids, (string)($viewer['pdBasis'] ?? 'confirmed'), $ownOk);
+        }
+        $rules = [];
+        if ($lockOn && !$exempt && $ids !== []) {
+            $rules = checkBulkAccess('song', $ids, $uid, (string)($viewer['platform'] ?? 'PWA'), 'export');
+        }
+        $screen = null;
+        if ($lockOn) {
+            $screen = accessViewerContext($uid, (string)($viewer['platform'] ?? 'PWA'), $viewer['presenceToken'] ?? null);
+        }
+        if (!$viewingOk || !$ownOk) {
+            throw new \RuntimeException('public-domain facts could not be read');
+        }
+    } catch (\Throwable $e) {
+        error_log('[export_scope] check failed, leaving every song out: ' . $e->getMessage());
+        foreach ($songs as $s) { $drop(is_array($s) ? $asked($s) : '', 'check_failed'); }
+        return $done();
+    }
+
+    foreach ($songs as $song) {
+        if (!is_array($song)) { $drop('', 'check_failed'); continue; }
+        $id = (string)($song['id'] ?? '');
+        if (!empty($song['exportMissing'])) { $drop($id, 'not_available'); continue; }
+        if ($id === '' || !empty($song['exportUnreadable'])) { $drop($id, 'check_failed'); continue; }
+        $askedId = $asked($song);
+        try {
+            /* 1. The public-domain VIEWING rule, when it applies to this request (admins included). */
+            if ($viewingRestricted) {
+                $f = $viewing[$id] ?? ['lyrics' => false, 'music' => false];
+                $song = pdScopeShapeSong($song, $f['lyrics'], $f['music']);
+                if ($song === null) { $drop($askedId, 'not_available'); continue; }
+            }
+            /* 2. No reason to export copyrighted songs: public domain only. */
+            if ($basis === 'none') {
+                $f = $own[$id] ?? ['lyrics' => false, 'music' => false];
+                $shaped = pdScopeShapeSong($song, $f['lyrics'], $f['music']);
+                if ($shaped === null) { $drop($askedId, 'not_licensed'); continue; }
+                $song = $shaped;
+            }
+            /* 3. Special rules and attached files, only where content locking is on. */
+            if ($lockOn) {
+                if (!$exempt && ($rules[$id] ?? null) !== true) {
+                    $drop($askedId, array_key_exists($id, $rules) ? 'special_rule' : 'check_failed');
+                    continue;
+                }
+                $onScreen = accessApplySong($song, $screen);
+                foreach (EXPORT_VIEWING_MEDIA_KEYS as $k) {
+                    if (array_key_exists($k, $onScreen)) { $song[$k] = $onScreen[$k]; }
+                }
+                if (!$exempt) {
+                    /* Admin-defined feature rules can remove parts of a song on screen; an export follows them. */
+                    $ruled = gatingRulesApply($song, (string)($screen['tier'] ?? 'public'));
+                    if (isset($song['components']) && !isset($ruled['components'])) {
+                        $drop($askedId, 'special_rule');
+                        continue;
+                    }
+                    $song = $ruled;
+                }
+            }
+            $kept[] = $song;
+        } catch (\Throwable $e) {
+            error_log('[export_scope] song check failed: ' . $e->getMessage());
+            $drop($askedId, 'check_failed');
+        }
+    }
+    return $done();
+}

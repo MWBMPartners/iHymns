@@ -361,17 +361,26 @@ function pdScopeSongFacts(\mysqli $db, string $songId): array
  * Every asked-for id is in the answer; an unknown id, a missing column or any error gives both false. This is the
  * ONE place the "confirmed" test is written for facts; pdScopeSongFacts() is the one-song wrapper.
  *
+ * $basis (#2439, D-148) is for the EXPORT rule only: 'flagged' also counts a song merely marked public domain, not yet
+ * confirmed by a person. Only includes/export_scope.php may pass it (tests/php/test-export-scope-core.php checks that
+ * from the tree), so it can never widen what the viewing rule shows. Any other value means 'confirmed'.
+ * $ok is set false when the facts could not be read at all, so a caller can say "could not check" rather than "no".
+ *
  * @param list<string> $songIds
  * @return array<string,array{lyrics:bool,music:bool}>
  */
-function pdScopeSongFactsMany(\mysqli $db, array $songIds): array
+function pdScopeSongFactsMany(\mysqli $db, array $songIds, string $basis = 'confirmed', ?bool &$ok = null): array
 {
+    $ok   = true;
     $none = ['lyrics' => false, 'music' => false];
     $out  = [];
     foreach ($songIds as $id) { $out[(string)$id] = $none; }
     if ($out === []) { return $out; }
     try {
-        if (!pdScopeColsReady($db)) { return $out; }
+        $flagged = $basis === 'flagged';
+        if (!$flagged && !pdScopeColsReady($db)) { return $out; }
+        $words = $flagged ? '`LyricsPublicDomain` = 1' : '`LyricsPublicDomain` = 1 AND `LyricsPdConfirmedAt` IS NOT NULL';
+        $music = $flagged ? '`MusicPublicDomain` = 1' : '`MusicPublicDomain` = 1 AND `MusicPdConfirmedAt` IS NOT NULL';
         /* Song ids match without regard to capital letters (the database's own collation, as the one-song lookup always
            did), so the answer is filed under every spelling that was asked for. */
         $byLower = [];
@@ -380,8 +389,7 @@ function pdScopeSongFactsMany(\mysqli $db, array $songIds): array
             $ph = implode(',', array_fill(0, count($chunk), '?'));
             /* @deleted-visible: @disabled-visible: reads the confirmation facts of already-identified songs to decide how much of each a restricted viewer may see (#2280) */
             $st = $db->prepare(
-                "SELECT `SongId`, (`LyricsPublicDomain` = 1 AND `LyricsPdConfirmedAt` IS NOT NULL),
-                        (`MusicPublicDomain` = 1 AND `MusicPdConfirmedAt` IS NOT NULL)
+                "SELECT `SongId`, ({$words}), ({$music})
                    FROM `tblSongs` WHERE `SongId` IN ({$ph})"
             );
             $st->bind_param(str_repeat('s', count($chunk)), ...$chunk);
@@ -395,6 +403,7 @@ function pdScopeSongFactsMany(\mysqli $db, array $songIds): array
         }
         return $out;
     } catch (\Throwable $e) {
+        $ok  = false;
         $bad = [];
         foreach ($out as $k => $_v) { $bad[$k] = $none; }
         return $bad;

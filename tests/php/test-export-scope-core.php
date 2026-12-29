@@ -1,0 +1,282 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * test-export-scope-core.php - which songs may go into an export or printout (#2439)
+ * ============================================================================
+ *
+ * ELI5: builds a real database from schema.sql, puts real people, levels, licences, rules and songs in it, and asks
+ * the ONE core (includes/export_scope.php) what each person may export.
+ *
+ *   IHYMNS_TEST_DSN="host=127.0.0.1;port=43811;user=root;pass=" php tests/php/test-export-scope-core.php
+ *
+ * Without IHYMNS_TEST_DSN the database checks print SKIP and do NOT run; the tree checks still run.
+ *
+ * Mutation-proven (rule #34): each change below was made once, seen to fail this test, and put back.
+ *   M1 drop the admin role test            M2 level check ignores "needs a CCLI number"   M3 licence ignored
+ *   M4 no-reason people not filtered       M5 viewing rule skipped                        M6 special rules skipped
+ *   M7 a failed check keeps the songs      M8 unreadable facts ignored                    M9 lock setting not read strictly
+ *   M10 return the viewing copy (blanked)  M11 attached files not followed                M12 'flagged' ignored
+ *   M13 a level named in the core          M14 another file passes a public-domain basis
+ */
+
+$repo = dirname(__DIR__, 2);
+$web  = $repo . '/appWeb/public_html';
+
+$fail = 0;
+function chk(string $label, bool $cond, string $detail = ''): void
+{
+    global $fail;
+    echo ($cond ? '  PASS  ' : '  FAIL  ') . $label . ($cond || $detail === '' ? '' : " - $detail") . "\n";
+    if (!$cond) { $fail++; }
+}
+/** The file's code with every comment removed. */
+function codeOnly(string $file): string
+{
+    $out = '';
+    foreach (token_get_all((string)file_get_contents($file)) as $t) {
+        if (is_array($t)) { if ($t[0] !== T_COMMENT && $t[0] !== T_DOC_COMMENT) { $out .= $t[1]; } } else { $out .= $t; }
+    }
+    return $out;
+}
+
+/* ===== 0. tree checks (no database) ===== */
+echo "0. the core holds no rules of its own\n";
+$core = codeOnly($web . '/includes/export_scope.php');
+$schema = (string)file_get_contents($repo . '/appWeb/.sql/schema.sql');
+preg_match('/INSERT IGNORE INTO tblAccessTiers.*?;/s', $schema, $m);
+preg_match_all("/\(\s*'([a-z_]+)',\s*'/", $m[0] ?? '', $mm);
+$levels = $mm[1];
+chk('the seeded level names were read from schema.sql', count($levels) >= 5, implode(',', $levels));
+foreach ($levels as $level) {
+    if ($level === 'public') { continue; }   /* 'public' means signed out */
+    chk("export_scope.php does not name the level '{$level}'", !preg_match("/['\"]{$level}['\"]/", $core));
+}
+/* Only the export core may ask for the looser 'flagged' public-domain basis. */
+$passers = [];
+foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($web, FilesystemIterator::SKIP_DOTS)) as $f) {
+    if ($f->getExtension() !== 'php') { continue; }
+    $rel = substr($f->getPathname(), strlen($web) + 1);
+    $src = codeOnly($f->getPathname());
+    $offset = 0;
+    while (($p = strpos($src, 'pdScopeSongFactsMany(', $offset)) !== false) {
+        $offset = $p + 1;
+        if (substr($src, max(0, $p - 9), 9) === 'function ') { continue; }
+        $depth = 0; $commas = 0;
+        for ($i = $p + strlen('pdScopeSongFactsMany'); $i < strlen($src); $i++) {
+            $c = $src[$i];
+            if ($c === '(' || $c === '[') { $depth++; }
+            elseif ($c === ')' || $c === ']') { if (--$depth === 0) { break; } }
+            elseif ($c === ',' && $depth === 1) { $commas++; }
+        }
+        if ($commas >= 2) { $passers[$rel] = true; }
+    }
+}
+chk('only includes/export_scope.php passes a public-domain basis', array_keys($passers) === ['includes/export_scope.php'], implode(', ', array_keys($passers)));
+
+$dsn = getenv('IHYMNS_TEST_DSN') ?: '';
+if ($dsn === '') {
+    echo "  SKIP  no database - the real-rows checks did NOT run. Set IHYMNS_TEST_DSN; this is a gap, not a pass.\n";
+    exit($fail === 0 ? 0 : 1);
+}
+$hh = '127.0.0.1'; $pt = 3306; $us = 'root'; $pw = '';
+foreach (explode(';', $dsn) as $kv) {
+    [$k, $val] = array_pad(explode('=', $kv, 2), 2, '');
+    if ($k === 'host') { $hh = $val; } if ($k === 'port') { $pt = (int)$val; } if ($k === 'user') { $us = $val; } if ($k === 'pass') { $pw = $val; }
+}
+mysqli_report(MYSQLI_REPORT_OFF);
+$probe = @new mysqli($hh, $us, $pw, '', $pt);
+if ($probe->connect_errno) {
+    echo "  SKIP  cannot connect - the real-rows checks did NOT run.\n";
+    exit($fail === 0 ? 0 : 1);
+}
+mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+
+/** A real connection that can be told to fail for any statement holding a word. */
+final class FlakyDb extends \mysqli
+{
+    public ?string $breakOn = null;
+    public function prepare(string $query): \mysqli_stmt|false
+    {
+        if ($this->breakOn !== null && str_contains($query, $this->breakOn)) { throw new \mysqli_sql_exception('broken on purpose'); }
+        return parent::prepare($query);
+    }
+    public function query(string $query, int $result_mode = MYSQLI_STORE_RESULT): \mysqli_result|bool
+    {
+        if ($this->breakOn !== null && str_contains($query, $this->breakOn)) { throw new \mysqli_sql_exception('broken on purpose'); }
+        return parent::query($query, $result_mode);
+    }
+}
+$db = new FlakyDb($hh, $us, $pw, '', $pt);
+$name = 'ihymns_t2439_export';
+$db->query("DROP DATABASE IF EXISTS `{$name}`");
+$db->query("CREATE DATABASE `{$name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+register_shutdown_function(static function () use ($probe, $name): void { $probe->query("DROP DATABASE IF EXISTS `{$name}`"); });
+$db->select_db($name);
+$db->set_charset('utf8mb4');
+$db->multi_query($schema);
+do { if ($r = $db->store_result()) { $r->free(); } } while ($db->more_results() && $db->next_result());
+
+$_SERVER['HTTP_HOST'] = 'example.test';
+/* Stand-ins for the partner-key check, which api.php normally loads. */
+function apiKeyFromRequest(): ?string { return $GLOBALS['testKey'] ?? null; }
+function apiKeyVerify(\mysqli $db, string $raw, string $scope): ?array { return $raw === 'ihk_good' && $scope === 'content:gated' ? ['Id' => 1] : null; }
+require_once $web . '/includes/db_mysql.php';
+require_once $web . '/includes/export_scope.php';
+$GLOBALS['_mysqliConnection'] = $db;   // after the requires: loading db_mysql.php resets the shared handle
+
+/* ---- songs: A both confirmed, B words confirmed, C copyright, D marked but never confirmed ---- */
+$db->query("INSERT INTO tblSongbooks (Abbreviation, Name) VALUES ('T', 'Test book')");
+$facts = ['T-1' => [1, 1, 1, 1], 'T-2' => [1, 1, 0, 0], 'T-3' => [0, 0, 0, 0], 'T-4' => [1, 0, 1, 0]];
+$n = 0;
+foreach ($facts as $id => [$lp, $lc, $mp, $mc]) {
+    $lcSql = $lc ? 'UTC_TIMESTAMP()' : 'NULL';
+    $mcSql = $mc ? 'UTC_TIMESTAMP()' : 'NULL';
+    $db->query("INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, LyricsPublicDomain, LyricsPdConfirmedAt, MusicPublicDomain, MusicPdConfirmedAt)
+                VALUES ('{$id}', " . (++$n) . ", 'Song {$id}', 'T', {$lp}, {$lcSql}, {$mp}, {$mcSql})");
+}
+function song(string $id, array $facts): array
+{
+    return ['id' => $id, 'title' => "Song {$id}", 'lyricsPublicDomain' => (bool)$facts[$id][0], 'tuneName' => 'TUNE', 'hasAudio' => true, 'hasSheetMusic' => true,
+            'media' => [['kind' => 'audio'], ['kind' => 'sheet-music']],
+            'components' => [['type' => 'verse', 'lines' => ["words of {$id}"], 'chords' => [['G']]]]];
+}
+$all = array_map(static fn($id) => song($id, $facts), array_keys($facts));
+
+/* ---- people ---- */
+function mkUser(\mysqli $db, int $id, string $role, string $tier, string $ccli = ''): array
+{
+    $st = $db->prepare("INSERT INTO tblUsers (Id, Username, DisplayName, Email, PasswordHash, Role, AccessTier, CcliNumber, IsActive) VALUES (?, ?, ?, ?, 'h', ?, ?, ?, 1)");
+    $u = "u{$id}"; $mail = "u{$id}@example.test";
+    $st->bind_param('issssss', $id, $u, $u, $mail, $role, $tier, $ccli);
+    $st->execute();
+    return ['Id' => $id, 'Role' => $role];
+}
+$people = [
+    'signed out'                                => [null, 'none'],
+    'free account'                              => [mkUser($db, 1, 'user', 'free'), 'level'],
+    'premium account'                           => [mkUser($db, 2, 'user', 'premium'), 'level'],
+    'account level that may not, no licence'    => [mkUser($db, 3, 'user', 'public'), 'none'],
+    'same level, own CCLI licence'              => [mkUser($db, 4, 'user', 'public', '1234567'), 'licence'],
+    'same level, organisation licence'          => [mkUser($db, 5, 'user', 'public'), 'level'],   /* the church's licence raises the level */
+    'ccli level with no number'                 => [mkUser($db, 6, 'user', 'ccli'), 'none'],
+    'ccli level with a number'                  => [mkUser($db, 7, 'user', 'ccli', '7654321'), 'level'],
+    'editor, level may not'                     => [mkUser($db, 8, 'editor', 'public'), 'none'],
+    'admin, level may not'                      => [mkUser($db, 9, 'admin', 'public'), 'admin'],
+    'global admin'                              => [mkUser($db, 10, 'global_admin', 'public'), 'admin'],
+];
+$db->query("INSERT INTO tblOrganisations (Id, Name, Slug, LicenceType, LicenceNumber) VALUES (1, 'Church', 'church', 'ccli', '2222222')");
+$db->query("INSERT INTO tblOrganisationMembers (UserId, OrgId) VALUES (5, 1)");
+
+/** Set the two site switches and forget everything remembered from before. */
+function sites(\mysqli $db, bool $lock, bool $viewing): void
+{
+    $v = $lock ? 'production' : 'none';
+    $db->query("INSERT INTO tblAppSettings (SettingKey, SettingValue) VALUES ('content_gating_channels', '{$v}') ON DUPLICATE KEY UPDATE SettingValue = '{$v}'");
+    $memo = &appSettingMemory(); $memo = [];
+    pdScopeReset();
+    if ($viewing) { $_SERVER['HTTP_X_IHYMNS_CONTENT_SCOPE'] = 'public-domain'; } else { unset($_SERVER['HTTP_X_IHYMNS_CONTENT_SCOPE']); }
+}
+/** id => 'all' (whole song), 'words' (no chords, no tune, no files), 'blank' or a left-out reason. */
+function outcome(array $r): array
+{
+    $o = [];
+    foreach ($r['songs'] as $s) {
+        $o[$s['id']] = empty($s['components'][0]['lines']) ? 'blank' : ($s['components'][0]['chords'] === null ? 'words' : 'all');
+    }
+    foreach ($r['leftOut']['songs'] as $l) { $o[$l['id']] = $l['reason']; }
+    ksort($o);
+    return $o;
+}
+$whole   = ['T-1' => 'all', 'T-2' => 'all', 'T-3' => 'all', 'T-4' => 'all'];
+$pdOnly  = ['T-1' => 'all', 'T-2' => 'words', 'T-3' => 'not_licensed', 'T-4' => 'not_licensed'];
+$pdView  = ['T-1' => 'all', 'T-2' => 'words', 'T-3' => 'not_available', 'T-4' => 'not_available'];
+
+echo "1. who may export what, with content locking and the public-domain viewing rule each on and off\n";
+$db->query("INSERT INTO tblContentRestrictions (EntityType, EntityId, RestrictionType, TargetType, TargetId, AppliesToAction) VALUES ('song', 'T-1', 'require_licence', 'licence_type', 'mrl', 'export')");
+foreach ([false, true] as $lock) {
+    foreach ([false, true] as $viewing) {
+        foreach ($people as $who => [$user, $basis]) {
+            sites($db, $lock, $viewing);
+            $label = "{$who} (lock " . ($lock ? 'on' : 'off') . ', viewing rule ' . ($viewing ? 'on' : 'off') . ')';
+            $v = exportViewer($user);
+            chk("{$label}: reason is {$basis}", $v['basis'] === $basis, $v['basis']);
+            /* What the viewing rule calls licensed (its own decision, not the export core's). */
+            $restricted = $viewing && pdScopeViewerState($v['userId']) === 'restricted';
+            $want = $basis === 'none' ? $pdOnly : $whole;
+            if ($restricted) { $want = $pdView; }
+            if ($lock && $basis !== 'admin') { $want['T-1'] = 'special_rule'; }
+            $got = outcome(exportPartition($db, $all, $v));
+            chk("{$label}: songs", $got === $want, json_encode($got));
+        }
+    }
+}
+sites($db, false, true);
+chk('the viewing rule does restrict somebody in this list (the check above is not empty)', pdScopeViewerState(null) === 'restricted' && pdScopeViewerState(9) === 'restricted');
+
+echo "2. words, chords and attached files\n";
+sites($db, false, false);
+$r = exportPartition($db, $all, exportViewer(null));
+$b = $r['songs'][1];
+chk('words only: words kept, chords, tune and files gone', $b['components'][0]['lines'] === ['words of T-2'] && $b['components'][0]['chords'] === null && $b['tuneName'] === '' && $b['media'] === [] && $b['hasAudio'] === false);
+chk('a song that is not allowed is removed, not sent blank', count($r['songs']) === 2 && $r['leftOut']['count'] === 2);
+sites($db, true, false);
+$r = exportPartition($db, [song('T-3', $facts)], exportViewer($people['same level, own CCLI licence'][0]));
+chk('locking on, own licence number: the words are NOT blanked', ($r['songs'][0]['components'][0]['lines'] ?? null) === ['words of T-3']);
+$r = exportPartition($db, [song('T-3', $facts)], exportViewer($people['free account'][0]));
+chk('locking on: attached files and saving offline follow the viewing rules', $r['songs'][0]['media'] === [] && $r['songs'][0]['hasAudio'] === false && $r['songs'][0]['offlineAllowed'] === false
+    && ($r['songs'][0]['components'][0]['lines'] ?? null) === ['words of T-3'], json_encode($r['songs'][0]));
+
+echo "3. order, repeats, moved, unknown and unreadable songs\n";
+sites($db, false, false);
+$moved = song('T-3', $facts) + ['redirectedFrom' => 'OLD-3'];
+$list = [$moved, song('T-1', $facts), exportMissingSong('NOPE-1'), song('T-1', $facts), exportUnreadableSong('BAD-1')];
+$r = exportPartition($db, $list, exportViewer(null));
+chk('repeats and order are kept', array_column($r['songs'], 'id') === ['T-1', 'T-1']);
+chk('left-out songs carry the id that was asked for and why', $r['leftOut']['songs'] === [['id' => 'OLD-3', 'reason' => 'not_licensed'], ['id' => 'NOPE-1', 'reason' => 'not_available'], ['id' => 'BAD-1', 'reason' => 'check_failed']], json_encode($r['leftOut']));
+chk('an empty list is fine', exportPartition($db, [], exportViewer(null)) === ['songs' => [], 'leftOut' => ['count' => 0, 'songs' => []]]);
+chk('every reason used is in the published list', array_diff(array_column($r['leftOut']['songs'], 'reason'), EXPORT_LEFT_OUT_REASONS) === []);
+
+echo "4. the looser 'flagged' basis\n";
+sites($db, false, false);
+$v = exportViewer(null); $v['pdBasis'] = 'flagged';
+chk("'flagged' counts a marked but unconfirmed song", outcome(exportPartition($db, $all, $v)) === ['T-1' => 'all', 'T-2' => 'words', 'T-3' => 'not_licensed', 'T-4' => 'all']);
+$v['pdBasis'] = 'nonsense';
+chk('an unknown basis means confirmed', outcome(exportPartition($db, $all, $v)) === $pdOnly);
+sites($db, false, true);
+$v = exportViewer(null); $v['pdBasis'] = 'flagged';
+chk("'flagged' never widens what the viewing rule hides", outcome(exportPartition($db, $all, $v)) === $pdView);
+
+echo "5. a partner key, and the level setting read live\n";
+sites($db, false, false);
+$GLOBALS['testKey'] = 'ihk_good';
+chk('an approved partner key is a reason', exportViewer(null)['basis'] === 'key');
+$GLOBALS['testKey'] = 'ihk_bad';
+chk('any other key is not', exportViewer(null)['basis'] === 'none');
+unset($GLOBALS['testKey']);
+$db->query("UPDATE tblAccessTiers SET CanViewCopyrighted = 0 WHERE Name = 'free'");
+chk('turning a level off takes effect at once (D-020)', exportViewer($people['free account'][0])['basis'] === 'none');
+$db->query("UPDATE tblAccessTiers SET CanViewCopyrighted = 1 WHERE Name = 'free'");
+
+echo "6. any failure leaves songs out\n";
+sites($db, false, false);
+$db->breakOn = 'AccessTier';
+chk('the level cannot be read => no reason', exportViewer($people['free account'][0])['basis'] === 'none');
+chk('an admin is still recognised by role', exportViewer($people['global admin'][0])['basis'] === 'admin');
+$allFailed = static fn(array $r): bool => $r['songs'] === [] && $r['leftOut']['count'] === 4 && array_unique(array_column($r['leftOut']['songs'], 'reason')) === ['check_failed'];
+$db->breakOn = null; sites($db, false, false); $anon = exportViewer(null);
+$db->breakOn = 'FROM `tblSongs`';
+chk('the public-domain facts cannot be read => everything left out', $allFailed(exportPartition($db, $all, $anon)));
+$db->breakOn = null; sites($db, true, false); $free = exportViewer($people['premium account'][0]);
+$db->breakOn = 'tblContentRestrictions';
+pdScopeReset(); $memo = &appSettingMemory(); $memo = [];
+$broken = exportPartition($db, $all, $free);
+chk('the special rules cannot be read => everything left out', $allFailed($broken), json_encode($broken['leftOut']));
+$db->breakOn = null; sites($db, false, false);
+$db->breakOn = 'SettingValue';
+chk('the locking setting cannot be read => everything left out', $allFailed(exportPartition($db, $all, exportViewer($people['global admin'][0]))));
+$db->breakOn = null;
+
+echo $fail === 0 ? "\nAll export-scope assertions passed.\n" : "\n$fail FAILED\n";
+exit($fail === 0 ? 0 : 1);
