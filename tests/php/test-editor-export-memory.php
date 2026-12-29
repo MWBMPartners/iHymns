@@ -135,6 +135,28 @@ chk('paged reading needs well under the memory of reading it all at once', $page
 $lines = $total * 6;
 chk('the memory asked for covers what is used', editorSongbookExportMemoryNeeded($total, $lines) >= max($pagedPeak, $pagedJsonPeak));
 
+echo "2b. a song deleted or added while the export runs does not shift the pages\n";
+$other = $connect(); $other->select_db(DBN);
+$before = array_column(SongData::forAdmin()->getSongs('PG'), 'id');
+$seen = [];
+foreach (editorSongbookSongPages('PG') as $i => $page) {
+    foreach ($page as $song) { $seen[] = $song['id']; }
+    /* first an already-read song goes (would pull the rest back), later one sorting first arrives (would push them on) */
+    if ($i === 0) { $other->query("DELETE FROM tblSongs WHERE SongId = '" . $seen[0] . "'"); }
+    if ($i === 1) { $other->query("INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, Language) VALUES ('PG-0000', NULL, 'Same Title', 'PG', 'en')"); }
+}
+sort($before); $got = $seen; sort($got);
+chk('every song that was there when it started, once each', $got === $before, count($seen) . ' read, ' . count(array_unique($seen)) . ' different, missing: ' . implode(' ', array_diff($before, $seen)));
+$after = array_column(SongData::forAdmin()->getSongs('PG'), 'id');
+chk('the read is closed afterwards: the next one sees the changes', in_array('PG-0000', $after, true) && !in_array($seen[0], $after, true));
+foreach (editorSongbookSongPages('PG') as $page) { break; }   /* given up part way */
+unset($page);
+$other->query("DELETE FROM tblSongs WHERE SongId = 'PG-0000'");
+chk('...also when it is given up part way', !in_array('PG-0000', array_column(SongData::forAdmin()->getSongs('PG'), 'id'), true));
+$other->query("INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, Language) VALUES ('" . $seen[0] . "', NULL, 'Same Title', 'PG', 'en')");
+lyricLinesWriteComponents($db, $seen[0], [['type' => 'verse', 'number' => 1, 'lines' => ['A line put back'], 'chords' => ['G']]]);
+$all = SongData::forAdmin()->getSongs('PG');
+
 echo "3. a server that cannot give the memory gets a clear refusal\n";
 $run = static function (array $ini): string {
     $cmd = escapeshellarg(PHP_BINARY);

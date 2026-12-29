@@ -2765,6 +2765,24 @@ class SongData
         return hash('xxh64', ((int)$this->_hasPublicIdColumn()) . '|' . $this->_visible());
     }
 
+    /** @var array{0:int,1:int}|null [limit, offset] while getSongsPage() is running. */
+    private ?array $songsPage = null;
+
+    /**
+     * One page of a songbook, in the same order and shape as getSongs(). The editor's
+     * whole-book exports read a large book a page at a time so it does not all sit in
+     * memory at once. (Not an argument of getSongs(): test doubles override that.)
+     */
+    public function getSongsPage(string $songbookId, int $limit, int $offset): array
+    {
+        $this->songsPage = [max(1, $limit), max(0, $offset)];
+        try {
+            return $this->getSongs($songbookId);
+        } finally {
+            $this->songsPage = null;
+        }
+    }
+
     /**
      * Get all songs, optionally filtered by songbook.
      *
@@ -2793,24 +2811,6 @@ class SongData
      * @param string|null $songbookId Filter by songbook abbreviation (null = all)
      * @return array List of song objects
      */
-    /** @var array{0:int,1:int}|null [limit, offset] while getSongsPage() is running. */
-    private ?array $songsPage = null;
-
-    /**
-     * One page of a songbook, in the same order and shape as getSongs(). The editor's
-     * whole-book exports read a large book a page at a time so it does not all sit in
-     * memory at once. (Not an argument of getSongs(): test doubles override that.)
-     */
-    public function getSongsPage(string $songbookId, int $limit, int $offset): array
-    {
-        $this->songsPage = [max(1, $limit), max(0, $offset)];
-        try {
-            return $this->getSongs($songbookId);
-        } finally {
-            $this->songsPage = null;
-        }
-    }
-
     public function getSongs(?string $songbookId = null): array
     {
         if ($this->jsonMode) {
