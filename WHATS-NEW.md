@@ -12,6 +12,7 @@ with none of the behind-the-scenes technical detail.
 
 ## 1.4.0 — 28 September 2026
 
+- Files made from the older song editor show writers' and artists' names properly.
 - Translations and romanised lines added under a song's lyrics now show on the song page.
 - Tapping now feels more like an app: buttons dim as you press them, and pressing and holding a bar no longer highlights its text.
 - Downloading songbooks for offline use shows truer counts and progress, and the Download All button no longer gets stuck when you are on mobile data with "Wi-Fi only" chosen.

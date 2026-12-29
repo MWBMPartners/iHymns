@@ -991,9 +991,37 @@
      * `protos/proto-7.16/presentation.proto`; protobufjs validates them
      * via `Presentation.verify()` before encoding. */
 
+    /* One credit entry as plain text. The old editor turns each name into
+       {first, surname, suffix} when it draws its form, and some reads give
+       {name}; joining those directly printed "[object Object]" (#2296). */
+    function creditName(entry) {
+        if (entry == null) return '';
+        if (typeof entry === 'string') return entry.trim();
+        if (typeof entry !== 'object') return String(entry).trim();
+        if (typeof entry.name === 'string') return entry.name.trim();
+        return [entry.first, entry.surname, entry.suffix]
+            .map(function (p) { return p == null ? '' : String(p).trim(); })
+            .filter(Boolean).join(' ');
+    }
+
+    /* Plain, trimmed names, each once (ignoring capitals), order kept. */
+    function creditNames(list) {
+        if (list == null) return [];
+        var seen = Object.create(null);
+        var out = [];
+        (Array.isArray(list) ? list : [list]).forEach(function (e) {
+            var n = creditName(e);
+            var k = n.toLowerCase();
+            if (!n || seen[k]) return;
+            seen[k] = true;
+            out.push(n);
+        });
+        return out;
+    }
+
     function buildCCLIPayload(song) {
-        var writers = (song.writers || []).filter(Boolean).join(', ');
-        var composers = (song.composers || []).filter(Boolean).join(', ');
+        var writers = creditNames(song.writers).join(', ');
+        var composers = creditNames(song.composers).join(', ');
         var author = '';
         if (writers && composers && writers !== composers) {
             author = writers + ' / ' + composers;
@@ -1001,12 +1029,7 @@
             author = writers || composers;
         }
 
-        var artist = '';
-        if (Array.isArray(song.artists)) {
-            artist = song.artists.filter(Boolean).join(', ');
-        } else if (typeof song.artist === 'string') {
-            artist = song.artist;
-        }
+        var artist = creditNames(Array.isArray(song.artists) ? song.artists : song.artist).join(', ');
 
         var ccli = { display: true };
         if (author) ccli.author = author;
@@ -1353,7 +1376,7 @@
            drop their own background underneath). */
         if (options.preSlideOrder === 'title' || options.preSlideOrder === 'title-blank') {
             var titleLines = [song.title || 'Untitled'];
-            var creditLine = (song.writers || []).filter(Boolean).join(', ');
+            var creditLine = creditNames(song.writers).join(', ');
             if (creditLine) titleLines.push('', creditLine);
             var titleStyle = slideStyle(options.look, 'title');
             var titleCue = makeLyricCue('Title', buildRTF(titleLines, titleStyle), null, titleStyle);
@@ -2510,6 +2533,7 @@
             componentLabel: componentLabel,
             buildPresentationPayload: buildPresentationPayload,
             buildCCLIPayload: buildCCLIPayload,
+            creditNames: creditNames,
             /* #1979 — background-media builders, exposed for the wire-shape guard. */
             buildBackgroundMediaCue: buildBackgroundMediaCue,
             buildMediaCurrentResourceUrl: buildMediaCurrentResourceUrl,

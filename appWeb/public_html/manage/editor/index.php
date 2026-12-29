@@ -1862,7 +1862,7 @@ try {
             /* #2439 — the server says first whether this person may export it. */
             var padding = paddingForSong(song);
             var check = await import('/manage/editor/v2/export-check.js');
-            var allowed = await check.allowedScreenSongs([song]);
+            var allowed = await check.allowedScreenSongs([songWithTextCredits(song)]);
             if (!allowed) { return; }
             var result = await window.iHymnsProPresenter.exportSong(allowed[0], { padNumber: padding, linesPerSlide: ppLinesPerSlide() });
             notify('Exported ' + result.filename + '. ' + (window.iHymnsProPresenter.howToOpen || ''), 'success');
@@ -1997,7 +1997,7 @@ try {
             }
             /* #2439 — the server says first whether this person may export it. */
             var check = await import('/manage/editor/v2/export-check.js');
-            var allowed = await check.allowedScreenSongs([song]);
+            var allowed = await check.allowedScreenSongs([songWithTextCredits(song)]);
             if (!allowed) { return; }
             var r = window.iHymnsFormatExport[formatKey].exportSong(allowed[0], exportOptions());
             notify('Exported ' + r.filename, 'success');

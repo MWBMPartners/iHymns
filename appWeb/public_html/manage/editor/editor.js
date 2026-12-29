@@ -3726,6 +3726,17 @@ function creditEntryAsString(entry) {
     return composePersonNameJs(p.first, p.surname, p.suffix);
 }
 
+/* A copy of a song with every credit as plain text, for the file exporters.
+   Drawing the credits form turns each name into {first, surname, suffix},
+   and an exporter that joins those writes "[object Object]" (#2296). */
+function songWithTextCredits(song) {
+    var copy = Object.assign({}, song);
+    ['writers', 'composers', 'arrangers', 'adaptors', 'translators', 'artists'].forEach(function (key) {
+        if (Array.isArray(copy[key])) copy[key] = copy[key].map(creditEntryAsString).filter(Boolean);
+    });
+    return copy;
+}
+
 /* ------------------------------------------------------------------
  * createCreditNameRow(parts, onChange, onRemove, creditKind)  — #960
  *
