@@ -91,6 +91,64 @@ function editorExportAllowedPages(iterable $pages, ?array $viewer, array &$leftO
     }
 }
 
+/** Parts an editor's own copy holds that a plain song record does not: read so the check can name them. */
+const EDITOR_EXPORT_SCREEN_BLOCKS = ['translations', 'annotations', 'vocalParts'];
+
+/**
+ * The songs for these ids for a checked person, and which parts of each were taken off.
+ *
+ * The editors build some files from their own copy of a song (it may hold unsaved edits), so leaving a part
+ * out of the song sent back is not enough: `restricted` names every part the check removed, emptied or trimmed
+ * (`translations`, `components.chords`, ...), by the id that was asked for (#2439).
+ *
+ * @param list<string> $ids
+ * @return array{songs:list<array>,restricted:array<string,list<string>>}
+ */
+function editorExportCheckedSongs(\SongData $songData, \mysqli $db, array $ids, array $viewer, array &$leftOut, array &$wordsOnly): array
+{
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'export_scope.php';
+    $key    = static fn(array $s): string => (string)($s['redirectedFrom'] ?? $s['id'] ?? '');
+    $loaded = exportLoadSongs($songData, $db, $ids, implode(',', EDITOR_EXPORT_SCREEN_BLOCKS));
+    $before = [];
+    foreach ($loaded as $i => $song) {
+        if (!empty($song['exportMissing']) || !empty($song['exportUnreadable'])) { continue; }
+        /* A song with none still gets the empty list, so taking the part away can be seen. */
+        foreach (EDITOR_EXPORT_SCREEN_BLOCKS as $k) { $loaded[$i][$k] = $song[$k] ?? []; }
+        $before[$key($loaded[$i])] = $loaded[$i];
+    }
+    $songs      = [];
+    $restricted = [];
+    foreach (editorExportAllowedPages([$loaded], $viewer, $leftOut, $wordsOnly) as $page) {
+        foreach ($page as $song) {
+            $removed = editorExportRemovedParts($before[$key($song)] ?? [], $song);
+            if ($removed !== []) { $restricted[$key($song)] = $removed; }
+            foreach (EDITOR_EXPORT_SCREEN_BLOCKS as $k) { unset($song[$k]); }
+            $songs[] = $song;
+        }
+    }
+    return ['songs' => $songs, 'restricted' => $restricted];
+}
+
+/** PURE: the parts of $before that $after no longer holds as they were. Added keys do not count. */
+function editorExportRemovedParts(array $before, array $after): array
+{
+    $removed = [];
+    foreach ($before as $k => $v) {
+        if ($k !== 'components') {
+            if (!array_key_exists($k, $after) || $after[$k] !== $v) { $removed[] = (string)$k; }
+            continue;
+        }
+        $now = $after['components'] ?? null;
+        if (!is_array($now) || !is_array($v) || count($now) !== count($v)) { $removed[] = 'components'; continue; }
+        foreach ($v as $i => $c) {
+            foreach (is_array($c) ? $c : [] as $part => $value) {
+                if ($value !== null && ($now[$i][$part] ?? null) !== $value) { $removed['components.' . $part] = 'components.' . $part; }
+            }
+        }
+    }
+    return array_values($removed);
+}
+
 /** `leftOut` in the shape every export reply uses. */
 function editorExportLeftOut(array $leftOut): array
 {

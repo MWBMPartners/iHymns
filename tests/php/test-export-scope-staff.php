@@ -105,6 +105,32 @@ foreach (['1', '0'] as $released) {
         ok($ask($editor, ['ids' => array_fill(0, 51, 'CP-1')])['status'] === 400 && $ask($editor, ['ids' => 'CP-1'])['status'] === 400 && $ask($editor, ['ids' => []])['status'] === 200, 'export_songs: 50 ids at most, ids or a book, none is allowed');
 
         if ($released === '1') {
+            /* The editors build some files from their own copy, which holds more than the song record. The answer names
+               every part that must come out of that copy (#2439). */
+            [$lid, $lyid] = $db->query("SELECT ll.Id, ll.LyricsId FROM tblLyricLines ll JOIN tblLyrics l ON l.Id = ll.LyricsId WHERE l.SongId = 'CP-1'")->fetch_row();
+            $db->query("INSERT INTO tblLyricLineTranslations (LineId, LyricsId, TargetLanguage, Text) VALUES ($lid, $lyid, 'fr', 'paroles')");
+            $r = $ask($editor, ['ids' => ['CP-1']]);
+            $named = $r['data']['restricted']['CP-1'] ?? [];
+            ok(in_array('translations', $named, true), 'export_songs names the line translations for a public-domain-only reader: ' . json_encode($named));
+            ok(in_array('annotations', $named, true), 'and the parts this song has none of, since the editor\'s copy may hold its own: ' . json_encode($named));
+            ok(!str_contains($r['raw'], 'paroles') && !array_key_exists('translations', $r['data']['songs'][0] ?? []), 'and sends none of them');
+            /* A level that may view copyrighted songs keeps its translations: nothing named, the song as before. */
+            $db->query("UPDATE tblAccessTiers SET CanViewCopyrighted = 1 WHERE Name = 'free'");
+            $r = $ask($editor, ['ids' => ['CP-2']]);
+            ok(($r['data']['restricted']['CP-2'] ?? []) === [] && !array_key_exists('translations', $r['data']['songs'][0] ?? ['translations' => 1]), 'export_songs names nothing when nothing was taken off: ' . json_encode($r['data']['restricted'] ?? null));
+            /* A feature rule takes the chords off the screen: the answer says so. */
+            lyricLinesWriteComponents($db, 'CP-2', [['type' => 'verse', 'number' => 1, 'lines' => ['private words'], 'chords' => ['Gm7']]]);
+            foreach ([['content_gating_enabled', '1'], ['content_gating_channels', 'production'], ['feature_gating_rules_enabled', '1']] as [$k, $v]) {
+                $db->query("INSERT INTO tblAppSettings (SettingKey, SettingValue) VALUES ('$k', '$v') ON DUPLICATE KEY UPDATE SettingValue = '$v'");
+            }
+            $db->query("INSERT INTO tblGatingCapabilities (CapKey, Label, DefaultValue) VALUES ('CanSeeChords', 'x', 0)");
+            $db->query("INSERT INTO tblGatingRules (CapKey, BehaviorKind, ParamsJson, Enabled) VALUES ('CanSeeChords', 'strip_payload_keys', '{\"keys\":[\"components.chords\"]}', 1)");
+            $r = $ask($editor, ['ids' => ['CP-2']]);
+            $named = $r['data']['restricted']['CP-2'] ?? [];
+            ok(in_array('components.chords', $named, true) && !str_contains($r['raw'], 'Gm7'), 'export_songs names the chords a feature rule removed: ' . json_encode($named));
+            $db->query("UPDATE tblAccessTiers SET CanViewCopyrighted = 0 WHERE Name = 'free'");
+            $db->query("UPDATE tblAppSettings SET SettingValue = '0' WHERE SettingKey IN ('content_gating_enabled', 'feature_gating_rules_enabled')");
+
             $d = json_decode($routes['songbook (editor)']($editor)['raw'], true);
             ok(array_column($d['leftOut']['songs'] ?? [], 'reason', 'id') === ['CP-2' => 'not_licensed', 'CP-3' => 'not_licensed'], 'the songbook reply names what was left out: ' . json_encode($d['leftOut'] ?? null));
             $d = json_decode($routes['iHymns file']($editor)['raw'], true);

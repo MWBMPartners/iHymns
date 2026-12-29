@@ -35,7 +35,7 @@ declare(strict_types=1);
  *                               [{abbr,name}] for EVERY book incl. empty ones
  *                               (#1679 A2 — the move target list cannot come
  *                               from the song index, or a new book is unreachable)
- *   POST export_songs {ids:[<=50]} | {abbr} -> { ok, checked, songs, kept, leftOut, wordsOnly, musicKeys } (#2439)
+ *   POST export_songs {ids:[<=50]} | {abbr} -> { ok, checked, songs, kept, leftOut, wordsOnly, musicKeys, restricted } (#2439)
  *   GET  easyworship_export?id=<SongId>|abbr=<BOOK>[&maxLinesPerSlide=N] -> streams an EasyWorship Songs.db (#1059/#1678)
  *   POST bulk_verify            { songIds:[...], verified? }  -> { ok, count, verified }
  *   POST bulk_tag_attach        { songIds:[...], name }       -> { ok, tag, attached, count }
@@ -7407,6 +7407,7 @@ try {
             $leftOut   = [];
             $wordsOnly = [];
             $songs     = [];
+            $restricted = [];
             $kept      = 0;
             if ($badIds) {
                 if ($viewer !== null) {
@@ -7414,21 +7415,21 @@ try {
                 }
             } else {
                 /* The staff reader, so a disabled songbook's songs are still found. */
-                $loaded = exportLoadSongs(SongData::forAdmin(), getDbMysqli(), array_values($ids));
                 if ($viewer === null) {
-                    foreach ($loaded as $song) {
+                    foreach (exportLoadSongs(SongData::forAdmin(), getDbMysqli(), array_values($ids)) as $song) {
                         if (!empty($song['exportMissing']))        { $leftOut[] = ['id' => $song['id'], 'reason' => 'not_available']; }
                         elseif (!empty($song['exportUnreadable'])) { $leftOut[] = ['id' => $song['id'], 'reason' => 'check_failed']; }
                         else                                       { $songs[] = $song; }
                     }
                 } else {
-                    foreach (editorExportAllowedPages([$loaded], $viewer, $leftOut, $wordsOnly) as $page) { array_push($songs, ...$page); }
+                    ['songs' => $songs, 'restricted' => $restricted] = editorExportCheckedSongs(SongData::forAdmin(), getDbMysqli(), array_values($ids), $viewer, $leftOut, $wordsOnly);
                 }
                 $kept = count($songs);
             }
             ed2_respond([
                 'ok' => true, 'checked' => $viewer !== null, 'songs' => $songs, 'kept' => $kept,
                 'leftOut' => editorExportLeftOut($leftOut), 'wordsOnly' => $wordsOnly, 'musicKeys' => PD_SCOPE_MUSIC_KEYS,
+                'restricted' => (object)$restricted,
             ]);
         } catch (\Throwable $e) {
             error_log('[editor-v2-api export_songs] ' . $e->getMessage());

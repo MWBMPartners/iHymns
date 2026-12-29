@@ -66,6 +66,28 @@ await test('a left-out song is told to the person and not kept; a words-only son
     assert.deepEqual(got[0].components[0].lines, ['a']);
 });
 
+await test('checked: every part the server names is taken off the on-screen copy; the rest is left alone', async () => {
+    reply = answer({
+        songs: [{ id: 'A', title: 'saved', components: [{ lines: ['a'], notes: ['n'] }] }],
+        restricted: { A: ['translations', 'annotations', 'components.chords', 'media'] },
+    });
+    const screen = Object.assign(song('A'), {
+        title: 'unsaved title', lineTranslations: [{ text: 'T' }], lineAnnotations: [{ text: 'N' }],
+        components: [{ lines: ['edited'], chords: ['G'], notes: ['n'] }],
+    });
+    const [got] = await allowedScreenSongs([screen]);
+    assert.deepEqual([got.lineTranslations, got.lineAnnotations, got.media], [[], [], []]);
+    assert.deepEqual(got.components, [{ lines: ['edited'], chords: null, notes: ['n'] }]);
+    assert.equal(got.title, 'unsaved title');
+    assert.deepEqual(screen.components[0].chords, ['G'], 'the editor\'s own song is not changed');
+});
+
+await test('a part the server only trimmed is taken from the server copy', async () => {
+    reply = answer({ songs: [{ id: 'A', media: [{ kind: 'audio' }] }], restricted: { A: ['media'] } });
+    const [got] = await allowedScreenSongs([Object.assign(song('A'), { media: [{ kind: 'audio' }, { kind: 'midi' }] })]);
+    assert.deepEqual(got.media, [{ kind: 'audio' }]);
+});
+
 await test('every song left out: nothing to make', async () => {
     reply = answer({ leftOut: { count: 1, songs: [{ id: 'A', reason: 'not_licensed' }] } });
     assert.equal(await allowedScreenSongs([song('A')]), null);

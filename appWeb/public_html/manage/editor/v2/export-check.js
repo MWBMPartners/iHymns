@@ -3,8 +3,9 @@
  *
  *  ELI5: only admins may export every song. The editors build most files from
  *  what is already on screen, so before making one they ask the server which of
- *  those songs this person may export, show what has to be left out, and take
- *  the music off a song whose words only are free.
+ *  those songs this person may export, show what has to be left out, take the
+ *  music off a song whose words only are free, and take off the on-screen copy
+ *  every other part the server says it removed.
  *
  *  The one question is `POST api2?action=export_songs`. When the server says it
  *  is not checking (an admin, or the export rule is off), the songs are used
@@ -40,10 +41,10 @@ export async function askExportCheck(body) {
 
 /**
  * The songs for these ids, asked for in pieces the server accepts.
- * @returns {Promise<{checked:boolean, songs:object[], leftOut:{count:number, songs:Array}, wordsOnly:string[], musicKeys:string[]}>}
+ * @returns {Promise<{checked:boolean, songs:object[], leftOut:{count:number, songs:Array}, wordsOnly:string[], musicKeys:string[], restricted:object}>}
  */
 export async function exportSongsFor(ids) {
-    const out = { checked: false, songs: [], leftOut: { count: 0, songs: [] }, wordsOnly: [], musicKeys: [] };
+    const out = { checked: false, songs: [], leftOut: { count: 0, songs: [] }, wordsOnly: [], musicKeys: [], restricted: {} };
     let at = 0;
     do {
         const data = await askExportCheck({ ids: ids.slice(at, at + CHECK_SONGS_PER_REQUEST) });
@@ -52,10 +53,48 @@ export async function exportSongsFor(ids) {
         out.leftOut.songs.push(...((data.leftOut && data.leftOut.songs) || []));
         out.wordsOnly.push(...(data.wordsOnly || []));
         out.musicKeys = data.musicKeys || out.musicKeys;
+        Object.assign(out.restricted, data.restricted || {});
         at += CHECK_SONGS_PER_REQUEST;
     } while (at < ids.length);
     out.leftOut.count = out.leftOut.songs.length;
     return out;
+}
+
+/** The empty value of the same kind. */
+function blank(v) {
+    return Array.isArray(v) ? [] : (typeof v === 'boolean' ? false : (typeof v === 'string' ? '' : null));
+}
+
+/** What the server calls a part, and the names the editors' copies give it. */
+const SCREEN_KEYS = {
+    translations: ['translations', 'lineTranslations'],
+    annotations: ['annotations', 'lineAnnotations'],
+    tune: ['tune', 'tuneName', 'tuneId', 'tuneMeter'],
+};
+
+/**
+ * A copy of an on-screen song without the parts the server says it took off (`restricted`, e.g.
+ * 'translations' or 'components.chords'). A part the server only trimmed (some files, not all) is
+ * taken from the server's copy.
+ */
+function withoutRestricted(song, serverSong, parts) {
+    const copy = Object.assign({}, song);
+    (parts || []).forEach((part) => {
+        const [key, child] = part.split('.');
+        if (child) {
+            if (Array.isArray(copy.components)) {
+                copy.components = copy.components.map((c) => Object.assign({}, c, { [child]: null }));
+            }
+            return;
+        }
+        (SCREEN_KEYS[key] || [key]).forEach((name) => {
+            if (!(name in copy)) { return; }
+            const theirs = serverSong ? serverSong[name] : undefined;
+            const kept = Array.isArray(theirs) ? theirs.length > 0 : Boolean(theirs);
+            copy[name] = kept ? theirs : blank(copy[name]);
+        });
+    });
+    return copy;
 }
 
 /** A copy of an on-screen song with its music taken off (the server names which fields that is). */
@@ -63,8 +102,7 @@ export function withoutMusic(song, musicKeys) {
     const copy = Object.assign({}, song);
     (musicKeys || []).forEach((key) => {
         if (!(key in copy)) { return; }
-        const v = copy[key];
-        copy[key] = Array.isArray(v) ? [] : (typeof v === 'boolean' ? false : (typeof v === 'string' ? '' : null));
+        copy[key] = blank(copy[key]);
     });
     if (Array.isArray(copy.components)) {
         copy.components = copy.components.map((c) => Object.assign({}, c, { chords: null }));
@@ -91,7 +129,13 @@ export async function allowedScreenSongs(songs) {
         if (!(await showLeftOut(r.leftOut, { total: songs.length, kept: kept.length, titles: titles }))) { return null; }
     }
     const wordsOnly = new Set(r.wordsOnly);
-    return kept.map((s) => (wordsOnly.has(String(s.id)) ? withoutMusic(s, r.musicKeys) : s));
+    const theirs = {};
+    r.songs.forEach((s) => { theirs[s.redirectedFrom || s.id] = s; });
+    return kept.map((s) => {
+        const id = String(s.id);
+        const trimmed = withoutRestricted(s, theirs[id], r.restricted[id]);
+        return wordsOnly.has(id) ? withoutMusic(trimmed, r.musicKeys) : trimmed;
+    });
 }
 
 /**
