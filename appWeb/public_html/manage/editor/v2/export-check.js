@@ -43,11 +43,11 @@ export async function askExportCheck(body) {
  * The songs for these ids, asked for in pieces the server accepts.
  * @returns {Promise<{checked:boolean, songs:object[], leftOut:{count:number, songs:Array}, wordsOnly:string[], musicKeys:string[], restricted:object}>}
  */
-export async function exportSongsFor(ids) {
+export async function exportSongsFor(ids, { details = false } = {}) {
     const out = { checked: false, songs: [], leftOut: { count: 0, songs: [] }, wordsOnly: [], musicKeys: [], restricted: {} };
     let at = 0;
     do {
-        const data = await askExportCheck({ ids: ids.slice(at, at + CHECK_SONGS_PER_REQUEST) });
+        const data = await askExportCheck(Object.assign({ ids: ids.slice(at, at + CHECK_SONGS_PER_REQUEST) }, details ? { details: true } : {}));
         out.checked = data.checked === true;
         out.songs.push(...(data.songs || []));
         out.leftOut.songs.push(...((data.leftOut && data.leftOut.songs) || []));

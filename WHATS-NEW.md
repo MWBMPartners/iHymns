@@ -12,6 +12,7 @@ with none of the behind-the-scenes technical detail.
 
 ## 1.4.0 — 28 September 2026
 
+- In the Song Editor you can once more download the songs you tick as one file with every detail about them. The file is for keeping; it cannot be imported back.
 - For song editors: after saving you are reminded if a song has no sections or an official song has no number.
 - For song editors: Paste & Reflow can join a section onto the one above, or split one at the cursor.
 - For song editors: the Preview now shows a song in the order it is sung, with choruses set in and the writers and copyright underneath.

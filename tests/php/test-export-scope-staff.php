@@ -114,6 +114,20 @@ foreach (['1', '0'] as $released) {
             ok(in_array('translations', $named, true), 'export_songs names the line translations for a public-domain-only reader: ' . json_encode($named));
             ok(in_array('annotations', $named, true), 'and the parts this song has none of, since the editor\'s copy may hold its own: ' . json_encode($named));
             ok(!str_contains($r['raw'], 'paroles') && !array_key_exists('translations', $r['data']['songs'][0] ?? []), 'and sends none of them');
+            /* "Every detail" download (D-174): the same rule, with every extra block kept for those who may have it. */
+            $db->query("INSERT INTO tblSongTags (Name, Slug) VALUES ('Detail tag', 'detail-tag')");
+            $db->query("INSERT INTO tblSongTagMap (SongId, TagId) VALUES ('CP-1', " . (int)$db->insert_id . ")");
+            $r = $ask($admin, ['ids' => ['CP-1', 'NOPE-1'], 'details' => true])['data'];
+            $one = $r['songs'][0] ?? [];
+            ok(($one['lineTranslations'][0]['text'] ?? null) === 'paroles' && array_key_exists('lineAnnotations', $one) && array_key_exists('vocalParts', $one) && array_column($r['leftOut']['songs'] ?? [], 'id') === ['NOPE-1'],
+                'every detail, admin: line translations and the other blocks are in the file, a missing song is named: ' . json_encode(array_keys($one)));
+            ok(array_is_list($one['translations'] ?? null) && !str_contains(json_encode($one['translations']), 'paroles') && !empty($one['tags']) && !empty($one['components']) && array_key_exists('writers', $one),
+                'every detail: the whole-song translation list, tags, sections and credits are kept too');
+            $r = $ask($editor, ['ids' => ['CP-2', 'CP-1'], 'details' => true]);
+            ok(array_column($r['data']['songs'] ?? [], 'id') === ['CP-1'] && array_column($r['data']['leftOut']['songs'] ?? [], 'reason', 'id') === ['CP-2' => 'not_licensed'],
+                'every detail, editor: only the songs they may export');
+            ok(!str_contains($r['raw'], 'paroles') && !array_key_exists('lineTranslations', $r['data']['songs'][0] ?? ['lineTranslations' => 1]) && ($r['data']['songs'][0]['hasAudio'] ?? null) === false,
+                'every detail, editor: no line translations, no music for a words-only song');
             /* A level that may view copyrighted songs keeps its translations: nothing named, the song as before. */
             $db->query("UPDATE tblAccessTiers SET CanViewCopyrighted = 1 WHERE Name = 'free'");
             $r = $ask($editor, ['ids' => ['CP-2']]);

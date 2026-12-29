@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 - **Locked words, review fixes:** Song of the Day and lyrics search no longer quote locked words, a locked song is found only by its title, and a locked song page gets no display toolbar.
+- Song Editor: ticked songs can be downloaded as one file holding every detail (bulk Export, "Every detail"). It follows the same export rules and permissions as other exports, and cannot be imported (#1601, D-174).
 - feat(editor): small things the old editor did (#1601, D-173) — a reminder after Save for a song with no sections or an official-book song with no number, a "Find missing numbers" link, and a clear answer for `.ppt` files.
 - feat(editor): **Paste & Reflow can merge and split sections** (#1601, D-173), and its boxes have accessible names.
 - fix(editor): **the new editor's Preview follows the running order** (#1601, D-173) — repeats included, choruses indented, writers and copyright underneath.

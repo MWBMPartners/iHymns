@@ -750,6 +750,7 @@ $pdSuggestForJs = [
         import { saveNotes } from './v2/ui-helpers.js';
         import { bookExportFormats, exportWholeSongbook } from './v2/book-export.js';   // #1601 D
         import { exportSongsFor }          from './v2/export-check.js';   // #2439
+        import { everyDetailFile, downloadEveryDetail } from './v2/every-detail.js';   // #1601, D-174
         import { showLeftOut }             from '/js/modules/export-left-out.js';
         import { mountPp7Options }    from '/js/modules/pp7-options.js';   // #2296 step 7
         import { mountRevisionsTab } from './v2/revisions-tab.js';
@@ -1551,6 +1552,11 @@ $pdSuggestForJs = [
                     o.textContent = experimentalLabel(prettyFormatKey(k), k);
                     sel.appendChild(o);
                 });
+            /* "Every detail" (D-174) is not one of the shared formats: it is the whole record, for keeping. */
+            const all = document.createElement('option');
+            all.value = 'every-detail';
+            all.textContent = 'Every detail (JSON; cannot be imported)';
+            sel.appendChild(all);
             byId('v2-bulk-export-progress').textContent = '';
             const errEl = byId('v2-bulk-export-err');
             errEl.textContent = sel.options.length ? '' : 'No bulk-capable export format is loaded.';
@@ -1564,8 +1570,9 @@ $pdSuggestForJs = [
             const errEl = byId('v2-bulk-export-err');
             errEl.textContent = '';
             if (!ids.length || !key) { return; }
+            const everyDetail = key === 'every-detail';
             const fmt = window.iHymnsFormatExport && window.iHymnsFormatExport[key];
-            if (!fmt || typeof fmt.exportSongbook !== 'function') { errEl.textContent = 'That format is not available.'; return; }
+            if (!everyDetail && (!fmt || typeof fmt.exportSongbook !== 'function')) { errEl.textContent = 'That format is not available.'; return; }
 
             const goBtn = byId('v2-bulk-export-go');
             goBtn.disabled = true;
@@ -1574,7 +1581,7 @@ $pdSuggestForJs = [
             progressEl.textContent = 'Loading ' + ids.length + ' songs…';
             let got;
             try {
-                got = await exportSongsFor(ids);
+                got = await exportSongsFor(ids, { details: everyDetail });
             } catch (e) {
                 progressEl.textContent = '';
                 errEl.textContent = e.message;
@@ -1609,7 +1616,13 @@ $pdSuggestForJs = [
                         return (!isNaN(v) && v > 0) ? Math.min(v, 20) : 0;
                     } catch (_e) { return 0; }
                 })();
-                const r = fmt.exportSongbook(songs, { maxLinesPerSlide: maxLinesPerSlide });
+                let r;
+                if (everyDetail) {
+                    r = everyDetailFile(songs, sidebar.getAllSongs(), sidebar.getSongbooks(), new Date().toISOString().slice(0, 10));
+                    downloadEveryDetail(r);
+                } else {
+                    r = fmt.exportSongbook(songs, { maxLinesPerSlide: maxLinesPerSlide });
+                }
                 progressEl.textContent = '';
                 if (bulkExportModal) { bulkExportModal.hide(); }
                 toast(

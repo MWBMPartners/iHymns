@@ -24907,6 +24907,13 @@ paths:
               properties:
                 ids: { type: array, maxItems: 50, items: { type: string } }
                 abbr: { type: string }
+                details:
+                  type: boolean
+                  description: >-
+                    With `ids`: each song also carries every optional block (tune, media, arrangements,
+                    royalty and external ids, scripture references, vocal parts and words, rounds,
+                    `lineTranslations`, `lineAnnotations`), less whatever the export rule takes off.
+                    `restricted` is then empty. Used by the "Every detail" download.
       responses:
         "200":
           description: The answer

@@ -129,6 +129,49 @@ function editorExportCheckedSongs(\SongData $songData, \mysqli $db, array $ids, 
     return ['songs' => $songs, 'restricted' => $restricted];
 }
 
+/**
+ * The songs for the Song Editor's "Every detail" download (#1601, D-174).
+ *
+ * ELI5: the same songs as any other export, but each one carries everything we hold about it.
+ *
+ * Every optional block of a full song reply is read BEFORE the export check, so the check can take parts off
+ * (line translations and notes, music for a words-only song) exactly as it does elsewhere. The per-line
+ * translations share a name with the whole-song translation list, and the check only knows that name, so they
+ * go through the check under it and are moved to `lineTranslations` / `lineAnnotations` afterwards (the names
+ * the old editor's file used). If the check removed them, neither is put back.
+ *
+ * @param list<string> $ids
+ * @param array|null   $viewer from editorExportViewer(); null = nothing to check
+ * @return list<array>
+ */
+function editorExportDetailSongs(\SongData $songData, \mysqli $db, array $ids, ?array $viewer, array &$leftOut, array &$wordsOnly): array
+{
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'export_scope.php';
+    $key    = static fn(array $s): string => (string)($s['redirectedFrom'] ?? $s['id'] ?? '');
+    $whole  = [];
+    $loaded = [];
+    foreach (exportLoadSongs($songData, $db, $ids) as $song) {
+        if (!empty($song['exportMissing']))    { $leftOut[] = ['id' => $song['id'], 'reason' => 'not_available']; continue; }
+        if (!empty($song['exportUnreadable'])) { $leftOut[] = ['id' => $song['id'], 'reason' => 'check_failed']; continue; }
+        $whole[$key($song)] = $song['translations'] ?? [];
+        $extras = $songData->getSongDetailExtras((string)$song['id'], \SongData::songDetailIncludeBlocks());
+        $loaded[] = array_merge($song, ['translations' => [], 'annotations' => [], 'vocalParts' => []], $extras);
+    }
+    $songs = [];
+    foreach (editorExportAllowedPages([$loaded], $viewer, $leftOut, $wordsOnly) as $page) {
+        foreach ($page as $song) {
+            foreach (['translations' => 'lineTranslations', 'annotations' => 'lineAnnotations'] as $from => $to) {
+                if (!array_key_exists($from, $song)) { continue; }
+                $song[$to] = $song[$from];
+                unset($song[$from]);
+                if ($from === 'translations') { $song['translations'] = $whole[$key($song)]; }
+            }
+            $songs[] = $song;
+        }
+    }
+    return $songs;
+}
+
 /** PURE: the parts of $before that $after no longer holds as they were. Added keys do not count. */
 function editorExportRemovedParts(array $before, array $after): array
 {

@@ -7533,7 +7533,9 @@ try {
                 }
             } else {
                 /* The staff reader, so a disabled songbook's songs are still found. */
-                if ($viewer === null) {
+                if (($body['details'] ?? false) === true) {   /* "Every detail" download (D-174) */
+                    $songs = editorExportDetailSongs(SongData::forAdmin(), getDbMysqli(), array_values($ids), $viewer, $leftOut, $wordsOnly);
+                } elseif ($viewer === null) {
                     foreach (exportLoadSongs(SongData::forAdmin(), getDbMysqli(), array_values($ids)) as $song) {
                         if (!empty($song['exportMissing']))        { $leftOut[] = ['id' => $song['id'], 'reason' => 'not_available']; }
                         elseif (!empty($song['exportUnreadable'])) { $leftOut[] = ['id' => $song['id'], 'reason' => 'check_failed']; }
