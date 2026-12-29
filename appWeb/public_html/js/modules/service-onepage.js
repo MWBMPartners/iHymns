@@ -10,7 +10,7 @@
  * (`renderTemplateBodyHtml()` in print.js, rule #39), in the template the
  * person picked — this file never draws a lyric, a chord or a copyright line of
  * its own, and never reads a song from the server (setlist.js fetches them with
- * the shared `fetchSong()`, which is already tier- and public-domain-checked).
+ * `fetchSongsForPrint()`, the export check, #2439).
  * A song that could not be fetched is listed as "Not available" in its place,
  * so the page never silently drops a step. Text from the set list (names,
  * titles, cue labels) is escaped; the song bodies are the renderer's own output.
@@ -45,7 +45,7 @@ export const ONEPAGE_CSS = `
  *          order:Array<{id:string, kind?:string, title:?string}>,
  *          songs:Object<string,?object>, template:object}} p
  *   `order` is the running order (buildRunningOrder()); `songs` maps a song id
- *   to the structured song from fetchSong(), or null/absent when it could not
+ *   to the structured song from fetchSongsForPrint(), or null/absent when it could not
  *   be fetched; `template` is the print template the person picked.
  * @returns {string} A complete standalone HTML document
  */

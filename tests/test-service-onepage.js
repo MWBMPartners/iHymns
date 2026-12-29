@@ -81,7 +81,7 @@ const rules = {
     noFetch: (s) => !/\bfetch\s*\(|apiFetch|XMLHttpRequest|sendBeacon/.test(strip(s)),
     noScript: (s) => !/<script/i.test(strip(s)),
     escaped: (s) => /escapeHtml\(slot\.title \|\| 'Step'\)/.test(strip(s)) && /escapeHtml\(p\.name/.test(strip(s)),
-    sharedFetch: (m) => /fetchSong\(this\.app,/.test(m) && !/\bfetch\s*\(|apiFetch/.test(m),
+    sharedFetch: (m) => /this\._songsForExport\(titled, 'print'\)/.test(m) && !/\bfetch\s*\(|apiFetch|fetchSong\(/.test(m),
     sheetWired: (s) => /onOnePage:\s*\(\)\s*=>\s*this\._printWholeService/.test(strip(s)),
     btnClass: (m) => /class="btn btn-outline-primary setlist-end-btn" data-service-onepage/.test(m),
     sharedPicker: (m) => /pickPrintTemplate\(this\.app,/.test(m) && /hideBrokenPrintImages\(/.test(m),
@@ -90,7 +90,7 @@ check('the page draws songs only through renderTemplateBodyHtml (rule #39)', rul
 check('service-onepage.js makes no network request (rule #31)', rules.noFetch(pageSrc));
 check('no script in the new code (rule #30)', rules.noScript(pageSrc) && rules.noScript(modSrc));
 check('set list text is escaped', rules.escaped(pageSrc));
-check('setlist.js fetches songs only through the shared fetchSong()', method.length > 200 && rules.sharedFetch(method));
+check('setlist.js gets the songs only through the export check (#2439)', method.length > 200 && rules.sharedFetch(method));
 check('the List sheet is wired to it', rules.sheetWired(setlistSrc));
 check('the button reuses the 44px end-screen class', rules.btnClass(modSrc) && /\.setlist-end-btn \{[^}]*min-height: 44px/.test(css));
 check('it uses the shared template picker and the broken-image guard', rules.sharedPicker(method));
@@ -108,7 +108,7 @@ mut('a second renderBlock appears', rules.oneRenderer, pageSrc, 'export const ON
 mut('a fetch sneaks into the page module', rules.noFetch, pageSrc, 'const order = Array.isArray', 'fetch("/x"); const order = Array.isArray');
 mut('a script is added', rules.noScript, pageSrc, '</header>', '</header>\n<script>1</script>');
 mut('a cue title is left unescaped', rules.escaped, pageSrc, 'escapeHtml(slot.title || \'Step\')', '(slot.title || \'Step\')');
-mut('setlist.js fetches songs itself', rules.sharedFetch, method, 'fetchSong(this.app, id)', 'fetch("/api?id=" + id)');
+mut('setlist.js fetches songs itself', rules.sharedFetch, method, "this._songsForExport(titled, 'print')", 'fetch("/api?id=" + titled)');
 mut('the List sheet loses the entrance', rules.sheetWired, setlistSrc, 'onOnePage: () => this._printWholeService', 'onOnePageX: () => this._printWholeService');
 mut('the button loses its 44px class', rules.btnClass, modSrc, 'btn btn-outline-primary setlist-end-btn" data-service-onepage', 'btn btn-outline-primary" data-service-onepage');
 mut('the picker is dropped', rules.sharedPicker, method, 'pickPrintTemplate(this.app,', 'pickX(this.app,');

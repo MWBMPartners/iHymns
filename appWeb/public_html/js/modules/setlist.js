@@ -46,7 +46,8 @@ import { teardownServiceUi, renderTopStrip, renderBackStrip, openListSheet, open
 import { entryNote, withNote } from './leader-notes.js';
 import { buildOnePageDoc } from './service-onepage.js';
 import { prefersReducedMotion } from '../utils/motion.js';
-import { loadTemplates, pickPrintTemplate, fetchSong, renderTemplateBodyHtml, printCss, applyCustomLayout, downloadPrintPdf, printUsageContextFor, promptForCopies, pdfFilenameFor, hideBrokenPrintImages } from './print.js';
+import { loadTemplates, pickPrintTemplate, fetchSongsForPrint, exportFetchFailedMessage, renderTemplateBodyHtml, printCss, applyCustomLayout, downloadPrintPdf, printUsageContextFor, promptForCopies, pdfFilenameFor, hideBrokenPrintImages } from './print.js';
+import { showLeftOut } from './export-left-out.js';
 /* #2073 commit 8 — "who sings this line" (voice parts + echo). The song_detail
    payload already carries each component's sparse `voices`/`voiceSpans` keys
    (includes/lyric_lines_read.php, commit 4) with no extra fetch/include needed
@@ -3981,8 +3982,8 @@ export class SetList {
      * "Whole service on one page" (#2305 W9): every song and step of the running
      * order on one flowing page, drawn by the ONE print renderer (rule #39) in the
      * template the person picks, then the browser's print window opens. Songs
-     * come from the shared fetchSong() (already tier- and public-domain-checked
-     * on the server); one that cannot be fetched is listed as not available.
+     * come from _songsForExport() (the export check, #2439, on the server);
+     * one that cannot be fetched is listed as not available.
      * @private
      * @param {string} name   The set list's name
      * @param {Array} order   From buildRunningOrder()
@@ -3993,9 +3994,13 @@ export class SetList {
         if (!picked) return;
         this.app.showToast('Preparing the whole service...', 'info', 2000);
         const ids = [...new Set(order.filter((s) => s.kind !== 'cue').map((s) => s.id))];
-        const fetched = await Promise.all(ids.map((id) => fetchSong(this.app, id)));
+        const titled = ids.map((id) => ({ id, title: order.find((s) => s.id === id)?.title }));
+        const got = await this._songsForExport(titled, 'print');
+        if (!got) return;
         const songs = {};
-        ids.forEach((id, i) => { songs[id] = fetched[i]; });
+        ids.forEach((id) => { songs[id] = got.byId[id] || null; });
+        /* A hidden or missing song is not named on the page either. */
+        const hidden = new Set(got.leftOut.songs.filter((s) => s.reason === 'not_available').map((s) => s.id));
         const w = window.open('', '_blank', 'width=800,height=600');
         if (!w) { this.app.showToast('Pop-up blocked. Please allow pop-ups for printing.', 'danger'); return; }
         /* Printed-at moment, in the viewer's own time zone with the zone named (rule #59). */
@@ -4003,13 +4008,37 @@ export class SetList {
         w.document.write(buildOnePageDoc({
             name,
             dateText,
-            order: order.map((s) => ({ ...s, title: s.title ? (s.kind === 'cue' ? s.title : toTitleCase(s.title)) : null })),
+            order: order.map((s) => ({ ...s, title: hidden.has(s.id) ? 'Song not available'
+                : (s.title ? (s.kind === 'cue' ? s.title : toTitleCase(s.title)) : null) })),
             songs,
             template: picked.tpl,
         }));
         w.document.close();
         hideBrokenPrintImages(w.document);
         w.onload = () => { w.print(); };
+    }
+
+    /**
+     * #2439 — the songs for a file or printout made from a set list: through the
+     * export check, with what was left out shown (and named) before anything is
+     * made. @private
+     * @param {Array<{id:string,title?:string}>} entries  set list entries, repeats kept
+     * @param {'export'|'print'} verb
+     * @returns {Promise<?{songs:object[], byId:object, leftOut:object}>} null = stop
+     */
+    async _songsForExport(entries, verb) {
+        const asked = entries.filter((s) => s && s.id);
+        let got;
+        try {
+            got = await fetchSongsForPrint(asked.map((s) => s.id));
+        } catch (err) {
+            this.app.showToast(exportFetchFailedMessage(err), 'danger', 4000);
+            return null;
+        }
+        const titles = {};
+        asked.forEach((s) => { if (s.title) { titles[s.id] = toTitleCase(s.title); } });
+        const go = await showLeftOut(got.leftOut, { total: asked.length, kept: got.songs.length, titles, verb });
+        return go ? got : null;
     }
 
     /** The dialog's current answer, for a re-draw that only changes the button. @private */
@@ -5637,9 +5666,8 @@ export class SetList {
      * ProPresenter can open as a service order, with every song's own
      * `.pro` riding along inside so nothing needs a separate import step.
      *
-     * Detail: fetches each song's STRUCTURED data via the SAME `fetchSong()`
-     * `printSetList()` above already uses (`?action=song_data`, never the
-     * screen-chromed `?page=song` fragment), lazy-loads the PP7 exporter via
+     * Detail: fetches each song's STRUCTURED data the SAME way `printSetList()`
+     * does (`_songsForExport()`, so `song_export`, #2439), lazy-loads the PP7 exporter via
      * `export-ui.js`'s `loadPP7()` (protobuf.min.js -> pp7-proto-static.js ->
      * propresenter-export.js -- the SAME CSP-safe static-schema load order
      * every other PP7 export surface on this site uses, #1788), then calls
@@ -5665,13 +5693,16 @@ export class SetList {
         try {
             this.app.showToast('Preparing ProPresenter playlist…', 'info', 2000);
             await loadPP7();
-            const songs = (await Promise.all(
-                list.songs.map((s) => fetchSong(this.app, s.id))
-            )).filter(Boolean);
+            const got = await this._songsForExport(list.songs, 'export');
+            if (!got) return;
+            const songs = got.songs;
             const result = await window.iHymnsProPresenter.exportSetlistAsProplaylist(list, songs, { linesPerSlide });
-            if (result && Array.isArray(result.skipped) && result.skipped.length) {
+            /* Songs the export check left out were already reported above. */
+            const told = new Set(got.leftOut.songs.map((s) => s.id));
+            const skipped = (result && Array.isArray(result.skipped)) ? result.skipped.filter((id) => !told.has(id)) : [];
+            if (skipped.length) {
                 this.app.showToast(
-                    `ProPresenter playlist exported with ${result.skipped.length} song(s) skipped `
+                    `ProPresenter playlist exported with ${skipped.length} song(s) skipped `
                     + '(couldn\'t be loaded). ' + (window.iHymnsProPresenter.howToOpen || ''), 'warning', 8000
                 );
             } else {
@@ -6189,14 +6220,12 @@ export class SetList {
 
         this.app.showToast('Preparing print layout...', 'info', 2000);
 
-        /* Fetch each song's STRUCTURED data (?action=song_data via the shared
-           fetchSong()) — not the screen-chromed `?page=song` fragment the old
-           code injected raw. A failed fetch yields null and is skipped below;
-           the running order (built from list.songs meta, not this array)
-           still lists it. */
-        const songs = await Promise.all(
-            list.songs.map((s) => fetchSong(this.app, s.id))
-        );
+        /* Each song's STRUCTURED data through the export check (#2439). A song
+           that was left out yields null and is skipped below; the running order
+           (built from list.songs meta, not this array) still lists it. */
+        const got = await this._songsForExport(list.songs, 'print');
+        if (!got) { return; }
+        const songs = list.songs.map((s) => got.byId[s.id] || null);
 
         /* Build print document */
         const printWindow = window.open('', '_blank', 'width=800,height=600');
@@ -6336,9 +6365,9 @@ export class SetList {
         const overCap = list.songs.length > PDF_BATCH_SONG_CAP;
         const songsMeta = overCap ? list.songs.slice(0, PDF_BATCH_SONG_CAP) : list.songs;
 
-        const songs = (await Promise.all(
-            songsMeta.map((s) => fetchSong(this.app, s.id))
-        )).filter(Boolean);
+        const got = await this._songsForExport(songsMeta, 'export');
+        if (!got) { return; }
+        const songs = got.songs;
         if (!songs.length) {
             this.app.showToast('Could not load any songs to build the PDF.', 'danger', 3500);
             return;

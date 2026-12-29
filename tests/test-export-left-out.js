@@ -168,5 +168,40 @@ await test('every reader of the public songbook_export / song_export shows leftO
     }
 });
 
+/* #2439 step 5 — set lists and printing. */
+await test('every export or print function takes its songs through the export check', () => {
+    const js = stripBlockComments(fs.readFileSync(path.join(PUB, 'js', 'modules', 'setlist.js'), 'utf8'));
+    const bodyOf = (name) => {
+        const at = js.indexOf('async ' + name + '(');
+        assert.ok(at !== -1, name + ' not found');
+        const next = /\n {4}(?:async\s+)?[A-Za-z_$][\w$]*\s*\(/.exec(js.slice(at + 10));
+        return js.slice(at, next ? at + 10 + next.index : js.length);
+    };
+    for (const name of ['exportAsProplaylist', 'printSetList', '_downloadSetListPdf', '_printWholeService']) {
+        const body = bodyOf(name);
+        assert.match(body, /this\._songsForExport\(/, name + ' must use _songsForExport()');
+        assert.doesNotMatch(body, /song_data|fetchSong\(|fetchSongData\(|caches\./, name + ' must not use the reading or offline copy');
+    }
+    assert.match(bodyOf('_songsForExport'), /showLeftOut\(/);
+    const print = stripBlockComments(fs.readFileSync(path.join(PUB, 'js', 'modules', 'print.js'), 'utf8'));
+    const dialog = print.slice(print.indexOf('async function openSongPrintDialog('));
+    assert.match(dialog, /fetchSongsForPrint\(/);
+    assert.match(dialog, /showLeftOut\(/);
+    assert.doesNotMatch(dialog, /fetchSong\(|song_data/);
+});
+
+await test('fetchSongsForPrint keys songs by the id asked for, also for a moved song', async () => {
+    const { fetchSongsForPrint } = await load('js/modules/print.js');
+    const real = globalThis.fetch;
+    globalThis.fetch = async (u, init) => (String(u).includes('song_export')
+        ? { ok: true, json: async () => ({ songs: [{ id: 'NEW-1', redirectedFrom: 'OLD-1' }], leftOut: out('not_licensed') }) }
+        : { ok: false, status: 401, json: async () => ({}) });
+    const got = await fetchSongsForPrint(['OLD-1', 'MP-1']);
+    globalThis.fetch = real;
+    assert.equal(got.byId['OLD-1'].id, 'NEW-1');
+    assert.equal(got.byId['MP-1'], undefined);
+    assert.equal(got.leftOut.count, 1);
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail === 0 ? 0 : 1);

@@ -19,12 +19,12 @@
  * never re-fork it) makes `printSetList()`:
  *   1. offer the same template picker (`pickPrintTemplate()`) the single-song
  *      Print uses,
- *   2. fetch each song's STRUCTURED data via the shared `fetchSong()` (not
+ *   2. fetch each song's STRUCTURED data via the shared helper (not
  *      the screen-chromed page fragment), and
  *   3. render each song's body via the shared `renderTemplateBodyHtml()`.
  *
  * This guard asserts:
- *   1. setlist.js imports `renderTemplateBodyHtml`, `fetchSong`, AND
+ *   1. setlist.js imports `renderTemplateBodyHtml`, `fetchSongsForPrint`, AND
  *      `pickPrintTemplate` from './print.js'.
  *   2. The `printSetList` method body no longer contains `page=song` — the
  *      whole point of the fix (no more raw page-fragment fetch/injection).
@@ -85,7 +85,7 @@ check('print.js exists', printJs !== '', printPath);
 const printImportLine = (setlistJs.match(/^import\s*\{[^}]*\}\s*from\s*['"]\.\/print\.js['"];?\s*$/m) || [''])[0];
 check('setlist.js has an import line from ./print.js', printImportLine !== '',
     'expected a line like: import { … } from \'./print.js\';');
-['renderTemplateBodyHtml', 'fetchSong', 'pickPrintTemplate'].forEach((name) => {
+['renderTemplateBodyHtml', 'fetchSongsForPrint', 'pickPrintTemplate'].forEach((name) => {
     const re = new RegExp('\\b' + name + '\\b');
     check(`setlist.js imports ${name} from ./print.js`, re.test(printImportLine),
         `import line was: ${printImportLine || '(none found)'}`);
@@ -119,7 +119,8 @@ const methodBodyCode = stripComments(methodBody);
 check('printSetList() no longer fetches the ?page=song fragment', !methodBodyCode.includes('page=song'),
     'found "page=song" in printSetList() CODE (outside comments) — the raw-fragment fetch this fix removes');
 check('printSetList() calls the shared pickPrintTemplate()', /\bpickPrintTemplate\s*\(/.test(methodBody));
-check('printSetList() calls the shared fetchSong()', /\bfetchSong\s*\(/.test(methodBody));
+/* #2439 — through the export check, never the reading copy. */
+check('printSetList() gets its songs from _songsForExport()', /this\._songsForExport\s*\(/.test(methodBodyCode));
 check('printSetList() calls the shared renderTemplateBodyHtml()', /\brenderTemplateBodyHtml\s*\(/.test(methodBody));
 
 /* 3. print.js exports the reusable pieces (regex each individual `export`
@@ -134,6 +135,7 @@ check('printSetList() calls the shared renderTemplateBodyHtml()', /\brenderTempl
     ['pickPrintTemplate', /export\s+(?:async\s+)?function\s+pickPrintTemplate\s*\(/],
     ['loadTemplates', /export\s+async\s+function\s+loadTemplates\s*\(/],
     ['fetchSong', /export\s+async\s+function\s+fetchSong\s*\(/],
+    ['fetchSongsForPrint', /export\s+async\s+function\s+fetchSongsForPrint\s*\(/],
     ['printCss', /export\s+function\s+printCss\s*\(/],
 ].forEach(([name, re]) => {
     check(`print.js exports ${name}`, re.test(printJs));

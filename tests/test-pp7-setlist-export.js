@@ -229,8 +229,11 @@ await test('the message still says how to open the file when songs were skipped'
         howToOpen: 'OPEN IT LIKE THIS',
         exportSetlistAsProplaylist: async () => ({ skipped: ['x'] }),
     } };
-    const fn = new Function('window', 'loadPP7', 'fetchSong', `return (${method});`)(win, async () => {}, async () => ({}));
-    await fn.call({ app: { showToast: (m) => toasts.push(m) } }, { songs: [{ id: 'A' }] });
+    const fn = new Function('window', 'loadPP7', `return (${method});`)(win, async () => {});
+    await fn.call({
+        app: { showToast: (m) => toasts.push(m) },
+        _songsForExport: async () => ({ songs: [{ id: 'A' }], leftOut: { count: 0, songs: [] } }),
+    }, { songs: [{ id: 'A' }] });
     const last = toasts[toasts.length - 1];
     assert.match(last, /1 song\(s\) skipped/);
     assert.match(last, /OPEN IT LIKE THIS/);
