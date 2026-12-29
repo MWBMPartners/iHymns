@@ -1484,8 +1484,8 @@ try {
             <?php $effDir = resolveLanguageMeta($effectiveLang)['dir'] ?? 'ltr'; ?>
             <div class="lyric-component <?= $typeClass ?>"
                  lang="<?= htmlspecialchars($effectiveLang) ?>"<?php if ($effDir === 'rtl'): ?> dir="rtl"<?php endif; ?>
-                 role="group" aria-label="<?= htmlspecialchars($label) ?>">
-                <!-- Component type label -->
+                 role="group" aria-label="<?= htmlspecialchars($label) ?>" data-label="<?= htmlspecialchars($label) ?>">
+                <!-- Component type label (data-label above is what Present reads: this div also holds the language badge, #2080) -->
                 <div class="lyric-label" aria-hidden="true">
                     <?= htmlspecialchars($label) ?>
                     <?php if ($showLangBadge): ?>

@@ -395,7 +395,7 @@ check('Present mode gap note: the rounds projector it calls landed is still ther
     /export function roundTimeline\s*\(/.test(presentJs));
 check('Present mode gap note: ordinary slides are still plain text with no voice chip (if you added one, update or remove the KNOWN_GAPS entry)',
     /querySelectorAll\(\s*'\.lyric-line'\s*\)\)\.map\(\s*\w+\s*=>\s*\w+\.textContent\s*\)/.test(presentJs)
-    && /slides\.push\(\{\s*kind:\s*'component',\s*label,\s*text:\s*lines\.join\('\\n'\)\s*\}\)/.test(presentJs)
+    && /slides\.push\(\{\s*kind:\s*'component',\s*compIdx,\s*label:[^}]*?text:\s*chunk\.join\('\\n'\)\s*\}\)/.test(presentJs)
     && /lyricsEl\.textContent\s*=\s*slide\.text\s*;/.test(presentJs)
     && !/lyric-voice|dataset\.voice(?:s|Spans)\b/.test(presentJs)
     && !RENDERER_CALL_RE.test(presentJs));

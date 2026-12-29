@@ -139,7 +139,7 @@ function sharedCanWrite(shared) {
 function renderArrangedComponentHtml(comp) {
     const label = fullLabel(comp);
     const typeClass = 'lyric-' + (comp.type || 'verse');
-    return `<div class="lyric-component ${escapeHtml(typeClass)}" role="group" aria-label="${escapeHtml(label)}">
+    return `<div class="lyric-component ${escapeHtml(typeClass)}" role="group" aria-label="${escapeHtml(label)}" data-label="${escapeHtml(label)}">
         <div class="lyric-label" aria-hidden="true">${escapeHtml(label)}</div>
         <div class="lyric-lines">${renderComponentLinesHtml(comp)}</div>
     </div>`;

@@ -4423,14 +4423,22 @@ body.reduce-motion .related-songs-chevron {
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    padding: 2rem;
+    /* Room for the buttons fixed at the top and bottom, so words never run under them (#2080). */
+    padding: max(4rem, env(safe-area-inset-top, 0px)) 2rem max(6rem, env(safe-area-inset-bottom, 0px));
+    overflow: hidden;
     text-align: center;
 }
 
+/* #2080 — the words shrink with the screen (width AND height, so 8 lines fit a 720p
+   projector), and scroll as a last resort instead of running off both edges. min-height:0
+   lets this flex item be shorter than its content, which is what makes it scroll. */
 .presentation-overlay .present-lyrics {
-    font-size: 3rem;
+    font-size: clamp(1.25rem, min(4vw, 5.5vh), 3rem);
     line-height: 1.4;
     max-width: 90vw;
+    min-height: 0;
+    max-height: 100%;
+    overflow-y: auto;
     white-space: pre-line;
 }
 
@@ -4438,6 +4446,7 @@ body.reduce-motion .related-songs-chevron {
     font-size: 1rem;
     color: #888;
     margin-bottom: 1rem;
+    flex-shrink: 0;
 }
 
 .presentation-overlay .present-nav {
@@ -4492,7 +4501,7 @@ body.reduce-motion .related-songs-chevron {
 /* Responsive: smaller text on mobile */
 @media (max-width: 767.98px) {
     .presentation-overlay .present-lyrics {
-        font-size: 1.75rem;
+        font-size: clamp(1.1rem, min(7.5vw, 4.5vh), 1.75rem);
     }
 }
 

@@ -435,6 +435,40 @@ export function formatCountdown(totalSeconds) {
         : `${mins}:${pad(secs)}`;
 }
 
+/** The most lines one projected slide holds; a longer section becomes several slides (#2080). */
+export const PRESENT_MAX_LINES = 8;
+
+/**
+ * Cut a section's lines into slides of at most `max` lines, evened out so a 10-line verse is
+ * 5 + 5 rather than 8 + 2. An empty section is still one (empty) slide.
+ * @param {string[]} lines
+ * @param {number} [max]
+ * @returns {string[][]}
+ */
+export function splitSlideLines(lines, max = PRESENT_MAX_LINES) {
+    if (lines.length <= max) { return [lines]; }
+    const parts = Math.ceil(lines.length / max);
+    const size = Math.ceil(lines.length / parts);
+    const out = [];
+    for (let i = 0; i < lines.length; i += size) { out.push(lines.slice(i, i + size)); }
+    return out;
+}
+
+/**
+ * A section's name for its slide. Read from `data-label` (#2080): the visible `.lyric-label`
+ * also holds the language badge, so its text read "Verse 1 Spanish". A page cached before
+ * the attribute existed falls back to the label text without the badge.
+ * @param {Element} comp
+ * @returns {string}
+ */
+function slideLabelOf(comp) {
+    if (typeof comp.dataset.label === 'string') { return comp.dataset.label.trim(); }
+    const el = comp.querySelector('.lyric-label')?.cloneNode(true);
+    if (!el) { return ''; }
+    el.querySelectorAll('.badge').forEach((b) => b.remove());
+    return el.textContent.trim();
+}
+
 export function initPresentMode() {
     const btnPresent = document.getElementById('btn-present');
     if (!btnPresent || btnPresent.dataset.wired === '1') return;
@@ -473,10 +507,14 @@ export function openPresentMode(opts) {
     if (!cue && comps.length === 0) return;
 
         const slides = [];
-        comps.forEach(comp => {
-            const label = comp.querySelector('.lyric-label')?.textContent?.trim() || '';
+        comps.forEach((comp, compIdx) => {
+            const label = slideLabelOf(comp);
             const lines = Array.from(comp.querySelectorAll('.lyric-line')).map(l => l.textContent);
-            slides.push({ kind: 'component', label, text: lines.join('\n') });
+            const chunks = splitSlideLines(lines);
+            chunks.forEach((chunk, n) => {
+                const part = chunks.length > 1 ? ` (${n + 1}/${chunks.length})` : '';
+                slides.push({ kind: 'component', compIdx, label: (label + part).trim(), text: chunk.join('\n') });
+            });
         });
 
         /* #2073 — Rounds/canon staggered projector. See this file's own
@@ -560,7 +598,10 @@ export function openPresentMode(opts) {
                 const withRounds = [];
                 slides.forEach((s, i) => {
                     withRounds.push(s);
-                    (insertAfter[i] || []).forEach((rs) => withRounds.push(rs));
+                    /* after the LAST slide of the section (a long one has several) */
+                    if (slides[i + 1]?.compIdx !== s.compIdx) {
+                        (insertAfter[s.compIdx] || []).forEach((rs) => withRounds.push(rs));
+                    }
                 });
                 slides.length = 0;
                 slides.push(...withRounds);
@@ -691,6 +732,7 @@ export function openPresentMode(opts) {
         function render(announceSlide = false) {
             const slide = slides[current];
             const onCarry = slide.kind === 'carry';
+            lyricsEl.scrollTop = 0;   /* #2080 — a new slide starts at its first line */
             /* The title slide is not one of the song's slides, so it is not
                counted in "N / M". */
             const songSlides = slides.filter((x) => x.kind !== 'carry').length;
@@ -1145,6 +1187,10 @@ export function openPresentMode(opts) {
                emits as real keystrokes, so a pedal advances slides here
                exactly as it advances lyric sections on the plain song
                page (app.js's own PageDown/PageUp case). */
+            /* #2080 — if a slide still does not fit (very long lines, a small screen),
+               Up and Down scroll it. */
+            else if (e.key === 'ArrowDown') { e.preventDefault(); lyricsEl.scrollTop += lyricsEl.clientHeight / 2; }
+            else if (e.key === 'ArrowUp') { e.preventDefault(); lyricsEl.scrollTop -= lyricsEl.clientHeight / 2; }
             else if (e.key === 'PageDown') { e.preventDefault(); next(); }
             else if (e.key === 'PageUp') { e.preventDefault(); prev(); }
             else if (e.key === 'Tab') { trapTab(e); }

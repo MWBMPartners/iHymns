@@ -12,6 +12,7 @@ with none of the behind-the-scenes technical detail.
 
 ## 1.4.0 — 28 September 2026
 
+- In Present, a long verse is now split over two or more slides instead of running off the top and bottom of the screen, and the slide name no longer includes the language label.
 - Joining a church’s live service on your phone no longer wrongly says the song is not available when the church is allowed to show it.
 - If some songs cannot go into a file you are exporting, you are now told how many and why, before the file is saved.
 - Importing from ProPresenter now keeps the artist.
