@@ -10,6 +10,12 @@ with none of the behind-the-scenes technical detail.
 > `## <version> — <date>` heading style and `- ` bullets so the app can display
 > it. See `.claude/whats-new-style.md` for the full house style.
 
+## 0.5250.0 — 29 December 2026
+
+- **ProPresenter slides show their words again** — Songs and songbooks exported
+  for ProPresenter 7 and newer now open with the lyrics on the slides instead of
+  empty ones. If you exported before, please export again.
+
 ## 0.5160.0 — 12 August 2026
 
 - **A more inspiring Song of the Day** — The little lyric taster on the home

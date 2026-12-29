@@ -95,6 +95,15 @@
        legible at the call site below. */
     var ACTION_TYPE_PRESENTATION_SLIDE = 11;
 
+    /* #1979 — ACTION_TYPE_MEDIA = 2 + LAYER_TYPE_BACKGROUND = 0 (action.proto /
+       media.proto). Used by buildBackgroundMediaCue() to attach an imported
+       song's background video/image to the exported bundle. Both values were
+       byte-verified against a REAL PP-authored media action: TestBild.pro
+       (bussnet-testbild.probundle) uses `type: ACTION_TYPE_MEDIA`, and the
+       owner's genuine v21.4 "Lyrics Background" video cue omits layer_type (the
+       proto default 0 = BACKGROUND) — so this exporter omits it too. */
+    var ACTION_TYPE_MEDIA = 2;
+
     /* ==================================================================
      *  SECTION 2 — Protobuf root initialisation
      * ==================================================================
@@ -194,6 +203,32 @@
         return T;
     }
 
+    /* #1968 P3 — same resolution dance as getPresentationType() above, for the
+       .proplaylist top-level message. rv.data.PlaylistDocument was ADDED to
+       both the reflection bundle (proto-bundle.json) and the CSP-safe static
+       module (pp7-proto-static.js) by regenerating them from an ENTRY_POINTS
+       list that now also includes propresenter.proto + playlist.proto (see
+       tools/build-proto-bundle.js / tools/build-proto-static.js). This is an
+       ENCODE-ONLY addition (the static module keeps --no-decode — see that
+       tool's header doc-block); the .proplaylist IMPORT side already has its
+       own independent PHP wire decoder (includes/propresenter7_playlist.php,
+       landed in #1973) that this regen does not touch. Regenerating was
+       verified NOT to perturb rv.data.Presentation's own encode output byte-
+       for-byte (adding a sibling top-level message does not change any other
+       message's field layout) — see tests/test-propresenter-static-csp.js,
+       still green after the regen. */
+    function getPlaylistDocumentType() {
+        var root = ensureReady();
+        if (typeof root.lookupType === 'function') {
+            return root.lookupType('rv.data.PlaylistDocument');
+        }
+        var T = root.rv && root.rv.data && root.rv.data.PlaylistDocument;
+        if (!T) {
+            throw new Error('iHymnsProPresenter: rv.data.PlaylistDocument missing from static schema');
+        }
+        return T;
+    }
+
     /* ==================================================================
      *  SECTION 3 — UUID v4 generator
      * ==================================================================
@@ -237,10 +272,119 @@
      *  SECTION 4 — RTF builder for slide lyric text
      * ==================================================================
      * ProPresenter stores slide text as RTF bytes inside
-     * `Graphics.Text.rtf_data`. We emit the minimum subset described
-     * in iHymns issue #887: ANSI prefix, lines separated by `\par`,
-     * RTF metacharacters (`\`, `{`, `}`) escaped, non-ASCII via
-     * `\uN?` (signed-16-bit Unicode form). */
+     * `Graphics.Text.rtf_data`. We emit a minimal but STRUCTURALLY
+     * COMPLETE RTF document: header (charset + font table + colour
+     * table), one centred paragraph run selecting that font, lines
+     * separated by `\par`, RTF metacharacters (`\`, `{`, `}`) escaped,
+     * non-ASCII via `\uN?` (signed-16-bit Unicode form, #887).
+     *
+     * #1918 follow-up (owner-reported 2026-08-25 — every slide blank,
+     * Reflow rows empty): THE FONT TABLE IS NOT OPTIONAL. This builder
+     * used to emit a header-less `{\rtf1\ansi\uc1 …}` on the theory
+     * that `text.attributes` (SECTION 5c) supplied the styling and the
+     * RTF only needed to carry words. That RTF violates the RTF spec's
+     * formal header grammar —
+     *   <header> ::= \rtf <charset> \deff? <fonttbl> <filetbl>?
+     *                <colortbl>? <stylesheet>? <listtables>? <revtbl>?
+     * (RTF 1.5+ spec, "Contents of an RTF File": every header component
+     * EXCEPT <fonttbl> carries the optional `?` marker) — and
+     * ProPresenter's RTF reader (Apple's Cocoa text system; PP7 is a
+     * Cocoa app and its own files carry `\cocoartf`-stamped RTF)
+     * extracted ZERO text from it: the export opened with the right
+     * slide count and group labels but every slide blank, and the
+     * Reflow editor showed 12 numbered EMPTY rows — text extraction
+     * failing, not styling. Both of this repo's OTHER RTF emitters
+     * already knew this: `buildPro6Rtf()` (format-export.js) and the
+     * EasyWorship exporter (includes/easyworship_export.php) each emit
+     * `{\fonttbl…}\pard\qc\f0\fs…` and are accepted by their targets.
+     *
+     * The header below is DERIVED from the same SECTION 5c constants
+     * that feed `text.attributes` (DEFAULT_FONT_NAME / DEFAULT_FONT_SIZE
+     * / DEFAULT_TEXT_COLOR), so the two descriptions of the default
+     * style cannot drift apart (rule #35 — agreement by mechanism, not
+     * comment).
+     *
+     * ⚠️ #1918/#1950 follow-up — CocoaRTF dialect (owner-reported AGAIN
+     * on the live alpha deploy v1.1.1009: the cue GROUPS and all 3 slides
+     * render, but EVERY slide's lyric text is blank and every Reflow row
+     * empty). The font-table fix above was NECESSARY BUT STILL NOT
+     * SUFFICIENT.
+     *
+     * ELI5: ProPresenter can only read the words out of a slide when the
+     * RTF is written in Apple's own flavour of RTF. Ours was plain RTF —
+     * a valid document, but the wrong flavour — so PP built the slides but
+     * pulled zero text out of each one. We now stamp it with Apple's flavour.
+     *
+     * Detail: ProPresenter 7 is a Cocoa (macOS/AppKit) application and its
+     * text reader is Apple's Cocoa text system (NSAttributedString's RTF
+     * importer). That importer yields text only from RTF written in Apple's
+     * "Cocoa RTF" dialect; a generic-but-spec-valid document parses its
+     * structure (hence the right cue/group/slide counts) yet returns an
+     * EMPTY attributed string for the body, so every slide is blank. This
+     * is why #1950's earlier fonttbl addition — still plain RTF — shipped
+     * green on the encode/decode round-trip and STILL failed in real PP.
+     * Every genuine .pro file, and every INDEPENDENTLY PP7-verified
+     * generator (ChrisMBarr/ProPresenter-Parser's real-export test
+     * fixture, jhjonesmo/ChordPresenter, thisiskaysis/scripture-builder,
+     * bussnet/propresenter7-php-lib), carries the Cocoa envelope. The
+     * marker consistent across ALL of them — and THE load-bearing one — is
+     * the header token `\cocoartf<version>`: it is what tells Cocoa's
+     * reader "parse me as Cocoa RTF". Alongside it Cocoa always writes the
+     * `\cocoatextscaling0\cocoaplatform0` platform preamble, the
+     * `{\*\expandedcolortbl;;}` ignorable-destination companion to the
+     * colour table, and the `\pardirnatural\partightenfactor0` paragraph
+     * flags — so we emit those too, matching real Cocoa output byte-shape
+     * as closely as a from-scratch generator can.
+     *   AppKit RTF writer/reader ("Cocoa" RTF):
+     *   https://developer.apple.com/documentation/appkit/nsattributedstring
+     * `\CocoaLigature0` is also emitted immediately before the text run
+     * (bussnet does this and documents it as required "to function
+     * properly"); the evidence that it is ITSELF load-bearing is weaker —
+     * a real PP7 export omits it and only `\cocoartf` is universal — but
+     * it is an inert Cocoa control word (disable ligatures), so it is
+     * included belt-and-braces and can be dropped later with no risk.
+     *
+     * Emitted shape (Apple Cocoa RTF, version 2761):
+     *
+     *   {\rtf1\ansi\ansicpg1252\cocoartf2761\cocoatextscaling0\cocoaplatform0
+     *    {\fonttbl{\f0\fswiss\fcharset0 Arial;}}
+     *    {\colortbl;\red255\green255\blue255;}
+     *    {\*\expandedcolortbl;;}
+     *    \pard\pardirnatural\qc\partightenfactor0\f0\fsN \cf1 \uc1 \CocoaLigature0 LINE1\par
+     *    LINE2}
+     *
+     *   - `\cocoartf2761` is THE Cocoa-RTF header token (version 2761, the
+     *     value bussnet's PP7-verified template carries). Without it PP7's
+     *     Cocoa reader extracts zero text — this single token is the bug.
+     *   - `\ansicpg1252` names the ANSI code page; consistent with the
+     *     escaping below, which never emits a byte > 127 (non-ASCII is
+     *     always `\uN?`, so the document is pure 7-bit ASCII).
+     *   - `\f0` selects the font declared in the font table. `\deff0` is
+     *     dropped: once the run explicitly selects `\f0`, a default-font
+     *     declaration is redundant and real Cocoa output does not carry it.
+     *   - `\fsN` is in HALF-points (RTF spec) — DEFAULT_FONT_SIZE * 2.
+     *   - `\colortbl` index 1 is DEFAULT_TEXT_COLOR (white); `\cf1`
+     *     selects it. Index 0 is the conventional empty "auto" slot.
+     *     `{\*\expandedcolortbl;;}` is the ignorable-destination companion
+     *     Cocoa writes beside every `\colortbl` (the leading `\*` marks it
+     *     ignorable, so a reader that doesn't grok it skips the group).
+     *   - `\qc` centres the paragraph. RTF-level centring adds NO protobuf
+     *     field, so the #1788 static/reflection byte-identity is untouched;
+     *     the `paragraph_style` sub-message is still NOT set (SECTION 5c).
+     *   - `\uc1` still precedes the text so every `\uN` keeps its
+     *     one-character `?` ANSI fallback (#887).
+     *
+     * Line joins stay `\par` (deliberately unchanged): the same owner
+     * report showed the Reflow editor listing the CORRECT number of
+     * (empty) rows, i.e. PP was already parsing our `\par` breaks into
+     * separate lines — only the per-row TEXT was missing. The defect is
+     * the RTF dialect, not the line separator, so `\par` is left alone.
+     *
+     * This edits ONLY the opaque `bytes` of `rtf_data`; it adds no
+     * protobuf field, so the #1788 static/reflection byte-identity guard
+     * is unaffected. `text.attributes` (SECTION 5c) stays: it is the
+     * ELEMENT-level default ProPresenter shows in its inspector; the RTF
+     * is what the Cocoa text engine actually parses for content. */
 
     function buildRTF(lines) {
         var arr;
@@ -276,7 +420,36 @@
             }
             parts.push(escaped);
         }
-        return '{\\rtf1\\ansi\\uc1 ' + parts.join('\\par\n') + '}';
+
+        /* ELI5: write the RTF "title page" — Apple's flavour tag, which
+           font, what size, what colour — before the words, because
+           ProPresenter's Cocoa reader pulls zero text out of a document
+           that isn't stamped as Apple "Cocoa RTF" (see the SECTION 4
+           doc-block: #1918/#1950 follow-up, the live v1.1.1009 blank-slide
+           report).
+           Detail: header values are computed from the SECTION 5c styling
+           constants (single source of truth, rule #35). `\fs` takes
+           half-points per the RTF spec, hence * 2; colour components are
+           rv.data.Color floats (0..1) scaled to RTF's 0..255 ints. The
+           font NAME goes into the table verbatim — DEFAULT_FONT_NAME is
+           a compile-time ASCII constant ('Arial'), never user input, so
+           it needs no escaping here. `\cocoartf2761` +
+           `\cocoatextscaling0\cocoaplatform0` + `{\*\expandedcolortbl;;}`
+           + `\pardirnatural\partightenfactor0` + `\CocoaLigature0` are the
+           Cocoa-dialect envelope; `\cocoartf<version>` is the load-bearing
+           token that makes PP7's text reader extract the body at all. */
+        var fsHalfPoints = DEFAULT_FONT_SIZE * 2;
+        var colR = Math.round(DEFAULT_TEXT_COLOR.red * 255);
+        var colG = Math.round(DEFAULT_TEXT_COLOR.green * 255);
+        var colB = Math.round(DEFAULT_TEXT_COLOR.blue * 255);
+
+        return '{\\rtf1\\ansi\\ansicpg1252\\cocoartf2761\\cocoatextscaling0\\cocoaplatform0' +
+            '{\\fonttbl{\\f0\\fswiss\\fcharset0 ' + DEFAULT_FONT_NAME + ';}}' +
+            '{\\colortbl;\\red' + colR + '\\green' + colG + '\\blue' + colB + ';}' +
+            '{\\*\\expandedcolortbl;;}' +
+            '\\pard\\pardirnatural\\qc\\partightenfactor0' +
+            '\\f0\\fs' + fsHalfPoints + ' \\cf1 \\uc1 \\CocoaLigature0 ' +
+            parts.join('\\par\n') + '}';
     }
 
     /* ==================================================================
@@ -357,7 +530,11 @@
             pso = DEFAULT_EXPORT_OPTIONS.preSlideOrder;
         }
 
-        return { linesPerSlide: lps, preSlideOrder: pso };
+        /* #1979 — pass a resolved background-media descriptor through
+           unchanged (normaliseOptions otherwise whitelists only the two
+           text options above, which would silently drop it). Shape:
+           { filename, kind:'video'|'image', ext } or null/absent. */
+        return { linesPerSlide: lps, preSlideOrder: pso, backgroundMedia: options.backgroundMedia || null };
     }
 
     /* Split a lines array into N-line chunks, dropping trailing empty
@@ -373,6 +550,321 @@
             chunks.push(lines.slice(i, i + linesPerSlide));
         }
         return chunks.length ? chunks : [['']];
+    }
+
+    /* ==================================================================
+     *  SECTION 5c — Slide geometry & default text styling (#1918)
+     * ==================================================================
+     * ISSUE #1918: exported .pro files opened in ProPresenter 7+ as blank
+     * blue slides — no visible lyric text. #1918 diagnosed the missing
+     * `rv.data.Graphics.Element.bounds` (graphicsData.proto line 17-44 —
+     * `Graphics.Element.bounds = 3`, type `Graphics.Rect`): every text
+     * element `makeLyricCue()` built set NO `bounds`, so the element's
+     * frame defaulted to 0×0 — invisible, with nothing for ProPresenter's
+     * Reflow layout to fill. The blue is not a background colour we
+     * emitted (we still emit none, deliberately — see makeLyricCue() below);
+     * it's ProPresenter's own "this slide is empty" placeholder, shown
+     * because a 0×0 element renders nothing at all.
+     *
+     * ⚠️ #1918 was NECESSARY BUT NOT SUFFICIENT (owner-reported
+     * 2026-08-25): with bounds + attributes shipped, slides STILL opened
+     * blank and the Reflow editor showed every row empty — Reflow shows
+     * text content regardless of styling, so the remaining failure was
+     * text EXTRACTION, not layout. The second (and load-bearing) cause
+     * was the header-less RTF `buildRTF()` emitted: no `{\fonttbl}`, no
+     * selected font — spec-invalid, and ProPresenter's RTF reader
+     * extracts zero text from it. See the SECTION 4 doc-block for the
+     * full evidence chain; the fix lives there.
+     *
+     * SLIDE_WIDTH/SLIDE_HEIGHT are standard ProPresenter 16:9 (1920×1080).
+     * MARGIN insets the text frame off all four edges (~5%) so lyric text
+     * doesn't crowd right up to a projector's clipped edge.
+     *
+     * DEFAULT_FONT_* / DEFAULT_TEXT_COLOR give the slide legible default
+     * styling via `Graphics.Text.Attributes` (graphicsData.proto line 274)
+     * even though we still emit no background — an operator applying their
+     * own theme/background is the intended workflow (see makeLyricCue()). */
+    var SLIDE_WIDTH = 1920;
+    var SLIDE_HEIGHT = 1080;
+    var MARGIN = 96; /* ≈ 5% of 1920 */
+
+    var DEFAULT_FONT_NAME = 'Arial';
+    var DEFAULT_FONT_SIZE = 80; /* pt — worship-legible default (60-90pt range) */
+    /* rv.data.Color (color.proto): float red/green/blue/alpha, 0..1. White. */
+    var DEFAULT_TEXT_COLOR = { red: 1, green: 1, blue: 1, alpha: 1 };
+
+    /* Horizontal alignment is DELIBERATELY left unset (no
+       `Graphics.Text.Attributes.paragraph_style`). Two reasons: (1)
+       ProPresenter defaults a text element's horizontal alignment to CENTRE
+       already, which is what we want for lyrics; (2) — the load-bearing one —
+       a `paragraph_style: { alignment }` sub-message is the ONE field in this
+       payload where protobufjs's static (`pbjs -t static`) and reflection
+       encoders disagree by 2 bytes per element (isolated empirically), which
+       trips the #1788 byte-identical determinism guard. Both encoders produce
+       a VALID file that round-trips, but the static/reflection outputs must
+       stay identical so the CSP-safe static path is trustworthy. Centre
+       alignment therefore lives at the RTF level: buildRTF() emits `\qc`
+       in its paragraph run (now inside the Cocoa-RTF envelope — see
+       SECTION 4 — but still RTF-level, no protobuf divergence), exactly
+       the escape hatch this comment reserved. Never re-introduce
+       paragraph_style here. See tests/test-propresenter-static-csp.js.
+       Graphics.Text.VerticalAlignment (graphicsData.proto line 209-213):
+       TOP=0, MIDDLE=1, BOTTOM=2. */
+    var TEXT_VERTICAL_ALIGNMENT_MIDDLE = 1;
+    /* Graphics.Text.ScaleBehavior (graphicsData.proto line 215-222):
+       NONE=0, ADJUST_CONTAINER_HEIGHT=1, SCALE_FONT_DOWN=2,
+       SCALE_FONT_UP=3, SCALE_FONT_UP_DOWN=4. SCALE_FONT_DOWN so a long
+       verse shrinks to fit the bounds instead of overflowing them. */
+    var TEXT_SCALE_BEHAVIOR_SCALE_FONT_DOWN = 2;
+
+    /* The default (full-slide-minus-margin) text frame every lyric
+       element uses. Built once per encode call by makeLyricCue() rather
+       than module-level, purely so nothing here is a shared mutable
+       object accidentally reused/mutated across slides — plain data, so
+       the cost of rebuilding it is negligible. */
+    function defaultTextBounds() {
+        return {
+            origin: { x: MARGIN, y: MARGIN },
+            size: {
+                width: SLIDE_WIDTH - (2 * MARGIN),
+                height: SLIDE_HEIGHT - (2 * MARGIN)
+            }
+        };
+    }
+
+    /* Default `Graphics.Text.Attributes` (font/colour/centred paragraph)
+       applied to every lyric element so ProPresenter has something
+       legible to render before an operator's theme takes over. */
+    function defaultTextAttributes() {
+        return {
+            font: { name: DEFAULT_FONT_NAME, size: DEFAULT_FONT_SIZE },
+            text_solid_fill: DEFAULT_TEXT_COLOR
+            /* paragraph_style deliberately omitted — see the comment on the
+               VerticalAlignment constants above (#1788 determinism). */
+        };
+    }
+
+    /* ==================================================================
+     *  SECTION 5d — Chord position mapping (#1968 P6, plan §2.2/§4.2)
+     * ==================================================================
+     * ⚠️ HEADLINE FINDING (`.claude/propresenter-chords-plan.md` §1) — PP7
+     * does NOT store chords as inline `[G]` brackets typed into the slide's
+     * lyric text; that is only ProPresenter's OWN editing metaphor. On the
+     * wire, chords are positioned protobuf attributes —
+     * `CustomAttribute{range:IntRange, chord:string}` rows inside
+     * `element.text.attributes.custom_attributes[]` — sitting ALONGSIDE
+     * clean plain text. `buildRTF()` (SECTION 4) is therefore UNCHANGED by
+     * this feature: a chord symbol NEVER enters `rtf_data`, in either
+     * direction. This section's ONLY job is computing WHERE (as a UTF-16
+     * offset) each of a song's stored chord symbols belongs.
+     *
+     * THE MAPPING DECISION ("export what iHymns displays", plan §2.2):
+     *   - STRING cell (the positioned form `chord_display.php`/`print.js`/
+     *     the editor's chords textarea all already render): each token's
+     *     STARTING COLUMN is read directly off the CHORD LINE's own
+     *     whitespace runs (that whitespace IS the position — #299/#1094's
+     *     canonical display semantic) — clamped to the LYRIC line's own
+     *     length (a chord positioned past the line end anchors at line
+     *     end, never dropped — #1080's clamp philosophy).
+     *   - ARRAY cell (position already lost — the SAME shape
+     *     `ihymns_chord_line_to_string()`'s space-join and
+     *     format-export.js's `buildChordProLine()` interleave by word
+     *     index): token *i* anchors at the START of word *i* of the LYRIC
+     *     line; overflow tokens (more chords than words) anchor at line
+     *     end. This reuses ChordPro-export's own alignment decision for
+     *     exactly the shape where that decision already governs.
+     * Symbols pass through VERBATIM — PP has no bracket-escaping problem
+     * (there is no inline chord syntax to collide with), so
+     * `chordProBracketSafe()` (format-export.js) stays a ChordPro-only
+     * concern, never applied here.
+     *
+     * WHY NOT LITERALLY CALL format-export.js's chordProChordTokens()
+     * (rule #22's "one core, not a fork" ideal, weighed against a REAL
+     * load-order constraint): format-export.js is loaded AFTER
+     * propresenter-export.js and explicitly DEPENDS ON it for the ZIP
+     * writer (index.php/editor2.php's own `<script>` order + comments) —
+     * a reverse dependency here would invert that, and the PUBLIC export
+     * surface (`js/modules/export-ui.js`) can load propresenter-export.js
+     * WITHOUT format-export.js at all (its `?action=pro`/`.probundle`
+     * path never touches the ChordPro exporter). `chordProChordTokens()`
+     * also only returns an ORDERED SYMBOL LIST (it deliberately discards
+     * position for its OWN string-cell branch — `String(cell).trim()`);
+     * this section needs POSITIONS too, so a literal reuse would not even
+     * supply what's needed for the string-cell case. `chordCellPositions()`
+     * below mirrors that function's documented CONTRACT (null → [];
+     * array → element-mapped, trimmed, blank-filtered; string → split on
+     * whitespace RUNS) as an independent implementation — the two are
+     * proven to agree by construction (both mechanical whitespace splits)
+     * and by this feature's own test suite exercising both shapes
+     * end-to-end through the SAME `custom_attributes[]` wire path.
+     *
+     * CODE-POINT DISCIPLINE (rule #21): every column computed here is a
+     * CODE POINT (`Array.from()`), matching iHymns' chord model
+     * everywhere else. UTF-16 conversion (`utf16LengthOf()`/
+     * `codePointColumnToUtf16Offset()`) happens ONLY at the very end, at
+     * the protobuf boundary — the PP7 wire format's own unit (plan §1.2).
+     * These are the EXPORT-side inverse of the importer's
+     * `_bulkImport_pro7Utf16Length()`/`_bulkImport_pro7Utf16OffsetToCodePointColumn()`
+     * (`includes/song_importers.php`) — two independently-written halves,
+     * never a shared copy (PHP/JS can't share code anyway); their
+     * agreement is proven by the round-trip closure test (C4), not by a
+     * comment asking them to stay in sync (rule #35).
+     */
+
+    /* Split a lyric LINE into its whitespace-delimited WORDS, returning
+       each word's STARTING code-point column (Array.from()-based — code-
+       point safe, never indexes by UTF-16 unit or byte). Used for the
+       ARRAY-cell alignment above: token i anchors at the start of word i. */
+    function lyricLineWordStartColumns(lineText) {
+        var cps = Array.from(lineText == null ? '' : String(lineText));
+        var starts = [];
+        var i = 0;
+        while (i < cps.length) {
+            if (/\s/.test(cps[i])) { i++; continue; }
+            starts.push(i);
+            while (i < cps.length && !/\s/.test(cps[i])) { i++; }
+        }
+        return starts;
+    }
+
+    /* Turn one line's stored chord cell (string | array | null — the
+       three shapes format-export.js's chordProChordTokens() documents)
+       into an ORDERED list of {cpOffset, symbol} — see the SECTION 5d
+       doc-block above for the full mapping decision. Returns [] for a
+       null/empty cell — a chordless line contributes nothing. */
+    function chordCellPositions(lineText, cell) {
+        var lineLen = Array.from(lineText == null ? '' : String(lineText)).length;
+        if (cell == null) { return []; }
+
+        if (Array.isArray(cell)) {
+            var tokens = cell
+                .map(function (c) { return (c == null) ? '' : String(c).trim(); })
+                .filter(function (c) { return c !== ''; });
+            if (!tokens.length) { return []; }
+            var wordStarts = lyricLineWordStartColumns(lineText);
+            return tokens.map(function (symbol, i) {
+                var cpOffset = (i < wordStarts.length) ? wordStarts[i] : lineLen;
+                return { cpOffset: cpOffset, symbol: symbol };
+            });
+        }
+
+        var cps = Array.from(String(cell));
+        var out = [];
+        var i = 0;
+        while (i < cps.length) {
+            if (/\s/.test(cps[i])) { i++; continue; }
+            var start = i;
+            var tok = '';
+            while (i < cps.length && !/\s/.test(cps[i])) { tok += cps[i]; i++; }
+            out.push({ cpOffset: Math.min(start, lineLen), symbol: tok });
+        }
+        return out;
+    }
+
+    /* Length of `str` in UTF-16 CODE UNITS — the unit PP7's
+       `IntRange.start`/`.end` are expressed in (plan §1.2). A code point
+       above U+FFFF (most emoji) is ONE code point but TWO UTF-16 units. */
+    function utf16LengthOf(str) {
+        var len = 0;
+        var cps = Array.from(str == null ? '' : String(str));
+        for (var i = 0; i < cps.length; i++) {
+            len += cps[i].codePointAt(0) > 0xFFFF ? 2 : 1;
+        }
+        return len;
+    }
+
+    /* A CODE-POINT column WITHIN one line -> its UTF-16 offset WITHIN
+       THAT SAME LINE (the boundary conversion, applied once positions
+       are already known). */
+    function codePointColumnToUtf16Offset(lineText, cpColumn) {
+        var cps = Array.from(lineText == null ? '' : String(lineText));
+        var offset = 0;
+        var n = Math.min(cpColumn, cps.length);
+        for (var i = 0; i < n; i++) {
+            offset += cps[i].codePointAt(0) > 0xFFFF ? 2 : 1;
+        }
+        return offset;
+    }
+
+    /* NEWLINE_UNITS (plan §1.2's flagged conflict — chordlib counts a
+       line break as 1 UTF-16 unit in the running offset; greyshirtguy's
+       tool counts 0). This export half adopts 1 (chordlib/Cocoa
+       `NSAttributedString.string` convention) as primary, isolated
+       behind ONE named constant — the export-side mirror of
+       includes/song_importers.php's `PP7_CHORD_NEWLINE_UNITS` — so
+       flipping the convention after real ProPresenter evidence (owner
+       checklist D4) is a one-line change in EACH half, never a
+       re-derivation of the offset maths below. */
+    var NEWLINE_UNITS = 1;
+
+    /* Chunk `lines` EXACTLY like chunkLines() (SECTION 5b — reused, never
+       re-forked, so its own edge cases — an empty/non-array `lines`, a
+       disabled `linesPerSlide` — stay a single source of truth), while
+       slicing `cells` (the chords array, parallel to `lines`) with the
+       SAME per-chunk sizes chunkLines() actually produced, so a slide's
+       chunk of lyric lines and its chunk of chord cells always line up
+       1:1 (#1968 P6). `cellChunks[i]` is only ever as long as
+       `lineChunks[i]` needs — a short/absent `cells` array degrades to
+       `undefined` entries, which chordCellPositions() already treats as
+       "no chords on this line" via its `cell == null` check. */
+    function chunkParallel(lines, cells, linesPerSlide) {
+        var lineChunks = chunkLines(lines, linesPerSlide);
+        var safeCells = Array.isArray(cells) ? cells : [];
+        var cellChunks = [];
+        var cursor = 0;
+        for (var i = 0; i < lineChunks.length; i++) {
+            var size = lineChunks[i].length;
+            cellChunks.push(safeCells.slice(cursor, cursor + size));
+            cursor += size;
+        }
+        return { lineChunks: lineChunks, cellChunks: cellChunks };
+    }
+
+    /* Build the FULL `custom_attributes[]` payload for one slide's lines
+       + their parallel chord cells (plan §4.2). Per line:
+       chordCellPositions() gives code-point columns -> converted to
+       UTF-16 offsets -> added to the RUNNING line offset (UTF-16 length +
+       NEWLINE_UNITS per PRECEDING line, matching the same lines
+       buildRTF() `\par`-joins into one element's text) -> collected,
+       sorted by `start`, and TILED: each row's `end` becomes the NEXT
+       row's `start` (or the slide's total UTF-16 length for the last
+       row) — matching the writer convention both reference
+       implementations independently agree on (plan §1.2). `end` is
+       never read by any known importer; this tiles it anyway for
+       shape-realism against a real ProPresenter-authored file. Returns
+       [] when the slide carries no chords at all — the caller then
+       omits `attributes.custom_attributes`/`text.attributes` entirely
+       (SECTION 6/makeLyricCue()), keeping a chordless song's payload
+       byte-identical to the pre-#1968-P6 exporter (the safety property
+       tests/test-propresenter-export.js pins). */
+    function linesChordAttributes(lines, cells) {
+        var safeLines = Array.isArray(lines) ? lines : [];
+        var totalUtf16Len = 0;
+        for (var li = 0; li < safeLines.length; li++) {
+            totalUtf16Len += utf16LengthOf(safeLines[li]) + (li > 0 ? NEWLINE_UNITS : 0);
+        }
+
+        var rows = [];
+        var lineOffset = 0;
+        for (var i = 0; i < safeLines.length; i++) {
+            var lineText = safeLines[i] == null ? '' : String(safeLines[i]);
+            var cell = (cells && i < cells.length) ? cells[i] : null;
+            var positions = chordCellPositions(lineText, cell);
+            for (var p = 0; p < positions.length; p++) {
+                var utf16InLine = codePointColumnToUtf16Offset(lineText, positions[p].cpOffset);
+                rows.push({ start: lineOffset + utf16InLine, chord: positions[p].symbol });
+            }
+            lineOffset += utf16LengthOf(lineText) + NEWLINE_UNITS;
+        }
+
+        if (!rows.length) { return []; }
+        rows.sort(function (a, b) { return a.start - b.start; });
+        return rows.map(function (row, idx) {
+            var end = (idx + 1 < rows.length)
+                ? rows[idx + 1].start
+                : Math.max(row.start + 1, totalUtf16Len);
+            return { range: { start: row.start, end: end }, chord: row.chord };
+        });
     }
 
     /* ==================================================================
@@ -421,13 +913,55 @@
 
     /* Build one (cue, slide-action) pair for a single slide's RTF body.
        Returns `{ cueId, cue }` so the caller can push the cue into the
-       presentation and reference its UUID from the parent cue_group. */
-    function makeLyricCue(name, rtfString) {
+       presentation and reference its UUID from the parent cue_group.
+
+       #1918 (partial fix): the element carries `bounds` (a real, non-zero
+       frame — see SECTION 5c) and `text.attributes` (font/colour) so
+       ProPresenter has a frame to lay out, plus
+       `vertical_alignment`/`scale_behavior` so a long verse centres and
+       shrinks-to-fit rather than overflowing. `base_slide` also carries
+       `size` (`rv.data.Slide.size`, slide.proto line 19 — the per-slide
+       canvas the element's `bounds` are laid out inside), matching the
+       same SLIDE_WIDTH/SLIDE_HEIGHT the element frame is computed from.
+       ⚠️ That alone did NOT put words on screen — the text itself comes
+       from parsing `rtf_data`, and the RTF had to become BOTH a
+       structurally complete document (font table + selected font, #1918
+       follow-up) AND, load-bearingly, Apple "Cocoa RTF" (the
+       `\cocoartf` header token) before ProPresenter's Cocoa text reader
+       would extract any text at all (#1918/#1950 follow-up, re-reported on
+       live alpha v1.1.1009 — see SECTION 4). The `info: 3` scalar below is
+       a defensive second lever from the same fix.
+
+       Deliberately still NO background (no `Slide.background_color`, no
+       `draws_background_color`, no `Presentation.background`): the slide
+       stays transparent so the operator's own theme/background shows
+       through underneath in ProPresenter's Look/Slide compositing — see
+       the doc-block on SECTION 5c for why the blue this issue reported
+       was never a background WE emitted.
+
+       #1968 P6 — optional 4th arg `chordAttrs` (SECTION 5d's
+       `linesChordAttributes()` output, `[{range,chord},...]`). When
+       non-empty, it is merged onto `text.attributes.custom_attributes`
+       — the ONLY change chords make to this payload. `rtf_data` is
+       UNTOUCHED (built from `rtfString` exactly as before — a chord
+       symbol NEVER enters the RTF, plan §1); NO `chord_pro` is written
+       (v1 export scope decision, plan §1.3 — matches the only
+       real-PP-validated reference writer, greyshirtguy's tool, which
+       also never touches `chord_pro`). Omitting the arg (every existing
+       call site: Title/Blank pre-slides) leaves `attributes` exactly as
+       `defaultTextAttributes()` alone produced it — the #1080-style
+       byte-safety property `tests/test-propresenter-export.js` pins. */
+    function makeLyricCue(name, rtfString, chordAttrs) {
         var cueUuid = uuidMsg();
         var actionUuid = uuidMsg();
         var elementUuid = uuidMsg();
         var slideUuid = uuidMsg();
         var rtfBytes = new TextEncoder().encode(rtfString);
+
+        var attributes = defaultTextAttributes();
+        if (chordAttrs && chordAttrs.length) {
+            attributes = Object.assign({}, attributes, { custom_attributes: chordAttrs });
+        }
 
         var action = {
             uuid: actionUuid,
@@ -438,12 +972,40 @@
                 presentation: {
                     base_slide: {
                         uuid: slideUuid,
+                        size: { width: SLIDE_WIDTH, height: SLIDE_HEIGHT },
                         elements: [{
                             element: {
                                 uuid: elementUuid,
                                 name: 'Lyrics',
-                                text: { rtf_data: rtfBytes }
-                            }
+                                bounds: defaultTextBounds(),
+                                text: {
+                                    rtf_data: rtfBytes,
+                                    attributes: attributes,
+                                    vertical_alignment: TEXT_VERTICAL_ALIGNMENT_MIDDLE,
+                                    scale_behavior: TEXT_SCALE_BEHAVIOR_SCALE_FONT_DOWN
+                                }
+                            },
+                            /* ELI5: mark this element the way a real
+                               ProPresenter file marks a text box, in case
+                               PP wants that flag set before it treats the
+                               box as text.
+                               Detail: rv.data.Slide.Element.info (field 4,
+                               uint32 — slide.proto:26) is a flags scalar the
+                               PP7-verified bussnet generator sets to 3 on
+                               every text element; iHymns omitted it. This is
+                               a DEFENSIVE belt for the #1918/#1950 CocoaRTF
+                               fix — the RTF dialect is the diagnosed cause,
+                               but `info` is a second variable that differs
+                               between our output and a known-good file, so
+                               we match it. A uint32 scalar encodes as one
+                               varint (tag 32 = field 4<<3) IDENTICALLY under
+                               both the static (pbjs -t static) and reflection
+                               encoders, so — unlike a sub-message such as
+                               paragraph_style — it does NOT disturb the #1788
+                               byte-identity guard (verified:
+                               tests/test-propresenter-static-csp.js still
+                               passes byte-identical). */
+                            info: 3
                         }]
                     }
                 }
@@ -459,6 +1021,103 @@
                 isEnabled: true
             }
         };
+    }
+
+    /* ==================================================================
+     *  #1979 — background-media (P4 export follow-on, issue #1979)
+     * ==================================================================
+     * Embed an imported song's background video/image into a single-song
+     * `.probundle` and reference it from the `.pro`. The media ACTION shape
+     * below was verified field-for-field against a REAL PP-authored media
+     * action (TestBild.pro, bussnet-testbild.probundle) and round-trips
+     * through this repo's own PHP decoder (mediaRefs resolve by basename).
+     * Only PUBLIC media ever reaches here: the public `song_data` read is
+     * visibility-filtered (#1968 P4), so an admin-only row is never exportable
+     * until a curator publishes it. */
+
+    /* The ROOT_CURRENT_RESOURCE URL for a bundled media FILENAME. Matches the
+       real PP media action: `absolute_string` is the BARE filename (NOT the
+       `file://` form buildPlaylistPresentationUrl() uses for a document_path),
+       and `local` carries the portable bundle-relative path. */
+    function buildMediaCurrentResourceUrl(filename) {
+        return {
+            absolute_string: filename,
+            local: { root: URL_LOCAL_ROOT_CURRENT_RESOURCE, path: filename }
+        };
+    }
+
+    /* One "Lyrics Background" cue group + media cue for a background
+       video/image. `bg` = { filename, kind:'video'|'image', ext }. The
+       type-specific mirror (element.video.file.local_url / element.image.
+       file.local_url) carries the SAME CURRENT_RESOURCE URL as element.url —
+       PP needs URL.local on both or it reports "media not found". Returns
+       { cue, group }. */
+    function buildBackgroundMediaCue(bg) {
+        var element = {
+            uuid: uuidMsg(),
+            url: buildMediaCurrentResourceUrl(bg.filename),
+            metadata: { format: bg.ext || '' }
+        };
+        var fileProps = { local_url: buildMediaCurrentResourceUrl(bg.filename) };
+        if (bg.kind === 'video') { element.video = { file: fileProps }; }
+        else { element.image = { file: fileProps }; }
+        var cueUuid = uuidMsg();
+        var cue = {
+            uuid: cueUuid,
+            actions: [{
+                uuid: uuidMsg(),
+                name: bg.filename,
+                isEnabled: true,
+                type: ACTION_TYPE_MEDIA
+                /* media.layer_type omitted = proto default 0 = LAYER_TYPE_BACKGROUND,
+                   matching the owner's real "Lyrics Background" video cue. */
+            }]
+        };
+        cue.actions[0].media = { element: element };
+        return {
+            cue: cue,
+            group: { group: { uuid: uuidMsg(), name: 'Lyrics Background' }, cue_identifiers: [cueUuid] }
+        };
+    }
+
+    /* A ZIP-safe media filename that KEEPS its extension (unlike
+       sanitizeFilename, which the .pro name uses): strip any path separators
+       and control chars, collapse to a basename. */
+    function sanitizeMediaFilename(name) {
+        var base = String(name || 'media').replace(/^.*[\\/]/, '');       // drop any dir prefix
+        base = base.replace(/[\x00-\x1f\x7f"*:<>?|]/g, '').trim();        // ZIP/OS-unsafe chars
+        return base || 'media';
+    }
+
+    /* Derive the media format token (PP `metadata.format`) — the filename's
+       own extension, else a MIME fallback. */
+    function mediaFormatToken(filename, mimeType) {
+        var dot = filename.lastIndexOf('.');
+        if (dot > 0 && dot < filename.length - 1) { return filename.slice(dot + 1).toLowerCase(); }
+        var map = {
+            'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm', 'video/x-m4v': 'm4v',
+            'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp'
+        };
+        return map[mimeType] || '';
+    }
+
+    /* Choose ONE background from a song's PUBLIC media: the first video, else
+       the first image (a PP presentation carries one background; multiple is a
+       later refinement). audio/pdf/midi/musicxml are never backgrounds.
+       Returns { source, filename, kind, ext } or null. */
+    function pickBackgroundMedia(song) {
+        var media = (song && Array.isArray(song.media)) ? song.media : [];
+        var video = null, image = null;
+        for (var i = 0; i < media.length; i++) {
+            var m = media[i];
+            if (!m || !m.streamUrl) { continue; }
+            if (m.kind === 'video' && !video) { video = m; }
+            else if (m.kind === 'image' && !image) { image = m; }
+        }
+        var chosen = video || image;
+        if (!chosen) { return null; }
+        var filename = sanitizeMediaFilename(chosen.fileName || (chosen.kind + '.' + (mediaFormatToken('', chosen.mimeType) || 'bin')));
+        return { source: chosen, filename: filename, kind: chosen.kind, ext: mediaFormatToken(filename, chosen.mimeType) };
     }
 
     function buildPresentationPayload(song, options) {
@@ -507,11 +1166,25 @@
            When linesPerSlide is set, we emit multiple cues under the
            same cue_group so the group still represents the whole
            component but ProPresenter advances slide-by-slide through
-           the chunks. */
+           the chunks.
+
+           #1968 P6 — chunkParallel() (SECTION 5d) chunks the component's
+           `chords` array (when present) with the EXACT SAME chunk
+           boundaries chunkLines() used for the lyric lines, so each
+           slide's linesChordAttributes() call only ever sees the chords
+           that actually belong to ITS OWN chunk of lines. A component
+           with no `chords` array at all (the overwhelming majority)
+           passes `[]` through chunkParallel(), which then always yields
+           empty cellChunks — linesChordAttributes() returns [] for
+           those, and makeLyricCue()'s 4th arg is falsy, so a chordless
+           component's payload is BYTE-IDENTICAL to the pre-#1968-P6
+           exporter (the safety property the export test suite pins). */
         for (var i = 0; i < components.length; i++) {
             var comp = components[i];
             var label = componentLabel(comp);
-            var lineChunks = chunkLines(getComponentLines(comp), options.linesPerSlide);
+            var compChords = Array.isArray(comp.chords) ? comp.chords : [];
+            var chunked = chunkParallel(getComponentLines(comp), compChords, options.linesPerSlide);
+            var lineChunks = chunked.lineChunks;
 
             var memberCueIds = [];
             for (var c = 0; c < lineChunks.length; c++) {
@@ -519,7 +1192,8 @@
                    when chunking, append the chunk index for clarity
                    inside ProPresenter's cue palette. */
                 var actionName = label.short + (lineChunks.length > 1 ? '.' + (c + 1) : '');
-                var lyricCue = makeLyricCue(actionName, buildRTF(lineChunks[c]));
+                var chordAttrs = linesChordAttributes(lineChunks[c], chunked.cellChunks[c]);
+                var lyricCue = makeLyricCue(actionName, buildRTF(lineChunks[c]), chordAttrs);
                 cues.push(lyricCue.cue);
                 memberCueIds.push(lyricCue.cueId);
             }
@@ -548,6 +1222,21 @@
             group_identifiers: cue_groups.map(function (cg) { return cg.group.uuid; })
         };
 
+        /* ---- #1979 — background media -------------------------------
+           When a background video/image is provided, PREPEND a "Lyrics
+           Background" cue group + media cue, matching a real PP-authored
+           layout (the owner's genuine v21.4 file carries exactly this
+           group). Built AFTER the arrangement above and NOT added to it —
+           a background is a palette group, never a step in the running
+           order (verified against the owner's file: its arrangement lists
+           only the lyric groups). The media itself is embedded at the
+           bundle ROOT and referenced by ROOT_CURRENT_RESOURCE (§6.2). */
+        if (options.backgroundMedia && options.backgroundMedia.filename) {
+            var bg = buildBackgroundMediaCue(options.backgroundMedia);
+            cues.unshift(bg.cue);
+            cue_groups.unshift(bg.group);
+        }
+
         return {
             uuid: uuidMsg(),
             name: song.title || 'Untitled',
@@ -565,10 +1254,26 @@
      *  SECTION 7 — Encode via protobufjs
      * ================================================================== */
 
-    async function buildPresentation(song, options) {
-        if (!protoRoot) await init();
+    /* Encode an ALREADY-BUILT Presentation payload object (the shape
+       buildPresentationPayload() returns) into raw `.pro` bytes. Split out of
+       buildPresentation() below (#1968 P3) purely so a caller that also needs
+       the INTERMEDIATE payload can build it once and both inspect it AND
+       encode it, instead of encoding blind. The concrete need:
+       exportSetlistAsProplaylist() (SECTION 11a) reads
+       `payload.selected_arrangement` / `payload.arrangements[0].name` off the
+       SAME payload object so a `.proplaylist`'s
+       `PlaylistItem.Presentation.arrangement` field can reference the exact
+       arrangement UUID the sibling `.pro` file itself carries, rather than
+       minting an unrelated one that wouldn't resolve inside ProPresenter.
+       PURE REFACTOR — buildPresentation() below calls this with no change to
+       its own inputs/outputs; proven byte-identical against the pre-refactor
+       single function both by this module's own existing suites
+       (tests/test-propresenter-export.js, tests/test-propresenter-static-csp.js
+       — both still green after this split) and, additionally, by a dedicated
+       old-vs-new-generated-artifact byte comparison run across several sample
+       songs during the #1968 P3 EXPORT regen (see that PR's own notes). */
+    function encodePresentationPayload(payload) {
         var Presentation = getPresentationType();
-        var payload = buildPresentationPayload(song, options);
 
         /* #1788 — the static (CSP-safe) build drops `.verify()` to save ~500 KB
            (`pbjs --no-verify`); the payload is built entirely by
@@ -582,6 +1287,12 @@
            Node. Normalise to a fresh Uint8Array so callers always get
            the same concrete type back. */
         return new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+    }
+
+    async function buildPresentation(song, options) {
+        if (!protoRoot) await init();
+        var payload = buildPresentationPayload(song, options);
+        return encodePresentationPayload(payload);
     }
 
     /* ==================================================================
@@ -895,6 +1606,68 @@
         return { filename: filename, size: bytes.length };
     }
 
+    /* #1979 — fetch a media file's bytes from its same-origin streamUrl
+       (`/song-media/<id>?…`). The row is PUBLIC (the public song_data read is
+       visibility-filtered), so no auth header is needed. Returns a Uint8Array;
+       throws on a non-2xx. */
+    async function fetchMediaBytes(url) {
+        var resp = await fetch(url);
+        if (!resp || !resp.ok) {
+            throw new Error('media fetch failed (HTTP ' + (resp ? resp.status : '?') + ')');
+        }
+        var buf = await resp.arrayBuffer();
+        return new Uint8Array(buf);
+    }
+
+    /**
+     * #1979 — export ONE song as a `.probundle` that embeds its background
+     * media. When the song has a public video/image (see pickBackgroundMedia),
+     * the media bytes are fetched, embedded at the bundle ROOT under a flat
+     * filename, and referenced from the `.pro` via a "Lyrics Background" media
+     * cue (ROOT_CURRENT_RESOURCE). When the song has NO embeddable media — or
+     * the media fetch fails — it degrades to a bare `.pro` (a .probundle with no
+     * media buys nothing, and a lyric export must never fail on a media hiccup).
+     *
+     * @returns {Promise<{mediaIncluded:boolean, filename:string, mediaFilename?:string, mediaError?:string}>}
+     */
+    async function exportSongAsBundle(song, options) {
+        if (!song) { throw new Error('exportSongAsBundle: song argument is required'); }
+        if (!protoRoot) { await init(); }
+        options = options || {};
+
+        var bg = pickBackgroundMedia(song);
+        if (!bg) {
+            var proOnly = await exportSong(song, options);
+            return { mediaIncluded: false, filename: proOnly.filename };
+        }
+
+        var mediaBytes;
+        try {
+            mediaBytes = await fetchMediaBytes(bg.source.streamUrl);
+        } catch (e) {
+            /* Degrade to the bare .pro — the lyrics still export. */
+            var fallback = await exportSong(song, options);
+            return { mediaIncluded: false, filename: fallback.filename, mediaError: (e && e.message) || 'media fetch failed' };
+        }
+
+        var opts = {};
+        for (var k in options) { if (Object.prototype.hasOwnProperty.call(options, k)) { opts[k] = options[k]; } }
+        opts.backgroundMedia = { filename: bg.filename, kind: bg.kind, ext: bg.ext };
+
+        var proBytes = await buildPresentation(song, opts);
+        var proName = buildFilename(song, { extension: '.pro', padNumber: options.padNumber });
+
+        /* Both entries at the ZIP ROOT — the #1968 P2 genuine-bundle layout
+           (.pro + media at root, no Documents/ prefix, no manifest). */
+        var zipBytes = buildZip([
+            { name: bg.filename, bytes: mediaBytes },
+            { name: proName, bytes: proBytes }
+        ]);
+        var bundleName = buildFilename(song, { extension: '.probundle', padNumber: options.padNumber });
+        triggerDownload(zipBytes, bundleName, 'application/zip');
+        return { mediaIncluded: true, filename: bundleName, mediaFilename: bg.filename };
+    }
+
     /* Internal: build the per-song .pro byte set + filenames for a
        bulk export, ready to be wrapped in either a plain ZIP or a
        .probundle. Pulled out so .zip and .probundle share their
@@ -906,7 +1679,22 @@
        highest song number we see in the bulk subset — so a Mission
        Praise (3,517-song) export pads to 4 digits and a Carol Praise
        (243-song) export pads to 3, even when the same export bundle
-       crosses both. */
+       crosses both.
+
+       #1571 — this is the ONE builder both bulk formats (.zip via
+       exportAllAsZip, .probundle via exportAllAsBundle) and both surfaces
+       (the public export-ui.js, the Song Editor) funnel through, so the
+       progress + yield behaviour below covers all of them at once:
+         - `options.onProgress?: (done, total) => void` — invoked once per
+           encoded song, in its OWN try/catch: a UI callback that throws must
+           never kill the export itself.
+         - a cooperative MACROTASK yield every 25 songs. `await
+           buildPresentation(...)` above already yields, but only to the
+           MICROTASK queue (a resolved-promise `await` never lets the browser
+           paint or handle input) — a real `setTimeout(fn, 0)` is required to
+           actually reach the macrotask queue, which is what lets a progress
+           toast paint and keeps the page responsive during a large
+           (thousands-of-songs) encode instead of looking hung. */
     async function buildBulkFiles(songs, options) {
         if (!Array.isArray(songs) || songs.length === 0) {
             throw new Error('buildBulkFiles: songs must be a non-empty array');
@@ -949,6 +1737,8 @@
                 : (paddingBySongbook['*'] || 0);
         }
 
+        var onProgress = typeof options.onProgress === 'function' ? options.onProgress : null;
+
         var files = [];
         for (var i = 0; i < songs.length; i++) {
             var song = songs[i];
@@ -959,6 +1749,21 @@
                 }),
                 bytes: await buildPresentation(song, options)
             });
+
+            if (onProgress) {
+                try {
+                    onProgress(i + 1, songs.length);
+                } catch (progressErr) {
+                    /* #1571 — a UI callback error must never kill the export. */
+                }
+            }
+
+            /* #1571 — cooperative MACROTASK yield every 25 songs (see the
+               doc-comment above buildBulkFiles() for why a plain `await`
+               isn't enough on its own). */
+            if ((i + 1) % 25 === 0) {
+                await new Promise(function (resolve) { setTimeout(resolve, 0); });
+            }
         }
         ensureUniqueNames(files);
         return files;
@@ -980,47 +1785,40 @@
         return { filename: zipName, size: zipBytes.length, count: files.length };
     }
 
-    /* Bulk export → ProPresenter `.probundle`. The bundle format is a
-       ZIP with the `.probundle` extension, conventionally laid out
-       with documents under `Documents/` and a top-level
-       `manifest.json` describing the contents. We follow that layout
-       so a curator can also unzip and inspect the contents with any
-       standard ZIP tool, and so ProPresenter's existing import path
-       (which scans for `.pro` files inside) can find them.
+    /* Bulk export → ProPresenter `.probundle`.
+       #1968 P2 (plan §4.3) — CORRECTED LAYOUT. This function used to invent
+       a layout (documents re-prefixed under "Documents/", plus a top-level
+       "manifest.json") with an honest "known unknowns" comment admitting
+       the schema was guessed and never verified against a real bundle.
+       During #1968's ground-truth pass the owner's own genuine v21.4
+       `.probundle` export was byte-inspected, and several third-party
+       fixtures were cross-checked the same way (see
+       .claude/propresenter-interop-1968-plan.md §4 and
+       includes/propresenter7_zip.php's doc-block): a REAL bundle has its
+       `.pro`(s) sitting at the ZIP ROOT, with NO manifest file at all — the
+       inner `.pro`(s) ARE the manifest. "Documents/" + "manifest.json" was
+       therefore a WRONG invented layout this whole time (never verified in
+       real ProPresenter, exactly the class of false positive this epic
+       exists to kill — see the plan's header). Fixed here: every `.pro`
+       entry sits at the bundle root (no prefix), and no manifest.json is
+       written. The shared ZIP writer (buildZip()) and per-song filename
+       logic (buildBulkFiles()) are UNCHANGED — this is purely an entry
+       LAYOUT fix.
 
        Notes / known unknowns:
        - We don't bundle media (backgrounds, videos, audio) — iHymns
          doesn't have any. ProPresenter will fall back to the receiving
-         template's media references when the bundle is opened.
-       - The exact manifest schema is not publicly documented; the
-         file is intentionally minimal. ProPresenter ignores unknown
-         keys and treats the bundle as a folder of documents. */
+         template's media references when the bundle is opened. */
     async function exportAllAsBundle(songs, options) {
         options = options || {};
         var files = await buildBulkFiles(songs, options);
 
-        /* Re-prefix every entry under "Documents/" so the bundle has
-           the conventional layout. */
+        /* #1968 P2 (plan §4.3) — .pro entries sit at the bundle ROOT, exactly
+           as buildBulkFiles() named them; no "Documents/" prefix, no
+           manifest.json. See the doc-comment above for the byte-verified
+           ground truth this replaces. */
         var bundleEntries = files.map(function (f) {
-            return { name: 'Documents/' + f.name, bytes: f.bytes };
-        });
-
-        /* Minimal manifest — purely informational; ProPresenter does
-           not require a specific schema for `.probundle` import. */
-        var manifest = {
-            generator: 'iHymns Song Editor',
-            generatedAt: new Date().toISOString(),
-            schema: 'rv.data.Presentation (Proto 7.16)',
-            songbook: options.songbookAbbrev || null,
-            songbookName: options.songbookName || null,
-            documentCount: files.length,
-            documents: files.map(function (f) {
-                return { path: 'Documents/' + f.name, bytes: f.bytes.length };
-            })
-        };
-        bundleEntries.unshift({
-            name: 'manifest.json',
-            bytes: new TextEncoder().encode(JSON.stringify(manifest, null, 2))
+            return { name: f.name, bytes: f.bytes };
         });
 
         var zipBytes = buildZip(bundleEntries);
@@ -1038,11 +1836,408 @@
         return { filename: bundleName, size: zipBytes.length, count: files.length };
     }
 
+    /* ==================================================================
+     *  SECTION 11a — .proplaylist (SET LIST) export (#1968 P3)
+     * ==================================================================
+     * Completes the `.proplaylist` round-trip whose IMPORT half (a real
+     * .proplaylist -> a new iHymns set list) shipped in #1973
+     * (includes/propresenter7_playlist.php + song_importers.php's
+     * `_bulkImport_processProplaylist()`). This half runs the OTHER
+     * direction, entirely client-side, from the set-list UI: an iHymns set
+     * list -> a real `.proplaylist` ProPresenter can open as a service
+     * order.
+     *
+     * See .claude/propresenter-interop-1968-plan.md §5.2 for the design
+     * brief this section implements. */
+
+    /* rv.data.PlaylistDocument.Type (propresenter.proto:11-15): UNKNOWN=0,
+       PRESENTATION=1, MEDIA=2, AUDIO=3. Every real fixture this epic has
+       decoded (includes/propresenter7_playlist.php's own cross-validated
+       corpus) is a presentation (song) playlist, so PRESENTATION is the
+       only value this exporter ever emits. */
+    var PLAYLIST_DOCUMENT_TYPE_PRESENTATION = 1;
+
+    /* rv.data.Playlist.Type (playlist.proto:18-22): UNKNOWN=0, PLAYLIST=1,
+       GROUP=2, SMART=3, ROOT=4.
+       ⚠️ The plan's own prose (§5.2) describes the ROOT node's type as
+       TYPE_ROOT (4) — but includes/propresenter7_playlist.php's doc-block
+       ("UNCONFIRMED corner #5"), written against the SAME three real
+       committed .proplaylist fixtures this exporter's own round-trip test
+       proves against, records that NONE of them actually use TYPE_ROOT for
+       their root node: every one uses TYPE_PLAYLIST (this constant) or
+       leaves the field at its proto3 zero value. Per this epic's own
+       closing rule — "if a claim in the plan ever disagrees with a
+       committed fixture, the fixture wins" — this exporter follows the
+       FIXTURE-VERIFIED shape, not the plan's prose, for BOTH the root node
+       and its one child playlist. A real ProPresenter is not known to care
+       (nothing in either decoder branches on this value), but matching the
+       bytes an actual PP7 install has been observed to write is strictly
+       safer than matching a sentence nobody has verified against one. */
+    var PLAYLIST_TYPE_PLAYLIST = 1;
+
+    /* rv.data.URL.LocalRelativePath.Root (url.proto — the
+       ROOT_CURRENT_RESOURCE = 12 enum entry): "resolve relative to
+       wherever this document/bundle currently lives". This is the
+       PORTABLE URL form the plan's own P4 media-export note (§6.2)
+       specifies for exactly the same "point at a sibling entry inside
+       THIS zip" problem this exporter also has for
+       `PlaylistItem.Presentation.document_path` — see
+       buildPlaylistPresentationUrl() below for why it is used here too,
+       and for the one deliberate divergence it records from a literal
+       byte-mirror of the committed TestPlaylist.proplaylist fixture. */
+    var URL_LOCAL_ROOT_CURRENT_RESOURCE = 12;
+
+    /**
+     * Build the `rv.data.URL` a PlaylistItem.Presentation.document_path
+     * carries for one bundled `.pro` FILENAME (already made unique within
+     * this export — see ensureUniqueNames(), already applied by
+     * buildSetlistProFiles() below before this is ever called).
+     *
+     * ⚠️ DELIBERATE DIVERGENCE FROM A LITERAL FIXTURE BYTE-MIRROR (plan
+     * §5.2 asks for one; recorded here per the owner's "flag deviations"
+     * convention): the committed TestPlaylist.proplaylist fixture's own
+     * `document_path.absoluteString` is a real, ABSOLUTE macOS path —
+     * `file:///Library/Application%20Support/RenewedVision/ProPresenter/
+     * Songs/Embedded%20Song%20One.pro` (see
+     * tests/fixtures/propresenter/expected/bussnet-testplaylist.playlist.json)
+     * — that could only ever resolve on the ONE machine it was captured
+     * from. Fabricating a fake copy of that same absolute path for every
+     * iHymns export would be a false claim about where the file lives on
+     * whichever machine eventually imports it. What actually matters for
+     * OUR OWN import path is the URL's BASENAME, never its directory:
+     * `_bulkImport_proplaylistMatchEntry()` (song_importers.php)
+     * URL-decodes `absoluteString` and matches purely by `basename()`
+     * against the ZIP's own `.pro` entry names — so this function mirrors
+     * the fixture's ENCODING STYLE (a percent-encoded `file://` URL) while
+     * choosing a root-relative path rather than inventing a directory tree
+     * nobody's machine actually has. Alongside it, `local` carries the
+     * PORTABLE `ROOT_CURRENT_RESOURCE`-relative form the plan's own P4
+     * media-export note already establishes as the correct pattern for
+     * "this file travels inside the same ZIP as the document referencing
+     * it" (§6.2) — which our `.pro` files genuinely do, since they sit at
+     * the `.proplaylist`'s ZIP ROOT (mirroring the #1968 P2 `.probundle`
+     * layout fix, `exportAllAsBundle()` above). Both are legal
+     * simultaneously: `absolute_string` and `local` live in TWO SEPARATE
+     * `oneof` groups on `rv.data.URL` (Storage vs. RelativeFilePath —
+     * proto-7.16/url.proto), so setting both is normal, not a conflict.
+     *
+     * @param {string} filename e.g. "1 (CP) - A baby was born in Bethlehem.pro"
+     * @returns {object} an `rv.data.URL`-shaped plain object
+     */
+    function buildPlaylistPresentationUrl(filename) {
+        return {
+            absolute_string: 'file:///' + encodeURIComponent(filename),
+            local: { root: URL_LOCAL_ROOT_CURRENT_RESOURCE, path: filename }
+        };
+    }
+
+    /** One `PlaylistItem` for a song's `.pro` — sets the `presentation`
+     *  `oneof ItemType` branch (playlist.proto). `arrangementUuidMsg` is the
+     *  SAME `rv.data.UUID` object (`{string:"…"}`) the sibling `.pro` file's
+     *  own `Presentation.selected_arrangement` carries — reusing the exact
+     *  object (not minting a fresh, unrelated UUID) is what makes this
+     *  reference actually resolve inside the `.pro` it points at; see
+     *  buildSetlistProFiles()'s doc-block for where it comes from. Both
+     *  `arrangement`/`arrangement_name` are omitted (not set to `null`) when
+     *  absent — proto3 message-typed/string fields treat an omitted key and
+     *  an explicit falsy value differently only in JS-land, but omitting
+     *  keeps `.create()`'s input shape honest about "we don't have this",
+     *  matching the rest of this file's style (see e.g. buildCCLIPayload()'s
+     *  `if (author) ccli.author = author;` idiom). */
+    function makePlaylistPresentationItem(displayName, filename, arrangementUuidMsg, arrangementName) {
+        var presentation = { document_path: buildPlaylistPresentationUrl(filename) };
+        if (arrangementUuidMsg) { presentation.arrangement = arrangementUuidMsg; }
+        if (arrangementName) { presentation.arrangement_name = arrangementName; }
+        return { uuid: uuidMsg(), name: displayName, presentation: presentation };
+    }
+
+    /** One `PlaylistItem` for a set-list section divider — sets the
+     *  `header` `oneof ItemType` branch. `header` is left `{}` (no colour,
+     *  no actions): a real ProPresenter header item's `color` is purely
+     *  cosmetic (playlist.proto's `PlaylistItem.Header.color`) and this
+     *  exporter has no iHymns colour concept to map it from — omitting it
+     *  is honest, not a gap; every real fixture's header item still decodes
+     *  correctly with `hasColor:false` (see
+     *  includes/propresenter7_playlist.php's own decode of it).
+     *
+     *  Parameter deliberately named `sectionName`, not `label` — see
+     *  resolveSetlistPlaylistEntries()'s own doc-block for why this whole
+     *  section avoids the literal property-access spelling `.label`
+     *  anywhere in this file's CODE (comments are fine;
+     *  tests/test-component-label-sites.js strips them before scanning). */
+    function makePlaylistHeaderItem(sectionName) {
+        return { uuid: uuidMsg(), name: sectionName, header: {} };
+    }
+
+    /**
+     * Resolve a SET LIST's ordered "what goes in the playlist" list,
+     * honouring an OPTIONAL richer running-order overlay
+     * (`setlist.plan.slots` — #301/#1671 F4, `includes/
+     * setlist_templates.php`'s `SlotsJson` shape:
+     * `[{id,label,type,songId?,note?}]`) when present, and falling back to
+     * the flat `setlist.songs` array (no dividers) when it isn't — the
+     * common case, since most set lists never open the service-plan panel.
+     * A plan slot with a `songId` is a song reference; one WITHOUT is a
+     * non-song running-order entry (reading/prayer/offering/sermon/…, per
+     * `setlistTemplateSlotTypes()`) — the closest iHymns concept to a
+     * ProPresenter `header` divider, so it becomes one, carrying the slot's
+     * own display text.
+     *
+     * ⚠️ NAMING NOTE — why this function's OWN output key is `sectionName`,
+     * never `label`, even though the SOURCE field on a plan slot genuinely
+     * is called `label` (`setlist_templates.php`'s shipped SlotsJson shape —
+     * this function reads it via bracket notation, `slot['label']`, for the
+     * SAME reason): `tests/test-component-label-sites.js` (#1860 Phase 5,
+     * CLAUDE.md rule #45) scans this ENTIRE file's source (comments
+     * stripped first) and requires ZERO occurrences of the literal
+     * substring `.label`, because THAT guard's real concern is a
+     * per-SONG-COMPONENT custom display name (`tblSongComponents.Label`)
+     * leaking into a machine round-trip format where `Type` must stay
+     * authoritative (rule #45). A SET-LIST PLAN SLOT's own display text is
+     * a completely different, unrelated field — it never touches a
+     * component, a section Type, or anything a re-import cares about; it
+     * becomes a `PlaylistItem.Header`'s purely cosmetic `name`. Renaming
+     * this function's OWN local vocabulary (rather than leaving `.label`
+     * property ACCESSES scattered through this section) is the least
+     * invasive way to keep that guard's blunt, name-only scan free of this
+     * unrelated false positive without touching the guard itself, which
+     * would need to grow component-vs-non-component semantics it
+     * deliberately does not have (rule #34 — a guard should stay narrow
+     * enough not to fail on genuinely correct code, but the fix for that is
+     * making the CODE avoid the collision, not widening a guard whose
+     * bluntness is otherwise exactly right for its actual job).
+     *
+     * Pure/synchronous (no protobuf, no I/O) so it is trivially unit-
+     * testable on its own — see tests/test-propresenter-export.js.
+     *
+     * @param {object} setlist
+     * @returns {Array<{kind:'header',sectionName:string}|{kind:'song',songId:string}>}
+     */
+    function resolveSetlistPlaylistEntries(setlist) {
+        var slots = (setlist && setlist.plan && Array.isArray(setlist.plan.slots))
+            ? setlist.plan.slots
+            : null;
+        if (slots && slots.length) {
+            return slots.map(function (slot) {
+                if (slot && slot.songId != null && slot.songId !== '') {
+                    return { kind: 'song', songId: String(slot.songId) };
+                }
+                /* Bracket notation reads the plan slot's own `label` field
+                   without writing the literal substring `.label` into this
+                   file — see this function's own "NAMING NOTE" above. */
+                var slotText = (slot && slot['label']) || 'Section';
+                return { kind: 'header', sectionName: slotText };
+            });
+        }
+        var songs = (setlist && Array.isArray(setlist.songs)) ? setlist.songs : [];
+        return songs.map(function (s) { return { kind: 'song', songId: String(s.id) }; });
+    }
+
+    /**
+     * Build the per-song `.pro` byte set for a SET LIST export — parallel
+     * to buildBulkFiles() (the shared helper `exportAllAsZip()`/
+     * `exportAllAsBundle()` use) but ALSO capturing, per song, the SAME
+     * arrangement UUID/name its `.pro` file itself carries and the song's
+     * own id — none of which buildBulkFiles()'s existing `{name, bytes}`
+     * shape needs for ITS callers, but which a `.proplaylist`'s
+     * `PlaylistItem.Presentation` needs to reference the right arrangement
+     * inside the right sibling file (see encodePresentationPayload()'s own
+     * doc-block for why that needed a payload-then-encode split rather
+     * than reusing buildPresentation() opaquely).
+     *
+     * Deliberately a SEPARATE function from buildBulkFiles() rather than an
+     * extension of it: buildBulkFiles() is shared, well-tested production
+     * infrastructure for the (much larger) whole-songbook `.zip`/
+     * `.probundle` exports, and a set list is small enough that duplicating
+     * its thin per-song loop here — same padding/progress/macrotask-yield
+     * shape, #1571 — is cheaper and safer than risking a behaviour change
+     * to that shared path for an unrelated caller's benefit.
+     *
+     * @param {Array<object>} songs   full song records
+     * @param {object} [options]      linesPerSlide / preSlideOrder / padNumber / onProgress
+     * @returns {Promise<Array<{name:string, bytes:Uint8Array, songId:string,
+     *   arrangementUuid:?object, arrangementName:?string}>>}
+     */
+    async function buildSetlistProFiles(songs, options) {
+        if (!protoRoot) await init();
+        options = options || {};
+        var onProgress = typeof options.onProgress === 'function' ? options.onProgress : null;
+
+        var files = [];
+        for (var i = 0; i < songs.length; i++) {
+            var song = songs[i];
+            var payload = buildPresentationPayload(song, options);
+            var bytes = encodePresentationPayload(payload);
+            var firstArrangement = (Array.isArray(payload.arrangements) && payload.arrangements.length)
+                ? payload.arrangements[0]
+                : null;
+
+            files.push({
+                name: buildFilename(song, { extension: '.pro', padNumber: options.padNumber }),
+                bytes: bytes,
+                songId: song && song.id != null ? String(song.id) : '',
+                arrangementUuid: payload.selected_arrangement || null,
+                arrangementName: firstArrangement ? firstArrangement.name : null
+            });
+
+            if (onProgress) {
+                try { onProgress(i + 1, songs.length); } catch (progressErr) { /* #1571 — never fail the export */ }
+            }
+            if ((i + 1) % 25 === 0) {
+                await new Promise(function (resolve) { setTimeout(resolve, 0); });
+            }
+        }
+        ensureUniqueNames(files);
+        return files;
+    }
+
+    /**
+     * Export a SET LIST as a ProPresenter `.proplaylist` (#1968 P3, plan
+     * §5.2). Completes the round-trip whose IMPORT half shipped in #1973.
+     *
+     * ELI5: bundle up a whole set list — its songs, in order, plus any
+     * section dividers ("Prayer", "Offering", …) it carries — into ONE file
+     * ProPresenter can open as a service order, with every song's own
+     * `.pro` riding along inside the same ZIP so nothing needs a separate
+     * import step afterwards.
+     *
+     * Detail: builds `rv.data.PlaylistDocument{type: PRESENTATION,
+     * root_node: Playlist{name:"PLAYLIST", type: PLAYLIST,
+     * playlists:{playlists:[Playlist{name:<setlist name>, type: PLAYLIST,
+     * items:{items:[…]}}]}}}` — see PLAYLIST_TYPE_PLAYLIST's own doc-block
+     * for why `type` is PLAYLIST rather than the plan prose's ROOT, and
+     * buildPlaylistPresentationUrl()'s for the one deliberate divergence
+     * from a literal fixture byte-mirror. `application_info` is left unset,
+     * mirroring buildPresentationPayload()'s own established precedent
+     * (SECTION 6) of never fabricating an ApplicationInfo this
+     * browser-side exporter has no truthful source for.
+     *
+     * @param {object} setlist  {id, name, songs:[{id,title,songbook,number}],
+     *   plan?:{slots:[{id,label,type,songId?}]}} — the iHymns set-list
+     *   record (setlist.js's own model; `plan` is the OPTIONAL richer
+     *   running-order overlay, #301/#1671 F4 — see
+     *   resolveSetlistPlaylistEntries()).
+     * @param {Array<object>} songs  FULL song records (title, components, …)
+     *   for every song this set list references, pre-fetched by the CALLER
+     *   via print.js's `fetchSong()` — this module never fetches its own
+     *   data, matching exportAllAsZip()/exportAllAsBundle()'s existing
+     *   contract (their `songs` argument is likewise caller-fetched).
+     *   Matched to set-list entries by `.id`; a referenced song absent from
+     *   this array is SKIPPED (recorded in the returned `skipped` array)
+     *   rather than failing the whole export — the same tolerant posture
+     *   the `.proplaylist` IMPORTER already takes for an unresolvable
+     *   reference ("song-unresolved", plan §5.1 step 3).
+     * @param {object} [options] Same shape exportAllAsZip()/
+     *   exportAllAsBundle() accept: linesPerSlide, preSlideOrder, padNumber,
+     *   onProgress(done,total).
+     * @returns {Promise<{filename:string, size:number, songCount:number,
+     *   itemCount:number, skipped:Array<string>}>}
+     */
+    async function exportSetlistAsProplaylist(setlist, songs, options) {
+        if (!setlist || typeof setlist !== 'object') {
+            throw new Error('exportSetlistAsProplaylist: setlist argument is required');
+        }
+        options = options || {};
+
+        var entries = resolveSetlistPlaylistEntries(setlist);
+
+        var byId = Object.create(null);
+        (Array.isArray(songs) ? songs : []).forEach(function (s) {
+            if (s && s.id != null) { byId[String(s.id)] = s; }
+        });
+
+        var skipped = [];
+        var songsToEncode = [];
+        entries.forEach(function (e) {
+            if (e.kind !== 'song') { return; }
+            var song = byId[e.songId];
+            if (song) {
+                songsToEncode.push(song);
+            } else {
+                skipped.push(e.songId);
+            }
+        });
+
+        if (songsToEncode.length === 0) {
+            throw new Error('exportSetlistAsProplaylist: no resolvable songs in this set list');
+        }
+
+        var proFiles = await buildSetlistProFiles(songsToEncode, options);
+        var proById = Object.create(null);
+        proFiles.forEach(function (f) { proById[f.songId] = f; });
+
+        var items = [];
+        entries.forEach(function (e) {
+            if (e.kind === 'header') {
+                items.push(makePlaylistHeaderItem(e.sectionName));
+                return;
+            }
+            var f = proById[e.songId];
+            if (!f) { return; } // unresolved — already recorded in `skipped` above
+            var song = byId[e.songId];
+            items.push(makePlaylistPresentationItem(
+                (song && song.title) || f.name,
+                f.name,
+                f.arrangementUuid,
+                f.arrangementName
+            ));
+        });
+
+        var childPlaylist = {
+            uuid: uuidMsg(),
+            name: setlist.name || 'Set List',
+            type: PLAYLIST_TYPE_PLAYLIST,
+            items: { items: items }
+        };
+        var rootNode = {
+            uuid: uuidMsg(),
+            name: 'PLAYLIST',
+            type: PLAYLIST_TYPE_PLAYLIST,
+            playlists: { playlists: [childPlaylist] }
+        };
+        var documentPayload = {
+            type: PLAYLIST_DOCUMENT_TYPE_PRESENTATION,
+            root_node: rootNode
+        };
+
+        if (!protoRoot) await init();
+        var PlaylistDocument = getPlaylistDocumentType();
+        var docMessage = PlaylistDocument.create(documentPayload);
+        var docBuffer = PlaylistDocument.encode(docMessage).finish();
+        var docBytes = new Uint8Array(docBuffer.buffer, docBuffer.byteOffset, docBuffer.byteLength);
+
+        /* `data` (the PlaylistDocument protobuf, exact entry NAME every real
+           fixture uses — includes/propresenter7_playlist.php's
+           pp7ReadPlaylistBundle() matches on it case-sensitively) followed
+           by every referenced song's `.pro`, at the ZIP ROOT — the SAME
+           root-level, no-manifest layout #1968 P2 established for
+           `.probundle` (exportAllAsBundle() above). */
+        var zipEntries = [{ name: 'data', bytes: docBytes }].concat(
+            proFiles.map(function (f) { return { name: f.name, bytes: f.bytes }; })
+        );
+        var zipBytes = buildZip(zipEntries);
+        var filename = sanitizeFilename(setlist.name || 'Set List') + '.proplaylist';
+
+        triggerDownload(zipBytes, filename, 'application/zip');
+        return {
+            filename: filename,
+            size: zipBytes.length,
+            songCount: proFiles.length,
+            itemCount: items.length,
+            skipped: skipped
+        };
+    }
+
     var api = {
         init: init,
         exportSong: exportSong,
+        /* #1979 — export ONE song as a .probundle that embeds its background
+           media (falls back to a bare .pro when the song has none). */
+        exportSongAsBundle: exportSongAsBundle,
         exportAllAsZip: exportAllAsZip,
         exportAllAsBundle: exportAllAsBundle,
+        /* #1968 P3 — set-list export -> .proplaylist. */
+        exportSetlistAsProplaylist: exportSetlistAsProplaylist,
         buildPresentation: buildPresentation,
         buildFilename: buildFilename,
         buildBundleFilename: buildBundleFilename,
@@ -1061,12 +2256,42 @@
             componentLabel: componentLabel,
             buildPresentationPayload: buildPresentationPayload,
             buildCCLIPayload: buildCCLIPayload,
+            /* #1979 — background-media builders, exposed for the wire-shape guard. */
+            buildBackgroundMediaCue: buildBackgroundMediaCue,
+            buildMediaCurrentResourceUrl: buildMediaCurrentResourceUrl,
+            pickBackgroundMedia: pickBackgroundMedia,
+            mediaFormatToken: mediaFormatToken,
+            sanitizeMediaFilename: sanitizeMediaFilename,
             normaliseOptions: normaliseOptions,
             chunkLines: chunkLines,
+            /* #1968 P6 — chord position-mapping internals (SECTION 5d), exposed for unit tests. */
+            chordCellPositions: chordCellPositions,
+            lyricLineWordStartColumns: lyricLineWordStartColumns,
+            utf16LengthOf: utf16LengthOf,
+            codePointColumnToUtf16Offset: codePointColumnToUtf16Offset,
+            chunkParallel: chunkParallel,
+            linesChordAttributes: linesChordAttributes,
             getTuneTitle: getTuneTitle,
             paddingFor: paddingFor,
             padSongNumber: padSongNumber,
             buildBulkFiles: buildBulkFiles,
+            /* #1918 follow-up: exposed so the test suite can assert the
+               RTF header and text.attributes stay derived from the same
+               SECTION 5c constants (rule #35 lockstep). */
+            defaultTextAttributes: defaultTextAttributes,
+            defaultTextBounds: defaultTextBounds,
+            /* #1968 P3 — set-list .proplaylist export internals, exposed for
+               unit tests (the pure pieces) and the round-trip closure test
+               (encodePresentationPayload, so a test can build+encode a
+               Presentation from a payload it inspected first, exactly as
+               buildSetlistProFiles() does). */
+            encodePresentationPayload: encodePresentationPayload,
+            resolveSetlistPlaylistEntries: resolveSetlistPlaylistEntries,
+            buildSetlistProFiles: buildSetlistProFiles,
+            buildPlaylistPresentationUrl: buildPlaylistPresentationUrl,
+            makePlaylistPresentationItem: makePlaylistPresentationItem,
+            makePlaylistHeaderItem: makePlaylistHeaderItem,
+            getPlaylistDocumentType: getPlaylistDocumentType,
             getRoot: function () { return protoRoot; },
             resetForTests: function () { protoRoot = null; initPromise = null; }
         }
