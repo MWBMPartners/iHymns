@@ -12,8 +12,8 @@
  *   import { bootBulkImportProgressWidget } from '/js/modules/bulk-import-progress.js';
  *   bootBulkImportProgressWidget();
  *
- * On import start (in editor.js), call:
- *   bulkImportProgress.startTracking({ jobId, filename, pollUrl });
+ * On import start (manage/editor/import2.php), call:
+ *   startTracking({ jobId, filename, pollUrl });
  *   …which sets localStorage and immediately renders the widget.
  *
  * Widget responsibilities:
@@ -553,7 +553,7 @@ export function bootBulkImportProgressWidget() {
 }
 
 /**
- * Called by editor.js right after the upload returns its job_id.
+ * Called by the import page right after the upload returns its job_id.
  * Persists the handle to localStorage and starts polling — fires
  * the first poll immediately rather than waiting POLL_INTERVAL_MS so
  * the curator sees real worker state within ~100ms of upload return
@@ -574,7 +574,7 @@ export function startTracking({ jobId, filename, pollUrl }) {
 }
 
 /**
- * #907 — called by editor.js BEFORE the upload starts. Mounts the
+ * #907 — called by the import page BEFORE the upload starts. Mounts the
  * widget in upload-tracking mode so the curator sees byte-level
  * progress during the upload phase (which can be 60+s on a 38 MB
  * ZIP under a constrained connection). Pre-#907 the widget mounted
@@ -596,7 +596,7 @@ export function startUploadTracking({ filename, sizeBytes }) {
 }
 
 /**
- * #907 — called by editor.js's `xhr.upload.onprogress` handler
+ * #907 — called by the import page's `xhr.upload.onprogress` handler
  * during the upload phase. Updates the loaded/total counters and
  * re-renders. No-op if the widget isn't in upload mode (e.g. the
  * upload completed and we transitioned to polling).
@@ -609,25 +609,11 @@ export function updateUploadProgress({ loaded, total }) {
 }
 
 /**
- * #907 — programmatic dismiss for editor.js's error path (server
+ * #907 — programmatic dismiss for the import page's error path (server
  * rejected the upload, no job to track). Tears down the widget +
  * any auto-dismiss timer cleanly.
  */
 export function dismiss() {
     stopAndRemove();
     clearActiveJob();
-}
-
-/* Convenience: surface a global so the legacy classic-script
-   editor.js can call startTracking without an ES-module import.
-   Set on first boot — harmless if it overwrites a prior reference
-   to itself. */
-if (typeof window !== 'undefined') {
-    window.bulkImportProgress = {
-        boot: bootBulkImportProgressWidget,
-        startTracking,
-        startUploadTracking,
-        updateUploadProgress,
-        dismiss,
-    };
 }

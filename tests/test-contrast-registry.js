@@ -341,12 +341,6 @@ function extractBlockAnySelector(css, selectorPattern) {
     return css.slice(openBrace, closeBrace);
 }
 
-const btnRemoveColor = firstDeclared(adminCss, /\.btn-remove-row\s*\{/, /color:\s*(#[0-9a-fA-F]{3,6})/);
-check('admin.css .btn-remove-row text on white (L9)',
-    btnRemoveColor !== null && contrastRatio(btnRemoveColor, '#ffffff') >= 4.5,
-    btnRemoveColor === null ? '.btn-remove-row color declaration not found'
-        : `${btnRemoveColor} on #ffffff measures ${contrastRatio(btnRemoveColor, '#ffffff').toFixed(2)}:1`);
-
 const darkPlaceholder = firstDeclared(adminCss, /\[data-bs-theme="dark"\]\s*\.form-control::placeholder\s*\{/, /color:\s*(#[0-9a-fA-F]{3,6})/);
 const surfaceElevatedDark = dicts.dark['surface-elevated'];
 check('admin.css dark-theme .form-control::placeholder on --surface-elevated (L6)',

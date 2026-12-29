@@ -146,9 +146,8 @@ function toast(message, type, duration) {
  * This is a CLIENT-ONLY UX constant — no server pair exists for it (nothing
  * on the server enforces or even knows this number), so it is NOT a rule-#35
  * "two files must agree" violation; there is nothing to drift against.
- * `manage/editor/index.php`'s inline (non-module) export wiring repeats this
- * SAME value deliberately (see the comment there) — that ONE duplication is
- * kept in lockstep by `tests/test-export-ui.js`.
+ * The editor's whole-songbook export (manage/editor/v2/book-export.js) asks
+ * through confirmLargeExport() below, so it shares this number.
  */
 const LARGE_EXPORT_SONG_THRESHOLD = 500;
 

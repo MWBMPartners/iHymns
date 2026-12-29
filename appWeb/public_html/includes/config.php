@@ -317,7 +317,7 @@ define('APP_CONFIG', [
 
         /* Bootstrap-Icons 1.11 — the bi-* icon font (#1676)
            Previously had no registry entry at all: head-libs.php and
-           manage/editor/index.php each hardcoded the URL + hash, and
+           the old editor page each hardcoded the URL + hash, and
            editor2.php / import2.php hardcoded the URL with NO hash. Registered
            here so ihymns_bootstrap_css_links() is the single emitter, exactly
            as `bootstrap` above already was for the framework itself. */

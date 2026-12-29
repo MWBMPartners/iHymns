@@ -67,9 +67,8 @@ import { confirmDialog } from '../../../js/utils/confirm-dialog.js';
  * curator clearing the field and typing `C`, `P` who paused half a second after
  * the `C` moved the song into songbook `C`, and moving it back restored neither
  * the id nor the number. A closed list removes the typo entirely, `change`
- * removes the timer, and the confirm below removes the surprise. v1 has always
- * validated its move target against the loaded songbook list (editor.js's bulk
- * move) — this is the same rule, expressed as a control the user cannot get
+ * removes the timer, and the confirm below removes the surprise. The old editor
+ * validated its move target against the loaded songbook list too — this is the same rule, expressed as a control the user cannot get
  * wrong rather than as a check after the fact. */
 const FIELDS = [
     ['title',              'Song Title',        'Title',              'text',   'identity'],
@@ -1807,13 +1806,9 @@ export function mountMetadataTab(container, opts) {
            subtag input's own listener runs first, at the AT_TARGET phase
            (registered directly on it by the module), and has already
            finished updating `.ietf-tag-output` by the time the event
-           reaches this bubble-phase wrapper listener. This is DELIBERATELY
-           NOT v1's version of the same wiring (editor.js ~L916-929), which
-           listens on the CAPTURE phase and therefore reads the tag ONE edit
-           stale — harmless there, because v1 only saves the whole song
-           later on an explicit action; v2 saves every field the instant it
-           changes, so reading one edit stale here would persist the WRONG
-           tag on every keystroke. */
+           reaches this bubble-phase wrapper listener. A capture-phase listener
+           would read the tag one edit stale, and every field here is saved
+           as it changes, so it would store the wrong tag. */
         if (langTagOutput) {
             /* #1851 FIX #4 — seed from the SAME expression that seeds the
                picker itself (`data-initial-tag` above), not from

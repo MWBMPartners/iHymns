@@ -3,7 +3,7 @@
  *
  * Single source of truth for non-blocking "your action was noticed"
  * notifications across every admin surface. Before this module the
- * codebase carried two independent implementations (editor/editor.js
+ * codebase carried two independent implementations (the old editor's
  * showToast(), js/app.js this.showToast()) and most admin pages had
  * no toast at all — silent UX feedback was the norm.
  *
@@ -23,7 +23,7 @@
  * Container: looks up `#toast-container`. If absent (most admin pages
  * don't ship one yet) it's lazily created and pinned bottom-right with
  * a z-index that beats Bootstrap's modal backdrop (1090). Pages that
- * already declare a #toast-container (notably manage/editor/index.php)
+ * already declare a #toast-container
  * keep using theirs unchanged.
  *
  * Falls back to console.warn() if Bootstrap's JS hasn't loaded yet —

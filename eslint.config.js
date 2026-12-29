@@ -226,9 +226,9 @@ export default [
     },
     {
         /* The `/manage/**` admin tree (#1874) — Editor2 v2 modules, the
-           #1862 metadata tab and the legacy v1 editor. SAME bug rules as the
+           #1862 metadata tab. SAME bug rules as the
            public tree; two extra browser globals these files legitimately use:
-           `XMLHttpRequest` (editor.js) and `MouseEvent` (tags-tab.js). */
+           `XMLHttpRequest` and `MouseEvent` (tags-tab.js). */
         files: ['appWeb/public_html/manage/**/*.js'],
         languageOptions: {
             ecmaVersion: 2022,

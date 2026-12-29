@@ -19,7 +19,7 @@
  * is live MySQL only, never a whole-corpus file; see CLAUDE.md rule #17).
  * Pass --json to point at a real export instead — e.g. one songbook's
  * bundle pulled from the editor's own
- * `?action=songbook_export&abbr=<ABBR>` endpoint (manage/editor/api.php),
+ * `?action=songbook_export&abbr=<ABBR>` endpoint (manage/editor/api2.php),
  * which is scoped to a single songbook, never the whole catalogue.
  * --json accepts either that per-songbook shape (`{songs, songbook}`) or
  * the multi-songbook interchange shape (`{meta, songbooks, songs}`) that
@@ -112,7 +112,7 @@ function help() {
  *
  *  - Interchange shape (tests/fixtures/synthetic-songs.json,
  *    tools/parse-songs.js output): { meta, songbooks: [...], songs: [...] }
- *  - Editor per-songbook export shape (manage/editor/api.php
+ *  - Editor per-songbook export shape (manage/editor/api2.php
  *    ?action=songbook_export&abbr=…): { songs: [...], songbook: {...} }
  *    — ONE songbook object, not an array, and no meta. Wrapping it in a
  *    single-element array keeps the rest of this script (padding map,
