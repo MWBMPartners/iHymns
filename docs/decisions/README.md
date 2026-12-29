@@ -194,3 +194,6 @@ machine-detectable:
 | [D-148](148-which-songs-count-as-public-domain-for-exports-is-a-setting.md) | 2026-12-29 | Public domain for exports means confirmed by default; a Global Admin setting, delegable to organisation admins | In force, not built |
 | [D-149](149-admins-are-exempt-from-the-export-rule.md) | 2026-12-29 | Global admins and admins are exempt from the export rule and can make a full backup; other staff are not | In force, not built |
 | [D-150](150-export-rule-covers-single-songs-and-print.md) | 2026-12-29 | The export rule also covers single songs and printing | In force, not built |
+| [D-151](151-export-rule-has-a-per-site-switch-on-by-default.md) | 2026-12-29 | The export rule is on from release, with a per-site switch for Global Admins | In force, not built |
+| [D-152](152-export-rule-also-covers-attached-files.md) | 2026-12-29 | The export rule also covers attached files (sheet music, MIDI and similar) | In force, not built |
+| [D-153](153-admin-full-backup-is-all-songs-and-songbooks.md) | 2026-12-29 | An admin's full backup holds all songs and songbooks only | In force, not built |
