@@ -11,7 +11,10 @@
  * ARCHITECTURE:
  * - All events funnel through trackEvent() which dispatches to each
  *   enabled platform.
- * - DNT mode anonymises events by stripping identifiable IDs.
+ * - DNT mode strips labels from events.
+ * - Search words and favourited songs are NEVER sent, and no web address is
+ *   sent with its options or a shared list's key (the privacy page says so).
+ * - Nothing is sent after "Decline" (js/utils/analytics-privacy.js decides).
  * - Debug mode logs all events to the console for development.
  * - Session engagement is tracked via a periodic heartbeat.
  * - Scroll depth is tracked on song pages at 25% thresholds.
@@ -31,9 +34,6 @@ export class Analytics {
 
         /** @type {number|null} Engagement heartbeat interval ID */
         this.engagementInterval = null;
-
-        /** @type {boolean} Whether analytics consent has been granted */
-        this.consentGranted = true;
 
         /** @type {boolean} Whether Do Not Track is active */
         this.dntActive = false;
@@ -60,11 +60,6 @@ export class Analytics {
             navigator.doNotTrack === 'yes' ||
             window.doNotTrack === '1';
 
-        /* Check external consent flag */
-        if (typeof window.__analyticsConsent !== 'undefined') {
-            this.consentGranted = !!window.__analyticsConsent;
-        }
-
         /* Start session tracking */
         this.startSession();
 
@@ -75,12 +70,22 @@ export class Analytics {
         this._scrollHandler = this._handleScroll.bind(this);
         window.addEventListener('scroll', this._scrollHandler, { passive: true });
 
-        this._log('init', 'Analytics initialised', { dnt: this.dntActive, consent: this.consentGranted });
+        this._log('init', 'Analytics initialised', { dnt: this.dntActive, allowed: this._allowed() });
     }
 
     /* =====================================================================
      * CORE — Unified event dispatch
      * ===================================================================== */
+
+    /**
+     * May anything be sent right now? Asked every time, so "Decline" takes
+     * effect at once. No rule book loaded means no.
+     * @private
+     */
+    _allowed() {
+        const privacy = window.iHymnsAnalyticsPrivacy;
+        return !!privacy && privacy.consented(this.dntActive);
+    }
 
     /**
      * Send a tracking event to all enabled analytics platforms.
@@ -91,7 +96,7 @@ export class Analytics {
      * @param {number} [value]  Optional numeric value
      */
     trackEvent(category, action, label, value) {
-        if (!this.consentGranted) return;
+        if (!this._allowed()) return;
 
         /* Anonymise when DNT is active — strip specific identifiers */
         const safeLabel = this.dntActive ? undefined : label;
@@ -145,7 +150,10 @@ export class Analytics {
      * @param {string} title Page title
      */
     trackPageView(path, title) {
-        if (!this.consentGranted) return;
+        if (!this._allowed()) return;
+
+        /* Never the options, the part after "#", or a shared list's key. */
+        path = window.iHymnsAnalyticsPrivacy.safeAddress(path);
 
         /* Reset scroll depth tracking for new page */
         this.scrollDepthReported.clear();
@@ -184,23 +192,23 @@ export class Analytics {
     }
 
     /**
-     * Track when a search is performed.
-     * @param {string} query       Search query
+     * Track when a search is performed. The words typed are never passed on:
+     * only that a search happened, and how many songs it found.
+     * @param {string} query       Search query (deliberately unused)
      * @param {number} resultCount Number of results returned
      */
     trackSearch(query, resultCount) {
-        /* Never send the raw query when DNT is active */
-        const safeQuery = this.dntActive ? '[redacted]' : query;
-        this.trackEvent('search', 'search', safeQuery, resultCount);
+        this.trackEvent('search', 'search', undefined, resultCount);
     }
 
     /**
-     * Track when a song is favourited or unfavourited.
-     * @param {string}  songId Song identifier
+     * Track when a song is favourited or unfavourited. Which song is never
+     * passed on: what somebody keeps is theirs.
+     * @param {string}  songId Song identifier (deliberately unused)
      * @param {boolean} added  True if added, false if removed
      */
     trackFavoriteToggle(songId, added) {
-        this.trackEvent('favorite', added ? 'add' : 'remove', this.dntActive ? undefined : songId);
+        this.trackEvent('favorite', added ? 'add' : 'remove');
     }
 
     /**
@@ -215,10 +223,10 @@ export class Analytics {
     /**
      * Track set list actions.
      * @param {string} action Action type (create/delete/share)
-     * @param {string} listId Set list identifier
+     * @param {string} listId Set list identifier (never passed on: it can be a share key)
      */
     trackSetlistAction(action, listId) {
-        this.trackEvent('setlist', action, this.dntActive ? undefined : listId);
+        this.trackEvent('setlist', action);
     }
 
     /**
@@ -271,7 +279,7 @@ export class Analytics {
      * Sends cumulative time-on-site to analytics.
      */
     trackEngagement() {
-        if (!this.sessionStart || !this.consentGranted) return;
+        if (!this.sessionStart || !this._allowed()) return;
 
         const elapsed = Math.round((Date.now() - this.sessionStart) / 1000);
         this.trackEvent('engagement', 'heartbeat', undefined, elapsed);
@@ -303,20 +311,6 @@ export class Analytics {
                 this.trackEvent('engagement', 'scroll_depth', `${threshold}%`, threshold);
             }
         }
-    }
-
-    /* =====================================================================
-     * CONSENT & DNT
-     * ===================================================================== */
-
-    /**
-     * Update consent status at runtime.
-     * @param {boolean} granted True if consent is granted
-     */
-    setConsent(granted) {
-        this.consentGranted = !!granted;
-        window.__analyticsConsent = this.consentGranted;
-        this._log('consent', granted ? 'granted' : 'revoked');
     }
 
     /* =====================================================================

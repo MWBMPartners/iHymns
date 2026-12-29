@@ -1328,7 +1328,14 @@ if (!empty($breadcrumbItems)) {
     <!-- ================================================================
          ANALYTICS — Loaded conditionally based on configuration.
          DNT is respected: IP anonymisation is enforced when DNT=1.
+         Nothing loads unless js/utils/analytics-privacy.js (written inline
+         just below, so it runs first) allows it: never after "Decline", never
+         before "Accept" (except under Do Not Track), and never on an address
+         that carries a secret.
          ================================================================ -->
+    <script nonce="<?= $cspNonce ?>">
+<?php readfile(__DIR__ . '/js/utils/analytics-privacy.js'); ?>
+    </script>
     <?php if (!empty(APP_CONFIG['analytics']['google_analytics_id'])): ?>
     <!-- Google Analytics 4 (GA4) — deferred until consent is granted -->
     <script nonce="<?= $cspNonce ?>">
@@ -1338,10 +1345,11 @@ if (!empty($breadcrumbItems)) {
          * and this block still loads but with privacy-safe defaults.
          */
         (function() {
-            var consent = localStorage.getItem('ihymns_analytics_consent');
             var dnt = <?= json_encode(USER_DNT) ?>;
-            /* Load if: consent granted, OR DNT active (privacy mode), OR no consent banner needed (Plausible-only handled server-side) */
-            if (consent === 'granted' || dnt) {
+            var privacy = window.iHymnsAnalyticsPrivacy;
+            /* Load if accepted (or Do Not Track), not declined, and this address holds no secret. */
+            if (privacy && privacy.allows(dnt)) {
+                privacy.markLoaded();
                 var s = document.createElement('script');
                 s.async = true;
                 s.src = 'https://www.googletagmanager.com/gtag/js?id=' + <?= json_encode(APP_CONFIG['analytics']['google_analytics_id']) ?>;
@@ -1365,9 +1373,21 @@ if (!empty($breadcrumbItems)) {
     <?php endif; ?>
 
     <?php if (!empty(APP_CONFIG['analytics']['plausible_domain'])): ?>
-    <!-- Plausible Analytics (privacy-focused, no cookies — always loads) -->
-    <script defer data-domain="<?= htmlspecialchars(APP_CONFIG['analytics']['plausible_domain']) ?>"
-            src="https://plausible.io/js/script.js"></script>
+    <!-- Plausible Analytics (privacy-focused, no cookies) -->
+    <script nonce="<?= $cspNonce ?>">
+        (function() {
+            var privacy = window.iHymnsAnalyticsPrivacy;
+            if (!privacy || !privacy.allows(<?= json_encode(USER_DNT) ?>)) { return; }
+            privacy.markLoaded();
+            /* Holds events sent before the file has arrived (Plausible's documented queue). */
+            window.plausible = window.plausible || function () { (window.plausible.q = window.plausible.q || []).push(arguments); };
+            var s = document.createElement('script');
+            s.defer = true;
+            s.setAttribute('data-domain', <?= json_encode(APP_CONFIG['analytics']['plausible_domain']) ?>);
+            s.src = 'https://plausible.io/js/script.js';
+            document.head.appendChild(s);
+        })();
+    </script>
     <?php endif; ?>
 
     <?php if (!empty(APP_CONFIG['analytics']['clarity_id'])): ?>
@@ -1386,7 +1406,9 @@ if (!empty($breadcrumbItems)) {
             var dnt = <?= json_encode(USER_DNT) ?>;
             /* #1852 — consent granted AND Do-Not-Track absent. Session recording
                has no privacy-safe fallback, so Do-Not-Track always wins here. */
-            if (consent === 'granted' && !dnt) {
+            var privacy = window.iHymnsAnalyticsPrivacy;
+            if (privacy && privacy.allows(dnt) && consent === 'granted' && !dnt) {
+                privacy.markLoaded();
                 (function(c,l,a,r,i,t,y){
                     c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};
                     t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;
@@ -1400,13 +1422,16 @@ if (!empty($breadcrumbItems)) {
     <?php if (!empty(APP_CONFIG['analytics']['matomo_url']) && !empty(APP_CONFIG['analytics']['matomo_site_id'])): ?>
     <!-- Matomo Analytics (self-hosted) -->
     <script nonce="<?= $cspNonce ?>">
-        var _paq = window._paq = window._paq || [];
-        _paq.push(['trackPageView']);
-        _paq.push(['enableLinkTracking']);
-        <?php if (USER_DNT): ?>
-        _paq.push(['setDoNotTrack', true]);
-        <?php endif; ?>
         (function() {
+            var privacy = window.iHymnsAnalyticsPrivacy;
+            if (!privacy || !privacy.allows(<?= json_encode(USER_DNT) ?>)) { return; }
+            privacy.markLoaded();
+            var _paq = window._paq = window._paq || [];
+            _paq.push(['trackPageView']);
+            _paq.push(['enableLinkTracking']);
+            <?php if (USER_DNT): ?>
+            _paq.push(['setDoNotTrack', true]);
+            <?php endif; ?>
             var u=<?= json_encode(rtrim(APP_CONFIG['analytics']['matomo_url'], '/') . '/') ?>;
             _paq.push(['setTrackerUrl', u+'matomo.php']);
             _paq.push(['setSiteId', <?= json_encode(APP_CONFIG['analytics']['matomo_site_id']) ?>]);
@@ -1418,7 +1443,18 @@ if (!empty($breadcrumbItems)) {
 
     <?php if (!empty(APP_CONFIG['analytics']['fathom_site_id'])): ?>
     <!-- Fathom Analytics (privacy-focused) -->
-    <script src="https://cdn.usefathom.com/script.js" data-site="<?= htmlspecialchars(APP_CONFIG['analytics']['fathom_site_id']) ?>" defer></script>
+    <script nonce="<?= $cspNonce ?>">
+        (function() {
+            var privacy = window.iHymnsAnalyticsPrivacy;
+            if (!privacy || !privacy.allows(<?= json_encode(USER_DNT) ?>)) { return; }
+            privacy.markLoaded();
+            var s = document.createElement('script');
+            s.defer = true;
+            s.setAttribute('data-site', <?= json_encode(APP_CONFIG['analytics']['fathom_site_id']) ?>);
+            s.src = 'https://cdn.usefathom.com/script.js';
+            document.head.appendChild(s);
+        })();
+    </script>
     <?php endif; ?>
 
     <!-- ================================================================
@@ -1433,7 +1469,9 @@ if (!empty($breadcrumbItems)) {
     <?php endforeach; ?>
 </head>
 
-<body class="d-flex flex-column min-vh-100">
+<!-- data-clarity-mask: a Microsoft Clarity recording hides the words on screen, so search words,
+     favourites, names and share links are not in it. -->
+<body class="d-flex flex-column min-vh-100" data-clarity-mask="true">
 <?php if (!empty($GLOBALS['_ihymnsMaintenanceBypass'])): /* #1233 — admin is bypassing maintenance; make that obvious. Self-contained styles (no icon/CSS deps). */ ?>
     <?php /* #1308 — was position:sticky;z-index:1080, which painted OVER the
        position:fixed .app-header (z-1030) and hid the nav brand / profile
@@ -2152,15 +2190,23 @@ if (!empty($breadcrumbItems)) {
 
     <!-- ================================================================
          COOKIE / ANALYTICS CONSENT BANNER — GDPR compliance
-         Shows only when GA4 or Clarity is configured and user hasn't
-         already consented/declined. Plausible is cookieless so it
-         doesn't require consent. Hidden when DNT is active.
+         Shown when any analytics service is configured and the person has
+         not yet answered. Hidden when DNT is active.
          ================================================================ -->
     <?php
         $hasGa4     = !empty(APP_CONFIG['analytics']['google_analytics_id']);
         $hasClarity = !empty(APP_CONFIG['analytics']['clarity_id']);
         $hasPlausible = !empty(APP_CONFIG['analytics']['plausible_domain']);
-        $needsConsent = ($hasGa4 || $hasClarity) && !USER_DNT;
+        /* Who receives the data, in the order the privacy page lists them. Any one of them needs the question. */
+        $analyticsNames = array_keys(array_filter([
+            'Google Analytics'  => $hasGa4,
+            'Microsoft Clarity' => $hasClarity,
+            'Plausible'         => $hasPlausible,
+            'Matomo'            => !empty(APP_CONFIG['analytics']['matomo_url']) && !empty(APP_CONFIG['analytics']['matomo_site_id']),
+            'Fathom'            => !empty(APP_CONFIG['analytics']['fathom_site_id']),
+            'our statistics service' => !empty(APP_CONFIG['analytics']['custom_endpoint']),
+        ]));
+        $needsConsent = $analyticsNames !== [] && !USER_DNT;
     ?>
     <?php if ($needsConsent): ?>
     <?php /* a11y audit m6 (2026-08-28): this is revealed via a class toggle (no
@@ -2178,7 +2224,8 @@ if (!empty($breadcrumbItems)) {
         <div class="d-flex align-items-center justify-content-between gap-3 flex-wrap">
             <p class="mb-0 small">
                 <i class="fa-solid fa-chart-simple me-1" aria-hidden="true"></i>
-                We use analytics to improve iHymns. If you accept, <?= $hasGa4 && $hasClarity ? 'Google Analytics and Microsoft Clarity receive' : ($hasGa4 ? 'Google Analytics receives' : 'Microsoft Clarity receives') ?>
+                We use analytics to improve iHymns. If you accept, <?= htmlspecialchars(implode(' and ', $analyticsNames)) ?>
+                <?= count($analyticsNames) === 1 ? 'receives' : 'receive' ?>
                 your network address, details of your browser and device, and what you do on our pages.
                 <a href="/privacy" data-navigate="privacy" class="consent-link">Learn more</a>
             </p>

@@ -1294,7 +1294,16 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'avatar.php';   /* #2300 W
         $settingsHasGa4     = !empty(APP_CONFIG['analytics']['google_analytics_id']);
         $settingsHasClarity = !empty(APP_CONFIG['analytics']['clarity_id']);
         $settingsHasPlausible = !empty(APP_CONFIG['analytics']['plausible_domain']);
-        $settingsNeedsConsent = ($settingsHasGa4 || $settingsHasClarity);
+        /* Every configured service, so that the switch is there to turn any of them off. */
+        $settingsAnalyticsNames = array_keys(array_filter([
+            'Google Analytics'  => $settingsHasGa4,
+            'Microsoft Clarity' => $settingsHasClarity,
+            'Plausible'         => $settingsHasPlausible,
+            'Matomo'            => !empty(APP_CONFIG['analytics']['matomo_url']) && !empty(APP_CONFIG['analytics']['matomo_site_id']),
+            'Fathom'            => !empty(APP_CONFIG['analytics']['fathom_site_id']),
+            'our statistics service' => !empty(APP_CONFIG['analytics']['custom_endpoint']),
+        ]));
+        $settingsNeedsConsent = $settingsAnalyticsNames !== [];
     ?>
     
     <?php if ($settingsNeedsConsent): ?>
@@ -1316,17 +1325,8 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'avatar.php';   /* #2300 W
                     <strong>Analytics</strong>
                     <span id="analytics-consent-status" class="privacy-consent-status text-muted ms-2">Not set</span>
                     <small class="text-muted d-block">
-                        <?php if ($settingsHasGa4 && $settingsHasClarity): ?>
-                            Allow Google Analytics and Microsoft Clarity to collect usage data.
-                        <?php elseif ($settingsHasGa4): ?>
-                            Allow Google Analytics to collect usage data.
-                        <?php elseif ($settingsHasClarity): ?>
-                            Allow Microsoft Clarity to collect usage data.
-                        <?php endif; ?>
+                        Allow <?= htmlspecialchars(implode(' and ', $settingsAnalyticsNames)) ?> to collect usage data.
                         This includes your network address, details of your browser and device, and what you do on our pages.
-                        <?php if ($settingsHasPlausible): ?>
-                            <br>Plausible Analytics runs regardless (cookieless and privacy-friendly).
-                        <?php endif; ?>
                     </small>
                 </label>
             

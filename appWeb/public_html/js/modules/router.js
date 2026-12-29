@@ -179,6 +179,13 @@ export class Router {
         /* Don't reload if already on this path */
         if (path === this.currentPath) return;
 
+        /* A secret address (a shared set list, for one) is opened as a fresh page, which loads no
+           analytics, so that a service already on this page never sees it. */
+        if (window.iHymnsAnalyticsPrivacy?.mustReload(path)) {
+            window.location[opts.replace ? 'replace' : 'assign'](path);
+            return;
+        }
+
         /* Save current scroll position before leaving this page so
            popstate-back can restore it. (#752) */
         if (this.currentPath) {

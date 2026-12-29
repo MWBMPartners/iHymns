@@ -387,4 +387,14 @@ chk('the privacy page says the same about the network address', stripos($text, '
 $dntNote = preg_match('/DO NOT TRACK \(DNT\) DETECTION.*?\*\//s', (string)file_get_contents($web . '/includes/config.php'), $dm) ? $dm[0] : '';
 chk('the DNT comment in config.php does not claim nothing identifying is logged', $dntNote !== '' && stripos($dntNote, 'No personally identifiable information is logged') === false && stripos($dntNote, 'network address') !== false);
 
+echo "14. what analytics is promised not to receive (page sections 2.4, 2.5, 8, 9, 10)\n";
+/* What the code really sends is checked by tests/test-analytics-privacy.js; these tie the words to it. */
+chk('the page does not call analytics data anonymous or non-identifiable', !preg_match('/non-identifiable|aggregated and|anonymous usage|non-personal|anonymise any analytics/i', $text));
+chk('the page says it is not anonymous', stripos($text, 'not anonymous') !== false);
+chk('the page says Decline stops every service, Plausible included', stripos($text, 'no analytics service is loaded') !== false && !preg_match('/Plausible may still run|runs regardless/i', $text . $settings));
+chk('the page says search words and favourites are not in analytics events', preg_match('/do not include[^.]*favourites[^.]*search/i', $text) === 1);
+$jsAn = (string)preg_replace('~/\*.*?\*/~s', '', (string)file_get_contents($web . '/js/modules/analytics.js'));
+chk('analytics.js passes neither the search words nor the favourited song on', preg_match("/trackEvent\('search', 'search', undefined, resultCount\)/", $jsAn) === 1 && preg_match("/trackEvent\('favorite', added \? 'add' : 'remove'\);/", $jsAn) === 1);
+chk('the Clarity promise (words hidden in the recording) is kept by <body data-clarity-mask>', preg_match('/<body [^>]*data-clarity-mask="true"/', $index) === 1);
+
 exit($fail === 0 ? 0 : 1);

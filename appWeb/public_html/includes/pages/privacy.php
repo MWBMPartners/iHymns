@@ -249,8 +249,8 @@ $appUrl = $app["Application"]["Website"]["URL"];
                 you wish to allow analytics. You can:
             </p>
             <ul>
-                <li><strong>Accept:</strong> Analytics services will be activated for your session</li>
-                <li><strong>Decline:</strong> No analytics data will be collected (privacy-focused services like Plausible may still run as they do not use cookies)</li>
+                <li><strong>Accept:</strong> the analytics services this site has set up are switched on in this browser</li>
+                <li><strong>Decline:</strong> no analytics service is loaded and no analytics events are sent, Plausible and every other service included</li>
             </ul>
             <p>
                 You can change your analytics preference at any time from the <strong>Settings &gt; Privacy</strong>
@@ -260,14 +260,22 @@ $appUrl = $app["Application"]["Website"]["URL"];
             <h3 class="small fw-bold mt-3">2.5 Data Collected via Analytics (When Consented)</h3>
             <p>If analytics services are enabled, we may collect:</p>
             <ul>
-                <li>Pages visited and general usage patterns (aggregate, non-personal)</li>
+                <li>Pages visited and what you do on them, for example opening a song, running a search or adding a favourite</li>
+                <li>Your network address, which the service receives with every request</li>
                 <li>Browser type and version</li>
                 <li>Device type (mobile, desktop, tablet)</li>
                 <li>Operating system</li>
                 <li>Referring website</li>
-                <li>Country/region (worked out from the IP address). Our own analytics events do not store it; our request log, described in 2.3, is separate and does keep a two-letter country code on each line</li>
+                <li>Country/region (worked out from the IP address). Our own analytics events do not include it; our request log, described in 2.3, is separate and does keep a two-letter country code on each line</li>
             </ul>
-            <p>Our <strong>analytics</strong> do <strong>not</strong> capture your name, email, account contents, favourites, or search queries — analytics data is aggregate and non-identifiable, and is separate from the account data in 2.1.</p>
+            <p>
+                Our analytics events do <strong>not</strong> include your name, email, account contents, which songs
+                are in your favourites, or the words you search for. A service can still tell which pages you opened,
+                including song pages. A page whose address holds a secret (a shared set list, or a sign-in or
+                password link) loads no analytics service. This information is <strong>not anonymous</strong>: it
+                comes with your network address and browser details, and a service may set its own cookies to
+                recognise your browser again. It is separate from the account data in 2.1.
+            </p>
 
             <h3 class="small fw-bold mt-3">2.6 API Access (Developers)</h3>
             <p>
@@ -302,7 +310,7 @@ $appUrl = $app["Application"]["Website"]["URL"];
             </p>
             <p>When DNT is enabled:</p>
             <ul>
-                <li>Analytics services still run for aggregate statistics (e.g., total page views). Like any web server, a service that loads receives your network address; Google Analytics is asked to anonymise it</li>
+                <li>Unless you have declined analytics, analytics services still run for aggregate statistics (e.g., total page views). Like any web server, a service that loads receives your network address; Google Analytics is asked to anonymise it</li>
                 <li>No cookies are set for tracking purposes</li>
                 <li>Our request log (section 2.3) still records your network address, your browser&rsquo;s description, the page and the country, and your account number when you are signed in. The Do Not Track signal does not change that</li>
             </ul>
@@ -433,11 +441,11 @@ $appUrl = $app["Application"]["Website"]["URL"];
                     to your browser, which we then verify. See Apple's own privacy policy for how
                     Apple itself handles this. <a href="https://www.apple.com/legal/privacy/" target="_blank" rel="noopener noreferrer">Privacy policy</a>
                 </li>
-                <li><strong>Google Analytics 4</strong> (if enabled and consented) — anonymous usage statistics. <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a></li>
-                <li><strong>Microsoft Clarity</strong> (if enabled and consented) — anonymous usage heatmaps. <a href="https://privacy.microsoft.com/privacystatement" target="_blank" rel="noopener noreferrer">Privacy policy</a></li>
-                <li><strong>Plausible Analytics</strong> (if enabled) — privacy-focused, cookieless analytics. <a href="https://plausible.io/data-policy" target="_blank" rel="noopener noreferrer">Data policy</a></li>
-                <li><strong>Matomo</strong> (if enabled) — self-hosted analytics</li>
-                <li><strong>Fathom Analytics</strong> (if enabled) — privacy-focused analytics. <a href="https://usefathom.com/legal/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a></li>
+                <li><strong>Google Analytics 4</strong> (if enabled and consented) — usage statistics. It receives your network address and browser details and sets its own cookies. <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a></li>
+                <li><strong>Microsoft Clarity</strong> (if enabled and consented) — records how pages are used (clicks, scrolling and pointer movement) and draws heatmaps. Words on screen are set to be hidden in the recording. It is not switched on under Do Not Track. <a href="https://privacy.microsoft.com/privacystatement" target="_blank" rel="noopener noreferrer">Privacy policy</a></li>
+                <li><strong>Plausible Analytics</strong> (if enabled and consented) — privacy-focused, cookieless analytics. <a href="https://plausible.io/data-policy" target="_blank" rel="noopener noreferrer">Data policy</a></li>
+                <li><strong>Matomo</strong> (if enabled and consented) — self-hosted analytics, which may set its own cookies</li>
+                <li><strong>Fathom Analytics</strong> (if enabled and consented) — privacy-focused analytics. <a href="https://usefathom.com/legal/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a></li>
                 <li>
                     <strong>Picture services</strong> (only if you choose one, signed-in users only) —
                     <strong>Gravatar</strong>, <strong>Libravatar</strong> and <strong>DiceBear</strong> are each sent
@@ -474,8 +482,8 @@ $appUrl = $app["Application"]["Website"]["URL"];
             </p>
             <p>
                 <strong>Analytics data</strong> (if collected) is retained by the respective
-                analytics provider in accordance with their retention policies and is aggregated
-                and non-identifiable.
+                analytics provider in accordance with their retention policies. We do not promise
+                that it cannot be linked to you.
             </p>
         </div>
     </div>
@@ -488,7 +496,7 @@ $appUrl = $app["Application"]["Website"]["URL"];
             <ul>
                 <li><strong>Control analytics:</strong> Accept or decline analytics via the consent banner, or change your preference in Settings &gt; Privacy at any time</li>
                 <li><strong>Clear your data:</strong> All locally stored data can be cleared via Settings &gt; Data &amp; Storage</li>
-                <li><strong>Enable DNT:</strong> Activate Do Not Track in your browser to anonymise any analytics</li>
+                <li><strong>Enable DNT:</strong> Activate Do Not Track in your browser to limit analytics as described in section 3. To stop it altogether, decline in Settings &gt; Privacy</li>
                 <li><strong>Block analytics:</strong> Use browser extensions (e.g., uBlock Origin) to block analytics entirely</li>
                 <li><strong>Access &amp; export your data:</strong> Export your locally stored data via Settings. If you have an account, go to <strong>Settings &gt; Your data</strong> and choose <strong>Download everything we hold about you</strong>: one file with your account details, favourites, set lists, settings and history. It never includes passwords, sign-in codes or keys. You can ask for it a few times an hour.</li>
                 <li><strong>Delete your account:</strong> Permanently delete your account yourself, on the

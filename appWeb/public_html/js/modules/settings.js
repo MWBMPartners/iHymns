@@ -695,9 +695,9 @@ export class Settings {
      *
      * Rules:
      *   - DNT active           -> never show banner (server omits it)
-     *   - Plausible-only       -> no banner needed (cookieless)
-     *   - GA4 and/or Clarity   -> show banner if no stored consent
-     *   - Decline              -> GA4 & Clarity blocked; Plausible continues
+     *   - any service set up   -> show banner if no stored consent
+     *   - no answer yet        -> nothing loads
+     *   - Decline              -> EVERY analytics service stays off, Plausible included
      *   - Accept               -> all analytics allowed
      * ===================================================================== */
 
@@ -726,7 +726,7 @@ export class Settings {
      */
     initConsentBanner() {
         const banner = document.getElementById('analytics-consent-banner');
-        if (!banner) return; /* Banner not rendered (DNT active or Plausible-only) */
+        if (!banner) return; /* Banner not rendered (DNT active, or no analytics set up) */
 
         const consent = this.getAnalyticsConsent();
         if (consent) return; /* Already decided */
@@ -751,7 +751,7 @@ export class Settings {
             acceptBtn.addEventListener('click', () => {
                 this.setAnalyticsConsent('granted');
                 this.hideConsentBanner();
-                /* Reload to let PHP inline scripts load GA4/Clarity with consent set */
+                /* Reload to let PHP inline scripts load the analytics services with consent set */
                 this.app.showToast('Analytics enabled. Thank you!', 'success', 2000);
                 setTimeout(() => window.location.reload(), 600);
             });
@@ -1219,7 +1219,8 @@ export class Settings {
         const consentStatus = document.getElementById('analytics-consent-status');
         if (consentToggle) {
             const current = this.getAnalyticsConsent();
-            consentToggle.checked = current === 'granted';
+            /* On when services really run: after "Accept", or (undecided) under Do Not Track. */
+            consentToggle.checked = !!window.iHymnsAnalyticsPrivacy?.consented(navigator.doNotTrack === '1');
             if (consentStatus) {
                 this.updateConsentStatusLabel(consentStatus, current);
             }
