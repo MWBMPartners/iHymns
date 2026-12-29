@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- fix(editor): exporting one song from the old editor (`?legacy=1`), as a ProPresenter or any other
+  song file, no longer writes `[object Object]` in place of the names of writers, composers and artists (#2296).
 - fix(editor): restoring an older version of a song in the old editor (`?legacy=1`) no longer
   blanks its CCLI number. Numbers already blanked are not repaired by this fix.
 - fix(editor): restoring an older version of a song, duplicating a song and saving a new draft no
