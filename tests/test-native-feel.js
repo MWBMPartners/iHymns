@@ -69,10 +69,12 @@ const NOT_TAPPABLE = new Map([
     ['.setlist-note-btn.has-note', 'colour state only; the size comes from .setlist-note-btn'],
 ]);
 
+/** R8: the kinds of control that must not zoom on a quick second tap (#2311). */
+const CONTROLS = ['a', 'button', '.btn', 'input', 'select', 'summary'];
+
 /** Rules the app does not meet yet: id -> { issue, reason }. Filled in with real issue numbers. */
 const PENDING = {
     R7:  { issue: 2310, reason: 'no overscroll-behavior on html/body, so a pull down on the installed app bounces or reloads' },
-    R8:  { issue: 2311, reason: 'no touch-action: manipulation, so a quick double tap on a control can still zoom on iOS Safari' },
     R9:  { issue: 2312, reason: 'no -webkit-tap-highlight-color, so taps flash the browser default grey box on Android Chrome' },
     R12: { issue: 2313, reason: 'no navigator.vibrate anywhere; taps on Previous / Next give no haptic tick where the browser allows one' },
 };
@@ -256,7 +258,12 @@ export function runChecks(src, { allowFixed = ALLOW_FIXED, pendingVh = PENDING_V
     // Rules that may be pending: compute whether each is really met.
     const topRule = (re) => appRules.filter((r) => r.selectors.some((s) => re.test(s)));
     passed.R7 = topRule(/^(html|body|:root)$/).some((r) => (r.decls['overscroll-behavior'] || r.decls['overscroll-behavior-y'] || []).some((v) => /\b(none|contain)\b/.test(v)));
-    passed.R8 = appRules.some((r) => (r.decls['touch-action'] || []).some((v) => /manipulation/.test(v)) && r.selectors.some((s) => /^(html|body|:root|a|button|\*|\.btn|a,\s*button)/.test(s)));
+    // R8: every kind of control stops double-tap zoom, on all screen sizes; the words stay pinch-zoomable.
+    {
+        const set = new Set(appRules.filter((r) => !r.media.length && (r.decls['touch-action'] || []).includes('manipulation')).flatMap((r) => r.selectors));
+        for (const sel of CONTROLS) if (!set.has(sel)) bad('R8', `${sel} has no touch-action: manipulation (a quick second tap can zoom the page)`);
+        for (const sel of set) if (/^(\*|html|body|:root)$|lyric/.test(sel)) bad('R8', `${sel} sets touch-action: manipulation: never on the page or the lyric text`);
+    }
     passed.R9 = appRules.some((r) => 'webkit-tap-highlight-color' && (r.decls['-webkit-tap-highlight-color'] || []).length > 0);
     passed.R12 = src.jsFiles.some((t) => /navigator\.vibrate\s*\(/.test(stripBlockComments(t)));
 
@@ -274,7 +281,7 @@ export function runChecks(src, { allowFixed = ALLOW_FIXED, pendingVh = PENDING_V
         else if (!PENDING[id].issue) bad(id, 'PENDING entry has no issue number');
         else if (!PENDING[id].reason) bad(id, 'PENDING entry has no reason');
     }
-    for (const id of ['R7', 'R8', 'R9', 'R12']) {
+    for (const id of ['R7', 'R9', 'R12']) {
         if (!passed[id] && !PENDING[id]) bad(id, 'not met and not listed in PENDING with an issue');
     }
     // Nothing in the strict family may sit in an allow list.
@@ -380,6 +387,8 @@ const mutations = [
     ['R6 new 100vh', (s) => ({ ...s, appCss: s.appCss + '\n.some-overlay { max-height: 100vh; }\n' }), /R6/],
     ['R7 stale pending (now met)', (s) => ({ ...s, appCss: s.appCss + '\nbody { overscroll-behavior-y: none; }\n' }), /R7.*now met/],
     ['R12 stale pending (now met)', (s) => ({ ...s, jsFiles: [...s.jsFiles, 'navigator.vibrate(10);'] }), /R12.*now met/],
+    ...CONTROLS.map((c) => [`R8 ${c} left out`, (s) => ({ ...s, appCss: s.appCss.replace(/\/\* controls \(#2311\) \*\/\n[^{]*\{/, (m) => m.split('\n').map((l) => (l.trim().replace(/[,{ ]+$/, '') === c ? (l.includes('{') ? '.gone-control {' : '.gone-control,') : l)).join('\n')) }), new RegExp(`R8: ${c.replace('.', '\\.')} has no`)]),
+    ['R8 manipulation put on the lyrics', (s) => ({ ...s, appCss: s.appCss + '\n.lyric-line { touch-action: manipulation; }\n' }), /R8.*lyric/],
     ['R10 reduce-motion block removed', (s) => ({ ...s, appCss: s.appCss.replaceAll('prefers-reduced-motion: reduce', 'prefers-reduced-motion: no-preference') }), /R10/],
     ['R11 focus ring removed', (s) => ({ ...s, appCss: s.appCss.replaceAll(':focus-visible', '.never-focus-visible') }), /R11/],
 ];

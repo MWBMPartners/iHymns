@@ -12,6 +12,7 @@ with none of the behind-the-scenes technical detail.
 
 ## 1.4.0 — 28 September 2026
 
+- Tapping a button twice in a row no longer zooms the page on iPhone and iPad.
 - On phones, tall menus and boxes no longer run underneath the browser's toolbar.
 - On phones with a notch or a home bar, pop-ups, banners and on-screen buttons now stay clear of them.
 - A downloaded songbook file is now named after the songbook, not just after the file type.

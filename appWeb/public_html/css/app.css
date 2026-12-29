@@ -554,6 +554,18 @@ body {
     border-radius: var(--radius-sm);
 }
 
+/* A quick second tap on a control (Next, a tab, a tick box) must not zoom the page
+   (native-feel R8). Never set this on the lyric text: it stays pinch-zoomable. */
+/* controls (#2311) */
+a,
+button,
+.btn,
+input,
+select,
+summary {
+    touch-action: manipulation;
+}
+
 /* Selection colour */
 ::selection {
     background-color: rgba(var(--accent-solid-rgb), 0.25);

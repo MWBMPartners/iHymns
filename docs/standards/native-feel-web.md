@@ -56,8 +56,8 @@ toolbar. *Check:* guard. *Where:* `.app-main` is the model (`min-height: 100vh; 
 lose the place. Sheets that scroll on their own keep `overscroll-behavior: contain` (as
 `.lang-filter-scroll` does).
 
-**R8 No double-tap zoom on controls (pending, #2311).** Links, buttons and form controls set
-`touch-action: manipulation`. *Why:* a quick second tap on Next must not zoom. Never set it on the
+**R8 No double-tap zoom on controls.** Links, buttons and form controls set
+`touch-action: manipulation` (#2311; checked by the guard). *Why:* a quick second tap on Next must not zoom. Never set it on the
 lyric text; that stays pinch-zoomable.
 
 **R9 No grey tap flash (pending, #2312).** `-webkit-tap-highlight-color` is set on links and
@@ -94,7 +94,7 @@ vibration, so this is Android and installed PWAs only; the screen must never dep
   (`service-mode.js`, `confirm-dialog.js`).
 - **Momentum scrolling and scroll chaining:** a scrolling sheet uses `overflow-y: auto` and
   `overscroll-behavior: contain`.
-- **Tap delay:** none, as long as R1 holds and R8 is added.
+- **Tap delay:** none, as long as R1 and R8 hold.
 - **Form fields:** text inputs are at least 16 px on phones, otherwise iOS zooms in on focus.
 - **Keyboard open:** a bar must not be hidden by the on-screen keyboard (`visualViewport`).
 - **Torn-down overlays:** fixed pieces on `<body>` are removed first on every navigation (rule #32).
