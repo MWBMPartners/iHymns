@@ -193,8 +193,8 @@ export function mountExportMenu(menuEl, opts) {
     async function exportPP7() {
         try {
             if (typeof pp7.init === 'function') { await pp7.init(); }
-            const r = await pp7.exportSong(buildExportSong(store), {});
-            toast('Exported ' + r.filename, 'success');
+            const r = await pp7.exportSong(buildExportSong(store), { linesPerSlide: linesPerSlide() });
+            toast('Exported ' + r.filename + '. ' + (pp7.howToOpen || ''), 'success');
         } catch (e) {
             toast('ProPresenter 7 export failed: ' + e.message, 'danger');
         }

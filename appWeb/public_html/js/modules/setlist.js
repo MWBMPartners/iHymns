@@ -2189,7 +2189,7 @@ export class SetList {
                                 <option value="8">8</option>
                             </select>
                             <button type="button" class="dropdown-item" id="setlist-export-proplaylist-btn">
-                                Download ProPresenter playlist
+                                Download ProPresenter playlist (Experimental)
                             </button>
                         </div>
                     </div>
@@ -5672,7 +5672,8 @@ export class SetList {
                     + '(couldn\'t be loaded)', 'warning', 3500
                 );
             } else {
-                this.app.showToast('ProPresenter playlist exported', 'success', 2000);
+                this.app.showToast('ProPresenter playlist exported. '
+                    + (window.iHymnsProPresenter.howToOpen || ''), 'success', 6000);
             }
         } catch (err) {
             this.app.showToast(

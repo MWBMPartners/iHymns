@@ -18,7 +18,7 @@ export function bookExportFormats() {
     const list = Object.keys(fmt)
         .filter((k) => k !== '_internal' && fmt[k] && typeof fmt[k].exportSongbook === 'function')
         .map((k) => [k, experimentalLabel(pretty(k), k)]);
-    if (window.iHymnsProPresenter) { list.unshift(['proPresenter7', 'Pro Presenter 7']); }
+    if (window.iHymnsProPresenter) { list.unshift(['proPresenter7', 'Pro Presenter 7 (Experimental)']); }
     list.push(['easyWorship', experimentalLabel('Easy Worship', 'easyWorship')]);
     list.push(['ihymns', 'iHymns JSON']);
     return list;
@@ -54,6 +54,7 @@ export async function exportWholeSongbook({ api, abbr, name, key, songCount, toa
         return true;
     }
     const data = await api.songbookExport(abbr);
-    await buildSongbookExport(data, abbr, key, lines, songCount > 0 ? songCount : NaN, { songbookName: name, songbookAbbr: abbr });
+    const result = await buildSongbookExport(data, abbr, key, lines, songCount > 0 ? songCount : NaN, { songbookName: name, songbookAbbr: abbr });
+    if (result && key === 'proPresenter7') { toast(window.iHymnsProPresenter.howToOpen || '', 'info'); }
     return true;
 }

@@ -2391,6 +2391,9 @@
 
     var api = {
         init: init,
+        /* #2296, D-029 — the one "how to open this" line every screen shows
+           after a ProPresenter download. */
+        howToOpen: 'To open it, in ProPresenter choose File > Import, or drag the file into your library.',
         exportSong: exportSong,
         /* #1979 — export ONE song as a .probundle that embeds its background
            media (falls back to a bare .pro when the song has none). */

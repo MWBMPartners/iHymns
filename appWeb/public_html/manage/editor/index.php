@@ -443,7 +443,7 @@ try {
                             <li><a class="dropdown-item" href="#" id="ew-export-song"><i aria-hidden="true" class="bi bi-database me-2"></i>EasyWorship <span class="badge bg-warning text-dark ms-1">beta</span></a></li>
                             <li><hr class="dropdown-divider"></li>
                             <li><h6 class="dropdown-header">This songbook <span class="text-muted fw-normal">· active filter</span></h6></li>
-                            <li><a class="dropdown-item" href="#" id="pp-export-songbook"><i aria-hidden="true" class="bi bi-archive me-2"></i>ProPresenter 7+ <span class="text-muted small ms-1">.probundle</span></a></li>
+                            <li><a class="dropdown-item" href="#" id="pp-export-songbook"><i aria-hidden="true" class="bi bi-archive me-2"></i>ProPresenter 7+ <span class="text-muted small ms-1">.probundle (Experimental)</span></a></li>
                             <li><a class="dropdown-item" href="#" id="p6-export-songbook"><i aria-hidden="true" class="bi bi-archive me-2"></i>ProPresenter 6 <span class="text-muted small ms-1">.zip</span></a></li>
                             <li><a class="dropdown-item" href="#" id="os-export-songbook"><i aria-hidden="true" class="bi bi-archive me-2"></i>OpenSong <span class="text-muted small ms-1">.zip</span></a></li>
                             <li><a class="dropdown-item" href="#" id="ol-export-songbook"><i aria-hidden="true" class="bi bi-archive me-2"></i>OpenLP / OpenLyrics <span class="text-muted small ms-1">.osz</span></a></li>
@@ -1834,6 +1834,13 @@ try {
             return (sb && window.iHymnsProPresenter) ? window.iHymnsProPresenter.paddingFor(sb) : 0;
         }
 
+        /* "Max lines / slide" from this menu; 0 keeps each verse on one slide. */
+        function ppLinesPerSlide() {
+            var el = document.getElementById('export-lines-per-slide');
+            var v = el ? parseInt(el.value, 10) : 0;
+            return v > 0 ? v : 0;
+        }
+
         async function exportCurrentSong() {
             if (!currentSongId) { notify('Open a song first, then export it.', 'warning'); return; }
             var song = (songData.songs || []).find(function (s) { return s.id === currentSongId; });
@@ -1843,8 +1850,8 @@ try {
                 await _loadSongsFull([currentSongId]);
                 song = (songData.songs || []).find(function (s) { return s.id === currentSongId; }) || song;
             }
-            var result = await window.iHymnsProPresenter.exportSong(song, { padNumber: paddingForSong(song) });
-            notify('Exported ' + result.filename, 'success');
+            var result = await window.iHymnsProPresenter.exportSong(song, { padNumber: paddingForSong(song), linesPerSlide: ppLinesPerSlide() });
+            notify('Exported ' + result.filename + '. ' + (window.iHymnsProPresenter.howToOpen || ''), 'success');
         }
 
         async function exportCurrentSongbook() {
@@ -1871,6 +1878,7 @@ try {
             var result = await window.iHymnsProPresenter.exportAllAsBundle(songs, {
                 songbookAbbrev: abbr,
                 songbookName: sb.name || sb.Name || abbr,
+                linesPerSlide: ppLinesPerSlide(),
                 /* #1571 — coarse 20%-step progress toasts for a large book;
                    silent for anything under the threshold (a 12-song set
                    list doesn't need a running commentary). */
@@ -1884,7 +1892,7 @@ try {
                     }
                 }
             });
-            notify('Exported ' + result.count + ' song' + (result.count === 1 ? '' : 's') + ' → ' + result.filename, 'success');
+            notify('Exported ' + result.count + ' song' + (result.count === 1 ? '' : 's') + ' → ' + result.filename + '. ' + (window.iHymnsProPresenter.howToOpen || ''), 'success');
         }
 
         /* Load the protobuf descriptor up-front, so it is warm by the time the

@@ -130,6 +130,11 @@ $exportMenuClass = $EXPORT_MENU_CLASS_BY_SURFACE[$exportMenuSurface];
     </li>
     <li><hr class="dropdown-divider"></li>
     <?php foreach ($EXPORT_MENU_FORMATS as $fmtKey => $fmtLabel): ?>
+    <?php
+    /* #2296 — a ProPresenter songbook bundle has not been opened in the real
+       program yet (D-029); one song as a file has. */
+    if ($fmtKey === 'proPresenter7' && $exportMenuSurface !== 'song') { $fmtLabel .= ' (Experimental)'; }
+    ?>
     <li><button type="button" class="dropdown-item" data-export-format="<?= htmlspecialchars($fmtKey) ?>"><?= htmlspecialchars($fmtLabel) ?></button></li>
     <?php endforeach; ?>
 </ul>

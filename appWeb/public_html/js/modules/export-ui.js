@@ -111,18 +111,20 @@ export function loadPP7() {
 function loadScript(src) {
     return new Promise((resolve, reject) => {
         if (document.querySelector('script[data-export-lib="' + src + '"]')) { resolve(); return; }
+        /* A tag that fails is removed below, so trying again really loads the
+           file instead of finding the dead tag and carrying on without it. */
         const s = document.createElement('script');
         s.src = src;
         s.dataset.exportLib = src;
         s.onload = () => resolve();
-        s.onerror = () => reject(new Error('Failed to load ' + src));
+        s.onerror = () => { s.remove(); reject(new Error('Failed to load ' + src)); };
         document.head.appendChild(s);
     });
 }
 
-function toast(message, type) {
+function toast(message, type, duration) {
     if (window.iHymnsApp && typeof window.iHymnsApp.showToast === 'function') {
-        window.iHymnsApp.showToast(message, type || 'info');
+        window.iHymnsApp.showToast(message, type || 'info', duration);
     }
 }
 
@@ -291,8 +293,13 @@ export function initSongExport(songId) {
                        `.probundle` that embeds the media; otherwise it degrades
                        to a bare `.pro` (identical to the old exportSong path). */
                     var ppResult = await window.iHymnsProPresenter.exportSongAsBundle(data.song, options);
+                    const how = window.iHymnsProPresenter.howToOpen || '';
                     if (ppResult && ppResult.mediaIncluded) {
-                        toast('Included background media in the .probundle.', 'success');
+                        toast('Included the background in a ProPresenter bundle (experimental). ' + how, 'success', 8000);
+                    } else if (ppResult && ppResult.mediaError) {
+                        toast('Downloaded without its background, which could not be added. ' + how, 'warning', 8000);
+                    } else {
+                        toast('Downloaded. ' + how, 'success', 6000);
                     }
                     return;
                 }
@@ -333,7 +340,10 @@ export function initSongExport(songId) {
  */
 async function exportSongbookAs(abbr, fmtKey, linesPerSlide, knownSongCount) {
     const data = await fetchJson('/api?action=songbook_export&abbr=' + encodeURIComponent(abbr));
-    await buildSongbookExport(data, abbr, fmtKey, linesPerSlide, knownSongCount);
+    const result = await buildSongbookExport(data, abbr, fmtKey, linesPerSlide, knownSongCount);
+    if (result && fmtKey === 'proPresenter7') {
+        toast('Downloaded. ' + (window.iHymnsProPresenter.howToOpen || ''), 'success', 6000);
+    }
 }
 
 /**
@@ -368,13 +378,12 @@ export async function buildSongbookExport(data, abbr, fmtKey, linesPerSlide, kno
            hundreds of ms; threading progress through all eight of them is
            deferred polish, not this fix. */
         await loadPP7();
-        await window.iHymnsProPresenter.exportAllAsBundle(songs, {
+        return await window.iHymnsProPresenter.exportAllAsBundle(songs, {
             songbookAbbrev: meta.abbreviation,
             songbookName:   meta.name,
             linesPerSlide:  options.linesPerSlide,
             onProgress:     makeExportProgressToast(songs.length),
         });
-        return;
     }
     await loadExportLibs();
     const fmt = window.iHymnsFormatExport && window.iHymnsFormatExport[fmtKey];
