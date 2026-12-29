@@ -18,7 +18,7 @@
  *   - songId       : a tblSongs.SongId ('MP-1008') from the slim index
  *                    (/api?action=songs_index — DB-direct, lightweight; rule #17).
  *   - componentIndex : 0-based index into the song's components in RENDER order
- *                    (arrangement-projected — see _projectSections), matching the
+ *                    (arrangement-projected — see service-sections.js), matching the
  *                    order song.php renders `.lyric-component` 1:1 so the
  *                    congregant's scrollIntoView lands on the right verse/chorus
  *                    even when the song has a custom arrangement (#160).
@@ -46,6 +46,8 @@
  * one.
  */
 import './combobox-a11y.js';
+/* #2423 — the ONE place a section number is turned into a section (shared with the big screen's words). */
+import { projectSections, sectionLabel } from './service-sections.js';
 
 /* Max search rows rendered at once — keeps the picker snappy on a ~14k-row index
    without a virtual list (the operator types to narrow long before this bites). */
@@ -75,7 +77,7 @@ export class ServiceBroadcaster {
 
         this.index        = [];     // slim song index [{id,number,title,songbook,songbookName}, …]
         this.currentSong  = null;   // {id, title, components:[…], arrangement:[…]} being broadcast
-        this.sections     = [];     // components in RENDER order (arrangement-projected) — see _projectSections
+        this.sections     = [];     // components in RENDER order (arrangement-projected) — see service-sections.js
         this.currentIndex = 0;      // index INTO this.sections that is broadcast
         this._lastKey     = '';     // "songId|idx" de-dupe — don't re-POST an unchanged state
         this._els         = {};     // cached DOM handles
@@ -132,30 +134,11 @@ export class ServiceBroadcaster {
             song = { id: songId, title: meta ? meta.title : songId, components: [] };
         }
         this.currentSong  = song;
-        this.sections     = this._projectSections(song);
+        this.sections     = projectSections(song);
         this.currentIndex = 0;
         this._renderNowPlaying();
         this._closePicker();
         await this.broadcast(song.id || songId, 0);
-    }
-
-    /**
-     * Project a song's components into the SAME order song.php renders
-     * `.lyric-component` — so a broadcast index lands on the section the
-     * congregant scrolls to (service-follow._scrollToComponent, nth-child).
-     * Mirrors song.php exactly (#160 arrangement-aware rendering): when an
-     * `arrangement` (an array of indices into components, possibly reordered /
-     * repeated / sparse) is present, render order = arrangement.map(i =>
-     * components[i]).filter(Boolean); otherwise the raw component order. Without
-     * this the index would be arrangement-blind and point at the wrong verse.
-     */
-    _projectSections(song) {
-        const comps = (song && song.components) || [];
-        const arr = song && Array.isArray(song.arrangement) ? song.arrangement : null;
-        if (arr && arr.length) {
-            return arr.map((i) => comps[i]).filter((c) => c !== undefined && c !== null);
-        }
-        return comps;
     }
 
     /** Advance / rewind the broadcast section within the current song. */
@@ -457,7 +440,7 @@ export class ServiceBroadcaster {
             const chip = document.createElement('button');
             chip.type = 'button';
             chip.className = 'btn btn-sm sb-chip ' + (i === this.currentIndex ? 'btn-amber-solid' : 'btn-outline-secondary');
-            chip.textContent = this._sectionLabel(c, i);
+            chip.textContent = sectionLabel(c, i);
             chip.addEventListener('click', () => this._goSection(i));
             wrap.appendChild(chip);
         });
@@ -469,24 +452,5 @@ export class ServiceBroadcaster {
         Array.prototype.forEach.call(wrap.querySelectorAll('.sb-chip'), (chip, i) => {
             chip.className = 'btn btn-sm sb-chip ' + (i === this.currentIndex ? 'btn-amber-solid' : 'btn-outline-secondary');
         });
-    }
-
-    /* Human label for a component — mirrors song.php's label logic exactly
-       (refrain→Chorus alias; number 0/absent = no number), INCLUDING the
-       #1860 Phase 5 Commit 8 custom-first override: a curator-set
-       `c.label` replaces the derived name, exactly like
-       `includes/pages/song.php:1236-1248`'s `$custom` fold. So the
-       operator's chips read the same as the rendered song page in both
-       the default AND the custom-label case. Assigned via `chip.textContent`
-       at :397 (never innerHTML), so no separate escaping is required here. */
-    _sectionLabel(c, i) {
-        const custom = (c && c.label != null) ? String(c.label).trim() : '';
-        if (custom !== '') { return custom; }
-        let type = String((c && c.type) || 'verse').toLowerCase();
-        if (type === 'refrain') { type = 'chorus'; }
-        let label = type.charAt(0).toUpperCase() + type.slice(1);
-        const n = c && c.number;
-        if (n !== undefined && n !== null && Number(n) > 0) { label += ' ' + Number(n); }
-        return label || ('Section ' + (i + 1));
     }
 }

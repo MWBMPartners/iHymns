@@ -221,7 +221,7 @@ check('every structural-deriver site also references .label (custom-first)',
 const FLOOR = [
     path.join('js', 'utils', 'components.js'),
     path.join('js', 'modules', 'print.js'),
-    path.join('js', 'modules', 'service-broadcast.js'),
+    path.join('js', 'modules', 'service-sections.js'),
     path.join('manage', 'editor', 'v2', 'arrangement-editor.js'),
     path.join('manage', 'editor', 'v2', 'structure-tab.js'),
     path.join('manage', 'editor', 'editor.js'),
