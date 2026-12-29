@@ -130,7 +130,8 @@ function exportUnreadableSong(string $id): array
 }
 
 /**
- * Add each song's written key (`songKey`) for an export file. Export reads only. Run BEFORE
+ * Add each song's written key (`songKey`) and its songbook's highest number
+ * (`songbookMaxNumber`) for an export file. Export reads only. Run BEFORE
  * exportPartition(), which takes it off a song whose words only may be had (it is music).
  */
 function exportAttachSongKeys(\mysqli $db, array $songs): array
@@ -140,6 +141,16 @@ function exportAttachSongKeys(\mysqli $db, array $songs): array
         if (isset($s['id']) && empty($s['exportMissing']) && empty($s['exportUnreadable'])) { $ids[] = (string)$s['id']; }
     }
     if ($ids === []) { return $songs; }
+    try {
+        $max = \SongData::songbookMaxNumbers($db, array_map(static fn($s) => (string)($s['songbook'] ?? ''), $songs));
+        foreach ($songs as $i => $s) {
+            if (empty($s['exportMissing']) && empty($s['exportUnreadable']) && isset($max[(string)($s['songbook'] ?? '')])) {
+                $songs[$i]['songbookMaxNumber'] = $max[(string)$s['songbook']];
+            }
+        }
+    } catch (\Throwable $e) {
+        error_log('[exportAttachSongKeys] ' . $e->getMessage());   /* names fall back to the caller's width */
+    }
     $keys = [];
     try {
         $stmt = $db->prepare('SELECT `SongId`, `OriginalKey` FROM `tblSongKeys` WHERE `SongId` IN ('

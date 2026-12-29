@@ -1709,7 +1709,9 @@
            for a 243-song book, 4 → "0001" for a 3,500-song book).
            Computed by callers via `paddingFor(songbook)` and threaded
            through so files sort numerically in ProPresenter libraries. */
-        var pad = parseInt(options.padNumber, 10) || 0;
+        /* The songbook's highest number, sent with the song, wins over the caller's width,
+           so every route gives one song one name (#2296). */
+        var pad = paddingFor(parseInt(song.songbookMaxNumber, 10) || 0) || parseInt(options.padNumber, 10) || 0;
 
         /* Compose: "<Number> (<SB>) - <Title>" with optional tune. */
         var head = '';

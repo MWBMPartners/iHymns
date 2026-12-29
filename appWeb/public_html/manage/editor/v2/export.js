@@ -122,6 +122,7 @@ function buildExportSong(store) {
         number:       (s.Number != null && s.Number !== '') ? s.Number : '',
         songbook:     s.SongbookAbbr || '',
         songbookName: s.SongbookName || s.SongbookAbbr || '',   // load_song omits SongbookName → fall back to abbr
+        songbookMaxNumber: store.get('songbookMaxNumber') || 0,
         language:     s.Language || '',
         copyright:    s.Copyright || '',
         ccli:         s.Ccli || '',

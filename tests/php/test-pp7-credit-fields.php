@@ -29,12 +29,14 @@ putenv('LH_EXPORT_RULE=0');
 $ctx = lh_boot('ihymns_t2296_credits');
 if ($ctx === null) { echo "SKIP (NOT RUN): no IHYMNS_TEST_DSN or database unreachable.\n"; exit(0); }
 try {
-    lh_seed($ctx);
+    $tokens = lh_seed($ctx);
     $db = $ctx['db'];
     $db->query("INSERT INTO `tblPublishers` (`Id`, `Name`, `Slug`) VALUES (901, 'Zed Press', 'zed-press'), (902, 'Quill House', 'quill-house')");
     $db->query("INSERT INTO `tblSongCopyrightHolders` (`SongId`, `PublisherId`, `SortOrder`) VALUES ('CP-1', 902, 0), ('CP-1', 901, 1)");
     $db->query("INSERT INTO `tblSongKeys` (`SongId`, `OriginalKey`) VALUES ('CP-1', 'G')");
     $db->query("INSERT INTO `tblSongTranslators` (`SongId`, `Name`) VALUES ('CP-1', 'Tam Five')");
+
+    $db->query("INSERT INTO `tblSongs` (`SongId`, `SongbookAbbr`, `Number`, `Title`) VALUES ('CP-350', 'CP', 350, 'Far Song')");
 
     $check = static function (array $song, string $route) use ($fields): void {
         $missing = array_values(array_filter($fields, static fn(string $k): bool => !array_key_exists($k, $song)));
@@ -49,6 +51,22 @@ try {
     };
     $check($byId(lh_call($ctx, 'production', 'song_export', ['body' => ['ids' => ['CP-1']]])), 'song_export');
     $check($byId(lh_call($ctx, 'production', 'songbook_export', ['query' => '&abbr=CP'])), 'songbook_export');
+
+    /* The songbook's highest number goes with the song, so every route pads the file name alike. */
+    foreach ([
+        'song_data'       => lh_call($ctx, 'production', 'song_data', ['query' => '&id=CP-1'])['data']['song'] ?? [],
+        'song_export'     => $byId(lh_call($ctx, 'production', 'song_export', ['body' => ['ids' => ['CP-1']]])),
+        'songbook_export' => $byId(lh_call($ctx, 'production', 'songbook_export', ['query' => '&abbr=CP'])),
+    ] as $route => $song) {
+        ok(($song['songbookMaxNumber'] ?? null) === 350, "{$route}: the songbook's highest number");
+    }
+
+    /* The editor's own load, which editor v2 builds its file from. */
+    $ch = curl_init($ctx['servers']['production'] . '/manage/editor/api2.php?action=load_song&id=CP-1');
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20,
+        CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $tokens['token']]]);
+    $load = json_decode((string)curl_exec($ch), true);
+    ok(($load['songbookMaxNumber'] ?? null) === 350, "editor load_song: the songbook's highest number");
 } finally {
     lh_stop($ctx);
 }

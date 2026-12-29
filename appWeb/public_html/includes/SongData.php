@@ -5119,6 +5119,9 @@ class SongData
         $row['artists']      = $this->_getArtists($songId);    /* #587 */
         $holders = $this->_getCopyrightHoldersMap([$songId])[$songId] ?? [];
         if ($holders !== []) { $row['copyrightHolders'] = $holders; }
+        $book = (string)($row['songbook'] ?? '');
+        $maxNumbers = self::songbookMaxNumbers($this->db, [$book]);   /* #2296 */
+        if (isset($maxNumbers[$book])) { $row['songbookMaxNumber'] = $maxNumbers[$book]; }
         /* #1355 — de-duplicate each people-credit list case-insensitively (order
            preserved, first occurrence wins). A person credited twice in the same
            role (a duplicate tblSong<Role> row) must surface ONCE — both in each row
@@ -5877,6 +5880,37 @@ class SongData
         }
         $stmt->close();
         return $map;
+    }
+
+    /**
+     * The highest song number in each songbook, for padding export file names alike on every
+     * route (#2296). Books with no numbered song are left out.
+     *
+     * @param list<string> $abbrs
+     * @return array<string,int>
+     */
+    public static function songbookMaxNumbers(\mysqli $db, array $abbrs): array
+    {
+        $abbrs = array_values(array_unique(array_filter($abbrs, static fn($a): bool => is_string($a) && $a !== '')));
+        if ($abbrs === []) { return []; }
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_soft_delete.php';
+        /* @disabled-visible: a number only; staff export a disabled book too, and the public
+           routes never reach a song in one. */
+        /* @pd-scope-exempt: only the highest song number of a book, no song and no words. It must not
+           depend on who asks, or one song would get a different file name from a different route. */
+        $sql = 'SELECT `SongbookAbbr`, MAX(`Number`) AS `MaxNumber` FROM `tblSongs` WHERE `SongbookAbbr` IN ('
+            . implode(',', array_fill(0, count($abbrs), '?')) . ') AND ' . songVisibleSql($db, '')
+            . ' GROUP BY `SongbookAbbr`';
+        $stmt = $db->prepare($sql);
+        $stmt->bind_param(str_repeat('s', count($abbrs)), ...$abbrs);
+        $stmt->execute();
+        $res = $stmt->get_result();
+        $max = [];
+        while ($row = $res->fetch_assoc()) {
+            if ((int)$row['MaxNumber'] > 0) { $max[(string)$row['SongbookAbbr']] = (int)$row['MaxNumber']; }
+        }
+        $stmt->close();
+        return $max;
     }
 
     /** Holder names in order, per song; [] on an install without the table. */

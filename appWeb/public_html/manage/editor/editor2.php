@@ -802,7 +802,7 @@ $pdSuggestForJs = [
            is separate from the song scalars. structure-tab.js's per-component
            enrichment panel (enrichment-panel.js) reads + writes these two
            slices directly. */
-        const store = createStore({ song: {}, components: [], credits: {}, tags: [], links: [], media: [], lineTranslations: [], lineAnnotations: [], vocalParts: null, songbookRightsDefaults: null, pdConfirmation: null, pendingDuplicate: false, copyrightHolders: [] });
+        const store = createStore({ song: {}, components: [], credits: {}, tags: [], links: [], media: [], lineTranslations: [], lineAnnotations: [], vocalParts: null, songbookRightsDefaults: null, pdConfirmation: null, pendingDuplicate: false, copyrightHolders: [], songbookMaxNumber: 0 });
         let teardowns = [];
         /* #1846 — flush functions registered by whichever mounted tabs hold a
            pending DEBOUNCED save (metadata / structure / credits / links /
@@ -1232,6 +1232,7 @@ $pdSuggestForJs = [
                 store.set('components', (data.components || []).map((c, i) => Object.assign({ _key: 'c' + i + '_' + (c.id || 'x') }, c)));
                 store.set('credits', data.credits || {});
                 store.set('copyrightHolders', data.copyrightHolders || []);
+                store.set('songbookMaxNumber', data.songbookMaxNumber || 0);
                 store.set('tags', data.tags || []);
                 store.set('links', data.links || []);
                 store.set('media', data.media || []);

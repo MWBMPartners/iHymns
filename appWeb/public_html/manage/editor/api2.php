@@ -2551,6 +2551,8 @@ try {
         $snapshot = ed2_buildSongSnapshot($db, $songId);
         if ($snapshot === null) { ed2_respond(['ok' => false, 'error' => 'Song not found.'], 404); }
 
+        require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'SongData.php';   /* songbookMaxNumbers() */
+
         /* Media — file metadata only (never bytes); a separate file lifecycle,
            so it is NOT part of the content snapshot. [] pre-migration. */
         $media = [];
@@ -2599,6 +2601,8 @@ try {
             'lineAnnotations'  => $enrichment['annotations'],
             'vocalParts'       => $vocalParts,
             'songbookRightsDefaults' => $songbookRightsDefaults,
+            /* #2296 — for padding the export file name as every other route does. */
+            'songbookMaxNumber' => \SongData::songbookMaxNumbers($db, [$songbookAbbr])[$songbookAbbr] ?? 0,
             /* #2280 — is each public-domain tick CONFIRMED by a person, and may this editor confirm it?
                ready:false on an install without the migration (the editor then shows nothing). */
             'pdConfirmation' => (function () use ($db, $songId, $currentUser) {

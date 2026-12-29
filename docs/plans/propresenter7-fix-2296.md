@@ -109,3 +109,4 @@ Taken from the owner's real files. Built in `propresenter-export.js` `rightsForE
 - **Publisher / Year:** both public-domain ticks = `Public Domain`; one tick = `Words: Public Domain, Music: <rights>` (or the reverse); else years + holder(s), else the old text. One year at the start or end goes in Year and leaves Publisher (with a leading (C)); several, or one mid-sentence, stay in Publisher. First-published year is never used.
 - **Presentation name:** the file name without its ending. **Title slide:** title, artist, authors, copyright line, CCLI number.
 - **Import:** the Year is added to the old copyright text only if the text lacks it, year first.
+- **Number padding:** every route pads the song number to the width of the songbook's highest number (`songbookMaxNumber`, sent with the song), so one song has one file name; guard `tests/test-pp7-padding.js`.
