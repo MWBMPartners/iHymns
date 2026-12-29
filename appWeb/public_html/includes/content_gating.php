@@ -117,8 +117,8 @@ function contentGatingMediaKindCap(string $kind): ?string
  * Is server-side content gating switched ON for this environment?
  *
  * The master gate for everything in this module. When this is false EVERY
- * public function returns its input unchanged. getAppSetting is itself
- * try/catch'd (returns the default on a DB blip), so this never throws.
+ * public function returns its input unchanged. A switch that
+ * cannot be read counts as ON (D-179, content_lock_sites.php); this never throws.
  *
  * @return bool true only when locking is ON for THIS site (see content_lock_sites.php).
  */
@@ -127,8 +127,8 @@ function contentGatingEnabled(): bool
     /* ELI5: the on/off switch for the whole feature.
        WHY: rule (A) — dormant by default; flag '0' = byte-identical to today. */
     /* #2419 (D-132): locking is switched PER SITE now. The one reader is
-       contentLockEnabledHere() (includes/content_lock_sites.php); it still
-       fails OFF and falls back to the old single value until the migration. */
+       contentLockEnabledHere() (includes/content_lock_sites.php); it answers
+       ON when the switch cannot be read (D-179); the old single value counts until the migration. */
     return function_exists('getAppSetting')
         && contentLockEnabledHere();
 }

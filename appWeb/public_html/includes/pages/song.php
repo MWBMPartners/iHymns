@@ -315,6 +315,9 @@ if (function_exists('getAppSetting') && contentLockEnabledHere()
            $viewer['presenceCcli'] === ($presenceNumber !== null) by construction (same
            serviceMode lookup). NOT inner-caught: a throw hits the outer catch. */
         $presenceNumber = null;
+        if ($presenceTok !== '') {   /* nothing on the way to this page loads service mode, so load it */
+            require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'service_mode.php';
+        }
         if ($presenceTok !== '' && function_exists('serviceMode_presenceCcliNumber')) {
             $presenceNumber = serviceMode_presenceCcliNumber(
                 getDbMysqli(), $presenceTok,

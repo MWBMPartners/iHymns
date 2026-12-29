@@ -84,6 +84,17 @@ function maintenanceSettingKey(string $base): string
 }
 
 /**
+ * The settings whose read FAILED on this request (a database error, not a missing table or row).
+ *
+ * @return array<string,true>
+ */
+function &appSettingFailures(): array
+{
+    static $failures = [];
+    return $failures;
+}
+
+/**
  * Read a tblAppSettings value, memoized per request. Returns $default on ANY
  * DB error so a maintenance/flag check never throws on a DB outage.
  *
@@ -113,6 +124,11 @@ function getAppSetting(string $key, ?string $default = null): ?string
     } catch (\Throwable $_e) {
         require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
         accessCheckFailed($_e);   /* D-178 */
+        /* D-179: remember WHICH setting could not be read, for a switch that must not read as "off" then. */
+        if ($_e instanceof \mysqli_sql_exception && !accessCheckTableMissing($_e)) {
+            $failures = &appSettingFailures();
+            $failures[$key] = true;
+        }
         /* DB unavailable — the caller treats the default as authoritative;
            the DB-down 503 is rendered by the entry point's bootstrap. */
         return $cache[$key] = $default;

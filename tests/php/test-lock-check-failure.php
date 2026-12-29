@@ -176,6 +176,53 @@ try {
         $db->query('ALTER TABLE tblOrganisationLicences RENAME COLUMN LicenceNumberX TO LicenceNumber');
     }
 
+    echo "4f. a live-service follower reads the website song page under the church licence, with no special rule\n";
+    $db->query('DELETE FROM tblContentRestrictions');
+    $db->query("UPDATE tblAccessTiers SET CanViewCopyrighted = 0 WHERE Name IN ('free', 'public')");
+    $followerPage = static fn(): array => $follower('', '&page=song&id=CP-2');
+    ok(!$hasWords($page('CP-2')), 'locking on: a visitor gets no copyrighted words');
+    ok($hasWords($follower('song_detail', '&id=CP-2')), 'the follower gets them in the song data');
+    ok($hasWords($followerPage()), 'and on the song page');
+    $db->query("UPDATE tblAccessTiers SET CanViewCopyrighted = 1 WHERE Name IN ('free', 'public')");
+
+    echo "4g. the locking switch cannot be read: words hidden, saved copies kept (D-179)\n";
+    $db->query("INSERT INTO tblContentRestrictions (EntityType, EntityId, RestrictionType, TargetType, TargetId, Effect) VALUES ('song', 'CP-2', 'require_licence', 'licence_type', 'ccli', 'deny')");
+    /* A view that errors only when one of the two switch rows is read; every other setting still reads. */
+    $unreadable = static function (string $key, callable $check) use ($db): void {
+        $db->query('RENAME TABLE tblAppSettings TO tblAppSettingsReal');
+        $db->query("CREATE VIEW tblAppSettings AS SELECT SettingKey, IF(SettingKey = '$key', (SELECT 1 UNION SELECT 2), SettingValue) AS SettingValue FROM tblAppSettingsReal");
+        try {
+            $check();
+        } finally {
+            $db->query('DROP VIEW tblAppSettings');
+            $db->query('RENAME TABLE tblAppSettingsReal TO tblAppSettings');
+        }
+    };
+    foreach (['content_gating_channels' => 'none', 'content_gating_enabled' => null] as $key => $stored) {
+        if ($stored === null) {   /* the old single switch only counts while the per-site row is missing */
+            $db->query("DELETE FROM tblAppSettings WHERE SettingKey = 'content_gating_channels'");
+            $setting($key, '0');
+        } else {
+            $locking(false);
+        }
+        ok($hasWords($page('CP-2')), "$key readable and off: words shown");
+        $unreadable($key, static function () use ($key, $page, $call, $member, $hasWords): void {
+            ok(!$hasWords($page('CP-2')), "$key unreadable: the song page has no words");
+            ok(($call('song_detail', '&id=CP-2')['data']['song']['restrictionReason'] ?? '') === 'check_failed', "$key unreadable: song_detail says check_failed");
+            $r = $member('offline_songs', '&songbook=CP&ids=CP-2,CP-99');
+            $statuses = array_column($r['data']['results'] ?? [], 'status');
+            ok(!$hasWords($r) && $statuses === ['check_failed', 'check_failed'], "$key unreadable: no saved copy is reported unavailable or gone");
+        });
+    }
+    $db->query('RENAME TABLE tblAppSettings TO tblAppSettingsAway');
+    try {
+        ok($hasWords($page('CP-2')), 'no settings table at all is not a fault: words shown');
+    } finally {
+        $db->query('RENAME TABLE tblAppSettingsAway TO tblAppSettings');
+    }
+    $locking(true);
+    $db->query('DELETE FROM tblContentRestrictions');
+
     echo "4e. a failed read never tells a client its reading rights shrank (it would empty its saved songs)\n";
     $setting('pd_scope_channels', 'production');
     $db->query("UPDATE tblUsers SET AccessTier = 'premium' WHERE Id = 2");

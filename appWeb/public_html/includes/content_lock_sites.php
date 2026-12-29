@@ -30,10 +30,11 @@ declare(strict_types=1);
  *    A site still running older code therefore never turns locking on for
  *    itself by accident (it can only err on the side of "off"). The mirror can
  *    be dropped once every site runs this code.
- *  - FAIL-OFF (rule #28 C): if the setting cannot be read, locking is OFF, so
- *    the song is shown unchanged. This is deliberately the opposite of the
- *    screenshot exception. `getAppSetting()` already returns its default on a
- *    database error and never throws.
+ *  - A FAILED READ IS "ON" (D-179): if the switch cannot be read, this site
+ *    behaves as locked until it can, so locked words are not shown by accident.
+ *    The failed read is also noted (access_check_failure.php), so no device is
+ *    told to delete a saved copy because of it. A settings table that was never
+ *    created is not a fault: locking is then off.
  *  - The answer is a verified no-op when off: every caller still tests
  *    `contentGatingEnabled()` / `contentLockEnabledHere()` first.
  *
@@ -135,10 +136,20 @@ function contentLockSitesStrict(\mysqli $db): array
 
 /**
  * Is content locking ON for the copy of the site that is running this code?
- * The one reader. Fails OFF (see the file notes).
+ * The one reader. A failed read of the switch answers ON (D-179, see the file notes).
  */
 function contentLockEnabledHere(): bool
 {
+    if (function_exists('getAppSetting') && function_exists('appSettingFailures')) {
+        $perSite  = getAppSetting(CONTENT_LOCK_SITES_KEY, CONTENT_LOCK_UNSET);
+        getAppSetting('content_gating_enabled', '0');
+        $failures = appSettingFailures();
+        /* The old single switch only counts while the per-site row is missing. */
+        if (isset($failures[CONTENT_LOCK_SITES_KEY])
+            || ($perSite === CONTENT_LOCK_UNSET && isset($failures['content_gating_enabled']))) {
+            return true;
+        }
+    }
     return in_array(ihymns_environment(), contentLockSitesNow(), true);
 }
 
