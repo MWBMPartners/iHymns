@@ -272,7 +272,7 @@ switch ($action) {
                 echo json_encode(['error' => $problem['error']]);
                 break;
             }
-            foreach (editorSongbookExportParts($abbr) as $part) { echo $part; }
+            foreach (editorSongbookExportParts($abbr, false, editorExportViewer($currentUser)) as $part) { echo $part; }
         } catch (\Throwable $e) {
             http_response_code(500);
             error_log('[iHymns Editor] songbook_export failed: ' . $e->getMessage());
@@ -3165,6 +3165,19 @@ switch ($action) {
                 echo json_encode(['error' => 'No songs found to export (pass ?abbr=<songbook> or ?id=<SongId>).']);
                 break;
             }
+            /* #2439 — only admins may export every song. */
+            require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'songbook_export_bundle.php';
+            $leftOut = [];
+            $allowed = [];
+            foreach (editorExportAllowedPages(array_chunk($songs, EDITOR_EXPORT_PAGE_SIZE), editorExportViewer($currentUser), $leftOut) as $page) {
+                array_push($allowed, ...$page);
+            }
+            $songs = $allowed;
+            if (empty($songs)) {
+                http_response_code(403);
+                echo json_encode(['error' => 'None of these songs can be exported with your account.', 'reason' => 'songs_not_allowed', 'leftOut' => editorExportLeftOut($leftOut)]);
+                break;
+            }
             $tmp = tempnam(sys_get_temp_dir(), 'ewexp_');
             $n   = _ewExport_writeDb($tmp, $songs, $maxLines);
             $fname = trim((string)preg_replace('/[^A-Za-z0-9 _\-]/', '', $stem));
@@ -3175,6 +3188,7 @@ switch ($action) {
             header('Content-Length: ' . filesize($tmp));
             header('Cache-Control: no-store, no-cache, must-revalidate');
             header('X-Song-Count: ' . $n);
+            header('X-Left-Out-Count: ' . count($leftOut));
             readfile($tmp);
             @unlink($tmp);
             /* Streamed a binary file — don't fall through to the JSON default. */

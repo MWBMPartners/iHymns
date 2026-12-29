@@ -14170,6 +14170,36 @@ if ($action !== null) {
             $songs = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
             $stmt->close();
 
+            /* #2439 — only admins may export every song (D-149); an editor gets what they may export, in
+               every format. The songs are checked a page at a time. A song the editor reader does not
+               return (a deleted one) is not in an editor's file at all. */
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'songbook_export_bundle.php';
+            $aeViewer  = editorExportViewer($authUser);
+            $aeLeftOut = [];
+            $aeAllowed = [];
+            if ($aeViewer !== null) {
+                if (function_exists('set_time_limit')) { @set_time_limit(300); }
+                foreach (array_unique(array_column($songs, 'SongbookAbbr')) as $aeAbbr) {
+                    foreach (editorExportAllowedPages(editorSongbookSongPages((string)$aeAbbr), $aeViewer, $aeLeftOut) as $aePage) {
+                        foreach ($aePage as $aeSong) {
+                            /* Only what this file takes from the checked song: a words-only song loses its music. */
+                            $aeAllowed[(string)$aeSong['id']] = [
+                                'composers' => (array)($aeSong['composers'] ?? []),
+                                'audio'     => !empty($aeSong['hasAudio']),
+                                'sheet'     => !empty($aeSong['hasSheetMusic']),
+                            ];
+                        }
+                    }
+                }
+                $songs = array_values(array_filter($songs, static fn(array $r): bool => isset($aeAllowed[(string)$r['SongId']])));
+                foreach ($songs as &$aeRow) {
+                    $aeRow['HasAudio']      = $aeAllowed[(string)$aeRow['SongId']]['audio'] ? 1 : 0;
+                    $aeRow['HasSheetMusic'] = $aeAllowed[(string)$aeRow['SongId']]['sheet'] ? 1 : 0;
+                }
+                unset($aeRow);
+                header('X-Left-Out-Count: ' . count($aeLeftOut));
+            }
+
             /* Pre-fetch writers and composers keyed by SongId */
             $writerMap = [];
             $composerMap = [];
@@ -14185,6 +14215,7 @@ if ($action !== null) {
                 $composerMap[$row['SongId']][] = $row['Name'];
             }
             $cStmt->close();
+            foreach ($aeAllowed as $aeId => $aeOne) { $composerMap[$aeId] = $aeOne['composers']; }
 
             switch ($format) {
                 case 'json':
@@ -14212,7 +14243,9 @@ if ($action !== null) {
                     }
                     header('Content-Type: application/json; charset=UTF-8');
                     header('Content-Disposition: attachment; filename="ihymns-export.json"');
-                    echo json_encode(['songs' => $exportData], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
+                    echo json_encode(['songs' => $exportData]
+                        + ($aeViewer !== null ? ['leftOut' => editorExportLeftOut($aeLeftOut)] : []),
+                        JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
                     break;
 
                 case 'csv':

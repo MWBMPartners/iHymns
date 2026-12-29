@@ -11,7 +11,10 @@ declare(strict_types=1);
  * STAFF view (disabled songbooks included, #1765) and is not the public
  * /api?action=songbook_export, which applies viewer gating.
  *
- * @pd-scope-exempt-file: staff export; curators export every song (#2280).
+ * Reading is not exporting (#2439, D-149): only admins may export every song. Every export built
+ * from these songs, for anybody else, passes them through editorExportAllowedPages() below.
+ *
+ * @pd-scope-exempt-file: staff reader; who may have each song is decided by editorExportAllowedPages() (#2439).
  */
 
 if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
@@ -53,6 +56,44 @@ function editorSongbookSongPages(string $abbr): Generator
         if ($page !== []) { yield $page; }
         unset($page);
     }
+}
+
+/**
+ * Whose export is this? null = nothing to check: an admin, or the export rule is not on for this site
+ * (the file then holds what it always held). Anything else is checked, song by song.
+ *
+ * @param array|null $user the signed-in staff member (id/role or Id/Role)
+ */
+function editorExportViewer(?array $user): ?array
+{
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'export_scope.php';
+    $who = exportViewer($user, 'PWA', pdScopeRequestPresenceToken());
+    return in_array($who['basis'], ['off', 'admin'], true) ? null : $who;
+}
+
+/**
+ * The pages of songs this person may export. What is left out is added to $leftOut
+ * ({id, reason word}, the shape exportPartition() gives). A check that fails leaves songs out.
+ *
+ * @param iterable<array<int,array>> $pages full songs, a page at a time
+ * @return Generator<int,array<int,array>>
+ */
+function editorExportAllowedPages(iterable $pages, ?array $viewer, array &$leftOut): Generator
+{
+    foreach ($pages as $page) {
+        if ($viewer !== null) {
+            $checked = exportPartition(getDbMysqli(), $page, $viewer);
+            foreach ($checked['leftOut']['songs'] as $one) { $leftOut[] = $one; }
+            $page = $checked['songs'];
+        }
+        if ($page !== []) { yield $page; }
+    }
+}
+
+/** `leftOut` in the shape every export reply uses. */
+function editorExportLeftOut(array $leftOut): array
+{
+    return ['count' => count($leftOut), 'songs' => $leftOut];
 }
 
 /**
@@ -116,18 +157,21 @@ function editorExportJson(mixed $value): string
 
 /**
  * The reply of songbook_export, {"songs":[…],"songbook":…}, as pieces to echo in turn.
+ * When the songs were checked ($viewer), the reply also says what was left out (`leftOut`).
  * Each song is encoded once; the pieces are never joined into a second copy.
  *
  * @return string[]
  */
-function editorSongbookExportParts(string $abbr, bool $withOk = false): array
+function editorSongbookExportParts(string $abbr, bool $withOk = false, ?array $viewer = null): array
 {
     $songs = '';
-    foreach (editorSongbookSongPages($abbr) as $page) {
+    $leftOut = [];
+    foreach (editorExportAllowedPages(editorSongbookSongPages($abbr), $viewer, $leftOut) as $page) {
         foreach ($page as $song) {
             $songs .= ($songs === '' ? '' : ',') . editorExportJson($song);
         }
         unset($page, $song);
     }
-    return [($withOk ? '{"ok":true,' : '{') . '"songs":[', $songs, '],"songbook":' . editorExportJson(editorSongbookRecord($abbr)) . '}'];
+    $tail = $viewer === null ? '' : ',"leftOut":' . editorExportJson(editorExportLeftOut($leftOut));
+    return [($withOk ? '{"ok":true,' : '{') . '"songs":[', $songs, '],"songbook":' . editorExportJson(editorSongbookRecord($abbr)) . $tail . '}'];
 }

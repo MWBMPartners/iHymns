@@ -7370,7 +7370,7 @@ try {
         try {
             $problem = editorSongbookExportProblem($abbr);
             if ($problem !== null) { ed2_respond(['ok' => false, 'error' => $problem['error']], $problem['status']); }
-            foreach (editorSongbookExportParts($abbr, true) as $part) { echo $part; }
+            foreach (editorSongbookExportParts($abbr, true, editorExportViewer($currentUser)) as $part) { echo $part; }
             exit;
         } catch (\Throwable $e) {
             error_log('[editor-v2-api songbook_export] ' . $e->getMessage());
@@ -7400,7 +7400,14 @@ try {
                 if ($problem !== null) { ed2_respond(['ok' => false, 'error' => $problem['error']], $problem['status']); }
                 $pages = editorSongbookSongPages($abbr);
             }
+            /* #2439 — only admins may export every song; the rest get what they may export. */
+            $viewer   = editorExportViewer($currentUser);
+            $leftOut  = [];
+            $pages    = editorExportAllowedPages($pages, $viewer, $leftOut);
             $built = ihymnsInterchangeJson($pages, (string)($app['Application']['Version']['Number'] ?? ''), gmdate('Y-m-d\TH:i:s\Z'));
+            if ($built['seen'] === 0 && $leftOut !== []) {
+                ed2_respond(['ok' => false, 'error' => 'None of these songs can be exported with your account.', 'reason' => 'songs_not_allowed', 'accessLeftOut' => editorExportLeftOut($leftOut)], 403);
+            }
             if ($built['seen'] === 0) { ed2_respond(['ok' => false, 'error' => 'No songs found to export.'], 404); }
             if ($built['count'] === 0) {
                 ed2_respond(['ok' => false, 'error' => 'None of these songs can be written in this format: ' . $built['leftOut'][0]['reason'] . '.'], 422);
@@ -7413,7 +7420,10 @@ try {
                as it is rather than decoded and encoded again. */
             echo '{"ok":true,"filename":' . editorExportJson(($oneId !== '' ? preg_replace('/[^A-Za-z0-9\-]/', '', $oneId) : $abbr) . '.ihymns.json') . ',"document":';
             foreach ($built['parts'] as $part) { echo $part; }
-            echo ',"leftOut":' . editorExportJson($built['leftOut']) . ',"notes":' . editorExportJson($built['notes']) . '}';
+            echo ',"leftOut":' . editorExportJson($built['leftOut']) . ',"notes":' . editorExportJson($built['notes']);
+            /* `leftOut` above is what this format cannot hold; `accessLeftOut` is what this account may not export. */
+            if ($viewer !== null) { echo ',"accessLeftOut":' . editorExportJson(editorExportLeftOut($leftOut)); }
+            echo '}';
             exit;
         } catch (\Throwable $e) {
             error_log('[editor-v2-api ihymns_export] ' . $e->getMessage());
@@ -7455,6 +7465,17 @@ try {
             if (empty($songs)) {
                 ed2_respond(['ok' => false, 'error' => 'No songs found to export (pass ?abbr=<songbook> or ?id=<SongId>).'], 404);
             }
+            /* #2439 — only admins may export every song. */
+            require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'songbook_export_bundle.php';
+            $leftOut = [];
+            $allowed = [];
+            foreach (editorExportAllowedPages(array_chunk($songs, EDITOR_EXPORT_PAGE_SIZE), editorExportViewer($currentUser), $leftOut) as $page) {
+                array_push($allowed, ...$page);
+            }
+            $songs = $allowed;
+            if (empty($songs)) {
+                ed2_respond(['ok' => false, 'error' => 'None of these songs can be exported with your account.', 'reason' => 'songs_not_allowed', 'leftOut' => editorExportLeftOut($leftOut)], 403);
+            }
             $tmp = tempnam(sys_get_temp_dir(), 'ewexp_');
             $n   = _ewExport_writeDb($tmp, $songs, $maxLines);
             $fname = trim((string)preg_replace('/[^A-Za-z0-9 _\-]/', '', $stem));
@@ -7465,6 +7486,7 @@ try {
             header('Content-Length: ' . filesize($tmp));
             header('Cache-Control: no-store, no-cache, must-revalidate');
             header('X-Song-Count: ' . $n);
+            header('X-Left-Out-Count: ' . count($leftOut));
             readfile($tmp);
             @unlink($tmp);
             /* Streamed a binary file — don't fall through to the JSON default

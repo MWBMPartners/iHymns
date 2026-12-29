@@ -14611,6 +14611,12 @@ paths:
         **every** song (`tblSongs` joined with writers/composers) in the
         format named by `format`; there is no per-table selection.
 
+        **#2439:** where the export rule is on, only admins get every song.
+        An editor gets the songs their account or licence covers, in every
+        format; soft-deleted songs are not in an editor's file. The
+        `X-Left-Out-Count` header says how many were left out, and the `json`
+        format also carries `leftOut` (`{count, songs:[{id, reason}]}`).
+
         Requires `editor`, `admin`, or `global_admin` role. Streams the
         result as a download (`Content-Disposition: attachment`); the
         response content type and file shape depend on `format`:

@@ -1,0 +1,102 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * test-export-scope-staff.php - only admins may export every song through the staff routes (#2439, D-149)
+ *
+ * ELI5: starts a small web server on this computer and asks the editor APIs and the admin export for files, as an
+ * admin and as an editor, once with the export rule switched on and once as the release stands now.
+ *
+ *   IHYMNS_TEST_DSN="host=127.0.0.1;port=43811;user=root;pass=" php tests/php/test-export-scope-staff.php
+ *
+ * Without IHYMNS_TEST_DSN this prints SKIP and exits 0: NOT RUN.
+ *
+ * Mutation-proven: the check removed from the shared bundle, from api2's iHymns and EasyWorship files, from the
+ * old editor's EasyWorship file and from admin_export. Each went red.
+ */
+
+require_once __DIR__ . '/lib/live_http_harness.php';
+
+$pass = 0; $fail = 0;
+function ok(bool $c, string $m): void { global $pass, $fail; if ($c) { $pass++; echo "  PASS  $m\n"; } else { $fail++; echo "  FAIL  $m\n"; } }
+
+foreach (['1', '0'] as $released) {
+    putenv('LH_EXPORT_RULE=' . $released);
+    $ctx = lh_boot('ihymns_t2439_staff_' . $released);
+    if ($ctx === null) { echo "SKIP (NOT RUN): no IHYMNS_TEST_DSN or database unreachable.\n"; exit(0); }
+    try {
+        $seed = lh_seed($ctx);
+        $db = $ctx['db'];
+        $admin = $seed['token'];                 /* user 1: admin */
+        $editor = $seed['token2'];               /* user 2: made an editor below, on a level that may not view copyrighted songs */
+        $db->query("UPDATE tblUsers SET Role = 'editor' WHERE Id = 2");
+        $db->query("UPDATE tblAccessTiers SET CanViewCopyrighted = 0 WHERE Name = 'free'");
+        $db->query("UPDATE tblSongs SET LyricsPublicDomain = 1, LyricsPdConfirmedAt = UTC_TIMESTAMP(), HasAudio = 1, LyricsText = 'free words' WHERE SongId = 'CP-1'");
+        $db->query("UPDATE tblSongs SET LyricsText = 'private words' WHERE SongId IN ('CP-2', 'CP-3')");
+        require_once $ctx['repo'] . '/appWeb/public_html/includes/lyric_lines_sync.php';
+        foreach ([1, 2, 3] as $n) {
+            lyricLinesWriteComponents($db, "CP-{$n}", [['type' => 'verse', 'number' => 1, 'lines' => [$n === 1 ? 'free words' : 'private words']]]);
+        }
+
+        $api2 = static fn(string $who, string $q): array => lh_page($ctx, 'production', '/manage/editor/api2.php', ['cookie' => $who, 'query' => $q]);
+        $old  = static fn(string $who, string $q): array => lh_page($ctx, 'production', '/manage/editor/api.php', ['cookie' => $who, 'query' => $q]);
+        $full = static fn(string $who, string $f): array => lh_call($ctx, 'production', 'admin_export', ['bearer' => $who, 'query' => '&format=' . $f]);
+        /* The file's text, whatever it is wrapped in (the zip is opened; the database file is read as bytes). */
+        $words = static function (string $raw): string {
+            if (!str_starts_with($raw, 'PK')) { return $raw; }
+            $tmp = tempnam(sys_get_temp_dir(), 'x2439');
+            file_put_contents($tmp, $raw);
+            $zip = new ZipArchive(); $zip->open($tmp);
+            $out = '';
+            for ($i = 0; $i < $zip->numFiles; $i++) { $out .= $zip->getFromIndex($i); }
+            $zip->close(); unlink($tmp);
+            return $out;
+        };
+
+        $routes = [
+            'songbook (editor)'     => static fn(string $w): array => $api2($w, '?action=songbook_export&abbr=CP'),
+            'songbook (old editor)' => static fn(string $w): array => $old($w, '?action=songbook_export&abbr=CP'),
+            'iHymns file'           => static fn(string $w): array => $api2($w, '?action=ihymns_export&abbr=CP'),
+            'EasyWorship'           => static fn(string $w): array => $api2($w, '?action=easyworship_export&abbr=CP'),
+            'EasyWorship (old)'     => static fn(string $w): array => $old($w, '?action=easyworship_export&abbr=CP'),
+            'full export json'      => static fn(string $w): array => $full($w, 'json'),
+            'full export csv'       => static fn(string $w): array => $full($w, 'csv'),
+            'full export xml'       => static fn(string $w): array => $full($w, 'xml'),
+            'full export opensong'  => static fn(string $w): array => $full($w, 'opensong'),
+            'full export videopsalm'=> static fn(string $w): array => $full($w, 'videopsalm'),
+        ];
+        /* These formats hold titles only of what they list; "Song 2" is the title of a song an editor may not take. */
+        echo $released === '1' ? "with the export rule on\n" : "as released today (the rule not yet in force)\n";
+        foreach ($routes as $name => $route) {
+            $a = $route($admin);
+            $e = $route($editor);
+            $at = $words($a['raw']); $et = $words($e['raw']);
+            $has = static fn(string $t): bool => str_contains($t, 'Song 2') || str_contains($t, 'private words');
+            ok($a['status'] === 200 && $has($at), "$name: an admin gets every song (" . $a['status'] . ')');
+            if ($released === '1') {
+                ok($e['status'] === 200 && !$has($et) && (str_contains($et, 'Song 1') || str_contains($et, 'free words')),
+                    "$name: an editor gets only what they may export (" . $e['status'] . ' ' . substr($et, 0, 120) . ')');
+            } else {
+                ok($e['status'] === 200 && $has($et) && !str_contains($e['raw'], '"not_licensed"'), "$name: unchanged for an editor (" . $e['status'] . ')');
+            }
+        }
+
+        if ($released === '1') {
+            $d = json_decode($routes['songbook (editor)']($editor)['raw'], true);
+            ok(array_column($d['leftOut']['songs'] ?? [], 'reason', 'id') === ['CP-2' => 'not_licensed', 'CP-3' => 'not_licensed'], 'the songbook reply names what was left out: ' . json_encode($d['leftOut'] ?? null));
+            $d = json_decode($routes['iHymns file']($editor)['raw'], true);
+            ok(($d['accessLeftOut']['count'] ?? null) === 2, 'the iHymns reply says how many this account could not take');
+            $d = $full($editor, 'json')['data'];
+            ok(($d['leftOut']['count'] ?? null) === 2 && ($d['songs'][0]['hasAudio'] ?? null) === false, 'full export: left out is counted, and a words-only song says it has no audio: ' . json_encode($d));
+            $r = $api2($editor, '?action=ihymns_export&id=CP-2');
+            ok($r['status'] === 403 && str_contains($r['raw'], 'songs_not_allowed'), 'one song they may not take: refused with a reason');
+            $r = $api2($editor, '?action=easyworship_export&id=CP-2');
+            ok($r['status'] === 403 && str_contains($r['raw'], 'songs_not_allowed'), 'the same for EasyWorship');
+        }
+    } finally {
+        lh_stop($ctx);
+    }
+}
+echo "staff export scope: $pass passed, $fail failed\n";
+exit($fail ? 1 : 0);
