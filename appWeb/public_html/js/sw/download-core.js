@@ -234,6 +234,14 @@
         var latest = null;
         for (var i = 0; i < jobs.length; i++) { if (!latest || (jobs[i].updatedAt || 0) >= (latest.updatedAt || 0)) latest = jobs[i]; }
         if (latest && (latest.state === 'finished' || latest.state === 'finished-problems') && !latest.problem) return null;
+        /* The LAST book of a round was empty but earlier books of the round saved songs: end the round with the one final
+           message (and toast) carrying the totals, instead of a quiet stop. */
+        if (latest && latest.problem === 'empty' && !jobs.some(function (j) { return isRunnable(j.state); })) {
+            var cur = currentJobs(jobs, latest.createdAt || 0).filter(function (j) { return j !== latest; });
+            var c = 0, f = 0, t = 0;
+            cur.forEach(function (j) { c += (j.saved !== undefined ? j.saved : j.done) || 0; f += j.failed || 0; t += j.total || 0; });
+            if (c > 0) return { type: 'CACHE_ALL_SONGS_PROGRESS', songbook: latest.songbook, songbookName: latest.name, completed: c, failed: f, total: t, done: true, last: true };
+        }
         var status = '';
         if (latest) {
             if (latest.problem === 'empty') status = 'Nothing to save yet.';
@@ -306,7 +314,9 @@
             var jobs = await deps.store.listJobs();
             for (var i = 0; i < jobs.length; i++) {
                 if (jobs[i].songbook === opts.songbook && !isFinal(jobs[i].state)) {
-                    if (jobs[i].state !== STATE.PAUSED) drain();
+                    /* Pressing Download on a paused book is a request to carry on: resume it (under the lock), never leave it idle. */
+                    if (jobs[i].state === STATE.PAUSED) { await resume(jobs[i].id); return (await deps.store.getJob(jobs[i].id)) || jobs[i]; }
+                    drain();
                     return jobs[i];
                 }
             }
@@ -484,8 +494,18 @@
                 if ((await deps.store.getGeneration()) !== job.generation) { await deps.store.deleteJob(id); await publish(); return; }
                 if (!enoughSpace(await deps.freeSpace())) { await setState(id, STATE.WAITING_SPACE, 'space'); return; }
                 if (await connectionBlocks()) { await setState(id, STATE.WAITING_CONNECTION, 'wifi-only'); return; }
-                job.state = STATE.DOWNLOADING; job.problem = null;
-                await save(job);
+                /* Write "downloading" under the lock after re-reading the job, so a Cancel, Pause or Remove that arrived in the
+                   first moments is kept, not undone by this copy. */
+                var started = await lock(async function () {
+                    var cur = await deps.store.getJob(id);
+                    if (!cur || !isRunnable(cur.state)) return null;
+                    if (cur.generation !== (await deps.store.getGeneration())) return null;
+                    cur.state = STATE.DOWNLOADING; cur.problem = null;
+                    await save(cur);
+                    return cur;
+                });
+                if (!started) return;
+                job = started;
 
                 /* 1. The list of what this reader may save, minus what is already saved at that version. */
                 if (job.queue === null) {

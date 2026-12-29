@@ -1677,10 +1677,14 @@ export class Settings {
         }
         /* One book of several finished but another is still running: show the totals so far, end nothing, no toast yet. */
         if (data.done === true && data.last === false) {
+            data = this._neverBackwards({ ...data, done: false, status: undefined });
             this._downloadState = { active: true, completed: data.completed, failed: data.failed, total: data.total };
-            this.updateDownloadProgress({ ...data, done: false, status: undefined });
+            this.updateDownloadProgress(data);
             return;
         }
+        /* While a round is running, the figure only goes up: books not yet started add their total late, so keep the larger
+           numbers already shown (the page knows the full count when it starts Download All). */
+        if (data.done === false) data = this._neverBackwards(data);
         this._downloadState = {
             active: !Settings.downloadIsComplete(data),
             completed: data.completed,
@@ -1689,6 +1693,18 @@ export class Settings {
         };
         /* Try to update the settings page UI (may not exist) */
         this.updateDownloadProgress(data);
+    }
+
+    /** Keep the progress figure from going down while a download round is running (see _handleDownloadProgress). */
+    _neverBackwards(data) {
+        const prev = this._downloadState;
+        if (!prev || !prev.active) return data;
+        return {
+            ...data,
+            total: Math.max(Number(data.total) || 0, Number(prev.total) || 0),
+            completed: Math.max(Number(data.completed) || 0, Number(prev.completed) || 0),
+            failed: Math.max(Number(data.failed) || 0, Number(prev.failed) || 0),
+        };
     }
 
     /** Put the Settings download controls back to rest (no toast): used when a download stops without finishing. */

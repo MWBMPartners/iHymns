@@ -215,7 +215,7 @@ ok('runJob keeps the generation check before writing the saved list', /cur\.gene
         const hold = (r) => r.jobs[0] && r.jobs[0].queue !== null && mode === 'cancel' ? r.jobs[0].state === 'cancelled' && r.jobs[0].queue.length === 0 : (r.jobs[0] && r.jobs[0].queue === null);
         const good = await run((x) => x, mode);
         ok('baseline (' + mode + ' during the saved-list check): the late reply writes nothing', hold(good) && good.cache.size === 0);
-        const bad = await run((x) => x.replace(mode === 'cancel' ? 'cur.state !== STATE.DOWNLOADING' : 'cur.generation !== (await deps.store.getGeneration())', 'false'), mode);
+        const bad = await run((x) => x.split(mode === 'cancel' ? 'cur.state !== STATE.DOWNLOADING' : 'cur.generation !== (await deps.store.getGeneration())').join('false'), mode);
         ok('mutation: removing the ' + (mode === 'cancel' ? 'still-downloading' : 'generation') + ' check goes red', !hold(bad));
     }
 }
