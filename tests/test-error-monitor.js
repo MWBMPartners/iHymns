@@ -780,7 +780,7 @@ function extractScripts(html) {
  * same convention as tests/php/test-fragment-inline-scripts.php: a listed
  * page that has since started requiring head-libs.php fails here so the
  * entry gets deleted rather than quietly outliving the exception. The
- * three editor pages on it today are a REAL, KNOWN GAP — they each build
+ * editor pages on it today are a REAL, KNOWN GAP — they each build
  * their own <head> and so still have no error monitor; see #1599's
  * follow-up note.
  *
@@ -799,7 +799,6 @@ console.log('Admin coverage — every admin page that emits a document includes 
 const BESPOKE_HEAD_ADMIN_PAGES = [
     'editor/editor2.php',
     'editor/import2.php',
-    'editor/index.php',
 ];
 
 /** Recursively collect every *.php file under `dir` (relative paths). */

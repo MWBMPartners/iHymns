@@ -642,7 +642,6 @@ ok('corpus includes appApple/ (rg dropped these on multi-root runs — inventory
 ok('dispatch surfaces were auto-discovered, not hand-listed (>= 20 found)',
     count($disp['surfaces']) >= 20, 'found ' . count($disp['surfaces']));
 foreach (['appWeb/public_html/api.php',
-          'appWeb/public_html/manage/editor/api.php',
           'appWeb/public_html/manage/editor/api2.php',
           'appWeb/public_html/manage/places-api.php'] as $must) {
     ok("auto-discovery found the {$must} dispatch surface",
@@ -665,9 +664,9 @@ ok("control: 'auth_verify_email' is credited to js/modules/user-auth.js",
     isset($act['callers']['auth_verify_email']['appWeb/public_html/js/modules/user-auth.js']));
 ok("control: 'admin_refresh_iana_cldr' is NOT an orphan — proving the scanner can tell a called admin_* action from the 53 that are not",
     !in_array('admin_refresh_iana_cldr', $act['orphans'], true));
-ok("control: 'bulk_import_skipped_csv' is caller-by-proxy — its only credit is the self-emitted URL inside its own dispatch file (§2.6 chain rule)",
-    array_keys($act['callers']['bulk_import_skipped_csv'] ?? [])
-        === ['appWeb/public_html/manage/editor/api.php']);
+ok("control: 'import_zip_skipped_csv' is caller-by-proxy — its only credit is the self-emitted URL inside its own dispatch file (§2.6 chain rule)",
+    array_keys($act['callers']['import_zip_skipped_csv'] ?? [])
+        === ['appWeb/public_html/manage/editor/api2.php']);
 ok("control: 'update_person' is credited to manage/musicians.php — the `actionIn.value = '…'` emitter shape (§0.2)",
     isset($act['callers']['update_person']['appWeb/public_html/manage/musicians.php']));
 ok("control: 'bulk_tag_detach' has a caller again (wired by 8c990266; the flagship orphan of the 2026-07-30 audit)",

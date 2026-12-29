@@ -128,20 +128,13 @@ console.log('Assertion 1 — no raw ihymns:*/iHymns:* string literals outside co
 const LITERAL_RE = /(['"`])i[hH]ymns:([A-Za-z0-9][A-Za-z0-9-]*)\1/g;
 
 /* Narrow, documented exceptions — NOT event names that got missed,
-   but two genuinely different things a plain regex can't tell apart
+   but one thing a plain regex can't tell apart
    from an event-type string:
    - bulk-import-progress.js's STORAGE_KEY uses the same `ihymns:`
      colon-namespacing convention for a sessionStorage key, not a
-     CustomEvent type. It never touches addEventListener/dispatchEvent.
-   - song-media-editor.js's 'iHymns:song-loaded' pair is explicitly
-     OUT OF SCOPE for #1581 (see the file's own doc-block): its
-     dispatch side, manage/editor/editor.js, is a classic script with
-     zero import/export and cannot import constants.js. Migrating only
-     the listener would still leave two files free to disagree — worse
-     than today, where at least the (undocumented) pair matches. */
+     CustomEvent type. It never touches addEventListener/dispatchEvent. */
 const LITERAL_ALLOWLIST = [
     { file: 'modules/bulk-import-progress.js', literal: 'ihymns:bulk-import-active-job' },
-    { file: 'modules/song-media-editor.js',     literal: 'iHymns:song-loaded' },
 ];
 /* Hit counter per allowlist entry, used below for the self-cleaning check. */
 const allowlistHitCount = LITERAL_ALLOWLIST.map(() => 0);
@@ -502,10 +495,7 @@ for (const [name, locs] of [...dispatched3].sort()) {
 /* --- vocabulary direction: every listened name must be recognised —
    native, Bootstrap, an EVT_* constant (already validated by assertion 2),
    or matched by a dispatcher in THIS corpus (covers the wider corpus's own
-   custom events, including ihymns:*-namespaced ones dispatched from a
-   classic script that cannot import constants.js, e.g. `iHymns:song-loaded`
-   in manage/editor/editor.js — see that file's own doc-comment on why it is
-   deliberately out of the #1581 migration). An unrecognised name FAILS
+   custom events). An unrecognised name FAILS
    rather than being skipped — that is what catches `shown.bs.tabs`. */
 for (const [name, locs] of [...listened3].sort()) {
     const recognised = NATIVE_DOM_EVENTS.has(name)

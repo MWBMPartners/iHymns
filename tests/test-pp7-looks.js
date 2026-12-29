@@ -139,12 +139,12 @@ await test('every screen with a ProPresenter button shows the panel and loads th
     const read = (f) => fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->/g, '');
     const callers = files.filter((f) => !f.endsWith('propresenter-export.js')
         && /iHymnsProPresenter[\s\S]*\.export\w+\(|\bpp7\.export\w+\(/.test(read(f)));
-    assert.ok(callers.length >= 4, 'found the screens: ' + callers.length);
+    assert.ok(callers.length >= 3, 'found the screens: ' + callers.length);
     for (const f of callers) {
         assert.ok(read(f).includes('mountPp7Options('), path.relative(PUB, f) + ' shows the panel');
     }
     const pages = files.filter((f) => /<script src="propresenter-export\.js/.test(read(f)));
-    assert.ok(pages.length >= 2);
+    assert.ok(pages.length >= 1);
     for (const f of pages) {
         const s = read(f);
         const at = s.indexOf('<script src="pp7-looks.js');

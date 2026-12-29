@@ -344,19 +344,18 @@ sort($writeFiles);
 ok('the docroot walk actually scanned files (parser not broken)', $scanned > 200,
    "only scanned $scanned .php files");
 
-/* Derived, not typed: the set is expected to be these 5 funnels — but the guard
+/* Derived, not typed: the set is expected to be these 4 funnels — but the guard
    proves membership by DERIVATION and only names them here for a readable
    failure. A NEW funnel joining the set is caught by the per-file call check
    below regardless of this expectation. */
 $expected = [
     $docroot . '/includes/lyrics_ingest.php',
     $docroot . '/includes/song_importers.php',
-    $docroot . '/manage/editor/api.php',
     $docroot . '/manage/editor/api2.php',
     $docroot . '/manage/editor/save_song_core.php',
 ];
 sort($expected);
-ok('the derived LyricsText write-set is the 5 known funnels (no more, no fewer)',
+ok('the derived LyricsText write-set is the 4 known funnels (no more, no fewer)',
    $writeFiles === $expected,
    "derived:\n          " . implode("\n          ", array_map(fn($p) => str_replace($root . '/', '', $p), $writeFiles))
    . "\n        expected:\n          " . implode("\n          ", array_map(fn($p) => str_replace($root . '/', '', $p), $expected)));

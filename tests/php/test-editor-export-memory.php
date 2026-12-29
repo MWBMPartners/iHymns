@@ -64,11 +64,9 @@ if (($argv[1] ?? '') === 'problem') {
     exit;
 }
 
-echo "1. both editors check memory before reading any song\n";
+echo "1. the editor checks memory before reading any song\n";
 $api2 = (string)file_get_contents($web . '/manage/editor/api2.php');
-$v1   = (string)file_get_contents($web . '/manage/editor/api.php');
-foreach (['v1 songbook_export' => [$v1, "case 'songbook_export':", 'editorSongbookExportParts('],
-          'v2 songbook_export' => [$api2, "case 'songbook_export':", 'editorSongbookExportParts('],
+foreach (['v2 songbook_export' => [$api2, "case 'songbook_export':", 'editorSongbookExportParts('],
           'v2 ihymns_export'   => [$api2, "case 'ihymns_export':", 'editorSongbookSongPages(']] as $name => [$src, $case, $read]) {
     $body = substr($src, (int)strpos($src, $case), 4000);
     $at = strpos($body, 'editorSongbookExportProblem(');

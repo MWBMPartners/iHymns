@@ -67,7 +67,6 @@ const ALLOW = [
     ['js/modules/setlist.js', 'const dateStr = new Date().toLocaleDateString(', 'today in the viewer\'s own clock for a printout header, not a stored moment'],
     ['js/modules/print.js', "'{{date}}':", 'today\'s date for the print template placeholder, not a stored moment'],
     ['js/modules/notifications.js', 'formatRelative(n.created_at)', 'formatRelative(): relative age, falling back to formatInstant beyond a week'],
-    ['js/modules/song-media-editor.js', 'formatDate(row.uploaded_at)', 'local formatDate() is a thin wrapper over formatInstant (see its body)'],
     ['manage/organisations.php', "body.append('licence_row_expires_at[]'", 'form submission of the stored value, not display'],
     ['manage/service-projection.php', 'dkFmtDate(k.lastUsedAt)', 'dkFmtDate() is a thin wrapper over formatInstant (see its body)'],
     ['manage/service-projection.php', "toLocaleDateString('en-CA')", 'today as a YYYY-MM-DD calendar value for a date input'],

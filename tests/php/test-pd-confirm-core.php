@@ -50,7 +50,9 @@ foreach ($it as $f) {
         $writers[$p] = $src;
     }
 }
-t('the walker found the known writers (floor of 4)', count($writers) >= 4);
+/* Three since #1601 (D-173): the fourth was the old editor's API (manage/editor/api.php),
+   deleted with that editor. The others are the importers and the two save paths. */
+t('the walker found the known writers (floor of 3)', count($writers) >= 3);
 foreach ($writers as $p => $src) {
     t('reconciles: ' . substr($p, strlen($root) + 1), str_contains($src, 'pdConfirmReconcileAfterFlagWrite('));
 }

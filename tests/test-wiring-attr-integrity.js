@@ -209,7 +209,7 @@ for (const m of haystack.matchAll(/\bclassName\s*=\s*['"`]([^'"`]*)['"`]/g)) {
 /* Dynamic class prefixes: two independent shapes measured on this tree.
    (a) markup interpolation — `class="row-<?= $i ?>"` / `class="row-${i}"`;
    (b) JS string concatenation — `className = '… credit-name-' + field + '-input';`
-       (manage/editor/editor.js's createCreditNameRow()). Only the static
+       (a credit-name row builder). Only the static
        PREFIX before the concatenation is knowable; take the LAST
        whitespace-separated token of that prefix, since class attributes are
        space-separated and the variable only ever replaces the final token in
@@ -400,7 +400,7 @@ console.log('\nAxis 3 — single-class selector lookups are emitted somewhere:\n
    guard's scan actually needs belong here (plan §1(c): "only the ones
    actually looked up"). If a future change adds a lookup for one, add it
    back then. */
-const BOOTSTRAP_RUNTIME_CLASSES = new Set(['modal-backdrop']);
+const BOOTSTRAP_RUNTIME_CLASSES = new Set([]);
 const bootstrapAllowHit = new Map([...BOOTSTRAP_RUNTIME_CLASSES].map((c) => [c, 0]));
 
 const classLookups = new Map(); /* class -> ["file:line", ...] */

@@ -108,6 +108,9 @@ declare(strict_types=1);
  *       distinction is recorded because a guard that passes for the wrong reason
  *       is read as coverage either way.
  *
+ * The check of the old editor's own rename handling went with that editor
+ * (#1601, D-173). The editor.js notes above are the history of this guard.
+ *
  * WHAT IT CANNOT CATCH (so its tick is not over-read)
  * --------------------------------------------------
  *  - Whether the SQL is CORRECT. There is no MySQL in CI; the statements are
@@ -461,7 +464,6 @@ function jsBlockAfter(string $redacted, int $from): ?array
 
 $RELOCATE_PATH = $ROOT . '/appWeb/public_html/includes/song_relocate.php';
 $SAVECORE_PATH = $ROOT . '/appWeb/public_html/manage/editor/save_song_core.php';
-$EDITORJS_PATH = $ROOT . '/appWeb/public_html/manage/editor/editor.js';
 
 $relocateRaw = (string)file_get_contents($RELOCATE_PATH);
 $relocate    = phpSourceUnits($relocateRaw);
@@ -938,37 +940,6 @@ ok('save_song_core sends `number` from the SAME branch that sends the rename pai
    $assignedBlk !== [] && $numberBlk !== [] && $assignedBlk[0]['open'] === $numberBlk[0]['open'],
    'both rename paths change the Number — a MOVE clears it, a #1380 draft promotion '
    . 'into an official book adopts the minted slot — and the client cannot tell which');
-
-$editorJs = (string)file_get_contents($EDITORJS_PATH);
-/* Comment-strip so this file's own explanatory prose (and editor.js's, which
-   discusses `data.number` at length) cannot satisfy a code assertion. */
-$editorCode = preg_replace('#/\*[\s\S]*?\*/#', ' ', $editorJs);
-$editorCode = (string)preg_replace('#(^|[^:])//.*$#m', '$1', (string)$editorCode);
-$editorRedacted = jsRedactLiterals($editorCode);
-
-/* A11 — anchored on ONE identifier inside the `if` CONDITION, with the other
-   asserted separately. The version this replaces matched the exact text
-   `'data.assignedId && data.previousId'`, so swapping two `&&` operands — a
-   no-op — turned three assertions red.
-   A12 — and the block is brace-bounded, not `substr(..., 3000)`; that window ran
-   past the rename block into unrelated functions, where any nearby mention of
-   'edit-number' satisfied the DOM assertion. */
-$renameIf    = jsIfWithToken($editorRedacted, 'data.assignedId');
-$renameCond  = $renameIf === null ? '' : $renameIf['cond'];
-$renameBody  = $renameIf === null ? null : jsBlockAfter($editorRedacted, $renameIf['open']);
-$renameBlock = $renameBody === null ? '' : substr($editorCode, $renameBody[0], $renameBody[1] - $renameBody[0]);
-
-ok('editor.js has the rename-relabel block', $renameIf !== null && $renameBlock !== '');
-ok('and it is entered only when BOTH the new and the previous id arrived',
-   strpos($renameCond, 'data.previousId') !== false,
-   'condition read: ' . $renameCond);
-ok('and it applies data.number to the in-memory song',
-   preg_match('/\.number\s*=\s*data\.number/', $renameBlock) === 1,
-   'without it the next save posts the stale number straight back, undoing the clear');
-ok("and repaints #edit-number, or the DOM keeps feeding the old value back",
-   strpos($renameBlock, "'edit-number'") !== false,
-   'bindMetadataListeners() writes #edit-number straight into song.number on the next '
-   . 'keystroke or save, so an un-refreshed field silently restores the old number');
 
 /* -------------------------------------------------- MUTATION SELF-TESTS ---- */
 

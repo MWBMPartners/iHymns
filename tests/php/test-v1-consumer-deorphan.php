@@ -473,7 +473,6 @@ check(
 echo "\n6. EasyWorship export button (#1678, the fifth v1 consumer):\n";
 
 $easyworshipInc = readStripped($webRoot . '/includes/easyworship_export.php');
-$apiPhp         = readStripped($webRoot . '/manage/editor/api.php');
 $exportJs       = readStripped($webRoot . '/manage/editor/v2/export.js');
 
 foreach (['_ewExport_rtfEscape', '_ewExport_buildRtf', '_ewExport_writeDb'] as $ewFn) {
@@ -482,12 +481,12 @@ foreach (['_ewExport_rtfEscape', '_ewExport_buildRtf', '_ewExport_writeDb'] as $
         (bool)preg_match('/function\s+' . preg_quote($ewFn, '/') . '\s*\(/', $easyworshipInc),
         "expected \"function {$ewFn}(\" in includes/easyworship_export.php — the extraction never landed"
     );
-    check(
-        "manage/editor/api.php no longer DEFINES {$ewFn}() (moved, not merely called)",
-        !(bool)preg_match('/function\s+' . preg_quote($ewFn, '/') . '\s*\(/', $apiPhp),
-        "found a \"function {$ewFn}(\" declaration still in api.php — the move left a duplicate definition behind"
-    );
 }
+check(
+    'the old editor API file is gone (#1601, D-173)',
+    !is_file($webRoot . '/manage/editor/api.php'),
+    'manage/editor/api.php is back'
+);
 check(
     "api2.php now has an 'easyworship_export' case",
     (bool)preg_match("/case\s+'easyworship_export'\s*:/", $api2Php),

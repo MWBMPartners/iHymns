@@ -43,8 +43,10 @@ DirectoryIndex index.php
 # Explicit rewrites that need special flags
 # ==========================================================================
 
-# /manage/editor/api → /manage/editor/api.php (preserve query string)
-RewriteRule ^editor/api$ editor/api.php [QSA,L]
+# The old editor's API (/manage/editor/api and api.php) was removed (#1601,
+# D-173). Answer 410 "Gone" so an old open tab or script gets a clear refusal
+# instead of the 404 page. api2 is not matched: the pattern ends at `api(.php)`.
+RewriteRule ^editor/api(\.php)?$ - [G,L]
 
 # ==========================================================================
 # DIRECTORY-LISTING KILL (#1906) — same rule as the docroot .htaccess; see

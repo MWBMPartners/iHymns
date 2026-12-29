@@ -78,7 +78,6 @@ $casesForSwitch = static fn (string $f, string $v): array
 
 $dispatchers = [
     $pub . '/api.php'                     => '$action',
-    $pub . '/manage/editor/api.php'       => '$action',
     $pub . '/manage/editor/api2.php'      => '$action',
     $pub . '/manage/places-api.php'       => '$action',
 ];

@@ -66,7 +66,6 @@ chk('the gate function exists for pages', function_exists('adminRequireSignedIn'
 $exceptions = [
     'manage/print-pdf.php'    => 'accepts a Bearer token as well and answers with its own JSON',
     'manage/places-api.php'   => 'accepts a Bearer token as well and answers with its own JSON',
-    'manage/editor/api.php'   => 'editor JSON API: Bearer token or cookie, its own 401 JSON shape',
     'manage/editor/api2.php'  => 'editor JSON API v2: Bearer token or cookie, its own 401 JSON shape',
 ];
 $old = []; $other = []; $seen = 0; $gated = 0;
@@ -83,7 +82,7 @@ foreach ($it as $f) {
         if (preg_match("#^\s*header\('Location: /manage/login'\);\s*exit;\s*$#", $body)) { $old[] = $rel; } else { $other[$rel] = true; }
     }
 }
-chk('the scan found the pages that use the shared gate (' . $gated . ') and the listed exceptions (' . $seen . ')', $gated >= 35 && $seen >= 4);
+chk('the scan found the pages that use the shared gate (' . $gated . ') and the listed exceptions (' . $seen . ')', $gated >= 35 && $seen >= 3);
 chk('no page still has its own three-line redirect: ' . implode(', ', $old), $old === []);
 $unexpected = array_diff(array_keys($other), array_keys($exceptions));
 chk('every other kind of signed-out check is a listed exception: ' . implode(', ', $unexpected), $unexpected === []);
