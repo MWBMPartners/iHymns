@@ -10,6 +10,9 @@
         "Jared Jamieson",
         "Joshua Jamieson"
     ],
+    "artists": [
+        "Anthem Worship (LLUC)"
+    ],
     "components": [
         {
             "type": "verse",
@@ -104,8 +107,7 @@
     ],
     "warnings": [
         "skipped non-lyric group \"Song Title\"",
-        "skipped non-lyric group \"Lyrics Background\"",
-        "artist_credits \"Anthem Worship (LLUC)\" is not imported (no tblSongArtists writer yet)"
+        "skipped non-lyric group \"Lyrics Background\""
     ],
     "mediaRefs": [
         {

@@ -6,6 +6,9 @@
     "ccli": "",
     "copyright": "",
     "writers": [],
+    "artists": [
+        "Hymn"
+    ],
     "components": [
         {
             "type": "refrain",
@@ -29,7 +32,6 @@
     ],
     "arrangement": null,
     "warnings": [
-        "skipped non-lyric group \"Blank\"",
-        "artist_credits \"Hymn\" is not imported (no tblSongArtists writer yet)"
+        "skipped non-lyric group \"Blank\""
     ]
 }

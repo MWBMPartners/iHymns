@@ -8,6 +8,9 @@
     "writers": [
         "Autor"
     ],
+    "artists": [
+        "Künstler"
+    ],
     "components": [
         {
             "type": "verse",
@@ -53,7 +56,6 @@
         2
     ],
     "warnings": [
-        "1 translation layer(s) present — not imported (see the per-line-translations follow-up, plan §3.4)",
-        "artist_credits \"Künstler\" is not imported (no tblSongArtists writer yet)"
+        "1 translation layer(s) present — not imported (see the per-line-translations follow-up, plan §3.4)"
     ]
 }

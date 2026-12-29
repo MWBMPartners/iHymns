@@ -191,7 +191,7 @@ $fixtures = [
         'expectedCcli'     => '123456789',
         'expectedComponentCount' => 4,
         'expectedArrangement'    => [2, 0, 2, 1, 2],
-        'expectedWarningNeedles' => ['translation layer', 'artist_credits'],
+        'expectedWarningNeedles' => ['translation layer'],
     ],
     // #1968 P4 — the lyric-sanitised derivative of the owner's genuine v21.4 media bundle (decision
     // D3; tools/pp7-sanitise-fixture.js). This is the fixture that proves a REAL v21.4 song parses

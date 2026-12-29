@@ -12,6 +12,7 @@ with none of the behind-the-scenes technical detail.
 
 ## 1.4.0 — 28 September 2026
 
+- Importing from ProPresenter now keeps the artist.
 - Slide notes now travel with ProPresenter files: imported notes are kept, and notes are included when an editor exports a song.
 - Importing from ProPresenter now keeps wordless interludes and all of a song's running orders, and shows fewer needless warnings.
 - ProPresenter downloads can now start with a title slide (and an empty slide after it), and you can pick a look: large bold, coloured sections, words at the bottom, left aligned, or iHymns indigo. Your choice is remembered.

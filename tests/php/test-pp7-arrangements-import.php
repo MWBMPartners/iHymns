@@ -65,6 +65,8 @@ $cue = static function (int $n, string $text, string $note = '') use ($len, $num
  */
 $pro = static function (array $groups, array $orders, string $selected) use ($len, $id, $cue): string {
     $out = $len(3, 'Invented Lantern Song');
+    /* Presentation { ccli = 14 { artist_credits = 2 } }, one name with a comma. */
+    $out .= $len(14, $len(2, 'The Lamp Makers, Invented'));
     $aNo = 900;
     foreach ($orders as $name => $positions) {
         $aNo++;
@@ -98,6 +100,7 @@ $parsed ??= ['components' => [], 'arrangement' => null, 'warnings' => []];
 $c = $parsed['components'];
 $types = array_map(static fn(array $x): string => $x['type'] . ':' . $x['number'] . ':' . count($x['lines']), $c);
 $check('"Title" is not a section; the wordless Interlude is', $types === ['verse:1:1', 'interlude:0:0', 'chorus:0:1', 'refrain:0:1'], implode(' ', $types));
+$check('the artist is read as one name', ($parsed['artists'] ?? null) === ['The Lamp Makers, Invented'], json_encode($parsed['artists'] ?? null));
 $check('a slide\'s notes are kept against its line', ($c[0]['notes'] ?? null) === ['Start softly'], json_encode($c[0]['notes'] ?? null));
 $check('a section whose slides have no notes gets none', !array_key_exists('notes', $c[2] ?? []));
 $check('"Final Chorus" is a chorus that keeps its name', ($c[2]['label'] ?? null) === 'Final Chorus');
@@ -179,6 +182,8 @@ try {
     $q = $db->query('SELECT `Type` FROM `tblSongComponents` WHERE `SongId` = \'' . $db->real_escape_string($sid) . '\' ORDER BY `SortOrder`');
     while ($row = $q->fetch_row()) { $rows[] = (string)$row[0]; }
     $check('the wordless Interlude is saved as a section', $rows === ['verse', 'interlude', 'chorus', 'refrain'], implode(' ', $rows));
+    $artists = $db->query('SELECT `Name` FROM `tblSongArtists` WHERE `SongId` = \'' . $db->real_escape_string($sid) . '\'')->fetch_all();
+    $check('the artist is saved', $artists === [['The Lamp Makers, Invented']], json_encode($artists));
     $note = $db->query('SELECT l.`Note` FROM `tblLyricLines` l JOIN `tblSongComponents` c ON c.`Id` = l.`ComponentId` WHERE c.`SongId` = \'' . $db->real_escape_string($sid) . '\' AND l.`Note` IS NOT NULL')->fetch_all();
     $check('the note is saved on the line', $note === [['Start softly']], json_encode($note));
     $rows = [];

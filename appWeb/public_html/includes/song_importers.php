@@ -1153,8 +1153,8 @@ function _bulkImport_saveSong(\mysqli $db, array $song): array
            in the registry exactly as a curator-typed credit does, and the #960
            side-effect guard (which demands every credit-writing file also call
            musicianPromote) is satisfied here. Same 5 core role tables the editor
-           DELETE/INSERT loop uses (tblSongArtists is #587-migration-gated and no
-           importer parses artists, so it is deliberately omitted here). All inside
+           DELETE/INSERT loop uses, plus tblSongArtists (#587) when a file names
+           an artist and the table exists (#2296). All inside
            the import transaction — commits / rolls back atomically with the song. */
         require_once __DIR__ . DIRECTORY_SEPARATOR . 'musician_helpers.php';
         $creditInserts = [
@@ -1164,6 +1164,11 @@ function _bulkImport_saveSong(\mysqli $db, array $song): array
             'adaptors'    => 'INSERT INTO tblSongAdaptors    (SongId, Name) VALUES (?, ?)',
             'translators' => 'INSERT INTO tblSongTranslators (SongId, Name) VALUES (?, ?)',
         ];
+        if (!empty($song['artists'])
+            && $db->query("SELECT 1 FROM INFORMATION_SCHEMA.TABLES
+                            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblSongArtists'")->fetch_row() !== null) {
+            $creditInserts['artists'] = 'INSERT INTO `tblSongArtists` (`SongId`, `Name`) VALUES (?, ?)';
+        }
         $regParts = []; /* composed Name => richest {first,surname,suffix} seen across roles */
         foreach ($creditInserts as $key => $sql) {
             $entries = $song[$key] ?? [];
@@ -4099,6 +4104,7 @@ function _bulkImport_assembleSong(array $parsed, string $abbr, string $songbookN
         'hasAudio'           => 0,
         'hasSheetMusic'      => 0,
         'writers'            => (array)($parsed['writers'] ?? []),
+        'artists'            => (array)($parsed['artists'] ?? []),
         'composers'          => [],
         'arrangers'          => [],
         'adaptors'           => [],
@@ -5945,9 +5951,8 @@ function _bulkImport_sniffProDialect(string $body): string
  *      filename-stem fallback is the PROCESSOR's job, which alone has the
  *      upload filename); `author` split on `[/&,;]` -> `writers[]`;
  *      `publisher` + `copyright_year` -> `copyright` string;
- *      `song_number` -> `ccli`. `artist_credits` is NOT imported (no
- *      importer in this file writes `tblSongArtists` yet — #587-gated) but
- *      is never silently dropped either: its presence rides a warning.
+ *      `song_number` -> `ccli`. `artist_credits` ->
+ *      `artists`, one name exactly as the file gives it (#2296).
  *
  * @param string $body raw bytes of one `.pro` file
  * @return array{0: ?array, 1: ?string}  [parsed, errorReason] — parsed carries
@@ -6230,10 +6235,6 @@ function _bulkImport_parsePro7(string $body, ?array &$namedArrangements = null):
     $ccliNumber = $ccli['songNumber'] !== null ? (string)$ccli['songNumber'] : '';
 
     $artistCredits = trim((string)($ccli['artistCredits'] ?? ''));
-    if ($artistCredits !== '') {
-        $warnings[] = "artist_credits \"{$artistCredits}\" is not imported (no tblSongArtists writer yet)";
-    }
-
     if ($title === '') {
         return [null, 'no song title (no CCLI song_title, no presentation name, no slide text)'];
     }
@@ -6268,6 +6269,10 @@ function _bulkImport_parsePro7(string $body, ?array &$namedArrangements = null):
         'ccli'         => $ccliNumber,
         'copyright'    => $copyright,
         'writers'      => $writers,
+    ]
+    /* One name as the file gives it: names can hold commas, so no splitting. */
+    + ($artistCredits !== '' ? ['artists' => [mb_substr($artistCredits, 0, 255)]] : [])
+    + [
         'components'   => $components,
         'arrangement'  => $arrangement,
         'warnings'     => $warnings,
@@ -6275,7 +6280,6 @@ function _bulkImport_parsePro7(string $body, ?array &$namedArrangements = null):
     if (!empty($mediaRefs)) {
         $result['mediaRefs'] = $mediaRefs;
     }
-
     /* #1968 dormant groundwork — carry the decoder's captured auto-advance timeline through
        (owner steer 2026-08-28: capture on import, OFF by default via a toggle, played back
        later). Emitted SPARSELY (the rule-#45 sparse-key precedent, same posture as mediaRefs
