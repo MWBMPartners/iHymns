@@ -61,6 +61,7 @@ import { renderComponentLinesHtml } from './voice-parts-render.js';
    loader export-ui.js's song/songbook PP7 export already uses (modularity
    rule — reused, not re-implemented); see exportAsProplaylist() below. */
 import { loadPP7 } from './export-ui.js';
+import { mountPp7Options } from './pp7-options.js';
 /* #1802 (plan .claude/setlist-correctness-1675-plan.md §3.6) — side-effect
    import for the add-a-song combobox's keyboard/ARIA handling
    (mountSetlistAddSongPicker(), below). `combobox-a11y.js` deliberately
@@ -2288,6 +2289,8 @@ export class SetList {
         });
 
         /* Export as ProPresenter .proplaylist (#1968 P3) */
+        const pp7Button = container.querySelector('#setlist-export-proplaylist-btn');
+        if (pp7Button) { mountPp7Options(pp7Button.parentElement, { before: pp7Button }); }
         container.querySelector('#setlist-export-proplaylist-btn')?.addEventListener('click', () => {
             const lines = parseInt(container.querySelector('#setlist-pp7-lines')?.value || '0', 10);
             this.exportAsProplaylist(list, lines > 0 ? lines : 0);

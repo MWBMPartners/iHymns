@@ -66,6 +66,9 @@ import { apiFetch } from '../utils/api-client.js';
    Loaded up front (not lazily inside loadExportLibs() below) so it's ready
    the moment format-export.js is, whichever export path fires first. */
 import './export-filename.js';
+/* The ProPresenter choices shown in each export menu (#2296 step 7). Also
+   sets window.iHymnsPP7Looks, which the exporter reads. */
+import { mountPp7Options } from './pp7-options.js';
 
 let _libsPromise = null;
 
@@ -259,6 +262,12 @@ function exportOptionsFor(fmtKey, linesPerSlide) {
         : { maxLinesPerSlide: linesPerSlide };
 }
 
+/** The ProPresenter choices, just above the list of formats. */
+function addPp7Options(menu) {
+    const divider = menu.querySelector && menu.querySelector('.dropdown-divider');
+    mountPp7Options(menu, { before: divider ? divider.closest('li') : null });
+}
+
 /**
  * Wire a song-view "Export ▾" dropdown. The dropdown markup (button +
  * `.song-export-menu` with `[data-export-format]` items) lives in song.php;
@@ -269,6 +278,7 @@ export function initSongExport(songId) {
     const menu = document.querySelector('.song-export-menu');
     if (!menu || menu.dataset.wired === '1' || !songId) { return; }
     menu.dataset.wired = '1';
+    addPp7Options(menu);
 
     menu.querySelectorAll('[data-export-format]').forEach((item) => {
         item.addEventListener('click', async () => {
@@ -409,6 +419,7 @@ export async function buildSongbookExport(data, abbr, fmtKey, linesPerSlide, kno
 function wireSongbookExportMenu(menu, abbr, songCount) {
     if (!menu || menu.dataset.wired === '1' || !abbr) { return; }
     menu.dataset.wired = '1';
+    addPp7Options(menu);
 
     menu.querySelectorAll('[data-export-format]').forEach((item) => {
         item.addEventListener('click', async () => {

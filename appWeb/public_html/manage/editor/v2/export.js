@@ -23,6 +23,7 @@
    own comment on baseFilename()). This mirrors tags-tab.js's identical
    side-effect import of combobox-a11y.js. */
 import '../../../js/modules/export-filename.js';
+import { mountPp7Options } from '../../../js/modules/pp7-options.js';
 
 /* Formats never opened in the real app are labelled Experimental until real
    samples prove them (D-029). One list for every export picker in this editor. */
@@ -322,6 +323,7 @@ export function mountExportMenu(menuEl, opts) {
     optWrap.append(optLabel, optInput);
     optLi.appendChild(optWrap);
     menuEl.appendChild(optLi);
+    mountPp7Options(menuEl);
 
     return function teardown() {
         cleanups.forEach((fn) => fn());

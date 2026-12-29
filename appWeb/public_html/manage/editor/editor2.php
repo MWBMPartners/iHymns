@@ -719,6 +719,8 @@ $pdSuggestForJs = [
          independent of the query string appended to each src. -->
     <script src="vendor/protobuf.min.js?v=<?= filemtime(__DIR__ . '/vendor/protobuf.min.js') ?>"></script>
     <script src="protos/pp7-proto-static.js?v=<?= filemtime(__DIR__ . '/protos/pp7-proto-static.js') ?>"></script>
+    <!-- The looks and remembered choices the exporter reads (#2296). -->
+    <script src="pp7-looks.js?v=<?= filemtime(__DIR__ . '/pp7-looks.js') ?>"></script>
     <script src="propresenter-export.js?v=<?= filemtime(__DIR__ . '/propresenter-export.js') ?>"></script>
     <script src="format-export.js?v=<?= filemtime(__DIR__ . '/format-export.js') ?>"></script>
 
@@ -746,6 +748,7 @@ $pdSuggestForJs = [
         import { mountReflowModal }  from './v2/reflow-modal.js';
         import { mountExportMenu, experimentalLabel }   from './v2/export.js';
         import { bookExportFormats, exportWholeSongbook } from './v2/book-export.js';   // #1601 D
+        import { mountPp7Options }    from '/js/modules/pp7-options.js';   // #2296 step 7
         import { mountRevisionsTab } from './v2/revisions-tab.js';
         import { mountNewSongWizard } from './v2/new-song-wizard.js';
         import { makeDraft, normaliseStoredDraft, draftIsDirty, draftToRequest, draftSaveProblem, draftRecordKey, isDraftId, mountDraftPanel, mountDraftPlaceholders } from './v2/draft-song.js';   // #2287 P9: a new song is a draft until its first Save
@@ -1668,6 +1671,8 @@ $pdSuggestForJs = [
             if (open) { byId('v2-book-export-book').value = open; }
             byId('v2-book-export-progress').textContent = '';
             byId('v2-book-export-err').textContent = '';
+            /* The ProPresenter choices, under the format list (#2296). */
+            mountPp7Options(byId('v2-book-export-format').parentElement);
             if (bookExportModal) { bookExportModal.show(); }
         });
         byId('v2-book-export-go').addEventListener('click', async () => {

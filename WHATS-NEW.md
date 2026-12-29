@@ -12,6 +12,7 @@ with none of the behind-the-scenes technical detail.
 
 ## 1.4.0 — 28 September 2026
 
+- ProPresenter downloads can now start with a title slide (and an empty slide after it), and you can pick a look: large bold, coloured sections, words at the bottom, left aligned, or iHymns indigo. Your choice is remembered.
 - After a ProPresenter download you are told how to open it, and if a background picture could not be added. Songbook bundles and playlists are marked "Experimental" for now.
 - ProPresenter playlists from a set list now follow your own running order for each song, even when you sing one twice, and you can choose how many lines go on a slide.
 - Importing from ProPresenter now puts a numbered song into the matching songbook when you already have it, and no longer creates odd songbooks from words in a file name.

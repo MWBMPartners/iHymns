@@ -1785,7 +1785,16 @@ try {
          -> propresenter-export, #1567) is independent of each src's query string. -->
     <script src="vendor/protobuf.min.js?v=<?= filemtime(__DIR__ . '/vendor/protobuf.min.js') ?>"></script>
     <script src="protos/pp7-proto-static.js?v=<?= filemtime(__DIR__ . '/protos/pp7-proto-static.js') ?>"></script>
+    <!-- The looks and remembered choices the exporter reads (#2296). -->
+    <script src="pp7-looks.js?v=<?= filemtime(__DIR__ . '/pp7-looks.js') ?>"></script>
     <script src="propresenter-export.js?v=<?= filemtime(__DIR__ . '/propresenter-export.js') ?>"></script>
+    <script>
+    /* The ProPresenter choices in the Export menu (#2296 step 7). */
+    import('/js/modules/pp7-options.js').then(function (m) {
+        var lines = document.getElementById('export-lines-per-slide');
+        if (lines) { m.mountPp7Options(lines.closest('ul')); }
+    });
+    </script>
     <script>
     /* #1571 — an honest confirm before building a LARGE songbook export,
        shared by BOTH export wiring blocks below (the PP7 bundle wiring and
