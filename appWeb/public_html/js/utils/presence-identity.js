@@ -102,54 +102,132 @@ export function readPresenceCookie() {
     return null;
 }
 
-/** sessionStorage key that remembers a borrow, so a tab that crashed or reloaded can give the earlier pass back (#2423). */
+/* ---- borrowing the cookie safely when several Words tabs are open in one browser (#2423, review round 2) ----
+   Two things are written:
+   - sessionStorage (per tab): this tab's own record { id, token }, so a tab that crashed or reloaded can give the pass back.
+   - localStorage (shared by every tab): a ledger { original, borrowers: { id: token } } holding the person's ORIGINAL value
+     (taken when the FIRST borrower arrives) plus a heartbeat per live tab. The cookie goes back to `original` only when the
+     LAST borrower ends, so "A starts, B starts, A closes, B closes" cannot leave A's old token behind.
+   A duplicated tab copies sessionStorage, so it would otherwise "recover" the pass of a tab that is still alive: the record
+   carries a per-page-load id, and recovery skips a record whose heartbeat is fresh.
+   KNOWN LIMIT: a borrowing tab that is hidden for a long time may have its heartbeat slowed by the browser; if a duplicate of
+   it is opened after more than HB_STALE_MS of that, the duplicate may take the pass back. Rare, and the words screen shows
+   "can't be shown" rather than anything wrong. */
 const BORROW_KEY = 'ihymns_sf_borrowed';
+const LEDGER_KEY = 'ihymns_sf_borrow_ledger';
+const HB_PREFIX  = 'ihymns_sf_hb_';
+const HB_EVERY_MS = 5000;
+const HB_STALE_MS = 30000;
+const MY_ID = 'b' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+let hbTimer = null;
 
-function rememberBorrow(token, earlier) {
-    try { sessionStorage.setItem(BORROW_KEY, JSON.stringify({ token: token, earlier: earlier })); } catch (_e) { /* private window */ }
+function lsGet(k) { try { return localStorage.getItem(k); } catch (_e) { return null; } }
+function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (_e) { /* private window */ } }
+function lsDel(k) { try { localStorage.removeItem(k); } catch (_e) { /* private window */ } }
+function readLedger() {
+    try {
+        const l = JSON.parse(lsGet(LEDGER_KEY) || 'null');
+        if (l && typeof l === 'object' && l.borrowers && typeof l.borrowers === 'object') { return l; }
+    } catch (_e) { /* fall through */ }
+    return null;
+}
+function writeLedger(l) { if (l) { lsSet(LEDGER_KEY, JSON.stringify(l)); } else { lsDel(LEDGER_KEY); } }
+function isAlive(id) {
+    if (id === MY_ID) { return !!hbTimer; }
+    const t = Number(lsGet(HB_PREFIX + id));
+    return Number.isFinite(t) && t > 0 && (Date.now() - t) < HB_STALE_MS;
+}
+function beat() { lsSet(HB_PREFIX + MY_ID, String(Date.now())); }
+function startBeat() {
+    beat();
+    if (hbTimer) { return; }
+    hbTimer = setInterval(beat, HB_EVERY_MS);
+    if (hbTimer && typeof hbTimer.unref === 'function') { hbTimer.unref(); }
+}
+function stopBeat() {
+    if (hbTimer) { clearInterval(hbTimer); hbTimer = null; }
+    lsDel(HB_PREFIX + MY_ID);
+}
+function rememberBorrow(token) {
+    try { sessionStorage.setItem(BORROW_KEY, JSON.stringify({ id: MY_ID, token: token })); } catch (_e) { /* private window */ }
 }
 function forgetBorrow() {
     try { sessionStorage.removeItem(BORROW_KEY); } catch (_e) { /* private window */ }
 }
 
+/** Take borrower `id` (who held `token`) out of the ledger and put the cookie right. Safe to call for a dead tab. */
+function endBorrow(id, token) {
+    const ledger = readLedger();
+    if (!ledger) { return; }
+    delete ledger.borrowers[id];
+    const live = Object.keys(ledger.borrowers).filter((k) => isAlive(k));
+    const cur = readPresenceCookie();
+    if (live.length) {
+        /* Others are still borrowing: keep the cookie valid for them, and leave the original for the last one out. */
+        for (const k of Object.keys(ledger.borrowers)) { if (!live.includes(k)) { delete ledger.borrowers[k]; } }
+        if (cur === token) { setPresenceCookie(ledger.borrowers[live[live.length - 1]]); }
+        writeLedger(ledger);
+        return;
+    }
+    /* The last borrower: the person's ORIGINAL value goes back, but only when the cookie is still one of the borrowed
+       tokens (anything else was set by someone else meanwhile and is left alone). */
+    const borrowed = new Set([token].concat(Object.keys(ledger.borrowers).map((k) => ledger.borrowers[k])));
+    if (cur !== null && borrowed.has(cur)) {
+        if (ledger.original) { setPresenceCookie(ledger.original); } else { clearPresenceCookie(); }
+    }
+    writeLedger(null);
+}
+
 /**
- * Borrow the presence cookie: set it to `token` now, and get back a function that puts the EARLIER value
- * back (or clears it if there was none). The function can be called more than once; only the first call acts.
- * (#2423: the church service screen shows song words under its own pass while it is in "Words" mode, then gives
- * the browser's earlier pass back when words are switched off, the service ends or the page closes.)
+ * Borrow the presence cookie: set it to `token` now, and get back a function that gives it up. The function can be
+ * called more than once; only the first call acts. (#2423: the church service screen shows song words under its own
+ * pass while it is in "Words" mode, then gives the browser's earlier pass back when words are switched off, the service
+ * ends or the page closes.)
  *
- * The earlier value is put back ONLY if the cookie still holds the screen's own token: if something else (another
- * tab following a service, a fresh sign-in to a service) has set the cookie in the meantime, that newer pass is left
- * alone. The borrow is also written to this tab's sessionStorage, so recoverBorrowedPresenceCookie() can undo it
- * after a crash or a reload that never reached the restore.
+ * With several Words tabs open, the person's ORIGINAL value is remembered once (by the first tab) and put back only when
+ * the last tab ends. If something else has set the cookie in the meantime (another tab following a service, a fresh
+ * sign-in), that newer pass is left alone.
  *
  * @param {string} token the presence token the screen was given when it joined
  * @returns {() => void} restore
  */
 export function swapPresenceCookie(token) {
-    const earlier = readPresenceCookie();
+    let ledger = readLedger();
+    const cur = readPresenceCookie();
+    if (ledger) {
+        /* forget tabs that are gone; if none is left and the cookie is no longer one of their tokens, start afresh */
+        const liveIds = Object.keys(ledger.borrowers).filter((k) => isAlive(k));
+        const stillBorrowed = cur !== null && Object.keys(ledger.borrowers).some((k) => ledger.borrowers[k] === cur);
+        if (!liveIds.length && !stillBorrowed) { ledger = null; }
+        else if (!liveIds.length) { ledger.borrowers = {}; }
+        else { for (const k of Object.keys(ledger.borrowers)) { if (!liveIds.includes(k)) { delete ledger.borrowers[k]; } } }
+    }
+    if (!ledger) { ledger = { original: cur, borrowers: {} }; }
+    ledger.borrowers[MY_ID] = token;
+    writeLedger(ledger);
     setPresenceCookie(token);
-    rememberBorrow(token, earlier);
+    rememberBorrow(token);
+    startBeat();
     let done = false;
     return function restorePresenceCookie() {
         if (done) { return; }
         done = true;
         forgetBorrow();
-        if (readPresenceCookie() !== token) { return; }   /* someone else owns the cookie now: leave it */
-        if (earlier) { setPresenceCookie(earlier); } else { clearPresenceCookie(); }
+        stopBeat();
+        endBorrow(MY_ID, token);
     };
 }
 
 /**
  * Call once when a page that borrows the cookie loads: if THIS tab borrowed it earlier and never gave it back (a crash,
- * a reload, a back-forward-cache return), put the earlier value back now. Does nothing when the cookie no longer holds
- * the borrowed token. Other tabs' borrows are never touched (sessionStorage is per tab).
+ * a reload, a back-forward-cache return), give it up now. A record whose tab is still alive (a duplicated tab copies
+ * sessionStorage) is left alone: it is not ours to undo.
  */
 export function recoverBorrowedPresenceCookie() {
     let rec = null;
     try { rec = JSON.parse(sessionStorage.getItem(BORROW_KEY) || 'null'); } catch (_e) { rec = null; }
     if (!rec || typeof rec.token !== 'string') { return; }
+    if (rec.id && rec.id !== MY_ID && isAlive(rec.id)) { return; }
     forgetBorrow();
-    if (readPresenceCookie() !== rec.token) { return; }
-    if (rec.earlier) { setPresenceCookie(rec.earlier); } else { clearPresenceCookie(); }
+    endBorrow(rec.id || MY_ID, rec.token);
 }

@@ -166,6 +166,37 @@ const measure = () => true;
     ok(P.readPresenceCookie() === 'fresh', 'recovery leaves a cookie that has moved on alone');
     P.clearPresenceCookie();
 }
+// 8c. two Words tabs in one browser (review round 2): the person's ORIGINAL value comes back only when the LAST tab ends
+{
+    globalThis.sessionStorage = dom.window.sessionStorage;
+    const P2 = await import(pathToFileURL(path.join(root, 'js/utils/presence-identity.js')).href + '?tab=2');   /* a second page load = its own tab id */
+    P.clearPresenceCookie(); dom.window.localStorage.clear();
+    P.setPresenceCookie('original');
+    const endA = P.swapPresenceCookie('tok-A');
+    const endB = P2.swapPresenceCookie('tok-B');
+    ok(P.readPresenceCookie() === 'tok-B', 'the second tab borrows too');
+    endA();
+    ok(P.readPresenceCookie() === 'tok-B', 'A closing first leaves B working (not A\'s old token, not the original yet)');
+    endB();
+    ok(P.readPresenceCookie() === 'original', 'B closing last puts the ORIGINAL value back, never A\'s token');
+    /* the other order, and a person who had no cookie at all */
+    P.clearPresenceCookie();
+    const a2 = P.swapPresenceCookie('tok-A'); const b2 = P2.swapPresenceCookie('tok-B');
+    b2(); ok(P.readPresenceCookie() === 'tok-A', 'B closing first leaves A working');
+    a2(); ok(P.readPresenceCookie() === null, 'the last one out clears it when there was no earlier cookie');
+    ok(dom.window.localStorage.getItem('ihymns_sf_borrow_ledger') === null, 'the shared record is gone at the end');
+    /* recovery on load must not take a pass from a still-live duplicated tab */
+    P.setPresenceCookie('original');
+    const live = P2.swapPresenceCookie('tok-live');
+    const rec = dom.window.sessionStorage.getItem('ihymns_sf_borrowed');       /* what a duplicated tab would inherit */
+    dom.window.sessionStorage.clear();
+    dom.window.sessionStorage.setItem('ihymns_sf_borrowed', rec);
+    P.recoverBorrowedPresenceCookie();                                           /* the "duplicate" loads */
+    ok(P.readPresenceCookie() === 'tok-live', 'a duplicated tab does not take the pass from a tab that is still alive');
+    live();
+    ok(P.readPresenceCookie() === 'original', 'and the live tab can still give it back');
+    P.clearPresenceCookie(); dom.window.localStorage.clear(); dom.window.sessionStorage.clear();
+}
 // 9. a blink while loading the words is NOT "can't be shown": it says it is loading and tries again; only a clear "no" is final
 {
     const timers = [];

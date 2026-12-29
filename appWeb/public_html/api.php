@@ -28785,7 +28785,7 @@ if ($action !== null) {
                             ],
                         ];
                     }
-                    if ((string)($_GET['licence'] ?? '') === '1') {
+                    if (($_GET['licence'] ?? null) === '1') {
                         $out['ccliNumber'] = serviceMode_orgCcliNumber($db, $orgId);
                     }
                 } catch (\Throwable $_e) { /* extras are a courtesy; the code answer never fails because of them */ }

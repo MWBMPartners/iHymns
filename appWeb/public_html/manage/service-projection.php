@@ -670,7 +670,9 @@ if ($driverKeysReady && $venues) {
                     return apiCallRaw('song_detail', { method: 'GET', query: '&id=' + encodeURIComponent(id) }).then(function (r) {
                         if (r.status === 404 || r.status === 410) { return null; }
                         if (r.status < 200 || r.status >= 300) { throw new Error('http ' + r.status); }
-                        return r.data && r.data.song ? r.data.song : null;
+                        /* A 200 whose body cannot be read, or that has no song, is a blink too: retry, never "can't be shown" (review round 2). */
+                        if (!r.parsed || !r.data || !r.data.song) { throw new Error('unreadable song answer'); }
+                        return r.data.song;
                     });
                 },
                 getLicence: function () { return licence; },
@@ -693,11 +695,27 @@ if ($driverKeysReady && $venues) {
                 },
             });
             const feed = screenFeed;
-            /* The licence number first (one small ask), then the feed, so the first picture already has its licence line. */
-            apiCall('service_code_current', { method: 'GET', query: '&sessionId=' + encodeURIComponent(String(myFeedSession.sessionId)) + '&licence=1' })
-                .then(function (d) { if (d && d.ok && typeof d.ccliNumber === 'string') { licence = d.ccliNumber; } })
-                .catch(function () { /* no licence line */ })
-                .then(function () { if (screenFeed === feed) { feed.start(); } });
+            /* The words start at once: the licence question must never hold them up. The licence line is asked for in the
+               background (5 s limit); if it did not come, ask once more a little later, and the next picture shows it. */
+            const feed = screenFeed;
+            const askLicence = function (isRetry) {
+                let finished = false;
+                const give = function () {
+                    if (finished) { return; }
+                    finished = true;
+                    if (!isRetry && screenFeed === feed && licence === null) { setTimeout(function () { if (screenFeed === feed && licence === null) { askLicence(true); } }, 15000); }
+                };
+                const timer = setTimeout(give, 5000);
+                apiCall('service_code_current', { method: 'GET', query: '&sessionId=' + encodeURIComponent(String(myFeedSession.sessionId)) + '&licence=1' })
+                    .then(function (d) {
+                        if (screenFeed !== feed) { return; }
+                        if (d && d.ok && typeof d.ccliNumber === 'string') { licence = d.ccliNumber; finished = true; if (screenWords) { screenWords.refit(); } }
+                    })
+                    .catch(function () { /* no licence line yet */ })
+                    .then(function () { clearTimeout(timer); give(); });
+            };
+            feed.start();
+            askLicence(false);
         }
         function stopWords() {
             if (!EXTRAS) { return; }
@@ -845,7 +863,7 @@ if ($driverKeysReady && $venues) {
             const init = { method: opts.method || 'GET', headers: { 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin', cache: 'no-store' };
             if (opts.body) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(opts.body); }
             return fetch('/api?action=' + action + (opts.query || ''), init).then(function (r) {
-                return r.json().catch(function () { return {}; }).then(function (data) { return { status: r.status, data: data }; });
+                return r.json().then(function (data) { return { status: r.status, data: data, parsed: true }; }, function () { return { status: r.status, data: {}, parsed: false }; });
             });
         }
         function apiCall(action, opts) {

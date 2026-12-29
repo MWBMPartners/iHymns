@@ -158,52 +158,77 @@ const last = (h) => h.sent[h.sent.length - 1];
     h.b.nextSection(); await new Promise((r) => setImmediate(r));
     ok(last(h).componentIndex === 1 && last(h).state.run && !last(h).state.round, 'a section move keeps the place and clears the round');
 }
-// 9. M1: a reload (or a second leader device) takes the place back from the service, by slot number
+// 9. M1 (round 2): a reload or a second leader device only SHOWS where the service is; it never takes the place or sends
+const mkResume = (cur, slow) => {
+    const sent = [];
+    const b = new ServiceBroadcaster({
+        sessionId: 7, mount: null, runEnabled: true,
+        apiCall: async (a, o) => {
+            if (a === 'service_code_current') { if (slow) { await slow; } return { ok: true, code: 'ABCD23', current: cur }; }
+            if (a === 'user_setlists') { return { setlists: [LIST, CUE_LIST] }; }
+            if (a === 'song_detail') { const id = decodeURIComponent(String(o.query).replace('&id=', '')); return { song: { id, title: id, components: [{ type: 'verse', number: 1, lines: ['x'] }] } }; }
+            if (a === 'service_broadcast') { sent.push(JSON.parse(JSON.stringify(o.body))); }
+            return { ok: true };
+        },
+        onSessionEnded() {},
+    });
+    b._els = { serviceNow: { textContent: '', hidden: true } };
+    return { b, sent };
+};
 {
-    const resume = (cur) => {
-        const sent = [];
-        const b = new ServiceBroadcaster({
-            sessionId: 7, mount: null, runEnabled: true,
-            apiCall: async (a, o) => {
-                if (a === 'service_code_current') { return { ok: true, code: 'ABCD23', current: cur }; }
-                if (a === 'user_setlists') { return { setlists: [LIST, CUE_LIST] }; }
-                if (a === 'song_detail') { const id = decodeURIComponent(String(o.query).replace('&id=', '')); return { song: { id, title: id, components: [{ type: 'verse', number: 1, lines: ['x'] }] } }; }
-                if (a === 'service_broadcast') { sent.push(JSON.parse(JSON.stringify(o.body))); }
-                return { ok: true };
-            },
-            onSessionEnded() {},
-        });
-        b._els = {};
-        return { b, sent };
-    };
-    const r = resume({ songId: 'CP-2', componentIndex: 0, run: { position: 2, total: 4, currentKind: 'song', currentLabel: '' } });
+    const cur = { songId: 'CP-2', componentIndex: 1, run: { position: 2, total: 4, currentKind: 'song', currentLabel: '' } };
+    const r = mkResume(cur);
     await r.b.init();
-    ok(r.b.currentSong && r.b.currentSong.id === 'CP-2', 'the song the service is on is read back');
-    ok(r.sent.length === 0, 'reading the place back sends nothing');
+    ok(r.b._serviceNow === 'CP-2' && /Now on the service: CP-2/.test(r.b._els.serviceNow.textContent), 'the service place is shown as text');
+    ok(r.b.currentSong === null && r.b.place === -1 && r.b._lastKey === '' && r.b._selTok === 0 && r.b._lastSongId === null, 'reading never sets the song, place, key or pick counter');
+    ok(r.sent.length === 0, 'reading sends nothing');
+    // reload, then choose the list: nothing is sent, and the place is not guessed
     r.b.chooseSetList('5');
-    ok(r.b.place === 1, 'choosing the same list takes the place back (slot 2 of 4)');
-    ok(last(r).state.run.position === 2 && last(r).songId === 'CP-2', 'and the next send carries that place');
+    ok(r.sent.length === 0 && r.b.place === -1, 'reload then choose a list sends nothing and takes no place');
+    r.b.setShowOrder(false); await new Promise((x) => setImmediate(x));
+    ok(r.sent.length === 0, 'toggling Show the order on a fresh device sends nothing');
     await r.b.stepSong('next');
-    ok(last(r).songId === 'CP-1' && last(r).state.run.position === 3, 'Next then carries on from there');
-    const r2 = resume({ songId: 'CP-3', componentIndex: 0, run: { position: 2, total: 3, currentKind: 'song', currentLabel: '' } });
-    await r2.b.init(); r2.b.chooseSetList('5');
-    ok(r2.b.place !== 1, 'a list of a different length does not take the place (never guessed)');
-    const r3 = resume({ songId: 'CP-3', componentIndex: 0, run: { position: 2, total: 4, currentKind: 'song', currentLabel: '' } });
-    await r3.b.init(); r3.b.chooseSetList('5');
-    ok(r3.b.place !== 1, 'a different song at that slot does not take the place');
+    ok(r.sent.length === 1 && r.sent[0].state.run.position === 1, 'the leader pressing Next then starts from the top');
+    ok(r.b._els.serviceNow.hidden === true, 'the read-only line goes away once this device has sent');
 }
-// 9b. M1 on a step card (nothing to find the place by except the slot number)
+// 9a. second device: choosing a list never resends an old song
 {
-    const mk = (cur) => { const b = new ServiceBroadcaster({ sessionId: 7, mount: null, runEnabled: true, apiCall: async (a) => (a === 'service_code_current' ? { ok: true, current: cur } : (a === 'user_setlists' ? { setlists: [LIST, CUE_LIST] } : { ok: true })), onSessionEnded() {} }); b._els = {}; return b; };
-    const good = mk({ songId: null, componentIndex: null, run: { position: 1, total: 3, currentKind: 'cue', currentLabel: 'Prayer' } });
-    await good.init(); good.chooseSetList('6');
-    ok(good.place === 0, 'a step card place is taken back by its slot number when the list fits');
-    const badLen = mk({ songId: null, componentIndex: null, run: { position: 1, total: 4, currentKind: 'cue', currentLabel: 'Prayer' } });
-    await badLen.init(); badLen.chooseSetList('6');
-    ok(badLen.place === -1, 'a list of a different length does not take the place');
-    const badLabel = mk({ songId: null, componentIndex: null, run: { position: 1, total: 3, currentKind: 'cue', currentLabel: 'Sermon' } });
-    await badLabel.init(); badLabel.chooseSetList('6');
-    ok(badLabel.place === -1, 'a different step name at that slot does not take the place');
+    const r = mkResume({ songId: 'CP-2', componentIndex: 0, run: { position: 2, total: 4, currentKind: 'song', currentLabel: '' } });
+    await r.b.init(); r.b.chooseSetList('5'); r.b.chooseSetList('6'); r.b.chooseSetList('');
+    await new Promise((x) => setImmediate(x));
+    ok(r.sent.length === 0, 'a second device choosing, switching and dropping lists sends nothing');
+}
+// 9b. a real pick made while the (slow) read is still in flight is never dropped, and is not skipped as unchanged
+{
+    let release; const gate = new Promise((x) => { release = x; });
+    const r = mkResume({ songId: 'CP-1', componentIndex: 0, run: null }, gate);
+    const initP = r.b.init();
+    await new Promise((x) => setImmediate(x));
+    await r.b.selectSong('CP-1');
+    ok(r.sent.length === 1 && r.sent[0].songId === 'CP-1', 'a pick during a slow read is sent');
+    release(); await initP;
+    ok(r.b.currentSong && r.b.currentSong.id === 'CP-1' && r.sent.length === 1, 'the late read changes nothing');
+    ok(r.b._els.serviceNow.hidden === true, 'and the line stays hidden');
+    // another leader moved the service to CP-2 meanwhile; this device then really picks CP-1 again: it IS sent
+    await r.b.selectSong('CP-3'); await r.b.selectSong('CP-1');
+    ok(r.sent.length === 3 && r.sent[2].songId === 'CP-1', 'a real pick after another leader move is sent, not skipped as unchanged');
+}
+// 9c. a stored step card is shown by its label only
+{
+    const r = mkResume({ songId: null, componentIndex: null, run: { position: 1, total: 3, currentKind: 'cue', currentLabel: 'Prayer' } });
+    await r.b.init(); r.b.chooseSetList('6');
+    ok(r.b._els.serviceNow.textContent === 'Now on the service: Prayer' && r.b.place === -1 && r.sent.length === 0, 'a step card is shown as text and never taken as the place');
+}
+// 9d. M2 variant: on a step card, switching directly to a different list clears the screens
+{
+    const h = make();
+    h.b.chooseSetList('6');
+    await h.b.stepSong('next');
+    ok(last(h).state.run.current.kind === 'cue', 'on the step card');
+    const n = h.sent.length;
+    h.b.chooseSetList('5');
+    await new Promise((x) => setImmediate(x));
+    ok(h.sent.length === n + 1 && last(h).songId === null && !last(h).state, 'switching list from a step card sends a clear, so the screens drop the step');
 }
 // 10. M2: dropping the set list while on a step card clears it; a queued step-card retry never sends "no song, no state"
 {

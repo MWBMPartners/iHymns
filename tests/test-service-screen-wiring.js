@@ -53,6 +53,10 @@ ok(!/licence=1/.test(page.replace(start, '')), 'and nowhere else');
 // 5. a failed words fetch: only 404/410 is a "no"; the rest is tried again
 ok(/status === 404 \|\| r\.status === 410\) \{ return null; \}/.test(start), 'a 404/410 is the clear "no"');
 ok(/throw new Error/.test(start) && !/\.catch\(function \(\) \{ return null; \}\)/.test(start), 'any other failure is thrown (so the screen retries), not turned into "no"');
+// 5b. review round 2: a 200 with an unreadable body or no song is thrown (retry); the licence question never holds up the words
+ok(/!r\.parsed \|\| !r\.data \|\| !r\.data\.song\) \{ throw new Error/.test(start) && /r\.json\(\)\.then\(function \(data\) \{ return \{ status: r\.status, data: data, parsed: true/.test(page), 'an unreadable or song-less 200 is thrown so the screen retries');
+ok(/feed\.start\(\);\s*askLicence\(false\)/.test(start) && !/\.then\(function \(\) \{ if \(screenFeed === feed\) \{ feed\.start\(\)/.test(start), 'the feed starts at once; the licence is asked in the background');
+ok(/setTimeout\(give, 5000\)/.test(start) && /askLicence\(true\)/.test(start), 'the licence ask has a 5 second limit and one later retry');
 // 6. the words module is only loaded when the switch is on
 ok(/if \(EXTRAS\) \{\s*const mods = await Promise\.all/.test(page), 'the words modules are loaded only with the switch on');
 // 7. a lost pass says so and the Words button starts it again

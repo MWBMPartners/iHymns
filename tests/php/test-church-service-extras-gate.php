@@ -54,4 +54,9 @@ $proj = (string)file_get_contents($web . '/manage/service-projection.php');
 chk('the set-up card says the screen shows the joining code only and not the words',
     str_contains($proj, 'This screen shows the joining code only. It does not show the words of the songs.'));
 
+echo "review round 2: the licence flag accepts only the exact string 1\n";
+$apiSrc = (string)file_get_contents($web . '/api.php');
+chk('service_code_current reads &licence= as the exact string 1 (an array like licence[]=1 never reaches a string cast)',
+    str_contains($apiSrc, "(\$_GET['licence'] ?? null) === '1'") && !str_contains($apiSrc, "(string)(\$_GET['licence']"));
+
 exit($fail === 0 ? 0 : 1);

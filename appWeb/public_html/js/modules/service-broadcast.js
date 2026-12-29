@@ -137,10 +137,10 @@ export class ServiceBroadcaster {
     }
 
     /**
-     * Pick the service's place back up after a reload, or on a second leader device (review fix M1). The server keeps where the
-     * service is (song, section, and the set-list place as a position number); this reads it and shows the song the service is
-     * on without sending anything. The place itself is restored when the leader chooses the set list again and the list
-     * matches (same length, same song or step at that slot): the place is a slot NUMBER, never guessed from a song id (rule #51).
+     * Show where the service is, as TEXT ONLY (#2423 review round 2). The server keeps the song and step the service is on; this
+     * reads it and says "Now on the service: ..." so a leader who reloads, or opens a second device, can see it. It never sets the
+     * place, the de-dupe key or a pick, and never sends anything: restoring a set-list place by guessing could put a wrong song on
+     * every phone (rule #51 — never guess a position). The leader taps a row in the order, or Next after choosing, to set the place.
      */
     async _readResume() {
         let cur = null;
@@ -148,27 +148,25 @@ export class ServiceBroadcaster {
             const d = await this.apiCall('service_code_current', { method: 'GET', query: '&sessionId=' + encodeURIComponent(String(this.sessionId)) });
             cur = d && d.ok && d.current && typeof d.current === 'object' ? d.current : null;
         } catch (_e) { cur = null; }
-        if (this._destroyed || !cur || this.currentSong || this._lastSongId || this._pending) { return; }
-        const run = cur.run && typeof cur.run === 'object' && Number.isInteger(cur.run.position) && cur.run.position >= 1 ? cur.run : null;
-        this._resume = { songId: cur.songId ? String(cur.songId) : null, run: run };
-        if (this._resume.songId) {
-            const tok = ++this._selTok;
-            let song = null;
-            try {
-                const d = await this.apiCall('song_detail', { method: 'GET', query: '&id=' + encodeURIComponent(this._resume.songId) });
-                song = d && d.song ? d.song : null;
-            } catch (_e) { song = null; }
-            if (tok !== this._selTok || this._destroyed || this.currentSong) { return; }
-            if (song) {
-                this.currentSong  = song;
-                this.sections     = projectSections(song);
-                this.currentIndex = Number.isInteger(cur.componentIndex) && cur.componentIndex >= 0 ? Math.min(cur.componentIndex, Math.max(0, this.sections.length - 1)) : 0;
-                this._lastSongId  = String(song.id || this._resume.songId);
-                this._lastIndex   = this.currentIndex;
-                this._lastKey     = this._keyFor(this._lastSongId, this._lastIndex);
-                this._renderNowPlaying();
-            }
+        if (this._destroyed || !cur) { return; }
+        let text = '';
+        if (cur.run && cur.run.currentKind === 'cue' && cur.run.currentLabel) {
+            text = String(cur.run.currentLabel);
+        } else if (cur.songId) {
+            const meta = this.index.find((x) => String(x.id) === String(cur.songId));
+            text = meta && meta.title ? String(meta.title) : String(cur.songId);
         }
+        this._serviceNow = text;
+        this._renderServiceNow();
+    }
+
+    /** The read-only "Now on the service" line. Hidden once this device has sent something of its own. */
+    _renderServiceNow() {
+        const el = this._els && this._els.serviceNow;
+        if (!el) { return; }
+        const show = !!this._serviceNow && !this._lastSongId && !this._pending && this.place < 0;
+        el.textContent = show ? 'Now on the service: ' + this._serviceNow : '';
+        el.hidden = !show;
     }
 
     /** Tear down timers/handlers + clear the DOM (host calls on end / unload). */
@@ -258,6 +256,7 @@ export class ServiceBroadcaster {
         if (!songId && !this._buildState().run) { return; }
         this._lastSongId = songId || null;
         this._lastIndex  = (componentIndex === undefined) ? null : componentIndex;
+        this._renderServiceNow();
         const key = this._keyFor(songId || null, this._lastIndex);
         if (key === this._lastKey && !this._pending) { return; }
         this._pending = { songId: songId || null, componentIndex: this._lastIndex, seq: ++this._seq };
@@ -409,22 +408,13 @@ export class ServiceBroadcaster {
             /* A song already showing that is in the list gives the place (rule #51: the slot, by the place rules). */
             const cur = this.currentSong && this.currentSong.id ? findPlace(this.order, String(this.currentSong.id), -1) : -1;
             if (cur >= 0) { this.place = cur; }
-            /* A reload (or another leader device) found the service already at a numbered place: take it back when this list
-               is the same shape (same length, and the same song or step at that slot). Never guessed otherwise. */
-            const rs = this._resume;
-            if (rs && rs.run && rs.run.total === this.order.length) {
-                const slot = this.order[rs.run.position - 1];
-                const fits = slot && (slot.kind === 'cue'
-                    ? (rs.run.currentKind === 'cue' && String(slot.title || '').slice(0, 60) === rs.run.currentLabel)
-                    : (rs.run.currentKind === 'song' && String(slot.id) === String(rs.songId)));
-                if (fits) { this.place = rs.run.position - 1; this.offList = false; }
-            }
         }
         this._renderRun();
-        if (!list && hadRun && !this._lastSongId) {
-            /* The list was dropped while the service was on a step card (Prayer...): the screens must not keep showing the step. */
-            this._sendClear();
-        } else if (this._lastSongId || (this._buildState().run)) { this.resend(); }
+        /* Nothing is sent unless THIS device has already sent a song or step. If it was on a step card (Prayer...) and the new
+           list has no place yet (or the list was dropped), the screens must not keep showing the old step: send a clear. */
+        const nowRun = !!this._buildState().run;
+        if (this._lastSongId || nowRun) { this.resend(); }
+        else if (hadRun) { this._sendClear(); }
     }
 
     /** Send an explicit "nothing is showing" (no song, no state). The ONLY way an empty change is sent. */
@@ -594,7 +584,11 @@ export class ServiceBroadcaster {
         status.setAttribute('aria-live', 'polite');
         status.hidden = true;
         this.mount.insertBefore(status, picker);
-        this._els = Object.assign({ title, sections, picker, search, results, status }, runEls.els || {});
+        const serviceNow = document.createElement('div');
+        serviceNow.className = 'sb-service-now small text-secondary mt-1';
+        serviceNow.hidden = true;
+        this.mount.insertBefore(serviceNow, now.nextSibling);
+        this._els = Object.assign({ title, sections, picker, search, results, status, serviceNow }, runEls.els || {});
     }
 
     /**
@@ -790,6 +784,7 @@ export class ServiceBroadcaster {
     }
 
     _renderNowPlaying() {
+        this._renderServiceNow();
         if (!this._els.title) { return; }
         const cue = (!this.currentSong && this.runEnabled && this.place >= 0 && this.order[this.place] && this.order[this.place].kind === 'cue')
             ? this.order[this.place] : null;

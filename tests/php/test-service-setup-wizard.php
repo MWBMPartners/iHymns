@@ -512,6 +512,13 @@ foreach ([
 $venueCoreFields = inputKeysInBody($coreSaveVenueFn);
 ok('(1) derived >= 10 $input[...] field reads from venueAdminSaveVenue() (found ' . count($venueCoreFields) . ')', count($venueCoreFields) >= 10);
 foreach ($venueCoreFields as $key) {
+    if ($key === 'place_id') {
+        /* API only since D-139: a church admin's picked address is copied into the venue's own fields, so the page no longer
+           posts a place id. The hidden input must NOT come back; the API (and its published description) still accepts it. */
+        ok("(1) place_id is exempt: API only since D-139 (the page must NOT emit name=\"place_id\")", !pageEmitsNameFor($pageSrc, 'place_id') && !str_contains($pageSrc, 'name="place_id"'));
+        ok('(1) place_id is still documented in api.php and api-docs.yaml', str_contains($apiSrc, 'place_id?') && str_contains((string)file_get_contents($repo . '/appWeb/public_html/api-docs.yaml'), 'place_id: { type: integer'));
+        continue;
+    }
     ok("(1) venueAdminSaveVenue() reads \$input['{$key}'] and the page emits a matching name= control", pageEmitsNameFor($pageSrc, $key));
 }
 ok('(1) the page emits the hidden name="action" value="venue_save" input', pageEmitsHiddenAction($pageSrc, 'venue_save'));
