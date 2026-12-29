@@ -2087,7 +2087,28 @@ function ed2_applySongSnapshot(\mysqli $db, string $songId, array $snap): array 
         if ($hadLabels && $omitted) {
             $report['cleared'][] = 'Section names (and any "taken from another work" marks) were not in that version, so they were cleared.';
         }
+        require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'lyric_lines_sync.php';
+        lyricLinesDroppedDataTally(null, true);
         ed2_persistComponents($db, $songId, $snapComps);
+        /* Say what went with the lines this restore removed (the safety copy does not hold these). */
+        $dropped = lyricLinesDroppedDataTally();
+        if ($dropped['counts'] !== []) {
+            $words = [
+                'translations' => ['line translation', 'line translations'],
+                'notes'        => ['note on a line', 'notes on lines'],
+                'voices'       => ['voice part mark', 'voice part marks'],
+                'words'        => ['timed word', 'timed words'],
+                'times'        => ['timed line', 'timed lines'],
+                'slides'       => ['slide adjustment', 'slide adjustments'],
+                'rounds'       => ['round', 'rounds'],
+            ];
+            $bits = [];
+            foreach ($dropped['counts'] as $k => $n) { $bits[] = $n . ' ' . $words[$k][$n === 1 ? 0 : 1]; }
+            $report['cleared'][] = 'This restore removed some lines, and what was attached to them went too or changed: ' . implode(', ', $bits) . '. '
+                . ($dropped['recorded']
+                    ? 'A record was kept in the activity log, so an administrator can put them back by hand.'
+                    : 'A record of them could NOT be saved.');
+        }
 
         /* ArrangementJson — restore it TOO (#1627).
          *

@@ -166,6 +166,8 @@ export function mountRevisionsTab(container, opts) {
                 + ' on ' + when + '?\n\n'
                 + 'This replaces the current sections, metadata, credits, tags and links '
                 + 'with that version. (Media files are not affected.)\n\n'
+                + 'Line translations, notes on lines, voice parts and timing attached to any line that goes are removed with it. '
+                + 'The saved copies do not hold them; a record is kept in the activity log.\n\n'
                 + 'Note: this restores the state AFTER that edit. The legacy editor\'s '
                 + 'Restore went back to the state BEFORE it — so if you are used to the '
                 + 'old editor, you may want the entry one row below this one.',

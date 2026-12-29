@@ -230,6 +230,27 @@ $threw = false;
 try { ed2_touchRevision($db, 'NO-SUCH-SONG', null, str_repeat('x', 40), true, true); } catch (\Throwable $e) { $threw = true; }
 chk('a strict copy that cannot be saved THROWS instead of being swallowed', $threw);
 
+echo "\n6. data attached to a line that the restore removes (line translations, notes, timing)\n";
+mkSong($db, 'TST-6', 'Attached');
+ed2_persistComponents($db, 'TST-6', [['type' => 'verse', 'number' => 1, 'lines' => ['keeps this line', 'zzzz qqqq vvvv']]]);
+$lineId = (int)val($db, "SELECT l.Id FROM tblLyricLines l JOIN tblLyrics y ON y.Id = l.LyricsId WHERE y.SongId = 'TST-6' AND l.LineText = 'zzzz qqqq vvvv'");
+$db->query("INSERT INTO tblLyricLineTranslations (LineId, LyricsId, TargetLanguage, Kind, Text) SELECT Id, LyricsId, 'es', 'translation', 'linea traducida' FROM tblLyricLines WHERE Id = {$lineId}");
+$db->query("INSERT INTO tblLyricLineAnnotations (StartLineId, LyricsId, AnnotationType, Body) SELECT Id, LyricsId, 'note', 'sing softly' FROM tblLyricLines WHERE Id = {$lineId}");
+$db->query("UPDATE tblLyricLines SET StartTimeMs = 1200 WHERE Id = {$lineId}");
+$db->begin_transaction();
+$rep = ed2_applySongSnapshot($db, 'TST-6', norm(['id' => 'TST-6', 'title' => 'Attached', 'components' => [['type' => 'verse', 'number' => 1, 'lines' => ['keeps this line']]]]));
+$db->commit();
+$log = $db->query("SELECT Details, IpAddress FROM tblActivityLog WHERE Action = 'lyrics.enrichment_orphaned' AND EntityId = 'TST-6'")->fetch_assoc();
+chk('a recovery record is written to the activity log', $log !== null);
+chk('...holding the translation, the note and the timing', $log !== null && str_contains($log['Details'], 'linea traducida') && str_contains($log['Details'], 'sing softly') && str_contains($log['Details'], '1200'));
+$said = implode(' ', $rep['cleared']);
+chk('the restore answer says what was dropped', str_contains($said, '1 line translation') && str_contains($said, '1 note on a line') && str_contains($said, '1 timed line'), $said);
+chk('...and that a record was kept', str_contains($said, 'activity log'), $said);
+$db->begin_transaction();
+$rep = ed2_applySongSnapshot($db, 'TST-6', norm(['id' => 'TST-6', 'title' => 'Attached', 'components' => [['type' => 'verse', 'number' => 1, 'lines' => ['keeps this line']]]]));
+$db->commit();
+chk('a restore that removes nothing attached says nothing about it', !str_contains(implode(' ', $rep['cleared']), 'activity log'));
+
 $db->query("DROP DATABASE `{$name}`");
 echo "\n{$pass} passed, {$fail} failed\n";
 exit($fail ? 1 : 0);

@@ -1665,6 +1665,28 @@ function lyricLinesVocalTablesPresent(\mysqli $db): array
 }
 
 /**
+ * #1601 / D-144 — what the deletes in THIS request took with them, so a caller (the revision
+ * restore) can tell the person. Counts only; the content is in the activity log record.
+ * `recorded` is false when something was removed but its record could not be written.
+ *
+ * ELI5: when a line goes, anything pinned to it goes too. This keeps a count of what went.
+ *
+ * @param array<string,int>|null $add    counts to add
+ * @param bool                   $reset  start counting again
+ * @return array{counts:array<string,int>, recorded:bool}
+ */
+function lyricLinesDroppedDataTally(?array $add = null, bool $reset = false, ?bool $recorded = null): array
+{
+    static $tally = ['counts' => [], 'recorded' => true];
+    if ($reset) { $tally = ['counts' => [], 'recorded' => true]; }
+    foreach ($add ?? [] as $k => $n) {
+        if ($n > 0) { $tally['counts'][$k] = ($tally['counts'][$k] ?? 0) + (int)$n; }
+    }
+    if ($recorded === false) { $tally['recorded'] = false; }
+    return $tally;
+}
+
+/**
  * PF2 / R3 — best-effort snapshot of the per-line enrichment that lyricLinesProjectSong()'s
  * DELETE is about to cascade away, written to tblActivityLog so it is never SILENTLY
  * lost and can be recovered. A NO-OP while enrichment is dormant (the tables are empty,
@@ -1890,8 +1912,19 @@ function lyricLinesSnapshotDeletedEnrichment(\mysqli $db, string $songId, array 
             }
         }
 
+        /* #1601 — a line's own start/end time lives on the line row, so it goes with the line too. */
+        $tStmt = $db->prepare(
+            "SELECT Id, StartTimeMs, EndTimeMs FROM tblLyricLines
+              WHERE Id IN ({$place}) AND (StartTimeMs IS NOT NULL OR EndTimeMs IS NOT NULL)"
+        );
+        $tStmt->bind_param($types, ...$deleteIds);
+        $tStmt->execute();
+        $lineTimes = $tStmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $tStmt->close();
+
         if (empty($trans) && empty($annos) && empty($lyricWords) && empty($vocalLineParts)
             && empty($vocalSpans) && empty($slideOverrides) && empty($rounds) && empty($roundVoices)
+            && empty($lineTimes)
         ) {
             return ['roundsToFlag' => $roundsToFlag];   // the common path: deleted lines carried none of this
         }
@@ -1911,12 +1944,25 @@ function lyricLinesSnapshotDeletedEnrichment(\mysqli $db, string $songId, array 
             'slideOverrides'  => $slideOverrides,
             'rounds'          => $rounds,
             'roundVoices'     => $roundVoices,
+            'lineTimes'       => $lineTimes,
         ], JSON_UNESCAPED_UNICODE);
+
+        $dropped = [
+            'translations' => count($trans),
+            'notes'        => count($annos),
+            'voices'       => count($vocalLineParts) + count($vocalSpans),
+            'words'        => count($lyricWords),
+            'times'        => count($lineTimes),
+            'slides'       => count($slideOverrides),
+            'rounds'       => count($rounds),
+        ];
+        /* Counted as "not recorded" until the record below is really written. */
+        lyricLinesDroppedDataTally($dropped);
 
         $userId = null;                          // system action — projector has no user context
         $action = 'lyrics.enrichment_orphaned';
         $etype  = 'song';
-        $ip     = null;
+        $ip     = '';                            // the column is NOT NULL; a null here lost the whole record
         $logStmt = $db->prepare(
             "INSERT INTO tblActivityLog (UserId, Action, EntityType, EntityId, Details, IpAddress)
              VALUES (?, ?, ?, ?, ?, ?)"
@@ -1935,6 +1981,8 @@ function lyricLinesSnapshotDeletedEnrichment(\mysqli $db, string $songId, array 
            A MISSING table still returns false (1146 is not in the fatal set), so
            the fail-open behaviour on an un-migrated install is unchanged. */
         if (songRelocateIsTransactionFatal($_e)) { throw $_e; }
+        lyricLinesDroppedDataTally(null, false, false);
+        error_log('[lyric_lines_sync] recovery record for ' . $songId . ' not written: ' . $_e->getMessage());
         /* Best-effort: never break a save because the snapshot failed — but still
            hand back whatever round-flag decision WAS reached before the failure. */
         return ['roundsToFlag' => $roundsToFlag];
