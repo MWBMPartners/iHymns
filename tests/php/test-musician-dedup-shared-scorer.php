@@ -46,17 +46,8 @@ declare(strict_types=1);
  *     counterpart SONG or MUSICIAN detection — rule #22 governs the
  *     latter, not every possible use of an edit-distance metric anywhere
  *     in the app.
- *   - includes/song_importers.php    — _bulkImport_findDuplicateCandidates()
- *     runs a same-SONGBOOK, near-duplicate TITLE check during a bulk XML/
- *     CSV import preview. This predates #1785 (musician-registry dedup)
- *     and is a narrower, PRE-EXISTING concern (import-time title collision,
- *     not the song-similarity OR musician-name-similarity scorers this
- *     guard's sibling work touches) — refactoring it is out of scope for
- *     #1785's musicians-only remit and is intentionally left alone here
- *     (a `for consideration` candidate for a FUTURE, separately-scoped
- *     pass, not silently ignored).
  *
- * A file appearing here that ISN'T one of these three is either a brand
+ * A file appearing here that ISN'T one of these two is either a brand
  * new private fork (fix it: delete + call includes/song_similarity.php's
  * ihymns_sim_text() / ihymns_sim_name_score() instead) or a genuinely new
  * legitimate user that needs its OWN entry + justification added to this
@@ -122,10 +113,9 @@ function musDedupFindScorerUsers(string $pubDir): array
 }
 
 /* The pinned, derived-and-justified allow-list (see the file doc-block
-   above for WHY each of these three, and only these three, is here). */
+   above for WHY each of these two, and only these two, is here). */
 $allowed = [
     'includes/lyric_lines_sync.php',
-    'includes/song_importers.php',
     'includes/song_similarity.php',
 ];
 
@@ -145,7 +135,7 @@ if ($extra) {
     fwrite(STDERR, "Either this is a new private similarity fork (rule #22 — delete it, call\n");
     fwrite(STDERR, "includes/song_similarity.php's ihymns_sim_text()/ihymns_sim_name_score()\n");
     fwrite(STDERR, "instead) or a genuinely new legitimate user that needs its own justified\n");
-    fwrite(STDERR, "entry added to \$allowed in this test, mirroring the three existing ones.\n");
+    fwrite(STDERR, "entry added to \$allowed in this test, mirroring the two existing ones.\n");
 } else {
     echo "PASS: no file outside the allow-list calls levenshtein()/similar_text()\n";
 }

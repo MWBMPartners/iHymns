@@ -918,10 +918,7 @@ function _bulkImport_saveSong(\mysqli $db, array $song): array
            SongId (already handled above). Centralised here so EVERY
            importer (OpenSong / VideoPsalm / OpenLP / …) inherits it. */
         if (_bulkImport_dedupeMode() === 'skip-title') {
-            /* "PP7" is the catch-all import book, not a hymnbook, so only the
-               same title counts there (keep both when unsure). */
-            $threshold = $songbookAbbr === 'PP7' ? 0 : 2;
-            foreach (_bulkImport_findDuplicateCandidates($db, $songbookAbbr, $title, $threshold) as $cand) {
+            foreach (_bulkImport_findDuplicateCandidates($db, $songbookAbbr, $title) as $cand) {
                 if ($cand['SongId'] !== $songId) {
                     return ['skipped', null];
                 }
@@ -1301,7 +1298,7 @@ function _bulkImport_saveSong(\mysqli $db, array $song): array
  */
 
 /**
- * Normalise a title for fuzzy comparison: ASCII-fold accents, lowercase,
+ * Normalise a title for comparison: ASCII-fold accents, lowercase,
  * drop all punctuation, collapse whitespace. "O God, Our Help in Ages Past"
  * and "O God Our Help in Ages Past" normalise to the same string.
  */
@@ -1315,14 +1312,14 @@ function _bulkImport_normalizeTitle(string $title): string
 }
 
 /**
- * Find existing songs in the same songbook whose NORMALISED title matches
- * (exactly, or within `levThreshold` edits). Bound param on the songbook —
- * no string-interpolated SQL (per the repo SQL rules); fuzzy matching is
- * done in PHP via levenshtein() on the normalised strings.
+ * Find existing songs in the same songbook with the same NORMALISED title
+ * (capitals, punctuation and accents ignored). A merely close title is not a
+ * match (#2296, D-163): "Psalm 24" must not be skipped for "Psalm 23". Bound
+ * param on the songbook — no string-interpolated SQL.
  *
  * @return array<int,array{SongId:string,Title:string,Number:?int,matchType:string,distance:int}>
  */
-function _bulkImport_findDuplicateCandidates(\mysqli $db, string $songbookAbbr, string $title, int $levThreshold = 2): array
+function _bulkImport_findDuplicateCandidates(\mysqli $db, string $songbookAbbr, string $title): array
 {
     $norm = _bulkImport_normalizeTitle($title);
     if ($norm === '' || $songbookAbbr === '') {
@@ -1343,11 +1340,7 @@ function _bulkImport_findDuplicateCandidates(\mysqli $db, string $songbookAbbr, 
 
     $matches = [];
     foreach ($rows as $r) {
-        $cn = _bulkImport_normalizeTitle((string)$r['Title']);
-        if ($cn === '') {
-            continue;
-        }
-        if ($cn === $norm) {
+        if (_bulkImport_normalizeTitle((string)$r['Title']) === $norm) {
             $matches[] = [
                 'SongId'    => (string)$r['SongId'],
                 'Title'     => (string)$r['Title'],
@@ -1355,20 +1348,6 @@ function _bulkImport_findDuplicateCandidates(\mysqli $db, string $songbookAbbr, 
                 'matchType' => 'exact-normalized',
                 'distance'  => 0,
             ];
-            continue;
-        }
-        /* PHP levenshtein() caps inputs at 255 bytes — skip pathologically long titles. */
-        if (strlen($cn) <= 255 && strlen($norm) <= 255) {
-            $d = levenshtein($cn, $norm);
-            if ($d <= $levThreshold) {
-                $matches[] = [
-                    'SongId'    => (string)$r['SongId'],
-                    'Title'     => (string)$r['Title'],
-                    'Number'    => $r['Number'] !== null ? (int)$r['Number'] : null,
-                    'matchType' => 'fuzzy',
-                    'distance'  => $d,
-                ];
-            }
         }
     }
     return $matches;
@@ -6377,13 +6356,10 @@ function _bulkImport_pp7ChooseBook(\mysqli $db, ?string $filenameHint, string $t
     $abbr   = (string)$book['Abbreviation'];
     $chosen = ['abbr' => $abbr, 'name' => (string)$book['Name'], 'number' => null, 'warnings' => []];
     if (_bulkImport_dedupeMode() === 'skip-title') {
-        /* The same title only (0 letters different): choosing a book because a
-           title is merely close would skip a different song ("Psalm 23" and
-           "Psalm 24"). When unsure, keep both. */
-        if (_bulkImport_findDuplicateCandidates($db, $abbr, $title, 0) !== []) {
+        if (_bulkImport_findDuplicateCandidates($db, $abbr, $title) !== []) {
             return $chosen;
         }
-        if (_bulkImport_findDuplicateCandidates($db, $default['abbr'], $title, 0) !== []) {
+        if (_bulkImport_findDuplicateCandidates($db, $default['abbr'], $title) !== []) {
             return $default;
         }
     }
@@ -7764,9 +7740,7 @@ if (!function_exists('_bulkImport_proplaylistResolveSkippedSong')) {
         if ($songbookAbbr === '' || $title === '') {
             return null;
         }
-        /* The same title only: a close one would put a different song in the
-           set list. */
-        $cands = _bulkImport_findDuplicateCandidates($db, $songbookAbbr, $title, 0);
+        $cands = _bulkImport_findDuplicateCandidates($db, $songbookAbbr, $title);
         if (empty($cands)) {
             return null;
         }

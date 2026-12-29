@@ -96,6 +96,16 @@ try {
     $hit = _bulkImport_proplaylistResolveSkippedSong($db, 'TB', 'Psalm 25', 'TB-0099');
     $check('a merely close title points at nothing', $hit === null, json_encode($hit));
 
+    /* The save step, which every import type goes through. */
+    [$action] = _bulkImport_saveSong($db, $song(3, 'Psalm 25'));
+    $check('a close but different title is imported', $action === 'create', $action);
+    [$action] = _bulkImport_saveSong($db, $song(4, 'PSALM, 23!'));
+    $check('the same title apart from capitals and punctuation is skipped', $action === 'skipped', $action);
+    _bulkImport_dryRun(true);
+    [$action] = _bulkImport_saveSong($db, $song(5, 'Psalm 26'));
+    $check('a preview says the same as a real run', $action === 'create', $action);
+    _bulkImport_dryRun(false);
+
 } catch (\Throwable $e) {
     $check('no unexpected error', false, $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine());
 } finally {
