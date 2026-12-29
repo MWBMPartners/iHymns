@@ -147,7 +147,7 @@ if ($css === false) {
  * locator.
  * --------------------------------------------------------------------- */
 $found1 = preg_match(
-    '/\$lineExtras\s*=\s*\$songData->getSongDetailExtras\([^;]*\);(.*?)\$hasLineTranslations\s*=\s*!empty\(\$lineTranslationsByLineId\);/s',
+    '/\$lineExtras\s*=\s*\$songData->getSongDetailExtras\([^;]*\);(.*?)\$hasLineTranslations\s*=\s*!\$lyricsGated\s*&&\s*!empty\(\$lineTranslationsByLineId\);/s',
     $src,
     $m1
 );
