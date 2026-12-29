@@ -1187,6 +1187,61 @@
         return { source: chosen, filename: filename, kind: chosen.kind, ext: mediaFormatToken(filename, chosen.mimeType) };
     }
 
+    /* ---- arrangements (#2296 E3, D-029 point 3) ---------------------------
+     * ELI5: an arrangement is the running order, e.g. Verse 1, Chorus, Verse 2,
+     * Chorus. ProPresenter stores it as a list of group references, and a group
+     * may appear more than once.
+     *
+     * iHymns stores an order as a list of positions into the song's sections
+     * (`song.arrangement`, and `componentOrder` on a named arrangement). A
+     * position that does not exist is ignored. Section names are never used
+     * to work out the structure (rule #45), so two sections with the same name
+     * stay two different groups.
+     *
+     * Returns a list of {name, indexes}, the first being the one to select:
+     * the song's chosen order (else the named default, else every section),
+     * then every named arrangement, then "All sections" if the chosen order is
+     * not already that. */
+    function sectionIndexes(order, count) {
+        if (!Array.isArray(order)) return [];
+        var out = [];
+        for (var i = 0; i < order.length; i++) {
+            var n = (typeof order[i] === 'string' && /^\d+$/.test(order[i])) ? Number(order[i]) : order[i];
+            if (Number.isInteger(n) && n >= 0 && n < count) out.push(n);
+        }
+        return out;
+    }
+
+    function arrangementPlan(song, count) {
+        var all = [];
+        for (var i = 0; i < count; i++) all.push(i);
+
+        var named = [];
+        (Array.isArray(song.arrangements) ? song.arrangements : []).forEach(function (a) {
+            var indexes = sectionIndexes(a && a.componentOrder, count);
+            if (indexes.length && a.name) named.push({ name: String(a.name), indexes: indexes, isDefault: !!a.isDefault });
+        });
+
+        var chosen = sectionIndexes(song.arrangement, count);
+        if (!chosen.length) {
+            var preferred = named.filter(function (a) { return a.isDefault; })[0];
+            chosen = preferred ? preferred.indexes : all;
+        }
+
+        var plan = [{ name: 'Default', indexes: chosen }].concat(named);
+        if (chosen.join(',') !== all.join(',')) plan.push({ name: 'All sections', indexes: all });
+
+        /* Names must differ, or ProPresenter's menu shows two the same. */
+        var seen = Object.create(null);
+        plan.forEach(function (a) {
+            var name = a.name, n = 2;
+            while (seen[name]) name = a.name + ' ' + n++;
+            seen[name] = true;
+            a.name = name;
+        });
+        return plan;
+    }
+
     function buildPresentationPayload(song, options) {
         if (!song || typeof song !== 'object') {
             throw new Error('buildPresentation: song must be an object');
@@ -1246,6 +1301,9 @@
            those, and makeLyricCue()'s 4th arg is falsy, so a chordless
            component's payload is BYTE-IDENTICAL to the pre-#1968-P6
            exporter (the safety property the export test suite pins). */
+        var preSlideIds = cue_groups.map(function (cg) { return cg.group.uuid; });
+        var sectionGroupIds = [];
+
         for (var i = 0; i < components.length; i++) {
             var comp = components[i];
             var label = componentLabel(comp);
@@ -1265,9 +1323,11 @@
                 memberCueIds.push(lyricCue.cueId);
             }
 
+            var sectionGroupId = uuidMsg();
+            sectionGroupIds.push(sectionGroupId);
             cue_groups.push({
                 group: {
-                    uuid: uuidMsg(),
+                    uuid: sectionGroupId,
                     /* Per #887 spec revision: full human-readable name
                        in the cue_group's group.name. */
                     name: label.name
@@ -1276,24 +1336,23 @@
             });
         }
 
-        /* ---- Default arrangement -----------------------------------
-           Emit one arrangement named "Default" that lists every
-           cue_group in the order we just built, and mark it as the
-           selected_arrangement so ProPresenter opens with this order
-           pre-selected. Future work: read song.arrangements[] from
-           iHymns once the data model gains them. */
-        var arrangementUuid = uuidMsg();
-        var arrangement = {
-            uuid: arrangementUuid,
-            name: 'Default',
-            group_identifiers: cue_groups.map(function (cg) { return cg.group.uuid; })
-        };
+        /* ---- Arrangements (see arrangementPlan() above) -------------
+           Every arrangement starts with the Title / Blank pre-slides, if
+           any, then lists the sections' groups in its own order. */
+        var arrangements = arrangementPlan(song, sectionGroupIds.length).map(function (a) {
+            return {
+                uuid: uuidMsg(),
+                name: a.name,
+                group_identifiers: preSlideIds.concat(a.indexes.map(function (i) { return sectionGroupIds[i]; }))
+            };
+        });
+        var arrangementUuid = arrangements[0].uuid;
 
         /* ---- #1979 — background media -------------------------------
            When a background video/image is provided, PREPEND a "Lyrics
            Background" cue group + media cue, matching a real PP-authored
            layout (the owner's genuine v21.4 file carries exactly this
-           group). Built AFTER the arrangement above and NOT added to it —
+           group). Built AFTER the arrangements above and NOT added to them —
            a background is a palette group, never a step in the running
            order (verified against the owner's file: its arrangement lists
            only the lyric groups). The media itself is embedded at the
@@ -1317,7 +1376,7 @@
             notes: song.notes || '',
             cue_groups: cue_groups,
             cues: cues,
-            arrangements: [arrangement],
+            arrangements: arrangements,
             selected_arrangement: arrangementUuid,
             ccli: buildCCLIPayload(song)
         };

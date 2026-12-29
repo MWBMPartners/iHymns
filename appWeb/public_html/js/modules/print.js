@@ -689,7 +689,7 @@ export async function fetchSong(app, songId) {
            blocks have data. Back-compat: unknown/absent include blocks are ignored
            server-side and omitted from the payload; tags ship on the base shape. */
         const res = await apiFetch(
-            `${base}?action=song_data&id=${encodeURIComponent(songId)}&include=scriptureRefs,tune`,
+            `${base}?action=song_data&id=${encodeURIComponent(songId)}&include=scriptureRefs,tune,arrangements`,
             { headers: { 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin' });
         if (!res.ok) { return null; }
         const json = await res.json();
