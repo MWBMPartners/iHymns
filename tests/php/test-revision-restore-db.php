@@ -70,7 +70,7 @@ ini_set('error_log', '/dev/null');   // the new-install notes about unseeded cou
 $_SERVER['HTTP_HOST'] = 'example.test';
 $_SERVER['SCRIPT_FILENAME'] = 'test';
 foreach (['db_mysql', 'media_language', 'arrangement', 'lyric_lines_read', 'lyric_lines_sync', 'line_enrichment', 'external_link_helpers',
-          'musician_helpers', 'identifier_normalize', 'media_identifiers', 'song_external_ids', 'tune_helpers', 'publisher_helpers',
+          'musician_helpers', 'identifier_normalize', 'song_copyright_holders', 'media_identifiers', 'song_external_ids', 'tune_helpers', 'publisher_helpers',
           'song_relocate', 'song_importers', 'pd_confirm', 'pd_suggest', 'work_admin', 'song_media_flags', 'song_snapshot',
           'song_alt_titles', 'song_translations_schema', 'song_translations_panel', 'places', 'vocal_parts', 'lyric_rounds', 'song_soft_delete', 'songbook_count', 'activity_log'] as $inc) {
     $f = $web . '/includes/' . $inc . '.php';
@@ -305,6 +305,128 @@ chk('clearing the running order is said', str_contains(implode(' ', $rep['cleare
 $list = [['field' => 'translation links', 'reason' => 'first']];
 if (function_exists('ed2_restoreNoteOnce')) { ed2_restoreNoteOnce($list, 'translation links', 'second'); ed2_restoreNoteOnce($list, 'songbook', 'x'); }
 chk('a field already listed is not listed again', array_column($list, 'field') === ['translation links', 'songbook']);
+
+echo "\n10. every restored column keeps its value (columns and types read from the database)\n";
+/* The column list is the editor's own allow-list and the types come from the real schema, so a new
+   column is checked the day it is added. A new whole-number column that the restore treated as a
+   yes/no tick would come back as 1 and fail here (this happened to "First published year"). */
+$types = [];
+$r = $db->query("SELECT COLUMN_NAME, DATA_TYPE, COLUMN_TYPE, CHARACTER_MAXIMUM_LENGTH, IS_NULLABLE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblSongs'");
+while ($x = $r->fetch_assoc()) { $types[$x['COLUMN_NAME']] = $x; }
+$db->query("INSERT INTO tblPlaces (Id, DisplayName) VALUES (777, 'Olney')");
+/* Values that a stricter part of the save code would tidy or refuse. */
+$special = ['Number' => 4242, 'FirstPublishedYear' => 1779, 'OriginCityId' => 777, 'Language' => 'fr', 'Iswc' => 'T-034.524.680-1', 'Isrc' => 'GBAYE0000001'];
+$want = [];
+foreach (ED2_META_FIELDS as [$column, $_t]) {
+    if ($column === 'SongbookAbbr') { continue; }   // a restore never moves a song (#1679)
+    $t = $types[$column] ?? null;
+    if ($t === null) { chk("column {$column} exists", false); continue; }
+    if (isset($special[$column])) { $want[$column] = $special[$column]; }
+    elseif ($t['COLUMN_TYPE'] === 'tinyint(1)') { $want[$column] = 1; }
+    elseif (str_contains($t['DATA_TYPE'], 'int')) { $want[$column] = 1234; }
+    elseif ($t['CHARACTER_MAXIMUM_LENGTH'] !== null) { $want[$column] = mb_substr('Was ' . $column, 0, (int)$t['CHARACTER_MAXIMUM_LENGTH']); }
+    else { chk("a test value is known for {$column} ({$t['COLUMN_TYPE']})", false); }
+}
+$row = static function (string $id) use ($db): array { return $db->query("SELECT * FROM tblSongs WHERE SongId = '{$id}'")->fetch_assoc(); };
+$setRow = static function (string $id, array $values) use ($db): void {
+    foreach ($values as $c => $v) {
+        $q = $db->prepare("UPDATE tblSongs SET `{$c}` = ? WHERE SongId = ?");
+        $v = $v === null ? null : (string)$v;
+        $q->bind_param('ss', $v, $id);
+        $q->execute();
+    }
+};
+$differences = static function (array $want, array $got): string {
+    $bad = [];
+    foreach ($want as $c => $v) {
+        $g = $got[$c] ?? null;
+        if (($v === null) !== ($g === null) || ($v !== null && (string)$v !== (string)$g)) { $bad[] = $c . ': wanted ' . var_export($v, true) . ' got ' . var_export($g, true); }
+    }
+    return implode('; ', $bad);
+};
+$apply = static function (string $id, array $snap) use ($db): array {
+    $db->begin_transaction();
+    $r = ed2_applySongSnapshot($db, $id, $snap);
+    $db->commit();
+    return $r;
+};
+
+mkSong($db, 'TST-10', 'Columns');
+$setRow('TST-10', $want);
+/* stored the way the database holds it (json_encode round trip), as a real revision is */
+$copy = json_decode((string)json_encode(ed2_buildSongSnapshot($db, 'TST-10')), true);
+$blank = [];
+foreach ($want as $c => $v) {
+    if ($types[$c]['IS_NULLABLE'] === 'YES') { $blank[$c] = null; }
+    elseif ($types[$c]['COLUMN_TYPE'] === 'tinyint(1)') { $blank[$c] = 0; }
+    else { $blank[$c] = $c === 'Number' ? 1 : 'x'; }
+}
+$setRow('TST-10', $blank);
+$apply('TST-10', norm($copy));
+chk('restore puts every column back as it was', $differences($want, $row('TST-10')) === '', $differences($want, $row('TST-10')));
+
+mkSong($db, 'TST-11', 'Copy target');
+$apply('TST-11', ed2_buildSongSnapshot($db, 'TST-10'));   // what duplicate_song does
+chk('duplicate copies every column', $differences($want, $row('TST-11')) === '', $differences($want, $row('TST-11')));
+
+mkSong($db, 'TST-12', 'Draft target');
+$apply('TST-12', ['song' => ['FirstPublishedYear' => 1779, 'Title' => 'Draft target']]);   // what create_song_from_draft does
+chk('a new song from a draft keeps the year typed', (int)$row('TST-12')['FirstPublishedYear'] === 1779, (string)$row('TST-12')['FirstPublishedYear']);
+
+$empties = [];
+foreach ($blank as $c => $v) { if ($v === null) { $empties[$c] = null; } }
+$setRow('TST-10', $empties);
+$emptyCopy = ed2_buildSongSnapshot($db, 'TST-10');
+$setRow('TST-10', $want);
+$apply('TST-10', $emptyCopy);
+chk('a blank stays blank (never 0)', $differences($empties, $row('TST-10')) === '', $differences($empties, $row('TST-10')));
+
+/* A copy taken after the old fault holds year 1. It is not a real year, so it is not written back. */
+$setRow('TST-10', ['FirstPublishedYear' => 1779]);
+$rep = $apply('TST-10', ['song' => ['FirstPublishedYear' => 1, 'Title' => 'Columns']]);
+chk('an impossible year in an old copy is not written', (int)$row('TST-10')['FirstPublishedYear'] === 1779);
+chk('...and is listed as not restored', (bool)array_filter($rep['skipped'], static fn($x) => $x['field'] === 'firstPublishedYear'));
+
+echo "\n11. copyright holders stay in step with the holder text\n";
+$holders = static function (string $id) use ($db): array {
+    return array_map(static fn($h) => $h['name'] . '/' . $h['role'], songCopyrightHoldersList($db, $id));
+};
+$agree = static function (string $id) use ($db, $row): bool {
+    $list = songCopyrightHoldersList($db, $id);
+    $r = $row($id);
+    return $list === [] ? ($r['CopyrightHolder'] === '' && $r['CopyrightHolderId'] === null)
+        : ($r['CopyrightHolder'] === $list[0]['name'] && (int)$r['CopyrightHolderId'] === (int)$list[0]['publisherId']);
+};
+$setHolders = static function (string $id, array $rows) use ($db): void { songCopyrightHoldersReplace($db, $id, $rows); };
+mkSong($db, 'TST-13', 'Holders');
+$setHolders('TST-13', [['name' => 'Old Press', 'role' => 'holder'], ['name' => 'Old Admin', 'role' => 'administrator']]);
+$twoCopy = json_decode((string)json_encode(ed2_buildSongSnapshot($db, 'TST-13')), true);
+$setHolders('TST-13', [['name' => 'New Press', 'role' => 'holder']]);
+$apply('TST-13', norm($twoCopy));
+chk('restore puts the whole holder list back', $holders('TST-13') === ['Old Press/holder', 'Old Admin/administrator'], implode(', ', $holders('TST-13')));
+chk('...and the text and link match it', $agree('TST-13'), json_encode($row('TST-13')));
+
+mkSong($db, 'TST-14', 'Holder copy');
+$apply('TST-14', ed2_buildSongSnapshot($db, 'TST-13'));
+chk('duplicate copies the holder list, text and link', $holders('TST-14') === ['Old Press/holder', 'Old Admin/administrator'] && $agree('TST-14'), implode(', ', $holders('TST-14')));
+
+/* a copy saved before the holder list was kept in copies: only the text and id */
+$oldCopy = $twoCopy; unset($oldCopy['copyrightHolders']);
+$setHolders('TST-13', [['name' => 'New Press', 'role' => 'holder']]);
+$rep = $apply('TST-13', norm($oldCopy));
+chk('an older copy: the list is made to agree with its holder text', $holders('TST-13') === ['Old Press/holder'] && $agree('TST-13'), implode(', ', $holders('TST-13')));
+$setHolders('TST-13', [['name' => 'Old Press', 'role' => 'holder'], ['name' => 'Old Admin', 'role' => 'administrator']]);
+$rep = $apply('TST-13', norm($oldCopy));
+chk('an older copy with the same first holder keeps the others', $holders('TST-13') === ['Old Press/holder', 'Old Admin/administrator'], implode(', ', $holders('TST-13')));
+$setHolders('TST-13', [['name' => 'New Press', 'role' => 'holder'], ['name' => 'New Admin', 'role' => 'administrator']]);
+$rep = $apply('TST-13', norm($oldCopy));
+chk('...replacing a longer list is said', $holders('TST-13') === ['Old Press/holder'] && str_contains(implode(' ', $rep['cleared']), 'New Admin'), implode(' ', $rep['cleared']));
+
+$setHolders('TST-13', []);
+$noneCopy = ed2_buildSongSnapshot($db, 'TST-13');
+$setHolders('TST-13', [['name' => 'New Press', 'role' => 'holder']]);
+$apply('TST-13', norm($noneCopy));
+chk('restoring "no holder" clears the list, text and link', $holders('TST-13') === [] && $agree('TST-13'), implode(', ', $holders('TST-13')));
 
 $db->query("DROP DATABASE `{$name}`");
 echo "\n{$pass} passed, {$fail} failed\n";

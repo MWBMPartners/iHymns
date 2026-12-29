@@ -160,7 +160,7 @@ if (!function_exists('songSnapshotNormalise')) {
 
         if ($shape === 'v2') {
             $out = ['song' => $snap['song']];
-            foreach (['components', 'credits', 'tags', 'links'] as $k) {
+            foreach (['components', 'credits', 'tags', 'links', 'copyrightHolders'] as $k) {
                 if (array_key_exists($k, $snap) && is_array($snap[$k])) { $out[$k] = $snap[$k]; }
             }
             return ['shape' => 'v2', 'snapshot' => $out, 'notRestorable' => []];
@@ -168,7 +168,7 @@ if (!function_exists('songSnapshotNormalise')) {
 
         if ($shape === 'row') {
             $out = ['song' => $snap];
-            foreach (['components', 'credits', 'tags', 'links'] as $k) {
+            foreach (['components', 'credits', 'tags', 'links', 'copyrightHolders'] as $k) {
                 if (array_key_exists($k, $snap) && is_array($snap[$k])) { $out[$k] = $snap[$k]; }
             }
             return ['shape' => 'row', 'snapshot' => $out, 'notRestorable' => []];

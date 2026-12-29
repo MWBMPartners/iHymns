@@ -1919,7 +1919,12 @@ function ed2_buildSongSnapshot(\mysqli $db, string $songId): ?array {
 
     $links = loadExternalLinksForRow($db, 'tblSongExternalLinks', 'SongId', $songId);
 
-    return ['song' => $song, 'components' => $components, 'credits' => $credits, 'tags' => $tags, 'links' => $links];
+    $out = ['song' => $song, 'components' => $components, 'credits' => $credits, 'tags' => $tags, 'links' => $links];
+    /* The whole copyright holder list (names and roles) is part of a copy, so a restore or a
+       duplicate can put all of it back and not only the first name kept on the song row. Left
+       out where the site has no holder table yet. */
+    if (songCopyrightHoldersTableExists($db)) { $out['copyrightHolders'] = songCopyrightHoldersList($db, $songId); }
+    return $out;
 }
 
 /**
@@ -1986,6 +1991,10 @@ function ed2_applySongSnapshot(\mysqli $db, string $songId, array $snap): array 
        ONE tune write core so TuneId lands in lockstep with TuneName. */
     $ed2TuneRestore    = false;
     $ed2TuneRestoreRaw = null;
+    /* The copyright holder is captured the same way and restored after the loop, so the text,
+       the publisher link and the holder list stay in step. */
+    $ed2HolderRestore    = false;
+    $ed2HolderRestoreRaw = null;
     foreach (ED2_META_FIELDS as $field => [$column, $type]) {
         /* #1679 — never restore the songbook (see the doc-block above). */
         if ($column === 'SongbookAbbr') { continue; }
@@ -2017,10 +2026,23 @@ function ed2_applySongSnapshot(\mysqli $db, string $songId, array $snap): array 
         if (array_key_exists($column, $ed2RightsPresence) && !$ed2RightsPresence[$column]) { continue; }
         if (!array_key_exists($column, $songRow)) { continue; }
         $raw = $songRow[$column];
+        if ($column === 'CopyrightHolder') {
+            $ed2HolderRestore    = true;
+            $ed2HolderRestoreRaw = $raw;
+            continue;
+        }
         if ($type === 'i') {
-            $value = ($field === 'number' || $field === 'originCityId')
+            /* Three of the 'i' columns hold a number; the rest are yes/no ticks. Treating a
+               number as a tick turns 1779 into 1. */
+            $value = ($field === 'number' || $field === 'originCityId' || $field === 'firstPublishedYear')
                 ? (($raw === null || $raw === '' || (int)$raw <= 0) ? null : (int)$raw)
                 : (int)((bool)$raw);
+            /* The editor only accepts 500 to 2100. Anything else in an old copy is damage from
+               when a restore wrote the year as a tick, so it is not written back. */
+            if ($field === 'firstPublishedYear' && $value !== null && ($value < 500 || $value > 2100)) {
+                $report['skipped'][] = ['field' => $field, 'reason' => 'That version holds "' . $value . '" as the first published year, which is not a real year, so the current year was kept. Please check it.'];
+                continue;
+            }
         } else {
             $value = $raw === null ? '' : trim((string)$raw);
             /* 'TuneName' deliberately absent (#1741 P5c) — it is captured and
@@ -2080,6 +2102,14 @@ function ed2_applySongSnapshot(\mysqli $db, string $songId, array $snap): array 
        above); an empty/whitespace value clears both columns, as elsewhere. */
     if ($ed2TuneRestore) {
         ed2_songTuneApply($db, $songId, $ed2TuneRestoreRaw === null ? '' : (string)$ed2TuneRestoreRaw);
+    }
+    if ($ed2HolderRestore) {
+        ed2_restoreCopyrightHolders(
+            $db, $songId, trim((string)($ed2HolderRestoreRaw ?? '')),
+            (int)($songRow['CopyrightHolderId'] ?? 0) ?: null,
+            is_array($snap['copyrightHolders'] ?? null) ? $snap['copyrightHolders'] : null,
+            $report
+        );
     }
 
     /* Components — replace the whole set (only if the snapshot carries them). #1235
@@ -2338,6 +2368,42 @@ function ed2_applySongSnapshot(\mysqli $db, string $songId, array $snap): array 
         }
     }
     return $report;
+}
+
+/**
+ * Put a copy's copyright holder back: the text, the publisher link and the holder list together.
+ *
+ * A copy saved with its holder list gets that list back. An older copy has only the first
+ * holder's name: if the song already agrees with it, nothing changes (other holders are kept);
+ * otherwise the list becomes that one name, and any holders removed are named in the report.
+ *
+ * @param ?list<array<string,mixed>> $list  the copy's holder list, or null if it was saved without one
+ * @param array{kept:list<string>,cleared:list<string>,skipped:list<array{field:string,reason:string}>} $report
+ */
+function ed2_restoreCopyrightHolders(\mysqli $db, string $songId, string $name, ?int $claimedId, ?array $list, array &$report): void {
+    if ($list !== null && $list !== [] && songCopyrightHoldersTableExists($db)) {
+        $res = songCopyrightHoldersReplace($db, $songId, $list, null, false);
+        if ($res['ok']) { return; }
+        $report['skipped'][] = ['field' => 'copyrightHolder', 'reason' => 'The holder list in that version could not be used, so only the first holder was put back.'];
+    }
+    $current = songCopyrightHoldersList($db, $songId);
+    if ($list === null) {
+        /* @deleted-visible: restore of a song by direct id (#1694), same posture as ed2_songExists(). */
+        /* @disabled-visible: same reasoning, one predicate over (#1765). */
+        $s = $db->prepare('SELECT CopyrightHolder FROM tblSongs WHERE SongId = ? LIMIT 1');
+        $s->bind_param('s', $songId);
+        $s->execute();
+        $now = (string)($s->get_result()->fetch_row()[0] ?? '');
+        $s->close();
+        if ($now === $name && ($current === [] || $current[0]['name'] === $name)) { return; }
+        if (count($current) > 1) {
+            $gone = array_values(array_filter(array_column($current, 'name'), static fn($n) => $n !== $name));
+            if ($gone !== []) {
+                $report['cleared'][] = 'That version kept only one copyright holder, so these were removed: ' . implode(', ', $gone) . '. The copy saved just before this restore still holds them.';
+            }
+        }
+    }
+    ed2_songCopyrightHolderApply($db, $songId, $name, $claimedId);
 }
 
 /**
