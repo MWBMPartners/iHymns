@@ -694,7 +694,6 @@ if ($driverKeysReady && $venues) {
                     if (wordsStatusEl) { wordsStatusEl.textContent = 'The words have stopped. Press Words to start them again.'; }
                 },
             });
-            const feed = screenFeed;
             /* The words start at once: the licence question must never hold them up. The licence line is asked for in the
                background (5 s limit); if it did not come, ask once more a little later, and the next picture shows it. */
             const feed = screenFeed;

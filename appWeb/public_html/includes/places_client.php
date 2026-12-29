@@ -104,7 +104,11 @@ function placesHttpGet(string $url, string $userAgent): ?string
         CURLOPT_SSL_VERIFYHOST => 2,
         CURLOPT_FOLLOWLOCATION => false,   /* never follow a redirect (SSRF) */
         CURLOPT_PROTOCOLS      => CURLPROTO_HTTPS,
-        CURLOPT_WRITEFUNCTION  => static fn($h, string $chunk): int => placesCapWrite($buf, $chunk, $cap),
+        /* Must be a closure that captures $buf BY REFERENCE: an arrow function copies it, so the body stayed empty and
+           every real search came back "unavailable" (found by the Opus re-check of 413270b2). */
+        CURLOPT_WRITEFUNCTION  => static function ($h, string $chunk) use (&$buf, $cap): int {
+            return placesCapWrite($buf, $chunk, $cap);
+        },
     ]);
     curl_exec($ch);
     $errno = curl_errno($ch);
