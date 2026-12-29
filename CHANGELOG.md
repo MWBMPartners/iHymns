@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+- fix(editor): restoring an older version of a song, duplicating a song and saving a new draft no
+  longer turn "First published year" into 1 (or a blank year into 0). Songs already changed this
+  way are not repaired by this fix.
 - fix(export): ProPresenter 7+ exports no longer open as empty slides (checked against
   ProPresenter 22.2). The exporter and its protobuf schema are copied from `beta`: Cocoa RTF
   slide text, a real text box and default text styling, and a `.probundle` with its `.pro` files
