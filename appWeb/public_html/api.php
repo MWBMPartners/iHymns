@@ -1620,7 +1620,7 @@ if ($action !== null) {
                Service-Mode unlock for the screen rules (rule #26); it is no reason to export. */
             require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'export_scope.php';
             $exViewer = exportViewer(getAuthenticatedUser(), trim((string)($_GET['platform'] ?? 'PWA')), pdScopeRequestPresenceToken());
-            $exResult = exportPartition(getDbMysqli(), is_array($sbSongs) ? array_values($sbSongs) : [], $exViewer);
+            $exResult = exportPartition(getDbMysqli(), exportAttachSongKeys(getDbMysqli(), is_array($sbSongs) ? array_values($sbSongs) : []), $exViewer);
             $sbSongs  = $exResult['songs'];
             /* #2418 review: an export carries the words, so every song carries the screenshot flag (one query for the book). */
             require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'capture_protection.php';

@@ -1,4 +1,5 @@
 ## [unreleased] — alpha
+- ProPresenter export: every route now supplies all copyright holders, the written key and the other song details, including editor v2 (#2296).
 - fix(import): **importing a ProPresenter file no longer doubles the copyright year** (#2296) — the year goes in front of the text, and only when the text does not already hold it.
 - fix(privacy): **the Do Not Track section no longer says nothing identifying is collected** (#2406) — the request log still records the network address, browser description, page, country and, when signed in, the account number, and the page now says so. A privacy-page check ties the words to the code.
 - fix(export): **ProPresenter files carry the copyright again** (#2296) — Publisher and Year were blank for any song using the years and holder boxes. They now follow those boxes and the public-domain ticks (one year in Year; several stay in Publisher), Author is one comma list, the presentation is named as its file, and the title slide shows artist, authors, copyright and CCLI number. Adaptors, translators and arrangers are not yet added to Author, because a re-import would read them as writers.

@@ -29330,6 +29330,16 @@ components:
             type: string
           description: Recording / release artist names (#587). Most useful for contemporary worship songs; traditional hymns leave this blank.
           example: ["Hillsong Worship"]
+        copyrightHolders:
+          type: array
+          items:
+            type: string
+          description: Every copyright holder's name, in the curator's order (#2296). Left out when none is linked; `copyrightHolder` still holds the first.
+          example: ["Hope Publishing Company"]
+        songKey:
+          type: string
+          description: The written key (e.g. G, F#m), left out when none is stored. Sent by the export reads only (`song_export`, `songbook_export`); removed with the music for a words-only song.
+          example: G
         components:
           type: array
           description: Ordered song components (verses, choruses, etc.)

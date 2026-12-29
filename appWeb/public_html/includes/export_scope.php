@@ -129,6 +129,38 @@ function exportUnreadableSong(string $id): array
     return ['id' => $id, 'exportUnreadable' => true];
 }
 
+/**
+ * Add each song's written key (`songKey`) for an export file. Export reads only. Run BEFORE
+ * exportPartition(), which takes it off a song whose words only may be had (it is music).
+ */
+function exportAttachSongKeys(\mysqli $db, array $songs): array
+{
+    $ids = [];
+    foreach ($songs as $s) {
+        if (isset($s['id']) && empty($s['exportMissing']) && empty($s['exportUnreadable'])) { $ids[] = (string)$s['id']; }
+    }
+    if ($ids === []) { return $songs; }
+    $keys = [];
+    try {
+        $stmt = $db->prepare('SELECT `SongId`, `OriginalKey` FROM `tblSongKeys` WHERE `SongId` IN ('
+            . implode(',', array_fill(0, count($ids), '?')) . ')');
+        $stmt->bind_param(str_repeat('s', count($ids)), ...$ids);
+        $stmt->execute();
+        $res = $stmt->get_result();
+        while ($row = $res->fetch_assoc()) { $keys[(string)$row['SongId']] = (string)$row['OriginalKey']; }
+        $stmt->close();
+    } catch (\Throwable $e) {
+        error_log('[exportAttachSongKeys] ' . $e->getMessage());   /* no key table: songs go without one */
+        return $songs;
+    }
+    foreach ($songs as $i => $s) {
+        if (isset($s['id']) && empty($s['exportMissing']) && empty($s['exportUnreadable'])) {
+            if (($keys[(string)$s['id']] ?? '') !== '') { $songs[$i]['songKey'] = $keys[(string)$s['id']]; }
+        }
+    }
+    return $songs;
+}
+
 /** The most songs one `song_export` request may name. */
 const EXPORT_MAX_SONGS_PER_REQUEST = 50;
 
@@ -170,7 +202,7 @@ function exportLoadSongs(\SongData $songData, \mysqli $db, array $ids, string $i
         }
         $out[] = $read[$id];
     }
-    return $out;
+    return exportAttachSongKeys($db, $out);
 }
 
 /**

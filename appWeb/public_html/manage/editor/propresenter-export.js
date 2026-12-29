@@ -1026,6 +1026,12 @@
        the file carries the roles (#2296, waiting on the Notes decision). */
     var AUTHOR_ROLES = ['writers', 'composers'];
 
+    /* Every detail a route that hands a song to this exporter must supply
+       (tests/test-pp7-credit-fields.js and its PHP twin hold each route to it). */
+    var EXPORT_CREDIT_FIELDS = ['writers', 'composers', 'arrangers', 'adaptors', 'translators', 'artists',
+        'copyright', 'copyrightYears', 'copyrightHolder', 'copyrightHolders', 'lyricsPublicDomain',
+        'musicPublicDomain', 'ccli', 'iswc', 'subtitle', 'firstPublishedYear', 'tuneName'];
+
     /* The same choice as PHP's ihymns_copyright_statement(): years + holder(s),
        else the old copyright text (tests/test-pp7-rights.js keeps them in step). */
     function copyrightStatement(song) {
@@ -2587,6 +2593,7 @@
            `exportSong({ padNumber })` for single-song exports. */
         paddingFor: paddingFor,
         DEFAULT_EXPORT_OPTIONS: DEFAULT_EXPORT_OPTIONS,
+        EXPORT_CREDIT_FIELDS: EXPORT_CREDIT_FIELDS,
         /* Internals exposed primarily for unit tests. */
         _internal: {
             uuidV4: uuidV4,

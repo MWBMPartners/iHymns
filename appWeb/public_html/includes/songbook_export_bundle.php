@@ -22,6 +22,7 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
     exit('Access denied.');
 }
 
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'export_scope.php';   /* exportAttachSongKeys() */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'SongData.php';
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'php_limits.php';
@@ -53,7 +54,7 @@ function editorSongbookSongPages(string $abbr): Generator
     $songData = SongData::forAdmin();
     foreach (array_chunk($songData->getSongIdsInBookOrder($abbr), EDITOR_EXPORT_PAGE_SIZE) as $ids) {
         $page = $songData->getSongsPage($abbr, $ids);
-        if ($page !== []) { yield $page; }
+        if ($page !== []) { yield exportAttachSongKeys(getDbMysqli(), $page); }
         unset($page);
     }
 }

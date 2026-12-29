@@ -1,0 +1,66 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * The server's export reads carry every credit (#2296): song_export (public song, set list),
+ * songbook_export (public songbook) and the editor's songbook pages, against a real database.
+ * The list is EXPORT_CREDIT_FIELDS in propresenter-export.js.
+ *
+ *   IHYMNS_TEST_DSN="host=127.0.0.1;port=43811;user=root;pass=" php tests/php/test-pp7-credit-fields.php
+ *
+ * Without IHYMNS_TEST_DSN this prints SKIP and exits 0: NOT RUN.
+ *
+ * Copyright (c) 2026 iHymns. All rights reserved.
+ */
+
+require_once __DIR__ . '/lib/live_http_harness.php';
+
+$pass = 0; $fail = 0;
+function ok(bool $c, string $m): void { global $pass, $fail; if ($c) { $pass++; echo "  PASS  $m\n"; } else { $fail++; echo "  FAIL  $m\n"; } }
+
+$js = (string)file_get_contents(dirname(__DIR__, 2) . '/appWeb/public_html/manage/editor/propresenter-export.js');
+preg_match('/var EXPORT_CREDIT_FIELDS = \[(.*?)\];/s', $js, $m);
+preg_match_all("/'(\w+)'/", $m[1] ?? '', $f);
+$fields = $f[1];
+ok(count($fields) >= 15, 'EXPORT_CREDIT_FIELDS was read (' . count($fields) . ')');
+
+putenv('LH_EXPORT_RULE=0');
+$ctx = lh_boot('ihymns_t2296_credits');
+if ($ctx === null) { echo "SKIP (NOT RUN): no IHYMNS_TEST_DSN or database unreachable.\n"; exit(0); }
+try {
+    lh_seed($ctx);
+    $db = $ctx['db'];
+    $db->query("INSERT INTO `tblPublishers` (`Id`, `Name`, `Slug`) VALUES (901, 'Zed Press', 'zed-press'), (902, 'Quill House', 'quill-house')");
+    $db->query("INSERT INTO `tblSongCopyrightHolders` (`SongId`, `PublisherId`, `SortOrder`) VALUES ('CP-1', 902, 0), ('CP-1', 901, 1)");
+    $db->query("INSERT INTO `tblSongKeys` (`SongId`, `OriginalKey`) VALUES ('CP-1', 'G')");
+    $db->query("INSERT INTO `tblSongTranslators` (`SongId`, `Name`) VALUES ('CP-1', 'Tam Five')");
+
+    $check = static function (array $song, string $route) use ($fields): void {
+        $missing = array_values(array_filter($fields, static fn(string $k): bool => !array_key_exists($k, $song)));
+        ok($missing === [], "{$route} carries every credit field" . ($missing ? ': missing ' . implode(', ', $missing) : ''));
+        ok(($song['copyrightHolders'] ?? null) === ['Quill House', 'Zed Press'], "{$route}: every holder, in order");
+        ok(($song['songKey'] ?? null) === 'G', "{$route}: the written key");
+        ok(($song['translators'] ?? null) === ['Tam Five'], "{$route}: translators");
+    };
+    $byId = static function (array $r): array {
+        foreach ($r['data']['songs'] ?? [] as $s) { if (($s['id'] ?? '') === 'CP-1') { return $s; } }
+        return [];
+    };
+    $check($byId(lh_call($ctx, 'production', 'song_export', ['body' => ['ids' => ['CP-1']]])), 'song_export');
+    $check($byId(lh_call($ctx, 'production', 'songbook_export', ['query' => '&abbr=CP'])), 'songbook_export');
+} finally {
+    lh_stop($ctx);
+}
+
+/* Words-only viewers lose the key with the tune. */
+require_once dirname(__DIR__, 2) . '/appWeb/public_html/includes/pd_scope.php';
+$shaped = pdScopeShapeSong(['id' => 'X', 'songKey' => 'G', 'copyrightHolders' => ['Zed']], true, false);
+ok(($shaped['songKey'] ?? null) === null && ($shaped['copyrightHolders'] ?? null) === ['Zed'], 'words only: no key, holders stay');
+
+/* The editor's songbook pages read through SongData::getSongs() (checked above) and add the key. */
+$bundle = (string)file_get_contents(dirname(__DIR__, 2) . '/appWeb/public_html/includes/songbook_export_bundle.php');
+ok(str_contains($bundle, 'yield exportAttachSongKeys('), "the editor's songbook pages add the key");
+
+echo "pp7 credit fields: $pass passed, $fail failed\n";
+exit($fail ? 1 : 0);

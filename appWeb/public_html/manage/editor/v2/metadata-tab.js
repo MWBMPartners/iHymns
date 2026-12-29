@@ -1311,6 +1311,7 @@ export function mountMetadataTab(container, opts) {
              *         re-renders from `res.holders`, not from `nextRows`).
              */
             function renderHolderChips(holders) {
+                store.set('copyrightHolders', holders);   // what Export reads (#2296)
                 if (holderDetach) { try { holderDetach(); } catch (_e) {} holderDetach = null; }
                 hWrapCol.innerHTML = '';
 

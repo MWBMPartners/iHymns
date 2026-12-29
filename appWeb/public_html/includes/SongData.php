@@ -3005,6 +3005,7 @@ class SongData
             $adaptorsMap    = $this->_getAdaptorsMap($songIds);
             $translatorsMap = $this->_getTranslatorsMap($songIds);
             $artistsMap     = $this->_getArtistsMap($songIds);     /* #587 */
+            $holdersMap     = $this->_getCopyrightHoldersMap($songIds);   /* #2296: exports name every holder */
             $componentsMap  = $this->_getComponentsMap($songIds);
             /* Tags included in the bulk load (#496 follow-up) so the
                Song Editor's full-catalogue load + any client that
@@ -3035,6 +3036,8 @@ class SongData
                 $song['adaptors']          = $adaptorsMap[$sid]    ?? [];
                 $song['translators']       = $translatorsMap[$sid] ?? [];
                 $song['artists']           = $artistsMap[$sid]     ?? [];   /* #587 */
+                /* Only when there is one: an empty key on every song of a big book costs memory. */
+                if (!empty($holdersMap[$sid])) { $song['copyrightHolders'] = $holdersMap[$sid]; }
                 $song['components']        = $componentsMap[$sid]  ?? [];
                 $song['tags']              = $tagsMap[$sid]        ?? [];
                 $song['links']             = $songLinksMap[$sid]   ?? [];
@@ -5114,6 +5117,8 @@ class SongData
         $row['adaptors']     = $this->_getAdaptors($songId);
         $row['translators']  = $this->_getTranslators($songId);
         $row['artists']      = $this->_getArtists($songId);    /* #587 */
+        $holders = $this->_getCopyrightHoldersMap([$songId])[$songId] ?? [];
+        if ($holders !== []) { $row['copyrightHolders'] = $holders; }
         /* #1355 — de-duplicate each people-credit list case-insensitively (order
            preserved, first occurrence wins). A person credited twice in the same
            role (a duplicate tblSong<Role> row) must surface ONCE — both in each row
@@ -5872,6 +5877,13 @@ class SongData
         }
         $stmt->close();
         return $map;
+    }
+
+    /** Holder names in order, per song; [] on an install without the table. */
+    private function _getCopyrightHoldersMap(array $songIds): array
+    {
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_copyright_holders.php';
+        return songCopyrightHolderNamesMap($this->db, $songIds);
     }
 
     /**

@@ -414,7 +414,7 @@ function pdScopeSongFactsMany(\mysqli $db, array $songIds, string $basis = 'conf
  * The payload keys that are MUSIC (plan step 1): the tune, media files, sheet-music/audio
  * flags, arrangements, and the chords inside each component. Words-only songs lose these.
  */
-const PD_SCOPE_MUSIC_KEYS = ['tune', 'tuneName', 'tuneId', 'media', 'arrangements', 'hasAudio', 'hasSheetMusic'];
+const PD_SCOPE_MUSIC_KEYS = ['tune', 'tuneName', 'tuneId', 'songKey', 'media', 'arrangements', 'hasAudio', 'hasSheetMusic'];
 /** Per-line enrichment with no confirmation of its own: dropped for restricted viewers (plan section 8). */
 const PD_SCOPE_ENRICHMENT_KEYS = ['translations', 'annotations'];
 

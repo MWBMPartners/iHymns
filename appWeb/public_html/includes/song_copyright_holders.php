@@ -234,6 +234,41 @@ function songCopyrightHoldersList(\mysqli $db, string $songId): array
 }
 
 /**
+ * The holders' names for many songs in one query, in the curator's order: {SongId: [name, …]}.
+ * [] where the table is missing or the read fails, so callers fall back to tblSongs.CopyrightHolder.
+ *
+ * @param list<string> $songIds
+ */
+function songCopyrightHolderNamesMap(\mysqli $db, array $songIds): array
+{
+    if ($songIds === [] || !songCopyrightHoldersTableExists($db)) {
+        return [];
+    }
+    try {
+        $stmt = $db->prepare(
+            'SELECT h.`SongId`, p.`Name`
+               FROM `tblSongCopyrightHolders` h
+               JOIN `tblPublishers` p ON p.`Id` = h.`PublisherId`
+              WHERE h.`SongId` IN (' . implode(',', array_fill(0, count($songIds), '?')) . ')
+              ORDER BY h.`SongId`, h.`SortOrder`, h.`Id`'
+        );
+        $stmt->bind_param(str_repeat('s', count($songIds)), ...array_values($songIds));
+        $stmt->execute();
+        $res = $stmt->get_result();
+        $map = [];
+        while ($row = $res->fetch_assoc()) {
+            $map[(string)$row['SongId']][] = (string)$row['Name'];
+        }
+        $stmt->close();
+        return $map;
+    } catch (\Throwable $e) {
+        if (songRelocateIsTransactionFatal($e)) { throw $e; }
+        error_log('[songCopyrightHolderNamesMap] ' . $e->getMessage());
+        return [];
+    }
+}
+
+/**
  * PURE de-dup + default + drop-empty fold over an ALREADY publisher-resolved
  * row list (rule #34 — pure so a CI guard can exercise the decision with no
  * DB). Does NOT touch the database and does NOT resolve names — it only

@@ -94,6 +94,8 @@ function buildExportSong(store) {
     const credits = store.get('credits') || {};
     const names = (role) => (Array.isArray(credits[role]) ? credits[role] : [])
         .map((c) => c.name).filter(Boolean);
+    const holders = (store.get('copyrightHolders') || []).map((h) => h.name).filter(Boolean);
+    const ticked = (v) => v === true || Number(v) === 1;
     const components = (store.get('components') || []).slice()
         .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0))
         /* `chords` is carried through because ChordPro's inline [chord] markers
@@ -127,7 +129,17 @@ function buildExportSong(store) {
         writers:      names('writers'),
         composers:    names('composers'),
         arrangers:    names('arrangers'),
+        adaptors:     names('adaptors'),
+        translators:  names('translators'),
         artists:      names('artists'),
+        copyrightYears:     s.CopyrightYears || '',
+        copyrightHolder:    s.CopyrightHolder || '',
+        copyrightHolders:   holders,
+        lyricsPublicDomain: ticked(s.LyricsPublicDomain),
+        musicPublicDomain:  ticked(s.MusicPublicDomain),
+        iswc:               s.Iswc || '',
+        subtitle:           s.Subtitle || '',
+        firstPublishedYear: s.FirstPublishedYear || null,
         components:   components,
         arrangement:  runningOrder(s.ArrangementJson),
     };
