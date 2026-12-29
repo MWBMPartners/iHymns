@@ -12,7 +12,7 @@ with none of the behind-the-scenes technical detail.
 
 ## 1.4.0 — 28 September 2026
 
-- Fixed ProPresenter downloads that could open with the right slides but show no words on them.
+- ProPresenter downloads now keep your song's own running order, including a chorus that repeats.
 - **More ways to get songs out of the Song Editor** — Editors can now download one song, or a whole songbook, as an iHymns file that can be imported again, and can export a whole songbook in one go with the new **Export songbook** button. Proclaim and EasyWorship exports are marked **Experimental**: please check them in that program before relying on them.
 - **Clearer messages when an import file is too big** — The import page now shows the largest file it can really take, and says plainly why a file was refused.
 - **Two church service extras, switched off for now** — Showing a song's words on the church's big screen, and running a service from one of your set lists, are built but stay off until your site's administrator turns them on. Nothing changes for anyone until then.

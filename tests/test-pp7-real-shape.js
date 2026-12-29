@@ -4,11 +4,11 @@
  * Copyright © 2026 MWBM Partners Ltd. All rights reserved.
  * This software is proprietary.
  *
- * ELI5: ProPresenter reads a missing setting as zero, so a text box we write
- * without (say) "opacity" is completely see-through: the slide opens blank.
- * This test reads the genuine ProPresenter files we keep in
+ * ELI5: this test reads the genuine ProPresenter files we keep in
  * tests/fixtures/propresenter/, works out what EVERY real text box, slide,
  * cue, group and document carries, and requires our export to carry it too.
+ * It also checks that no box effect is switched on, so slides keep the plain
+ * white centred text that already works in ProPresenter.
  *
  * Why this is the right oracle (.claude/CLAUDE.md rules #47 and #34): the
  * expected values come from files the real program wrote (MIT samples and
@@ -245,6 +245,18 @@ for (const [label, kind, pick, opts] of VALUE_CHECKS) {
         }
     });
 }
+
+test('no box, border, shadow, soft edge, scroller or background is switched on', () => {
+    for (const wrap of oursByKind.element_wrapper) {
+        const el = wrap.element;
+        const on = ['fill', 'stroke', 'shadow', 'feather'].filter((k) => el[k] && el[k].enable);
+        if (el.text.shadow && el.text.shadow.enable) on.push('text shadow');
+        if (wrap.text_scroller && wrap.text_scroller.should_scroll) on.push('scroller');
+        assert.equal(on.join(', '), '', `switched on: ${on.join(', ')}`);
+    }
+    for (const bs of oursByKind.base_slide) assert.ok(!bs.draws_background_color, 'slide background drawn');
+    assert.ok(!(ours.background && ours.background.is_enabled), 'document background on');
+});
 
 test('we do not claim a ProPresenter version that no real fixture has', () => {
     assert.ok(ours.application_info, 'no application_info');

@@ -659,20 +659,20 @@
     }
 
     /* ---- the rest of a real text box (#2296 E1/E2) ------------------------
-     * ELI5: a number that is missing from a .pro file is read as 0. A box
-     * with no "opacity" is therefore completely see-through, which is the
-     * best explanation for slides that open with the right structure but
-     * show nothing. Every real text box also carries an outline rectangle,
-     * fill, border, shadows, margins and scroller settings.
+     * Every real text box carries opacity, an outline rectangle, fill,
+     * border, shadows, feather, margins and scroller settings; ours carried
+     * none of them. ProPresenter 22.2 on a Mac showed the words without them
+     * (owner's hand test), so this is about matching real files, not a proven
+     * fault. Because the old look already worked (white, centred text),
+     * every effect is written switched OFF (no `enable`, no `should_scroll`):
+     * no box, border, shadow or soft edge is drawn.
      *
-     * The values below are copied from the first text box of
+     * Values are copied from the first text box of
      * tests/fixtures/propresenter/owner-v21-002-sdah-sanitised.pro (a real
-     * ProPresenter 21.4 export); tests/test-pp7-real-shape.js compares ours
-     * with all the real fixtures. The fill, border and box shadow are present
-     * but switched off (no `enable`), exactly as in that file, so no blue box
-     * is drawn; the text's own drop shadow is on. Numbers that are 0 are left
-     * out, as ProPresenter leaves them out.
-     * Built fresh per element so nothing mutable is shared between slides. */
+     * ProPresenter 21.4 export), except that its text drop shadow is left
+     * off. tests/test-pp7-real-shape.js compares ours with all the real
+     * fixtures. Numbers that are 0 are left out, as ProPresenter leaves them
+     * out. Built fresh per element so nothing mutable is shared. */
 
     /* A rectangle as fractions of the box: (0,0) (1,0) (1,1) (0,1). */
     function rectanglePath() {
@@ -699,7 +699,7 @@
     }
 
     function defaultTextShadow() {
-        return { angle: 225, offset: 15, radius: 20, color: { alpha: 1 }, opacity: 1, enable: true };
+        return { angle: 225, offset: 15, radius: 20, color: { alpha: 1 }, opacity: 1 };
     }
 
     function defaultTextScroller() {
