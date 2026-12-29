@@ -1336,8 +1336,11 @@ function lyricLinesMergePreserved(array $desired, ?array $existingRow): array
  * Old and new lines are paired by lyricLinesDiff(), the same identity the writer keeps a line's Id by.
  *   - a line's own language override follows that line;
  *   - a section's name and Work link go to a new section only when it is that same section: all its
- *     paired lines come from one old section, and all of that section's surviving lines are in it.
- * A split, a merge or rewritten words therefore gets nothing: missing is visible, on the wrong words is not.
+ *     paired lines come from one old section, all of that section's surviving lines are in it, AND the
+ *     lines with IDENTICAL text are most (over half) of the non-blank lines of both. A shared "Amen" or a
+ *     look-alike line is not enough: the diff pairs similar words to keep a typo's Id, which is not
+ *     evidence that a rewritten verse is still the Kyrie.
+ * A split or rewritten words therefore gets nothing: missing is visible, on the wrong words is not.
  * When identical lines or sections carry different values, which is which cannot be told, so none is given.
  *
  * @param list<array<string,mixed>> $existing ed2 editor shape (lines, lineIds, languages, label, sourceWorkId)
@@ -1367,7 +1370,7 @@ function lyricLinesCarrySectionExtras(array $existing, array $incoming): array
         $seen[trim($old[$i]['LineText'])][(string)($existing[$s]['languages'][$k] ?? '')] = true;
     }
 
-    $from = $to = $languages = [];
+    $from = $to = $languages = $same = [];
     foreach ($matched as $j => $id) {
         if ($id === null) { continue; }
         [$os, $ok] = $oldAt[$id - 1];
@@ -1375,6 +1378,7 @@ function lyricLinesCarrySectionExtras(array $existing, array $incoming): array
         if (trim($new[$j]['LineText']) === '') { continue; }   // a blank line says nothing about a section
         $from[$ns][$os] = true;
         $to[$os][$ns] = true;
+        if (trim($new[$j]['LineText']) === trim($old[$id - 1]['LineText'])) { $same[$ns][$os] = ($same[$ns][$os] ?? 0) + 1; }
         $lang = $existing[$os]['languages'][$ok] ?? null;
         if ($lang !== null && count($seen[trim($old[$id - 1]['LineText'])]) === 1) { $languages[$ns][$nk] = $lang; }
     }
@@ -1383,6 +1387,8 @@ function lyricLinesCarrySectionExtras(array $existing, array $incoming): array
     foreach ($existing as $c) {
         $named[implode("\n", $c['lines'] ?? [])][json_encode([$c['label'] ?? null, $c['sourceWorkId'] ?? null])] = true;
     }
+
+    $words = static fn(array $c): int => count(array_filter($c['lines'] ?? [], static fn($t) => trim((string)$t) !== ''));
 
     $out = [];
     foreach (array_values($incoming) as $s => $c) {
@@ -1393,7 +1399,8 @@ function lyricLinesCarrySectionExtras(array $existing, array $incoming): array
         $sources = array_keys($from[$s] ?? []);
         if (count($sources) === 1 && count($to[$sources[0]]) === 1) {
             $was = $existing[$sources[0]];
-            if (count($named[implode("\n", $was['lines'] ?? [])]) === 1) {
+            $kept = 2 * ($same[$s][$sources[0]] ?? 0);     // identical lines, doubled, to compare with "half"
+            if ($kept > $words($was) && $kept > $words($c) && count($named[implode("\n", $was['lines'] ?? [])]) === 1) {
                 $row['label'] = $was['label'] ?? null;
                 $row['sourceWorkId'] = $was['sourceWorkId'] ?? null;
             }

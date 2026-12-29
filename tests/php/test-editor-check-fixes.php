@@ -85,6 +85,15 @@ foreach (['api2' => 'TST-3', 'api' => 'TST-4'] as $file => $id) {
     ok('...with its sections', isset(json_decode((string)($h[0]['NewData'] ?? ''), true)['components'][0]));
 }
 
+/* The website signs in with a cookie, and a same-site Origin header alone is enough for this API. */
+mk('TST-17');
+$ch = curl_init($ctx['servers']['alpha'] . '/manage/editor/api.php?action=save_song');
+curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_COOKIE => 'ihymns_auth=' . $token,
+    CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Origin: ' . $ctx['servers']['alpha']],
+    CURLOPT_POSTFIELDS => json_encode(['id' => 'TST-17', 'title' => 'From the browser', 'songbook' => 'TST', 'number' => 17, 'language' => 'en', 'components' => [sec('verse', 1, ['q'])]])]);
+$raw = (string)curl_exec($ch);
+ok('a browser sign-in with only an Origin header can still save', curl_getinfo($ch, CURLINFO_RESPONSE_CODE) === 200, $raw);
+
 echo "\n3. restoring a copy that holds only the song row\n";
 mk('TST-5');
 upsert('TST-5', sec('verse', 1, ['words of today']));
@@ -137,12 +146,44 @@ $start('TST-12');
 replaceAll('TST-12', [sec('verse', 1, ['b1', 'b2', '', 'a1', 'a2', 'a3', 'a4'])]);
 ok('a named section merged with another: the joined section takes no name', (sections('TST-12')[0]['label'] ?? null) === null, json_encode(sections('TST-12')));
 
+/* A rewritten section that only shares an "Amen" (or one look-alike line) is not the same section. */
+$db->query("INSERT INTO tblWorks (Id, Title, Slug) VALUES (900, 'Work nine', 'w9')");
+$rewrite = static function (string $id, array $was, array $now): array {
+    mk($id);
+    upsert($id, sec('verse', 1, ['a1', 'a2']));
+    upsert($id, sec('verse', 2, $was, ['label' => 'isiZulu', 'sourceWorkId' => 900]));
+    replaceAll($id, [sec('verse', 1, ['a1', 'a2']), sec('verse', 2, $now)]);
+    return sections($id)[1] ?? [];
+};
+foreach ([
+    'TST-13' => ['same line count, shared Amen', ['z1 siyakudumisa', 'z2 nkosi yethu', 'Amen'], ['We praise you now', 'for all your love', 'Amen']],
+    'TST-14' => ['three lines for four, shared Amen', ['z1', 'z2', 'z3', 'Amen'], ['We praise', 'for all', 'Amen']],
+    'TST-15' => ['one look-alike line only', ['z1 siyakudumisa', 'Glory to the Father'], ['New words entirely here', 'Glory to the Saviour']],
+    'TST-19' => ['only look-alike lines', ['Glory to the Father', 'Praise to the Father'], ['Glory to the Saviour', 'Praise to the Saviour']],
+    'TST-20' => ['only the Amen left of five lines', ['z1', 'z2', 'z3', 'z4', 'Amen'], ['Amen']],
+    'TST-21' => ['two old lines among five', ['z1', 'z2'], ['z1', 'z2', 'quite new words', 'and more of them', 'still more here']],
+] as $id => [$what, $was, $now]) {
+    $s = $rewrite($id, $was, $now);
+    ok("{$what}: no name and no work link", ($s['lines'] ?? null) === $now && ($s['label'] ?? null) === null && ($s['sourceWorkId'] ?? null) === null, json_encode($s));
+}
+$s = $rewrite('TST-16', ['z1', 'z2', 'Amen'], ['z1', 'z2 changed', 'Amen']);
+ok('two of three lines unchanged: name and work link stay', ($s['label'] ?? null) === 'isiZulu' && ($s['sourceWorkId'] ?? null) === 900, json_encode($s));
+
 echo "\n5. an install that still has the old JSON columns on the sections\n";
 $db->query('ALTER TABLE tblSongComponents ADD LinesJson JSON NULL, ADD ChordsJson JSON NULL, ADD NotesJson JSON NULL, ADD LanguagesJson JSON NULL');
 mk('TST-10');
 upsert('TST-10', sec('verse', 1, ['a1']));
 $r = replaceAll('TST-10', [sec('verse', 1, ['a1']), sec('verse', 2, ['c1']), sec('verse', 3, ['b1', 'b2'], ['chords' => [null, 'G'], 'notes' => [null, 'n']])]);
 ok('a section with no chords followed by one with chords saves', $r['status'] === 200 && (sections('TST-10')[2]['chords'] ?? null) === [null, 'G'], $r['raw']);
+
+echo "\n6. an install without the new line table columns (the oldest write path)\n";
+mk('TST-18');
+$db->query("INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder, LinesJson, ChordsJson) VALUES ('TST-18', 'verse', 1, 0, '[\"a\"]', NULL), ('TST-18', 'verse', 2, 1, '[\"b\"]', '[\"G\"]')");
+$db->query('ALTER TABLE tblLyricLines DROP COLUMN Note');
+$ids = array_column($db->query("SELECT Id FROM tblSongComponents WHERE SongId = 'TST-18' ORDER BY SortOrder")->fetch_all(MYSQLI_ASSOC), 'Id');
+$r = call('api2', 'component_reorder', ['songId' => 'TST-18', 'order' => array_map('intval', $ids)]);
+ok('a section with no chords followed by one with chords saves there too', $r['status'] === 200
+    && (int)$db->query("SELECT COUNT(*) FROM tblSongComponents WHERE SongId = 'TST-18' AND ChordsJson IS NOT NULL")->fetch_row()[0] === 1, $r['raw']);
 
 echo "\n{$pass} passed, {$fail} failed\n";
 exit($fail ? 1 : 0);

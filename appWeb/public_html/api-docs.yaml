@@ -25599,8 +25599,9 @@ paths:
         first; `mode=append` adds after the current max SortOrder. On
         replace, omitted `chords`/`notes` stay with each surviving line.
         Omitted `languages` follow their lines; an omitted `label` or
-        `sourceWorkId` is kept only by a section that still holds the same
-        lines (not after a split or merge). A client-sent value always wins.
+        `sourceWorkId` is kept only by a section where most lines, old and
+        new, are word for word the same (not after a split or merge). A
+        client-sent value always wins.
       requestBody:
         required: true
         content:

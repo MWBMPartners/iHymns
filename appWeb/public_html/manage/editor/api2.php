@@ -613,7 +613,9 @@ function ed2_requireEntitlement(string $key): void
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $action = (string)($_REQUEST['action'] ?? '');
 $body   = [];
-if ($method === 'POST') {
+/* Skipped when api.php loads this file for its functions: it reads the request and runs its own CSRF
+   check, which also accepts a same-site Origin, so the stricter one below must not refuse its saves. */
+if ($method === 'POST' && !defined('IHYMNS_ED2_LIBRARY')) {
     $raw  = file_get_contents('php://input') ?: '';
     $body = json_decode($raw, true);
     if (!is_array($body)) { $body = []; }
@@ -1680,7 +1682,9 @@ function ed2_persistComponents(\mysqli $db, string $songId, array $components): 
            ChordsJson below are the SAME un-migrated-install columns named in
            this branch's opening comment. */
         $insCols  = array_merge(['SongId', 'Type', 'Number', 'SortOrder', 'LinesJson', 'ChordsJson', 'Language'], $extraCols);
-        $insPlace = implode(',', array_fill(0, count($insCols), '?'));
+        /* MySQL 8.0 keeps a re-used statement's parameter type: after a NULL, a later string arrives
+           as "binary" and a JSON column refuses it. */
+        $insPlace = implode(',', array_map(static fn($c) => str_ends_with($c, 'Json') ? 'CONVERT(? USING utf8mb4)' : '?', $insCols));
         $insTypes = 'ssiisss' . $extraTypes;
         $ins = $db->prepare('INSERT INTO tblSongComponents (' . implode(',', $insCols) . ") VALUES ({$insPlace})");
         foreach ($components as $i => $comp) {

@@ -169,14 +169,14 @@ chk('the writers named in the copy are restored', names($db, 'tblSongWriters', '
 chk('the composers the copy never mentioned are kept', names($db, 'tblSongComposers', 'TST-1') === ['Current Composer']);
 $cur = ed2_currentComponents($db, 'TST-1');
 chk('the section lines are restored', count($cur) === 2 && $cur[0]['lines'] === ['old one'] && $cur[1]['lines'] === ['old chorus']);
-chk('the running order written in the copy is restored', val($db, "SELECT ArrangementJson FROM tblSongs WHERE SongId='TST-1'") === '[0,1,0,1]');
+chk('the running order written in the copy is restored', json_decode((string)val($db, "SELECT ArrangementJson FROM tblSongs WHERE SongId='TST-1'"), true) === [0,1,0,1]);
 
 echo "\n2. the running order\n";
 $db->query("UPDATE tblSongs SET ArrangementJson = '[0,1,0]' WHERE SongId = 'TST-1'");
 $db->begin_transaction();
 $rep = ed2_applySongSnapshot($db, 'TST-1', norm(['id' => 'TST-1', 'title' => 'Old title', 'components' => [['type' => 'verse', 'number' => 1, 'lines' => ['a']], ['type' => 'chorus', 'number' => 0, 'lines' => ['b']]]]));
 $db->commit();
-chk('a copy with no running order keeps the current one when it still fits', val($db, "SELECT ArrangementJson FROM tblSongs WHERE SongId='TST-1'") === '[0,1,0]');
+chk('a copy with no running order keeps the current one when it still fits', json_decode((string)val($db, "SELECT ArrangementJson FROM tblSongs WHERE SongId='TST-1'"), true) === [0,1,0]);
 chk('...and says to check it', count($rep['kept']) === 1 && str_contains($rep['kept'][0], 'running order'));
 $db->begin_transaction();
 $rep = ed2_applySongSnapshot($db, 'TST-1', norm(['id' => 'TST-1', 'title' => 'Old title', 'components' => [['type' => 'verse', 'number' => 1, 'lines' => ['a']]]]));
