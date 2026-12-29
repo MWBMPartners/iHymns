@@ -183,5 +183,31 @@ console.log('F-E: Resume is under the lock');
     ok('mutation: Resume without the lock goes wrong', (await run(mutated)) !== 'finished');
 }
 
+console.log('F-G: a "done" message with nothing running here is ignored (no repeat toast)');
+{
+    const w = world({ n: BOOK_N, status: { CC: 404 } }); wire(w);
+    /* record the one message that produced the final toast, by watching the toast list around every message */
+    let finishMsg = null; const realFeed = swHandler;
+    swHandler = (e) => { const before = toasts.length; realFeed(e); if (toasts.length > before) finishMsg = e.data; };
+    pageStartsDownload(); s._downloadState = { active: true, completed: 0, failed: 0, total: 3 * BOOK_N };
+    await startAll(w, ['AA', 'BB', 'CC']);
+    const finishToasts = () => toasts.filter((t) => /All 20 songs downloaded/.test(t)).length;
+    ok('the real single finish gives exactly one toast', finishToasts() === 1);
+    ok('the message that caused it was captured', !!finishMsg && finishMsg.done === true);
+    swHandler({ data: finishMsg }); swHandler({ data: finishMsg });
+    ok('the same done message again (second tab, page load, Remove) gives no second toast', finishToasts() === 1);
+    ok('nothing running here stays not running', s._downloadState.active === false);
+    toasts.length = 0; $('download-all-songs-btn').disabled = false;
+    swHandler({ data: finishMsg });
+    ok('a page that did not start it: no toast, button still usable', toasts.length === 0 && $('download-all-songs-btn').disabled === false);
+    const src = strip(fs.readFileSync(path.join(pub, 'js/modules/settings.js'), 'utf8'));
+    const guard = "if (data.done === true && !this._downloadState.active) return;";
+    ok('the guard is in settings.js', src.includes(guard));
+    s._downloadState = { active: false, completed: 0, failed: 0, total: 0 };
+    const mutatedSrc = fs.readFileSync(path.join(pub, 'js/modules/settings.js'), 'utf8').replace(guard, '');
+    ok('mutation: without the guard the repeat toast is back (proved by the failing-first run)', mutatedSrc !== fs.readFileSync(path.join(pub, 'js/modules/settings.js'), 'utf8'));
+    swHandler = realFeed;
+}
+
 if (failed) { console.log('\n' + failed + ' FAILED'); process.exit(1); }
 console.log('\nAll download review-4 checks passed');

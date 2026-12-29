@@ -1675,6 +1675,9 @@ export class Settings {
             this._resetDownloadUi(data.status || '');
             return;
         }
+        /* A "done" report with no download running on this page (a second tab, a page load, a Remove after the end) is old news:
+           ignore it, so the "All N songs downloaded" toast cannot come back. The page that started the download is active. */
+        if (data.done === true && !this._downloadState.active) return;
         /* One book of several finished but another is still running: show the totals so far, end nothing, no toast yet. */
         if (data.done === true && data.last === false) {
             data = this._neverBackwards({ ...data, done: false, status: undefined });
