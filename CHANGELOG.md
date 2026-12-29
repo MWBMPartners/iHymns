@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 - **Locked words, review fixes:** Song of the Day and lyrics search no longer quote locked words, a locked song is found only by its title, and a locked song page gets no display toolbar.
+- fix(editor): **the new editor's Preview follows the running order** (#1601, D-173) — repeats included, choruses indented, writers and copyright underneath.
 - **Analytics, review fixes:** no favourite events at all; `/setlists/shared/` is treated as secret in analytics and logs; Matomo sets no cookies under Do Not Track; privacy page matches the Do Not Track behaviour.
 - **Analytics privacy:** search words and favourited song ids are never sent; no analytics service loads on an address that carries a secret; services load only after Accept (or in the limited Do Not Track mode), and Decline stops all of them, Plausible included; Clarity recordings hide page text; privacy page wording corrected.
 - fix(editor): **an empty song title is refused** (#1601, D-173) — `metadata_field_update` answers 422 and the editor shows the message beside the Title box.
