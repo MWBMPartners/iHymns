@@ -203,3 +203,4 @@ machine-detectable:
 | [D-157](157-shared-song-details-stay-on-each-copy.md) | 2026-12-29 | Shared song details stay on each songbook's copy, applied by a tool | In force, not built |
 | [D-158](158-editor-mentions-other-copies-after-save.md) | 2026-12-29 | After a save, the editor mentions the song's other copies in one line | In force, not built |
 | [D-159](159-fix-the-restore-year-fault-on-the-live-site.md) | 2026-12-29 | The restore-year fault is fixed on the live site now | In force |
+| [D-160](160-free-viewing-of-files-follows-the-account-level.md) | 2026-12-29 | Viewing and playing a song's files follows the account level | In force, not built |
