@@ -55,7 +55,7 @@ function makePhone(Cls) {
             return { httpOk: true, status: 200, data: { ok: true, presenceToken: PASS, followToken: 't', ...picture() } };
         }
         if (action === 'service_poll' || action === 'live_follow_poll') {
-            const since = Number(/since=(\d+)/.exec(opts.query)[1]);
+            const since = Number(/since=(-?\d+)/.exec(opts.query)[1]);   /* the server takes -1 */
             log.polls.push(since);
             if (server.pollFails > 0) { server.pollFails--; throw new Error('offline'); }
             if (server.revision <= since) { return { httpOk: true, status: 200, data: { active: true, changed: false, revision: server.revision } }; }
@@ -77,7 +77,7 @@ for (const [name, Cls, rev] of [['church service', ServiceFollow, 'rev'], ['Go L
     const r = await p.f._doJoin('ABC234');
     p.f._stopPolling();
     check('the phone joins', r.joined === true);
-    check('it asks again with since=0 once the pass is set', p.log.polls[0] === 0, JSON.stringify(p.log.polls));
+    check('it asks again with since=-1 once the pass is set', p.log.polls[0] === -1, JSON.stringify(p.log.polls));
     check('it is NOT told the song is unavailable', !unavailable(p.log), JSON.stringify(p.log.toasts));
     check('it goes to the song, once', p.log.went.join() === '/song/MP-1', JSON.stringify(p.log.went));
     check('the revision it holds is the one it drew', p.f[rev] === 4);
@@ -89,9 +89,43 @@ for (const [name, Cls, rev] of [['church service', ServiceFollow, 'rev'], ['Go L
     await p.f._doJoin('ABC234');
     p.f._stopPolling();
     check('a failed second ask never shows the unjudged "unavailable"', !unavailable(p.log), JSON.stringify(p.log.toasts));
-    check('and leaves the revision at 0', p.f[rev] === 0, String(p.f[rev]));
+    check('and leaves the revision at -1 (nothing seen)', p.f[rev] === -1, String(p.f[rev]));
     await p.f._poll();
     check('so the next ordinary poll draws the song', p.log.went.join() === '/song/MP-1', JSON.stringify(p.log.went));
+
+    /* A brand-new session is at revision 0: its first song must still arrive. */
+    reset();
+    p = makePhone(Cls);
+    p.server.revision = 0;
+    await p.f._doJoin('ABC234');
+    p.f._stopPolling();
+    check('revision 0: the first song is drawn', p.log.went.join() === '/song/MP-1', JSON.stringify(p.log.went));
+    check('revision 0: no "unavailable" message', !unavailable(p.log), JSON.stringify(p.log.toasts));
+    check('revision 0: the revision it holds is 0', p.f[rev] === 0, String(p.f[rev]));
+
+    /* The second ask fails on a brand-new session: the next ordinary poll must still draw it. */
+    reset();
+    p = makePhone(Cls);
+    p.server.revision = 0;
+    p.server.pollFails = 1;
+    await p.f._doJoin('ABC234');
+    p.f._stopPolling();
+    await p.f._poll();
+    check('revision 0 after a failed ask: the next poll draws the song', p.log.went.join() === '/song/MP-1', JSON.stringify(p.log.went));
+
+    /* A reload resumes following at revision 0: the first poll must still draw. */
+    reset();
+    p = makePhone(Cls);
+    p.server.revision = 0;
+    await p.f._doJoin('ABC234');
+    p.f._stopPolling();
+    const q = makePhone(Cls);
+    q.server.revision = 0;
+    q.f.init();
+    q.f._stopPolling();
+    await q.f._poll();
+    q.f._stopPolling();
+    check('revision 0 after a reload: the song is drawn', q.log.went.join() === '/song/MP-1', JSON.stringify(q.log.went));
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

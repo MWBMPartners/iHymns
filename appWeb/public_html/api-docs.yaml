@@ -23650,7 +23650,7 @@ paths:
         - name: since
           in: query
           required: false
-          description: Last-seen `revision`; omit or send 0 on the first poll.
+          description: Last-seen `revision`. Send -1 for the first picture (a session nobody has changed is at revision 0, which a `since` of 0 reads as already seen).
           schema: { type: integer, default: 0 }
         - name: token
           in: query
@@ -24194,7 +24194,7 @@ paths:
         - name: since
           in: query
           required: false
-          description: Last-seen `revision`; omit or send 0 on the first poll.
+          description: Last-seen `revision`. Send -1 for the first picture (a session nobody has changed is at revision 0, which a `since` of 0 reads as already seen).
           schema: { type: integer, default: 0 }
       responses:
         "200":

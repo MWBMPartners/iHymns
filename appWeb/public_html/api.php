@@ -29259,7 +29259,7 @@ if ($action !== null) {
             require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'service_mode.php';
             $token = (string)($_GET['presenceToken'] ?? '');
             if (!preg_match('/^[A-Za-z0-9_\-]{43}$/', $token)) { sendJson(['active' => false]); break; }
-            $since = max(0, (int)($_GET['since'] ?? 0));
+            $since = max(-1, (int)($_GET['since'] ?? 0));   /* -1 = "I have drawn nothing": revision 0 is still news (#2435) */
 
             $db = getDbMysqli();
 

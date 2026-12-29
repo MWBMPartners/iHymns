@@ -12,6 +12,7 @@ with none of the behind-the-scenes technical detail.
 
 ## 1.4.0 — 28 September 2026
 
+- Joining a live session that has only just started now shows the first song straight away.
 - A song now gets the same ProPresenter file name however you export it.
 - ProPresenter files made from any screen now receive the same song details.
 - Importing a ProPresenter song no longer repeats the copyright year.

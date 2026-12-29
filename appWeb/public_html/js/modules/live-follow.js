@@ -99,7 +99,7 @@ export class LiveFollow {
             this.followToken    = fp.token         || null;
             this.presenceToken  = fp.presenceToken || null;
         } catch (_e) { /* storage blocked — feature still works in-memory */ }
-        this.followRev = 0;
+        this.followRev = -1;   /* nothing drawn yet: a session nobody has changed is at revision 0 (#2435) */
 
         /* A device is never both host AND follower; if storage somehow carries
            both (manual edit / earlier bug), host wins — drop the follow side so
@@ -463,7 +463,7 @@ export class LiveFollow {
             this.presenceToken = (typeof r.data.presenceToken === 'string' && r.data.presenceToken) ? r.data.presenceToken : null;
             /* #2435 — with a presence token the join was judged before its cookie existed, so
                the revision is not "seen" yet (see _drawFirstPicture below). */
-            this.followRev  = (!this.presenceToken && typeof r.data.revision === 'number') ? r.data.revision : 0;
+            this.followRev  = (!this.presenceToken && typeof r.data.revision === 'number') ? r.data.revision : -1;
             this.followHost = r.data.hostDisplayName || '';
             this._writeFollowState();
             if (this.presenceToken) { setPresenceCookie(this.presenceToken); }
@@ -480,15 +480,16 @@ export class LiveFollow {
     /**
      * #2435 — the first picture after joining. When the join minted a presence token (the host's
      * licence), its answer was worked out BEFORE the cookie was set, so it can wrongly say "song
-     * unavailable". Ask once more with since=0 and draw from that; if that ask fails, draw the
-     * join's answer without its "unavailable" verdict and leave the revision at 0.
+     * unavailable". Ask once more with since=-1 and draw from that (0 would not do: a session
+     * nobody has changed is at revision 0 and the server would answer "unchanged"); if that ask
+     * fails, draw the join's answer without its "unavailable" verdict and leave the revision at -1.
      *
      * @param {Object} joined  the live_follow_join answer
      */
     async _drawFirstPicture(joined) {
         const code = this.followCode;
         const licensed = !!this.presenceToken;
-        const drawn = licensed ? await this._poll(0) : false;
+        const drawn = licensed ? await this._poll(-1) : false;
         if (!code || this.followCode !== code) { return; }   /* left, or the poll said it is over */
         if (!drawn) {
             showFollowerRun(joined.state && joined.state.run);

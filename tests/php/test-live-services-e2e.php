@@ -30,6 +30,9 @@ try {
     ok($j['status'] === 200 && !empty($j['data']['ok']), 'Go Live: a phone joins with the code');
     $jl = lh_call($ctx, 'alpha', 'live_follow_join', ['query' => '&code=' . rawurlencode(' ' . strtolower(substr($goCode, 0, 3)) . ' ' . strtolower(substr($goCode, 3))), 'ip' => '10.1.1.2']);
     ok($jl['status'] === 200, 'Go Live: lower case and spaces are accepted');
+    /* A session nobody has changed yet is at revision 0: a joiner must still be able to ask for it (since=-1). */
+    $p0 = lh_call($ctx, 'alpha', 'live_follow_poll', ['query' => '&code=' . $goCode . '&since=-1', 'ip' => '10.1.1.1']);
+    ok(($p0['data']['changed'] ?? false) === true && ($p0['data']['revision'] ?? null) === 0 && ($p0['data']['currentSongId'] ?? '') === 'CP-1', 'Go Live: since=-1 gives the first song at revision 0');
     $u = lh_call($ctx, 'alpha', 'live_follow_update', ['bearer' => $T, 'body' => ['code' => $goCode, 'songId' => 'CP-2']]);
     ok($u['status'] === 200, 'Go Live: the leader changes song');
     $p = lh_call($ctx, 'alpha', 'live_follow_poll', ['query' => '&code=' . $goCode . '&since=0', 'ip' => '10.1.1.1']);
@@ -49,6 +52,8 @@ try {
     $b = lh_call($ctx, 'alpha', 'service_join', ['body' => ['code' => $svcCode, 'presenceDeviceId' => $dev2], 'ip' => '10.2.2.2']);
     $tokA = (string)($a['data']['presenceToken'] ?? ''); $tokB = (string)($b['data']['presenceToken'] ?? '');
     ok($a['status'] === 200 && strlen($tokA) === 43 && $b['status'] === 200 && strlen($tokB) === 43, 'Service: two phones on one network address both join');
+    $p0 = lh_call($ctx, 'alpha', 'service_poll', ['query' => '&presenceToken=' . $tokA . '&since=-1', 'ip' => '10.2.2.2']);
+    ok(($p0['data']['changed'] ?? false) === true && ($p0['data']['revision'] ?? null) === 0, 'Service: since=-1 gives the first picture at revision 0');
     $bc = lh_call($ctx, 'alpha', 'service_broadcast', ['bearer' => $T, 'body' => ['sessionId' => $sid, 'songId' => 'CP-3']]);
     ok($bc['status'] === 200, 'Service: the leader changes song (status ' . $bc['status'] . ')');
     foreach ([[$tokA, 'A'], [$tokB, 'B']] as [$tk, $n]) {

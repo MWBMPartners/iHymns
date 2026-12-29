@@ -1,4 +1,5 @@
 ## [unreleased] — alpha
+- fix(live): **joiners get the first song of a brand-new session** (#2435) — a new session is at revision 0, so asking with `since=0` answered "unchanged". Followers ask with `since=-1` (first picture, a failed first picture, and after a reload); `service_poll` now accepts -1.
 - ProPresenter export: single songs, songbooks, set lists and both editors pad song numbers the same way (#2296).
 - ProPresenter export: every route now supplies all copyright holders, the written key and the other song details, including editor v2 (#2296).
 - fix(import): **importing a ProPresenter file no longer doubles the copyright year** (#2296) — the year goes in front of the text, and only when the text does not already hold it.

@@ -84,9 +84,10 @@ export class ServiceFollow {
                 const saved = JSON.parse(raw);
                 if (saved && saved.token) {
                     this.token = saved.token;
-                    /* 0, not the saved number: after a reload the place strip has to be
-                       drawn again, and the server only resends the state when it changed. */
-                    this.rev = 0;
+                    /* -1, not the saved number: after a reload the place strip has to be
+                       drawn again, and the server only resends the state when it changed
+                       (a session nobody has changed is at revision 0). */
+                    this.rev = -1;
                     setPresenceCookie(this.token);   /* re-assert for the gate after a reload */
                     this._showBanner();
                     this._startPolling();
@@ -239,7 +240,7 @@ export class ServiceFollow {
                 return { joined: false, reason };
             }
             this.token = r.data.presenceToken;
-            this.rev = 0;   /* nothing is "seen" until a picture judged with the cookie has been drawn */
+            this.rev = -1;   /* nothing is "seen" until a picture judged with the cookie has been drawn */
             try { sessionStorage.setItem(SF_PRESENCE_KEY, JSON.stringify({ token: this.token, rev: this.rev })); } catch (_e) {}
             setPresenceCookie(this.token);
             this._showBanner();
@@ -256,15 +257,15 @@ export class ServiceFollow {
      * #2435 — the first picture after joining. The join answer was worked out BEFORE this page
      * had set the licence cookie, so for a licensed church it can say "song unavailable" (or
      * hide the next title) wrongly, and the next poll would say "nothing changed". So ask once
-     * more with since=0 and draw from THAT answer (the church screen does the same,
-     * service-screen-feed.js). If that ask fails, draw what the join said, but never its
-     * "unavailable" verdict: the revision stays 0, so the next poll judges it again.
+     * more with since=-1 and draw from THAT answer (-1, because a service nobody has changed is at
+     * revision 0). If that ask fails, draw what the join said, but never its "unavailable"
+     * verdict: the revision stays -1, so the next poll judges it again.
      *
      * @param {Object} joined  the service_join answer
      */
     async _drawFirstPicture(joined) {
         const token = this.token;
-        const drawn = await this._poll(0);
+        const drawn = await this._poll(-1);
         if (!token || this.token !== token) { return; }   /* left, or the poll said it is over */
         if (!drawn) {
             this._syncRoundState(joined.state);
