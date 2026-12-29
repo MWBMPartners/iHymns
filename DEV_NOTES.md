@@ -500,7 +500,7 @@ delete) + `includes/publisher_helpers.php` (`IHYMNS_PUBLISHER_KINDS` / `IHYMNS_P
 vocabs, slug fold, `publisherFindOrCreateByName()`). `/manage/publishers` and the future
 `admin_publisher_*` API both delegate. Full contract in CLAUDE.md rule #37.
 
-### IA reconcile (#94) — the shared modules you MUST reuse, not re-fork
+### IA reconcile (#1766) — the shared modules you MUST reuse, not re-fork
 
 `includes/ia_client.php` — the SSRF-hardened, host-bound archive.org fetcher (same house pattern as
 `intapps_client.php` / `cuercode_client.php`) — plus `includes/ia_reconcile.php`, a pure

@@ -5859,7 +5859,7 @@ INSERT IGNORE INTO tblAppSettings (SettingKey, SettingValue, Description) VALUES
     ('feature_gating_rules_enabled', '0', 'Enable the admin-defined payload-rules engine (/manage/feature-gating). Nested under content_gating_enabled -- rules apply only when BOTH are 1. Seeded 0 by #1769 P1 (deferred from P0).');
 
 -- ----------------------------------------------------------------------------
--- Internet Archive OCR reconcile (#94 Phase 1 — read-only audit).
+-- Internet Archive OCR reconcile (#1766 Phase 1 — read-only audit).
 -- tblIaFetchCache caches fetched IA artefacts (metadata JSON / OCR full-text)
 -- so repeat audits are instant and courteous to archive.org.
 -- Payload is MEDIUMTEXT (16 MiB byte cap); the client caps fetches at 15 MiB

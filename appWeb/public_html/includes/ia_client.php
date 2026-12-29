@@ -110,9 +110,13 @@ const IA_MAX_METADATA_BYTES = 2097152;
    payload can never overflow tblIaFetchCache.Payload. */
 const IA_MAX_FULLTEXT_BYTES = 15728640;
 
-/* Collections the Archive puts its lending copies in. Any one of them refuses
-   the book (the safe reading: an open copy elsewhere can always be used). */
-const IA_LENDING_COLLECTIONS = ['inlibrary', 'printdisabled', 'lendinglibrary'];
+/* Collections that refuse a book: lending copies, "view online only", and items
+   limited by place or sign-in. Any one is enough (the safe reading: an open
+   copy elsewhere can always be used). */
+const IA_REFUSED_COLLECTIONS = ['inlibrary', 'printdisabled', 'lendinglibrary', 'stream_only', 'geo_restricted', 'loggedin'];
+
+/* Marks that refuse a book when set, on the item or in its metadata. */
+const IA_REFUSED_MARKS = ['is_dark', 'nodownload', 'access-restricted-item', 'stream_only', 'geo_restricted', 'loggedin'];
 
 /* "Slow down" answers (HTTP 429 or 503). The time we may ask again is kept in
    tblAppSettings so the next page load waits too. */
@@ -340,15 +344,49 @@ function _iaSanitizeText(string $raw): string
  */
 function _iaFlagSet(mixed $value): bool
 {
+    if (is_string($value)) {
+        $value = strtolower(trim($value));
+    }
     return !in_array($value, [null, false, 0, '', '0', 'false'], true);
+}
+
+/**
+ * ELI5: the list of collections a book is in, or null if we cannot read it.
+ * WHY: the Archive writes one name, a list of names, or names joined with ";".
+ * Anything else, or no name at all, means we cannot tell it is open.
+ *
+ * @return list<string>|null lower-case, trimmed names
+ */
+function _iaCollections(mixed $value): ?array
+{
+    if (is_string($value)) {
+        $value = [$value];
+    }
+    if (!is_array($value) || !array_is_list($value)) {
+        return null;
+    }
+    $names = [];
+    foreach ($value as $entry) {
+        if (!is_string($entry)) {
+            return null;
+        }
+        foreach (explode(';', $entry) as $name) {
+            $name = strtolower(trim($name));
+            if ($name !== '') {
+                $names[] = $name;
+            }
+        }
+    }
+    return $names === [] ? null : $names;
 }
 
 /**
  * ELI5: may this book's words be taken? Null means yes; otherwise the sentence
  * to show the curator.
  * WHY (#1766, D-166): only openly downloadable items may be fetched. Refused:
- * a restricted or lending item, an item taken down or with downloads off, any
- * plain-text file marked private, and metadata too thin to tell.
+ * a lending, "view online only", place- or sign-in-limited item, an item taken
+ * down or with downloads off, any plain-text file marked private, and metadata
+ * too thin or oddly shaped to tell (no metadata, or no readable collection).
  *
  * @param array<mixed> $metadata archive.org /metadata/<identifier> answer
  * @return string|null plain text (NOT HTML — escape before printing)
@@ -356,17 +394,12 @@ function _iaFlagSet(mixed $value): bool
  */
 function iaAccessRefusal(array $metadata): ?string
 {
-    $about  = is_array($metadata['metadata'] ?? null) ? $metadata['metadata'] : null;
-    $locked = $about === null
-        || _iaFlagSet($metadata['is_dark'] ?? null)
-        || _iaFlagSet($metadata['nodownload'] ?? null)
-        || _iaFlagSet($about['nodownload'] ?? null)
-        || _iaFlagSet($about['access-restricted-item'] ?? null);
+    $about       = is_array($metadata['metadata'] ?? null) ? $metadata['metadata'] : [];
+    $collections = _iaCollections($about['collection'] ?? null);
+    $locked      = $collections === null || array_intersect($collections, IA_REFUSED_COLLECTIONS) !== [];
 
-    foreach ((array)($about['collection'] ?? []) as $collection) {
-        if (in_array(strtolower((string)$collection), IA_LENDING_COLLECTIONS, true)) {
-            $locked = true;
-        }
+    foreach (IA_REFUSED_MARKS as $mark) {
+        $locked = $locked || _iaFlagSet($metadata[$mark] ?? null) || _iaFlagSet($about[$mark] ?? null);
     }
     foreach ((array)($metadata['files'] ?? []) as $file) {
         if (!is_array($file) || !_iaFlagSet($file['private'] ?? null)) {
@@ -521,10 +554,25 @@ function _iaCurlGet(string $url, int $timeoutSeconds, int $maxBytes): ?array
     $errno      = curl_errno($ch);
     $httpStatus = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
 
-    if ($errno !== 0) {
-        return null; /* transport failure, incl. CURLE_FILESIZE_EXCEEDED / write-callback abort */
+    return _iaCurlOutcome($errno, $httpStatus, $buf, $retryAfter);
+}
+
+/**
+ * ELI5: what did that request come to?
+ * WHY: an aborted transfer (too big, time out) is nothing, EXCEPT a "slow down"
+ * answer (429/503): that must be remembered even if its body was too big.
+ *
+ * @return array{status:int,bytes:string,retryAfter:?string}|null
+ */
+function _iaCurlOutcome(int $errno, int $status, string $body, ?string $retryAfter): ?array
+{
+    if ($status === 429 || $status === 503) {
+        return ['status' => $status, 'bytes' => '', 'retryAfter' => $retryAfter];
     }
-    return ['status' => $httpStatus, 'bytes' => $buf, 'retryAfter' => $retryAfter];
+    if ($errno !== 0) {
+        return null; /* incl. CURLE_FILESIZE_EXCEEDED / write-callback abort */
+    }
+    return ['status' => $status, 'bytes' => $body, 'retryAfter' => $retryAfter];
 }
 
 /**
@@ -836,9 +884,10 @@ function iaCachedMetadata(\mysqli $db, string $identifier, bool $forceRefresh = 
  * ELI5: same idea as `iaCachedMetadata()` but for the (much bigger) OCR
  * full-text file, with its own longer TTL.
  *
- * The book is checked FIRST (#1766): a copy saved while it was open is not
- * served once the Archive has locked it. Pass `$metadata` when the caller
- * already has it, to avoid asking twice.
+ * The book is checked FIRST (#1766), as it is NOW: a copy saved while it was
+ * open is not served once the Archive has locked it, or when it cannot be
+ * checked. `$metadata` must be a live answer (`iaCachedMetadata(..., true)`),
+ * passed only to avoid asking twice.
  *
  * @return array{text:string,fileName:string,sha256:string,fetchedAt:?string}|null
  */
@@ -847,7 +896,7 @@ function iaCachedFulltext(\mysqli $db, string $identifier, bool $forceRefresh = 
     if (!iaIdentifierValid($identifier)) {
         return null;
     }
-    $metadata ??= iaCachedMetadata($db, $identifier, $forceRefresh);
+    $metadata ??= iaCachedMetadata($db, $identifier, true);
     if ($metadata === null || iaAccessRefusal($metadata) !== null) {
         return null;
     }
@@ -904,4 +953,23 @@ function iaCachedFulltext(\mysqli $db, string $identifier, bool $forceRefresh = 
         'sha256'    => $fresh['sha256'],
         'fetchedAt' => null, /* just fetched this request — no stored FetchedAt to report */
     ];
+}
+
+/**
+ * ELI5: may results saved from this book be shown? Null means yes; otherwise
+ * the sentence to show instead.
+ * WHY (#1766): the saved rows hold lines of the book, so the book is checked as
+ * it is now. Not reachable, or told to slow down, counts as no. Nothing saved
+ * is deleted.
+ *
+ * @return string|null plain text (NOT HTML — escape before printing)
+ */
+function iaMayShowSaved(\mysqli $db, string $identifier): ?string
+{
+    $metadata = iaCachedMetadata($db, $identifier, true);
+    if ($metadata === null) {
+        return 'The Internet Archive could not be asked whether this book is still open, so the saved '
+            . 'results are not shown. Try again later.';
+    }
+    return iaAccessRefusal($metadata);
 }

@@ -908,7 +908,7 @@ wiki, OpenAPI, the top-level markdown, and these `.claude/` docs with what actua
 
 - **C1 `docs(help)`** — public `help.php` (Printing & PDF #1767, Sorting Lists #1786, theme chips
   #288, set-list print cross-link), `help/exporting.md` (fixed the false "no separate download" line;
-  Download PDF now exists), `help/searching-songs.md`, and admin `manage/help.php` (IA Reconcile #94,
+  Download PDF now exists), `help/searching-songs.md`, and admin `manage/help.php` (IA Reconcile #1766,
   Publishers #93, Licence Types + Gating Hub #1769, extended Print Templates / My Organisations /
   Service Mode).
 - **C2 `docs(wiki)`** — 7 wiki pages (Database, API-Reference, Setlists, Live-Follow, PWA-Features,
@@ -918,7 +918,7 @@ wiki, OpenAPI, the top-level markdown, and these `.claude/` docs with what actua
   `manifest.json`, `README.md`, `PROJECT_STATUS.md`, `appWeb/CHANGELOG.md`. The dead "v1.x =
   local-JSON phase" comment was retired.
 - **C4 `docs(changelog,md)`** — a consolidated `[0.5050.0]` CHANGELOG header + the 3 deferred family
-  entries (#1767 remainder, #94, #1765 core) + #1791 server-half + gating P0/P1; README /
+  entries (#1767 remainder, #1766, #1765 core) + #1791 server-half + gating P0/P1; README /
   PROJECT_STATUS / DEV_NOTES / SECURITY updated.
 - **C5 `docs(claude)`** — this note; MEMORY.md; CLAUDE.md rules #39/#40 + the #28 patch;
   project-rules.md notes; a fresh HANDOFF.
@@ -926,7 +926,7 @@ wiki, OpenAPI, the top-level markdown, and these `.claude/` docs with what actua
 **The batch (§0 families, with the design doc to cite — do NOT re-derive design):** #1765 songbook/
 catalogue epic + #93 Publishers (`.claude/songbook-catalogue-enhancements-plan.md`); #1769/#1778
 gating program (`.claude/gating-model-review-1769-plan.md`); #1767 print/PDF remainder
-(`.claude/print-templates-1767-remainder-plan.md`); #94 IA-reconcile Phase 1 (`.claude/ia-ocr-94-plan.md`);
+(`.claude/print-templates-1767-remainder-plan.md`); #1766 IA-reconcile Phase 1 (`.claude/ia-ocr-94-plan.md`);
 #1770/#1792/#1798 Live-Follow (`.claude/live-follow-1770-plan.md`); #1791/#1790/#1789 set-list sharing
 (`.claude/setlist-sharing-1790-1791-plan.md`); #1786 public list-sort (`.claude/public-list-sort-1786-plan.md`);
 #1785 musicians dedup (`.claude/musicians-dedup-1785-plan.md`); #1783 duplicate-song; #1788

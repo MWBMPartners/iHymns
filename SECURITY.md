@@ -199,7 +199,7 @@ These are enforced conventions; new code must follow them (see
   "anyone with the link" to "signed-in required", and the server **re-resolves
   the audience on every write** (a `401 {reason:'signin_required'}` contract),
   never trusting the client's claimed audience.
-- **The IA fetch client is SSRF-hardened** (#94) — `includes/ia_client.php` is
+- **The IA fetch client is SSRF-hardened** (#1766) — `includes/ia_client.php` is
   host-bound to archive.org, size-capped with an aborting write-callback, follows
   no redirects, and keeps SSL verification on (the same house pattern as
   `intapps_client.php` / `cuercode_client.php`).

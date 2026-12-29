@@ -4570,7 +4570,7 @@ return [
     'ia-reconcile' => [
         'script' => 'migrate-ia-reconcile.php',
         'card' => [
-            'title'  => 'Internet Archive OCR reconcile (#94 Phase 1)',
+            'title'  => 'Internet Archive OCR reconcile (#1766 Phase 1)',
             'body'   => 'Creates <code>tblIaFetchCache</code> (cached archive.org metadata +'
                       . ' OCR full-text fetches) and <code>tblIaImportCandidates</code>'
                       . ' (segmented OCR candidates + reconcile verdicts; dormant Phase-2'

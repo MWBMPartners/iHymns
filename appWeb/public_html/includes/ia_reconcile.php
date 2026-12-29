@@ -568,7 +568,7 @@ function iaRecSongFeatures(\mysqli $db, string $songbookAbbr): array
            FROM tblSongs s
           WHERE s.SongbookAbbr = ? AND " . songVisibleSql($db, 's')
         /* @disabled-visible: admin surface (rule #1765) — this audit is
-           reachable only via /manage/ia-reconcile (edit_songs-gated); a
+           reachable only via /manage/ia-reconcile (import_scanned_books-gated); a
            song in a disabled songbook still deserves reconcile scoring so
            a curator reviewing that book sees the same picture as any
            other book. */

@@ -3,12 +3,12 @@
 declare(strict_types=1);
 
 /**
- * iHymns — Internet Archive OCR reconcile audit tables (#94 Phase 1)
+ * iHymns — Internet Archive OCR reconcile audit tables (#1766 Phase 1)
  *
  * Copyright (c) 2026 iHymns. All rights reserved.
  *
  * PURPOSE:
- * The #94 Phase 1 read-only archive.org OCR reconcile/audit tool
+ * The #1766 Phase 1 read-only archive.org OCR reconcile/audit tool
  * (`/manage/ia-reconcile`) needs two additive, dormant tables — pure audit
  * bookkeeping, never song content (see the CI guard,
  * tests/php/test-ia-reconcile-guards.php, which mechanically bans any write
@@ -94,7 +94,7 @@ if (!file_exists($credFile)) {
 require_once $credFile;
 
 _migIaRec_output("");
-_migIaRec_output("=== iHymns — Internet Archive OCR reconcile audit tables (#94 Phase 1) ===");
+_migIaRec_output("=== iHymns — Internet Archive OCR reconcile audit tables (#1766 Phase 1) ===");
 _migIaRec_output("");
 
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);

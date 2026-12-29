@@ -2,7 +2,8 @@
     "metadata": {
         "identifier": "ia-fixture-hymnal",
         "title": "Old Time Hymns (synthetic fixture)",
-        "language": "eng"
+        "language": "eng",
+        "collection": ["americana"]
     },
     "files": [
         {

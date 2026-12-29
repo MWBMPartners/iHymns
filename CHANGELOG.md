@@ -1,4 +1,5 @@
 ## [unreleased] — alpha
+- fix(import): **Scan Import checks the book before showing saved results, and refuses more kinds of locked book** (#1766, D-172) — "view online only", place- or sign-in-limited items and unreadable details are refused; saved text is served only after a live check; an oversized "slow down" answer is still obeyed; the permission is now fixed to Admins and Global Admins.
 - fix(songs): **a locked song no longer shows Chords, Columns, Present or Practice** — they had nothing to work on.
 - fix(setlists): **Copy, Export as text, print and the one-page sheet no longer name a hidden or unchecked song** (#2280) — the text copy now runs the same check print does and writes "Song not available"; a song the server could not check is treated the same everywhere, including the left-out pop-up.
 - fix(access): **the page head and share picture no longer quote locked or hidden words** — the share description and the song share picture ask the public-domain and content-locking checks as a signed-out visitor, and quote nothing when a check fails.

@@ -698,7 +698,7 @@ tags:
     description: Cleanup, export, and songbook-health utilities
   - name: Admin — IA Reconcile
     description: |
-      Internet Archive OCR reconcile audit (#94 Phase 1). Compares a
+      Internet Archive OCR reconcile audit (#1766 Phase 1). Compares a
       scanned songbook from archive.org against an existing iHymns
       songbook and reports likely matches / gaps / unmatched songs.
       Read-only w.r.t. song content — the only write is audit
@@ -21214,7 +21214,8 @@ paths:
         environment; the report itself is still returned in full.
 
         Only openly downloadable items are read. A borrow-only or locked
-        item answers 422 with `reason: borrow_only`.
+        item answers 422 with `reason: borrow_only` (also lending, view-online-only,
+        place- or sign-in-limited items, and items that cannot be judged open).
       security:
         - bearerAuth: []
       parameters:
@@ -21239,7 +21240,7 @@ paths:
                 force_refresh:
                   type: boolean
                   default: false
-                  description: Bypass the DB-cached metadata/fulltext and re-fetch from archive.org.
+                  description: Re-fetch the OCR text instead of using the saved copy. The book's details are always read afresh.
       responses:
         "200":
           description: Reconcile report

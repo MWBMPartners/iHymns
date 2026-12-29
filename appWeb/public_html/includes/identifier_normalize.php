@@ -421,7 +421,7 @@ function ihymns_canonical_openlibrary(string $raw, string $kind): ?string
 }
 
 /**
- * Canonicalise an Internet Archive (archive.org) item identifier (#94 Phase 1).
+ * Canonicalise an Internet Archive (archive.org) item identifier (#1766 Phase 1).
  *
  * ELI5: turn a bare identifier ("commonpraise00unse"), or any of the common
  * archive.org URL shapes a curator might paste (details/download/metadata/
@@ -431,7 +431,7 @@ function ihymns_canonical_openlibrary(string $raw, string $kind): ?string
  *
  * DETAILED / WHY: `tblSongbooks.InternetArchiveUrl` (#672) may hold either a
  * full details-page URL or a bare identifier — see that column's own
- * COMMENT. The #94 Phase 1 admin page (`manage/ia-reconcile.php`) prefills
+ * COMMENT. The #1766 Phase 1 admin page (`manage/ia-reconcile.php`) prefills
  * its identifier field from this column and also accepts a free-typed
  * value, so both shapes must fold to the same string the IA client can use.
  *

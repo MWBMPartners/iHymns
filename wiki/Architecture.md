@@ -240,7 +240,7 @@ In the editor, `manage/editor/api2.php::ed2_songTuneApply()` is the single place
 
 **Musician-registry deduplication (#1785).** `/manage/musician-duplicates` finds registry rows that are probably the same person spelled two ways, live-computed per page load (no precompute table — the registry is two orders of magnitude lighter than the song corpus, so the staleness cost that justifies `tblSongLinkSuggestions` for songs isn't worth paying here). Blocking (an exact fold, or a metaphone of the first/last name token) keeps candidate pairs to the low thousands even at N≈5,000 registry rows — `includes/musician_duplicates.php`'s `musicianDuplicatesFindCandidates()` is a PURE function over plain name arrays (no `\mysqli` in its call graph), separated from the DB-touching orchestrator `musicianFindRegistryDuplicates()` so the blocking maths is unit-testable without a database. Every merge, from any of the three affordances that offer one (`/manage/musicians`'s Merge modal, `/manage/musicians-bulk-promote`, this review page), delegates to the ONE shared core `musicianMergeExecute()` (`includes/musician_helpers.php`, #1785 C4/C5) — never re-implemented per surface. Dismissals persist to `tblMusicianDuplicatesDismissed` (mirrors `tblSongLinkSuggestionsDismissed`'s pair-normalised shape). See `.claude/musicians-dedup-1785-plan.md` for the full design.
 
-### Shared cores — branch `claude/issue-sweep-fixes-89` (#1765 / #1769 / #1767 / #94 / #1786 / #93)
+### Shared cores — branch `claude/issue-sweep-fixes-89` (#1765 / #1769 / #1767 / #1766 / #1786 / #93)
 
 Each family below lands as a small set of single-home modules; a new caller reuses, never re-forks (the modularity rule made concrete). Design lives in the cited `.claude/*-plan.md`, not duplicated here.
 

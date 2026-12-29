@@ -3,9 +3,9 @@
 declare(strict_types=1);
 
 /**
- * iHymns — Internet Archive OCR reconcile CI guard (#94 Phase 1)
+ * iHymns — Internet Archive OCR reconcile CI guard (#1766 Phase 1)
  *
- * ELI5: a handful of checks that keep the #94 read-only archive.org audit
+ * ELI5: a handful of checks that keep the #1766 read-only archive.org audit
  * tool honest — its URL-building is proven safe against a truth table (not
  * just eyeballed), it never re-invents the shared duplicate-scoring maths,
  * it never writes a byte of song content, its outbound client is reachable

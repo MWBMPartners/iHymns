@@ -24,9 +24,9 @@ declare(strict_types=1);
  * at the bottom.
  *
  * Gate: `import_scanned_books` (#1766 step 1, D-166) — Admins and Global
- * Admins only, checked on every request. It replaces the earlier
- * `edit_songs` gate. Books the Archive only lends are refused
- * (`iaAccessRefusal()`). The `admin-links.php` nav
+ * Admins only, checked on every request, and locked so no other role can be
+ * given it (D-172). Books that are not openly downloadable are refused
+ * (`iaAccessRefusal()`), also when showing saved results. The `admin-links.php` nav
  * row for `ia-reconcile` uses the SAME entitlement (rule #1587;
  * `tests/php/test-admin-gate-parity.php` derives + enforces the pairing).
  *
@@ -105,6 +105,7 @@ $reportMeta     = null;   /* ['identifier'=>string,'songbookAbbr'=>string,'fileN
  * ELI5: load a previously persisted run's candidates + verdicts back out of
  * tblIaImportCandidates for GET-revisit rendering, WITHOUT re-fetching or
  * re-scoring anything.
+ * The song text excerpt is not read: the page does not show it.
  * WHY: table-existence-gated + try/catch, matching the D1 discipline every
  * other tblIaFetchCache/tblIaImportCandidates access uses — an un-migrated
  * install simply has nothing to show here (returns null), never a throw.
@@ -123,7 +124,7 @@ function _iaReconcilePageLoadPersisted(\mysqli $db, string $identifier, string $
 
         $stmt = $db->prepare(
             "SELECT SegmentIndex AS `index`, HeadingNumber AS headingNumber, PageGuess AS pageGuess,
-                    RawTitle AS rawTitle, FirstLine AS firstLine, BodyExcerpt AS bodyExcerpt,
+                    RawTitle AS rawTitle, FirstLine AS firstLine,
                     LineStart AS lineStart, LineEnd AS lineEnd,
                     BestSongId AS bestSongId, BestScore AS bestScore, Verdict AS verdict
                FROM tblIaImportCandidates
@@ -185,7 +186,7 @@ if ($method === 'POST' && (string)($_POST['action'] ?? '') === 'run') {
                default 30s on shared hosting; cached re-runs are seconds. */
             @set_time_limit(300);
 
-            $metadata = iaCachedMetadata($db, $identifier, $forceRefresh);
+            $metadata = iaCachedMetadata($db, $identifier, true); /* always live (#1766) */
             $refusal  = $metadata !== null ? iaAccessRefusal($metadata) : null;
             $fulltext = $metadata !== null && $refusal === null
                 ? iaCachedFulltext($db, $identifier, $forceRefresh, $metadata)
@@ -240,7 +241,14 @@ if ($method === 'POST' && (string)($_POST['action'] ?? '') === 'run') {
     $getIdentifier = ihymns_canonical_ia_identifier((string)($_GET['identifier'] ?? ''));
     $getSongbookAbbr = trim((string)($_GET['songbook_abbr'] ?? ''));
     if ($getIdentifier !== null && $getIdentifier !== '' && $getSongbookAbbr !== '') {
-        $persistedResult = _iaReconcilePageLoadPersisted($db, $getIdentifier, $getSongbookAbbr);
+        /* The book is checked before its saved lines are read (#1766). */
+        $savedRefusal = iaMayShowSaved($db, $getIdentifier);
+        $persistedResult = null;
+        if ($savedRefusal !== null) {
+            $errorMessage = htmlspecialchars($savedRefusal, ENT_QUOTES, 'UTF-8');
+        } else {
+            $persistedResult = _iaReconcilePageLoadPersisted($db, $getIdentifier, $getSongbookAbbr);
+        }
         if ($persistedResult !== null) {
             $reportResult = $persistedResult;
             $reportMeta = [

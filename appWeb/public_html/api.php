@@ -27555,7 +27555,7 @@ if ($action !== null) {
         }
 
         /* =================================================================
-         * ADMIN — INTERNET ARCHIVE OCR RECONCILE (#94 Phase 1, ported to
+         * ADMIN — INTERNET ARCHIVE OCR RECONCILE (#1766 Phase 1, ported to
          * the API by API-coverage batch 6b — .claude/
          * api-coverage-2026-08-28.md §4.3 A17, owner-confirmed
          * native-curator surface, Q1=yes)
@@ -27627,7 +27627,7 @@ if ($action !== null) {
 
             $db = getDbMysqli();
 
-            /* @disabled-visible: admin surface (#94/#1765) — mirrors the
+            /* @disabled-visible: admin surface (#1766/#1765) — mirrors the
                page's own doc-block: a disabled songbook stays fully
                auditable here (owner decision); a curator reconciling a
                disabled songbook against an archive.org scan is exactly as
@@ -27652,7 +27652,7 @@ if ($action !== null) {
                    set_time_limit() call. */
                 @set_time_limit(300);
 
-                $metadata = iaCachedMetadata($db, $identifier, $forceRefresh);
+                $metadata = iaCachedMetadata($db, $identifier, true); /* always live (#1766) */
                 /* Borrow-only and locked books are refused (#1766, D-166). */
                 $refusal = $metadata !== null ? iaAccessRefusal($metadata) : null;
                 if ($refusal !== null) {

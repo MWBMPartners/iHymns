@@ -40,8 +40,9 @@ require_once $root . '/includes/entitlements.php';
 function primeSettings(string $slowDownUntil = '0'): void
 {
     $memory = &appSettingMemory();
-    $memory['ia_base_url']              = 'https://archive.org';
-    $memory['ia_allow_loopback']        = '0';
+    /* A loopback address, so not even a name lookup leaves the machine. */
+    $memory['ia_base_url']              = 'http://127.0.0.1:1';
+    $memory['ia_allow_loopback']        = '1';
     $memory['ia_slow_down_until']       = $slowDownUntil;
     $memory['secret_encryption_active'] = '0';
 }
@@ -67,12 +68,29 @@ $lockedShapes = [
     'item gone dark'                => locked($open, function (&$m) { $m['is_dark'] = true; }),
     'downloads switched off'        => locked($open, function (&$m) { $m['nodownload'] = true; }),
     'no descriptive metadata'       => locked($open, function (&$m) { unset($m['metadata']); }),
+    'empty descriptive metadata'    => locked($open, function (&$m) { $m['metadata'] = []; }),
+    'no collection'                 => locked($open, function (&$m) { unset($m['metadata']['collection']); }),
+    'empty collection list'         => locked($open, function (&$m) { $m['metadata']['collection'] = []; }),
+    'blank collection'              => locked($open, function (&$m) { $m['metadata']['collection'] = ' ; '; }),
+    'collection is a number'        => locked($open, function (&$m) { $m['metadata']['collection'] = 7; }),
+    'collection is a map'           => locked($open, function (&$m) { $m['metadata']['collection'] = ['a' => 'americana']; }),
+    'collection holds a list'       => locked($open, function (&$m) { $m['metadata']['collection'] = ['americana', ['x']]; }),
+    'lending name with spaces'      => locked($open, function (&$m) { $m['metadata']['collection'] = [' InLibrary ']; }),
+    'joined with semicolons'        => locked($open, function (&$m) { $m['metadata']['collection'] = 'americana; inlibrary'; }),
+    'restricted with spaces'        => locked($open, function (&$m) { $m['metadata']['access-restricted-item'] = ' TRUE '; }),
 ];
+foreach (['stream_only', 'geo_restricted', 'loggedin'] as $mark) {
+    $lockedShapes["collection {$mark}"] = locked($open, function (&$m) use ($mark) { $m['metadata']['collection'] = ['americana', $mark]; });
+    $lockedShapes["field {$mark}"]      = locked($open, function (&$m) use ($mark) { $m['metadata'][$mark] = 'true'; });
+    $lockedShapes["item {$mark}"]       = locked($open, function (&$m) use ($mark) { $m[$mark] = true; });
+}
 
 echo "1. Which books are refused\n";
 check('an ordinary open book is allowed', iaAccessRefusal($open) === null);
 check('access-restricted-item "false" is still open',
     iaAccessRefusal(locked($open, function (&$m) { $m['metadata']['access-restricted-item'] = 'false'; })) === null);
+check('a padded " False " mark is still open',
+    iaAccessRefusal(locked($open, function (&$m) { $m['metadata']['access-restricted-item'] = ' False '; })) === null);
 check('open collections are allowed',
     iaAccessRefusal(locked($open, function (&$m) { $m['metadata']['collection'] = ['Princeton', 'americana']; })) === null);
 foreach ($lockedShapes as $label => $meta) {
@@ -101,7 +119,7 @@ check('an open book is still fetched, once',
     iaCachedFulltext($db, 'ia-fixture-hymnal', false, $open) !== null && count($asked) === 1);
 
 /* A saved copy must not outlive the lock: the check comes before the cache read. */
-$clientSrc = (string)file_get_contents($root . '/includes/ia_client.php');
+$clientSrc = (string)file_get_contents($root . '/includes/ia_client.php'); /* function order only */
 $cachedFn  = substr($clientSrc, (int)strpos($clientSrc, 'function iaCachedFulltext('));
 $gateAt    = strpos($cachedFn, 'iaAccessRefusal(');
 $cacheAt   = strpos($cachedFn, 'SELECT FileName, Payload');
@@ -139,24 +157,87 @@ iaFetchMetadata('somebook');
 check('once the wait is over it asks again', count($asked) === 1 && iaSlowDownSecondsLeft() === 0);
 unset($GLOBALS['ia_test_transport']);
 
-echo "4. Admins only\n";
+echo "4. A saved copy is re-checked against the book as it is NOW\n";
+/* The transport answers the metadata address with $now; anything else is the text. */
+function archiveSays(?array $now, array &$asked): void
+{
+    primeSettings();
+    $GLOBALS['ia_test_transport'] = function (string $url) use ($now, &$asked): array {
+        $asked[] = $url;
+        $isAbout = str_contains($url, '/metadata/');
+        return [
+            'status'     => $isAbout && $now === null ? 500 : 200,
+            'bytes'      => $isAbout ? (string)json_encode($now) : "1 A hymn\n",
+            'retryAfter' => null,
+        ];
+    };
+}
+$asked = [];
+archiveSays($open, $asked);
+check('saved results may be shown for a book that is open', iaMayShowSaved($db, 'ia-fixture-hymnal') === null);
+$asked = [];
+archiveSays($lockedShapes['access-restricted-item "true"'], $asked);
+check('not for a book that is locked now', str_contains((string)iaMayShowSaved($db, 'ia-fixture-hymnal'), 'cannot be imported'));
+$asked = [];
+check('text asked for with no metadata in hand checks the book and stops',
+    iaCachedFulltext($db, 'ia-fixture-hymnal') === null && count($asked) === 1);
+$asked = [];
+archiveSays(null, $asked);
+check('not when the book cannot be checked', iaMayShowSaved($db, 'ia-fixture-hymnal') !== null);
+unset($GLOBALS['ia_test_transport']);
+
+echo "5. A slow-down answer counts even when its body is too big\n";
+$out = _iaCurlOutcome(CURLE_WRITE_ERROR, 429, str_repeat('x', 10), '60');
+check('429 with an aborted body is still an answer', $out !== null && $out['status'] === 429 && $out['retryAfter'] === '60' && $out['bytes'] === '');
+check('503 too', (_iaCurlOutcome(CURLE_FILESIZE_EXCEEDED, 503, '', null)['status'] ?? 0) === 503);
+check('any other aborted transfer is nothing', _iaCurlOutcome(CURLE_WRITE_ERROR, 200, 'x', null) === null);
+check('a good transfer is returned whole', (_iaCurlOutcome(0, 200, 'x', null)['bytes'] ?? '') === 'x');
+
+/* Code only: a comment that mentions a call must not satisfy a check. */
+function code(string $path): string
+{
+    $out = '';
+    foreach (token_get_all((string)file_get_contents($path)) as $token) {
+        if (is_array($token) && ($token[0] === T_COMMENT || $token[0] === T_DOC_COMMENT)) {
+            continue;
+        }
+        $out .= is_array($token) ? $token[1] : $token;
+    }
+    return $out;
+}
+
+echo "6. Admins only, and nobody else can be given it\n";
 $GLOBALS['_ihymns_effective_entitlements'] = ENTITLEMENTS;
 foreach (['user' => false, 'editor' => false, 'admin' => true, 'global_admin' => true] as $role => $want) {
     check("import_scanned_books for {$role}: " . ($want ? 'yes' : 'no'),
         userHasEntitlement('import_scanned_books', $role) === $want);
 }
-$page = (string)file_get_contents($root . '/manage/ia-reconcile.php');
-check('the page gates on import_scanned_books',
-    str_contains($page, "!userHasEntitlement('import_scanned_books'") && !str_contains($page, "'edit_songs'"));
-$api = (string)file_get_contents($root . '/api.php');
-$case = substr($api, (int)strpos($api, "case 'admin_ia_reconcile_run':"), 2500);
-check('the API action gates on import_scanned_books',
-    str_contains($case, "!userHasEntitlement('import_scanned_books'") && !str_contains($case, "'edit_songs'"));
+check('the permission is locked', in_array('import_scanned_books', ENTITLEMENTS_LOCKED, true));
+check('the screenshot permission is still locked', in_array('manage_capture_exceptions', ENTITLEMENTS_LOCKED, true));
+$rules = code($root . '/includes/entitlements.php');
+check('a saved list for a locked permission is ignored', str_contains($rules, '!in_array($ent, ENTITLEMENTS_LOCKED, true)'));
+$permissions = code($root . '/manage/entitlements.php');
+check('the permissions page saves the fixed roles whatever is posted',
+    str_contains($permissions, '$newMap[$name] = ENTITLEMENTS[$name];'));
+check('and locks the boxes', str_contains($permissions, "in_array(\$ent, ENTITLEMENTS_LOCKED, true) ? 'disabled'"));
 
-echo "5. Both ways in show the refusal\n";
-check('the page asks iaAccessRefusal()', str_contains($page, 'iaAccessRefusal('));
-check('the API action asks iaAccessRefusal() and names the reason',
-    str_contains($api, "'reason' => 'borrow_only'") && str_contains($api, "'reason' => 'slow_down'"));
+echo "7. Both ways in\n";
+$page = code($root . '/manage/ia-reconcile.php');
+$api  = code($root . '/api.php');
+$from = (int)strpos($api, "case 'admin_ia_reconcile_run':");
+$case = substr($api, $from, 3500);
+foreach (['page' => $page, 'API action' => $case] as $name => $src) {
+    check("the {$name} gates on import_scanned_books",
+        str_contains($src, "!userHasEntitlement('import_scanned_books'") && !str_contains($src, "'edit_songs'"));
+    check("the {$name} asks iaAccessRefusal()", str_contains($src, 'iaAccessRefusal($metadata)'));
+    check("the {$name} asks the Archive afresh", str_contains($src, 'iaCachedMetadata($db, $identifier, true)'));
+}
+check('the API action names the reason',
+    str_contains($case, "'reason' => 'borrow_only'") && str_contains($case, "'reason' => 'slow_down'"));
+$gate = strpos($page, 'iaMayShowSaved($db, $getIdentifier)');
+$load = strpos($page, '_iaReconcilePageLoadPersisted($db, $getIdentifier');
+check('the page checks the book before showing saved rows', $gate !== false && $load !== false && $gate < $load);
+check('saved rows are read without the song text', !str_contains($page, 'BodyExcerpt'));
 
 echo "\n";
 if ($failures > 0) {

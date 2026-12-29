@@ -145,7 +145,7 @@ $app["Application"]["Description"]["Keywords"] = "hymns, worship, lyrics, songbo
    - 0.4100.0 -> 0.5050.0 for the #89/#91 consolidated batch (the 214-commit
      `claude/issue-sweep-fixes-89` branch: the #1765 songbook/catalogue epic +
      #93 Publishers, the #1769/#1778 gating program, the #1767 print/PDF
-     remainder, #94 IA-reconcile, #1770/#1792/#1798 Live-Follow, #1791 set-list
+     remainder, #1766 IA-reconcile, #1770/#1792/#1798 Live-Follow, #1791 set-list
      sharing, #1786 public list-sort, #1785 musicians dedup, et al.) — an
      owner-directed significant minor bump reflecting the scope of the batch.
    - 0.5050.0 -> 0.5100.0 for the follow-up round on the same branch (the

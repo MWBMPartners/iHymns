@@ -47,10 +47,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $roles = $submitted[$name] ?? [];
         if (!is_array($roles)) $roles = [];
         $newMap[$name] = array_values(array_intersect($ROLES, $roles));
-        /* #2418 review: some permissions stay global-admin only whatever is posted (the box is locked on the page,
-           and a hand-made request cannot change it either). */
-        if (in_array($name, ENTITLEMENTS_GLOBAL_ADMIN_ONLY, true)) {
-            $newMap[$name] = ['global_admin'];
+        /* #2418 review / D-172: locked permissions keep their fixed roles whatever is posted (the boxes are locked
+           on the page, and a hand-made request cannot change them either). */
+        if (in_array($name, ENTITLEMENTS_LOCKED, true)) {
+            $newMap[$name] = ENTITLEMENTS[$name];
         }
         /* Safety: manage_entitlements must always retain at least one
            global_admin, otherwise the edit page becomes unreachable. */
@@ -129,7 +129,7 @@ $ENTITLEMENT_LABELS = [
        whole batch is fixing. */
     'bulk_edit_songs'           => ['Bulk-edit songs',               'Tag or verify many songs at once from a multi-select'],
     'confirm_public_domain'     => ['Confirm public domain',          'Confirm that a song\'s words or music are public domain (decides what signed-out visitors and store apps may see)'],
-    'import_scanned_books'      => ['Import scanned books',           'Use Scan Import on Internet Archive books (openly downloadable ones only)'],
+    'import_scanned_books'      => ['Import scanned books',           'Use Scan Import on openly downloadable books. Fixed: Admins and Global Admins only'],
     'verify_songs'              => ['Verify songs',                  'Mark a song as editorially reviewed'],
     'view_users'                => ['View users',                    'Open the Users page'],
     'edit_users'                => ['Edit users',                    'Change a user\'s profile, username, password or active state'],
@@ -338,7 +338,7 @@ $isGlobalAdmin = ($currentUser['role'] ?? '') === 'global_admin';
                                                name="ent[<?= htmlspecialchars($ent) ?>][]"
                                                value="<?= htmlspecialchars($r) ?>"
                                                <?= $checked ?>
-                                               <?= in_array($ent, ENTITLEMENTS_GLOBAL_ADMIN_ONLY, true) ? 'disabled' : '' ?>
+                                               <?= in_array($ent, ENTITLEMENTS_LOCKED, true) ? 'disabled' : '' ?>
                                                aria-label="<?= htmlspecialchars(roleLabel($r) . ' — ' . $entLbl) ?>">
                                     </td>
                                 <?php endforeach; ?>

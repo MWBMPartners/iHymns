@@ -102,7 +102,7 @@ const ENTITLEMENTS = [
     'confirm_public_domain' => ['admin', 'global_admin'],
     /* `import_scanned_books` (#1766, D-166) — the Scan Import page and its API
        twin. Admin+ only: bringing a book's words in is a copyright judgement.
-       Its own key so it can be changed without touching `edit_songs`. */
+       Its own key, apart from `edit_songs`; locked (ENTITLEMENTS_LOCKED, D-172). */
     'import_scanned_books' => ['admin', 'global_admin'],
     'bulk_edit_songs'      => ['editor', 'admin', 'global_admin'],
     'verify_songs'         => ['editor', 'admin', 'global_admin'],
@@ -382,12 +382,13 @@ function entitlementLockChipHtml(?string $key): string
 }
 
 /**
- * Entitlements that stay global-admin only whatever the staff permissions page saves (#2418 review, D-131).
- * `manage_capture_exceptions` decides who may take screenshots of copyrighted songs, so the permission to hand it out
- * must not itself be hand-out-able: otherwise somebody with only `manage_entitlements` could give it to ordinary
- * admins. The page never saves a different list for these, and effectiveEntitlements() ignores any saved list.
+ * Locked entitlements: their roles are the ones written above, whatever the staff permissions page saves. The page
+ * never saves a different list for these, and effectiveEntitlements() ignores any saved list.
+ *  - `manage_capture_exceptions` (global admins, #2418 review, D-131): it decides who may take screenshots of
+ *    copyrighted songs, so it must not be hand-out-able by somebody who only has `manage_entitlements`.
+ *  - `import_scanned_books` (Admins and Global Admins, #1766, D-172): importing a book is a copyright judgement.
  */
-const ENTITLEMENTS_GLOBAL_ADMIN_ONLY = ['manage_capture_exceptions'];
+const ENTITLEMENTS_LOCKED = ['manage_capture_exceptions', 'import_scanned_books'];
 
 /**
  * Return the effective entitlement map, applying any admin overrides
@@ -430,7 +431,7 @@ function effectiveEntitlements(): array
                 $decoded = json_decode($raw, true);
                 if (is_array($decoded)) {
                     foreach ($decoded as $ent => $roles) {
-                        if (isset($map[$ent]) && is_array($roles) && !in_array($ent, ENTITLEMENTS_GLOBAL_ADMIN_ONLY, true)) {
+                        if (isset($map[$ent]) && is_array($roles) && !in_array($ent, ENTITLEMENTS_LOCKED, true)) {
                             $map[$ent] = array_values(array_filter($roles, 'is_string'));
                         }
                     }
