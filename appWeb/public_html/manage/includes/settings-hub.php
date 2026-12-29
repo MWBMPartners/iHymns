@@ -110,9 +110,10 @@ const SETTINGS_HUB_TOPICS = [
     'live' => [
         'label' => 'Live services',
         'icon'  => 'bi-broadcast-pin',
-        'blurb' => 'How long a worship leader\'s Go Live session stays open when idle.',
+        'blurb' => 'How long a worship leader\'s Go Live session stays open when idle, and the church service extras.',
         'cards' => [
             'live-follow-idle' => ['Go Live', 'card-live-follow-idle', 'go live follow leader idle timeout minutes session close church service'],
+            'church-service-extras' => ['Church service extras', 'card-church-service-extras', 'church service screen words song set list run previous next big screen projector'],
         ],
     ],
     'editor' => [
@@ -151,6 +152,7 @@ const SETTINGS_HUB_ACTIONS = [
     'save_webhooks' => 'webhooks',
     'save_language_registry_refresh' => 'language-registry',
     'save_live_follow_idle' => 'live-follow-idle',
+    'save_church_service_extras' => 'church-service-extras',
     'save_admin_idle' => 'admin-idle',
     'save_pd_publication_threshold' => 'pd-threshold',
     'save_search_visibility' => 'search-visibility',

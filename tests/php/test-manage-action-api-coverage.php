@@ -608,6 +608,7 @@ $MAPPING = [
         'save_intappsapi'                  => 'web_only:configuration-secrets',
         'save_language_registry_refresh'   => 'web_only:configuration-secrets',
         'save_live_follow_idle'            => 'web_only:configuration-secrets',
+        'save_church_service_extras'       => 'web_only:configuration-secrets',
         'save_maintenance'                 => 'web_only:configuration-secrets',
         'save_native_apps'                 => 'web_only:configuration-secrets',
         'save_profile_sync'                => 'web_only:configuration-secrets',

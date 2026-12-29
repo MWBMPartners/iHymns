@@ -318,6 +318,9 @@ if ($driverKeysReady && $venues) {
                             Show your organisation's logo on the projection
                         </label>
                     </div>
+                    <!-- #2423 (D-135 answer 5, step 0): say plainly what the screen shows. Hidden by the page script
+                         only while the optional "Words" choice is selected (church service extras, off by default). -->
+                    <p id="svc-codeonly-note" class="small text-secondary">This screen shows the joining code only. It does not show the words of the songs.</p>
                     <button type="button" id="svc-start-btn" class="btn btn-amber-solid"><i aria-hidden="true" class="bi bi-play-fill me-1"></i>Start &amp; project</button>
                     <div id="svc-start-error" class="text-danger small mt-2" role="alert"></div>
                 </div>

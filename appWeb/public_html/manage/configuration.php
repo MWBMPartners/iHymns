@@ -1399,6 +1399,41 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 error_log('[manage configuration save_profile_sync] ' . $e->getMessage());
                 $saveError = 'Save failed: ' . $e->getMessage();
             }
+        } elseif ($action === 'save_church_service_extras') {
+            /* Per-site switch for the church service extras (#2423, D-135): words on the church's big screen,
+               and running a service from a set list. ONE setting, the ticked subset of {alpha,beta,production}
+               it is ON for, stored as CSV like the cards above. OFF by default: no row means 'none'. An empty
+               tick-set stores the literal 'none' (never ''), because setAppSetting() reads '' as "unset". The
+               page's CSRF check and the manage_configuration entitlement above already cover this action. */
+            require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'church_service_extras_gate.php';
+            try {
+                /* Posted field name is deliberately DIFFERENT from the settings-key literal. */
+                $postedCsChans = (array)($_POST['church_service_extras_ch'] ?? []);
+                $validCsChans  = ['alpha', 'beta', 'production'];
+                $csChansOut    = [];
+                foreach ($postedCsChans as $c) {
+                    $c = trim((string)$c);
+                    if (in_array($c, $validCsChans, true) && !in_array($c, $csChansOut, true)) {
+                        $csChansOut[] = $c;
+                    }
+                }
+                $csCsv = $csChansOut === [] ? 'none' : implode(',', $csChansOut);
+                $saveSetting($db, CHURCH_SERVICE_EXTRAS_SETTING_KEY, $csCsv);
+                if (function_exists('logActivity')) {
+                    logActivity('app_setting.update', 'app_setting', CHURCH_SERVICE_EXTRAS_SETTING_KEY,
+                        ['channels' => $csCsv], 'success');
+                }
+                $csNameFor = static fn(string $c): string => $c === 'alpha' ? 'Alpha (dev)' : ucfirst($c);
+                $csOnNames  = array_map($csNameFor, $csChansOut);
+                $csOffNames = array_map($csNameFor, array_diff($validCsChans, $csChansOut));
+                $saveSuccess = 'Saved. The church service extras are on for: '
+                    . ($csOnNames === [] ? 'none' : implode(', ', $csOnNames))
+                    . '. Off: ' . ($csOffNames === [] ? 'none' : implode(', ', $csOffNames))
+                    . '. A site that is off carries on exactly as before.';
+            } catch (\Throwable $e) {
+                error_log('[manage configuration save_church_service_extras] ' . $e->getMessage());
+                $saveError = 'Save failed: ' . $e->getMessage();
+            }
         } elseif ($action === 'save_device_signin') {
             /* Per-channel switch for ONE SIGN-IN PER DEVICE (account/profile rewrite PR 3, H2):
                each Apple device swaps the shared sign-in for its own, can be signed out alone, and
@@ -1639,6 +1674,12 @@ $profileSyncChannels = ihymns_parse_channels_csv(
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'device_signin_gate.php';
 $deviceSigninChannels = ihymns_parse_channels_csv(
     (string)(getAppSetting(DEVICE_SIGNIN_SETTING_KEY, DEVICE_SIGNIN_DEFAULT) ?? DEVICE_SIGNIN_DEFAULT)
+);
+
+/* Church service extras (#2423): read through the SAME constant the pages use. */
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'church_service_extras_gate.php';
+$churchServiceExtrasChannels = ihymns_parse_channels_csv(
+    (string)(getAppSetting(CHURCH_SERVICE_EXTRAS_SETTING_KEY, CHURCH_SERVICE_EXTRAS_DEFAULT) ?? CHURCH_SERVICE_EXTRAS_DEFAULT)
 );
 
 /* The 30-day account deletion card (#2300): read through the same constants the runtime uses. */
@@ -3273,6 +3314,52 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
         </div>
     </div>
 <?php endif; /* /settings-card:live-follow-idle */ ?>
+
+<?php if (settingsHubShow('church-service-extras')): /* settings-card:church-service-extras */ ?>
+    <div class="card bg-body-tertiary border-secondary mb-4" id="card-church-service-extras">
+        <div class="card-header d-flex align-items-center justify-content-between admin-card-header">
+            <h2 class="h5 mb-0">
+                <i aria-hidden="true" class="bi bi-projector me-2"></i>Church service extras
+            </h2>
+            <span class="badge <?= $churchServiceExtrasChannels === [] ? 'bg-secondary' : 'bg-success' ?>">
+                <?= $churchServiceExtrasChannels === [] ? 'Off everywhere' : 'On for ' . count($churchServiceExtrasChannels) . ' of 3 sites' ?>
+            </span>
+        </div>
+        <div class="card-body">
+            <p class="small text-secondary mb-2">
+                Two extras for church services. (1) The church service screen can show the words of the song,
+                with a small joining code in the corner, instead of the code only. (2) The leader can pick one of
+                their set lists and run the service from it with Previous song and Next song, and people following
+                see &ldquo;Song 3 of 7&rdquo;.
+            </p>
+            <p class="small text-secondary mb-3">
+                While a site is off, church services work exactly as they did before. Off by default.
+            </p>
+            <form data-unsaved method="post">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
+                <input type="hidden" name="action" value="save_church_service_extras">
+                <div class="mb-2">
+                    <label class="form-label mb-1" id="church-service-extras-channels-label">Switched on for</label>
+                    <div class="d-flex flex-column gap-2" role="group" aria-labelledby="church-service-extras-channels-label">
+                        <?php foreach (['production' => 'Production (ihymns.app)', 'beta' => 'Beta (beta.ihymns.app)', 'alpha' => 'Alpha &mdash; dev (dev.ihymns.app)'] as $csOpt => $csLabel): ?>
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" role="switch" name="church_service_extras_ch[]"
+                                       value="<?= $csOpt ?>" id="cse_ch_<?= $csOpt ?>"<?= in_array($csOpt, $churchServiceExtrasChannels, true) ? ' checked' : '' ?>>
+                                <label class="form-check-label" for="cse_ch_<?= $csOpt ?>">
+                                    <?= $csLabel /* fixed, safe strings from the loop above: no user input */ ?>
+                                    <?php if ($csOpt === $envCurrent): ?><span class="badge bg-info text-dark ms-1">this site</span><?php endif; ?>
+                                </label>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+                <button type="submit" class="btn btn-primary">
+                    <i aria-hidden="true" class="bi bi-save me-1"></i>Save church service extras switch
+                </button>
+            </form>
+        </div>
+    </div>
+<?php endif; /* /settings-card:church-service-extras */ ?>
 
     <!-- ===========================
          ADMIN SIGN-IN LENGTH (D-105, #2395)
