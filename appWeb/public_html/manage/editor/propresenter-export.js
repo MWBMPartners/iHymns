@@ -264,8 +264,9 @@
     }
 
     function uuidMsg() {
-        /* Convenience: the protobuf shape ProPresenter uses everywhere. */
-        return { string: uuidV4() };
+        /* Convenience: the protobuf shape ProPresenter uses everywhere.
+           Upper case, as almost every UUID in a real file is (#2296 E6). */
+        return { string: uuidV4().toUpperCase() };
     }
 
     /* ==================================================================
@@ -611,6 +612,18 @@
        SCALE_FONT_UP=3, SCALE_FONT_UP_DOWN=4. SCALE_FONT_DOWN so a long
        verse shrinks to fit the bounds instead of overflowing them. */
     var TEXT_SCALE_BEHAVIOR_SCALE_FONT_DOWN = 2;
+
+    /* ---- the rest of a real document (#2296 E6) ---------------------------
+     * Values copied from tests/fixtures/propresenter/
+     * owner-v21-002-sdah-sanitised.pro. `application_info` says which program
+     * and version the file looks like: it must not claim a newer one than the
+     * fixture these values came from. */
+    function applicationInfo() {
+        return {
+            platform_version: { major_version: 26, minor_version: 5, patch_version: 2 },
+            application_version: { major_version: 21, minor_version: 4, build: '352583705' }
+        };
+    }
 
     /* The default (full-slide-minus-margin) text frame every lyric
        element uses. Built once per encode call by makeLyricCue() rather
@@ -981,9 +994,9 @@
        live alpha v1.1.1009 — see SECTION 4). The `info: 3` scalar below is
        a defensive second lever from the same fix.
 
-       Deliberately still NO background (no `Slide.background_color`, no
-       `draws_background_color`, no `Presentation.background`): the slide
-       stays transparent so the operator's own theme/background shows
+       Deliberately still NO visible background (no `Slide.background_color`,
+       no `draws_background_color`; `Presentation.background` is written as
+       real files write it, not switched on): the slide stays transparent so the operator's own theme/background shows
        through underneath in ProPresenter's Look/Slide compositing — see
        the doc-block on SECTION 5c for why the blue this issue reported
        was never a background WE emitted.
@@ -1053,14 +1066,14 @@
                                we match it. A uint32 scalar encodes as one
                                varint (tag 32 = field 4<<3) IDENTICALLY under
                                both the static (pbjs -t static) and reflection
-                               encoders, so — unlike a sub-message such as
-                               paragraph_style — it does NOT disturb the #1788
+                               encoders, so it does NOT disturb the #1788
                                byte-identity guard (verified:
                                tests/test-propresenter-static-csp.js still
                                passes byte-identical). */
                             info: 3
                         }]
-                    }
+                    },
+                    chord_chart: {}
                 }
             }
         };
@@ -1070,6 +1083,7 @@
             cue: {
                 uuid: cueUuid,
                 name: name,
+                hot_key: {},
                 actions: [action],
                 isEnabled: true
             }
@@ -1290,10 +1304,16 @@
             cue_groups.unshift(bg.group);
         }
 
+        cue_groups.forEach(function (cg) { cg.group.hotKey = {}; });
+
+        /* No `category`: no real file uses one (#2296 E6). */
         return {
+            application_info: applicationInfo(),
             uuid: uuidMsg(),
             name: song.title || 'Untitled',
-            category: 'Song',
+            background: { color: { alpha: 1 } },   /* not switched on (no is_enabled) */
+            chord_chart: {},
+            timeline: { duration: 300 },
             notes: song.notes || '',
             cue_groups: cue_groups,
             cues: cues,

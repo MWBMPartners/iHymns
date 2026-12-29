@@ -729,7 +729,7 @@ function listZipEntryNames(bytes) {
     await test('encoded bytes decode back into a valid Presentation', () => {
         const decoded = Presentation.decode(encoded);
         assert.equal(decoded.name, 'A baby was born in Bethlehem');
-        assert.equal(decoded.category, 'Song');
+        assert.equal(decoded.category, '', 'no real file carries a category (#2296)');
         assert.equal(decoded.cue_groups.length, 3);
         assert.equal(decoded.cues.length, 3);
     });
@@ -738,7 +738,8 @@ function listZipEntryNames(bytes) {
         const decoded = Presentation.decode(encoded);
         assert.match(
             decoded.uuid.string,
-            /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+            /* Upper case, as in the real files (#2296). */
+            /^[0-9A-F]{8}-[0-9A-F]{4}-4[0-9A-F]{3}-[89AB][0-9A-F]{3}-[0-9A-F]{12}$/
         );
     });
 
