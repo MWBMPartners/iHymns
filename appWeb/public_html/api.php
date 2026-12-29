@@ -28753,6 +28753,45 @@ if ($action !== null) {
                 return ($r && $r['ExpiresAt'] !== null) ? gmdate('Y-m-d\TH:i:s\Z', (int)strtotime($r['ExpiresAt'] . ' UTC')) : null;
             };
 
+            /* #2423 (review fixes, D-141): extras for service_code_current ONLY, and only while the church service extras
+               are switched on for this site (off = the answer is byte-identical to before). (1) `current`: where the
+               service is right now (song, section, and the set-list place as a slot NUMBER, rule #51), so a reloaded
+               leader screen or a second leader device can pick the place back up. (2) `ccliNumber`: the church's own
+               licence number, sent ONLY when the page asks for it with `&licence=1` (the screen asks only when Words
+               is on), and only for this session's own church, to a caller already allowed to operate this session. */
+            $svcCurrentExtras = static function () use ($db, $sessionId, $orgId): array {
+                $out = [];
+                try {
+                    require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'church_service_extras_gate.php';
+                    if (!churchServiceExtrasEnabledHere()) { return []; }
+                    $q = $db->prepare('SELECT CurrentSongId, CurrentComponentIndex, StateJson FROM tblLiveFollowSessions WHERE Id = ?');
+                    $q->bind_param('i', $sessionId);
+                    $q->execute();
+                    $r = $q->get_result()->fetch_assoc();
+                    $q->close();
+                    if ($r) {
+                        /* the ONE shaper every follower answer uses (the guard bans decoding a stored StateJson by hand) */
+                        $st  = serviceMode_followerState($db, $r['StateJson'] ?? null);
+                        $run = (is_array($st) && is_array($st['run'] ?? null)) ? $st['run'] : null;
+                        $cur = is_array($run['current'] ?? null) ? $run['current'] : [];
+                        $out['current'] = [
+                            'songId'         => ($r['CurrentSongId'] ?? null) !== null ? (string)$r['CurrentSongId'] : null,
+                            'componentIndex' => ($r['CurrentComponentIndex'] ?? null) !== null ? (int)$r['CurrentComponentIndex'] : null,
+                            'run'            => $run === null ? null : [
+                                'position'     => (int)($run['position'] ?? 0),
+                                'total'        => (int)($run['total'] ?? 0),
+                                'currentKind'  => (($cur['kind'] ?? '') === 'cue') ? 'cue' : 'song',
+                                'currentLabel' => (($cur['kind'] ?? '') === 'cue') ? mb_substr((string)($cur['label'] ?? ''), 0, 60) : '',
+                            ],
+                        ];
+                    }
+                    if ((string)($_GET['licence'] ?? '') === '1') {
+                        $out['ccliNumber'] = serviceMode_orgCcliNumber($db, $orgId);
+                    }
+                } catch (\Throwable $_e) { /* extras are a courtesy; the code answer never fails because of them */ }
+                return $out;
+            };
+
             if ($isEnd) {
                 $db->begin_transaction();
                 try {
@@ -28822,14 +28861,14 @@ if ($action !== null) {
                 /* Current expired (e.g. tab slept) — mint a fresh one if the session's still active. */
                 if ((int)$sess['IsActive'] === 1) {
                     $code = serviceMode_mintCode($db, $sessionId);
-                    sendJson(['ok' => true, 'code' => $code, 'endsAt' => $svcEndsAt()]);
+                    sendJson(['ok' => true, 'code' => $code, 'endsAt' => $svcEndsAt()] + $svcCurrentExtras());
                 } else {
                     logActivity('service.code.current', 'organisation', (string)$orgId, ['session_id' => $sessionId, 'reason' => 'session_not_active'], 'failure');
                     sendJson(['ok' => false, 'reason' => 'session_ended', 'error' => 'This service has ended.'], 409);
                 }
                 break;
             }
-            sendJson(['ok' => true, 'code' => (string)$row['Code'], 'endsAt' => $svcEndsAt()]);
+            sendJson(['ok' => true, 'code' => (string)$row['Code'], 'endsAt' => $svcEndsAt()] + $svcCurrentExtras());
             break;
         }
 

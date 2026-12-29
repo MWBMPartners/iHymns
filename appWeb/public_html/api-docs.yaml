@@ -23706,6 +23706,13 @@ paths:
           in: query
           required: true
           schema: { type: integer }
+        - name: licence
+          in: query
+          required: false
+          description: |
+            `1` asks for the church's own CCLI licence number as `ccliNumber`. Only honoured while the church
+            service extras are switched on for the site; the big screen sends it only when it shows the words.
+          schema: { type: string, enum: ["1"] }
       responses:
         "200":
           description: Current (or freshly re-minted) code
@@ -23716,6 +23723,25 @@ paths:
                 properties:
                   ok: { type: boolean, example: true }
                   code: { type: string }
+                  endsAt: { type: string, nullable: true }
+                  current:
+                    type: object
+                    description: Only while the church service extras are on. Where the service is now, so a reloaded leader screen or a second leader device can pick up its place.
+                    properties:
+                      songId: { type: string, nullable: true }
+                      componentIndex: { type: integer, nullable: true }
+                      run:
+                        type: object
+                        nullable: true
+                        properties:
+                          position: { type: integer, description: "1-based place in the set list (slot number plus one)" }
+                          total: { type: integer }
+                          currentKind: { type: string, enum: [song, cue] }
+                          currentLabel: { type: string, description: "Name of the step when it is not a song" }
+                  ccliNumber:
+                    type: string
+                    nullable: true
+                    description: Only with `licence=1` and the extras on. The church's CCLI number; empty when it holds a licence with no number written down, null when it holds none.
         "400":
           description: Missing sessionId
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }

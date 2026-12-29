@@ -71,6 +71,20 @@ try {
     $p = $poll($tok);
     ok(($p['data']['active'] ?? null) === true && ($p['data']['endingSoon'] ?? true) === false, 'phones stop seeing ending soon after the extension');
 
+    /* #2423 review fixes (D-141): service_code_current carries the place and the church's licence number ONLY with the
+       church service extras ON for the site, and the number only when the screen asks for it (&licence=1). */
+    $db->query("DELETE FROM tblAppSettings WHERE SettingKey = 'church_service_extras_channels'");
+    $c0 = lh_call($ctx, 'alpha', 'service_code_current', ['bearer' => $T, 'query' => '&sessionId=' . $sid . '&licence=1']);
+    ok($c0['status'] === 200 && !array_key_exists('current', $c0['data']) && !array_key_exists('ccliNumber', $c0['data']), 'extras OFF: the answer has no place and no licence number, even when asked');
+    $db->query("INSERT INTO tblAppSettings (SettingKey, SettingValue) VALUES ('church_service_extras_channels', 'alpha') ON DUPLICATE KEY UPDATE SettingValue = 'alpha'");
+    $c1 = lh_call($ctx, 'alpha', 'service_code_current', ['bearer' => $T, 'query' => '&sessionId=' . $sid]);
+    ok($c1['status'] === 200 && isset($c1['data']['current']) && !array_key_exists('ccliNumber', $c1['data']), 'extras ON: the place is there, the licence number is NOT sent unless asked for');
+    $c2 = lh_call($ctx, 'alpha', 'service_code_current', ['bearer' => $T, 'query' => '&sessionId=' . $sid . '&licence=1']);
+    ok($c2['status'] === 200 && array_key_exists('ccliNumber', $c2['data']), 'extras ON and asked: the licence number field is there (null when the church holds none)');
+    $c3 = lh_call($ctx, 'alpha', 'service_code_current', ['bearer' => $seed['token2'], 'query' => '&sessionId=' . $sid . '&licence=1']);
+    ok($c3['status'] === 403 && !array_key_exists('ccliNumber', $c3['data']), 'a non-leader never gets the licence number');
+    $db->query("DELETE FROM tblAppSettings WHERE SettingKey = 'church_service_extras_channels'");
+
     /* far from the end the leader's actions change nothing */
     $before = $q("SELECT ExpiresAt FROM tblLiveFollowSessions WHERE Id = $sid")['ExpiresAt'];
     lh_call($ctx, 'alpha', 'service_broadcast', ['bearer' => $T, 'body' => ['sessionId' => $sid, 'songId' => 'CP-3']]);
