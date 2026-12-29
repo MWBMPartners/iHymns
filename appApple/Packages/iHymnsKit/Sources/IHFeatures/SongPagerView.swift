@@ -182,7 +182,7 @@ public struct SongPagerView: View {
             ? entries[slot].title : entries.first { $0.songId == id }?.title
         var catalogueIds: Set<SongID>?
         if case .loaded(let songs) = rootViewModel.catalogueLoadState { catalogueIds = Set(songs.map(\.songId)) }
-        return ServicePaging.visibleTitle(raw, songId: id, scope: rootViewModel.appStatus?.contentScope, catalogueIds: catalogueIds)
+        return ServicePaging.visibleTitle(raw, songId: id, scope: rootViewModel.appStatus?.contentScope ?? ContentScopeMemory().load(), catalogueIds: catalogueIds)
     }
 
     private func applyLiveOrder(_ newIds: [SongID]) {

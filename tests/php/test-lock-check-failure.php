@@ -149,6 +149,64 @@ try {
             $db->query("ALTER TABLE tblOrganisationLicences RENAME COLUMN {$column}X TO $column");
         }
     }
+
+    /* A follower of a live service rides the church's licence through a presence token, with no sign-in. */
+    $token = str_repeat('p', 43);
+    $db->query("INSERT INTO tblLiveFollowSessions (Id, SessionCode, SessionKind, OrgId, Channel, IsActive, StartedAt, LastHeartbeatAt)
+                VALUES (1, 'ABC123', 'service', 1, 'production', 1, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
+    $db->query("INSERT INTO tblServicePresence (SessionId, Channel, PresenceDeviceId, PresenceToken, IsActive, JoinedAt, LastSeenAt, ExpiresAt)
+                VALUES (1, 'production', 'device-1', '$token', 1, UTC_TIMESTAMP(), UTC_TIMESTAMP(), UTC_TIMESTAMP() + INTERVAL 1 HOUR)");
+    $follower = static function (string $action, string $q) use ($ctx, $token): array {
+        $respHeaders = [];
+        $ch = curl_init($ctx['servers']['production'] . "/api.php?action=$action$q");
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20, CURLOPT_COOKIE => "ihymns_sf_presence_token=$token",
+            CURLOPT_HTTPHEADER => ['X-Requested-With: XMLHttpRequest', 'X-Test-Remote-Addr: 10.0.0.9']]);
+        $raw = (string)curl_exec($ch);
+        return ['raw' => $raw, 'data' => json_decode($raw, true) ?: []];
+    };
+    $r = $follower('offline_songs', '&songbook=CP&ids=CP-2');
+    ok(($r['data']['results'][0]['status'] ?? '') === 'ok' && $hasWords($r), 'healthy: a follower may save the song');
+    $db->query('ALTER TABLE tblOrganisationLicences RENAME COLUMN LicenceNumber TO LicenceNumberX');
+    try {
+        $r = $follower('offline_songs', '&songbook=CP&ids=CP-2');
+        ok(!$hasWords($r) && ($r['data']['results'][0]['status'] ?? '') === 'check_failed', 'follower offline download: check_failed');
+        $r = $follower('song_detail', '&id=CP-2');
+        ok(!$hasWords($r) && ($r['data']['song']['restrictionReason'] ?? '') === 'check_failed', 'follower song_detail says check_failed');
+    } finally {
+        $db->query('ALTER TABLE tblOrganisationLicences RENAME COLUMN LicenceNumberX TO LicenceNumber');
+    }
+
+    echo "4e. a failed read never tells a client its reading rights shrank (it would empty its saved songs)\n";
+    $setting('pd_scope_channels', 'production');
+    $db->query("UPDATE tblUsers SET AccessTier = 'premium' WHERE Id = 2");
+    $db->query('DELETE FROM tblOrganisationLicences');
+    $scopes = static fn(): array => [$member('app_status', '')['data']['contentScope'] ?? null, $member('auth_me', '')['data']['contentScope'] ?? null];
+    ok($scopes() === ['licensed', 'licensed'], 'healthy: a premium member is told "licensed"');
+    /* Each breaks one read swallowed inside pd_scope.php: the level's ability, then (for a follower) the licence. */
+    $db->query($breaks['the access levels'][0]);
+    try {
+        ok($scopes() === [null, null], 'level ability unreadable: contentScope left out of app_status and auth_me');
+    } finally {
+        $db->query($breaks['the access levels'][1]);
+    }
+    $db->query("INSERT INTO tblOrganisationLicences (OrganisationId, LicenceType, LicenceNumber) VALUES (1, 'ccli', '123456')");
+    ok(($follower('app_status', '')['data']['contentScope'] ?? null) === 'licensed', 'healthy: a follower is told "licensed"');
+    $db->query('ALTER TABLE tblOrganisationLicences RENAME COLUMN LicenceNumber TO LicenceNumberX');
+    try {
+        $r = $follower('app_status', '');
+        ok($r['data'] !== [] && !array_key_exists('contentScope', $r['data']), 'follower licence unreadable: contentScope left out');
+    } finally {
+        $db->query('ALTER TABLE tblOrganisationLicences RENAME COLUMN LicenceNumberX TO LicenceNumber');
+    }
+    $setting('pd_scope_channels', 'none');
+    /* The rule's own switch unreadable: it counts as on, but no client is told to drop anything. */
+    $db->query('ALTER TABLE tblAppSettings RENAME COLUMN SettingValue TO SettingValueX');
+    try {
+        $r = $call('app_status', '');
+        ok($r['data'] !== [] && !array_key_exists('contentScope', $r['data']), 'rule switch unreadable: contentScope left out');
+    } finally {
+        $db->query('ALTER TABLE tblAppSettings RENAME COLUMN SettingValueX TO SettingValue');
+    }
     $db->query('DELETE FROM tblContentRestrictions');
 
     echo "4d. the worker stores a fetched song page only when the reply is OK\n";

@@ -1708,6 +1708,8 @@ function serviceMode_presenceCcliNumber(\mysqli $db, string $presenceToken, stri
         }
         return null;
     } catch (\Throwable $e) {
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+        accessCheckFailed($e);   /* D-176: a follower's copy must not be dropped as "no licence" */
         /* Optional tables absent / probe failure → no grant (fail closed). */
         error_log('[service_mode/presenceCcli] ' . $e->getMessage());
         return null;

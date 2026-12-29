@@ -4232,7 +4232,7 @@ if ($action !== null) {
             $stmt->close();
 
             sendJson([
-                ...(pdScopeRuleOn() ? ['contentScope' => pdScopeContentScopeLabel()] : []),   /* #2280 */
+                ...pdScopeContentScopeField(),   /* #2280; left out after a failed read (D-176) */
                 'user' => [
                     'id'             => $authUser['Id'],
                     'username'       => $authUser['Username'],
@@ -9620,7 +9620,7 @@ if ($action !== null) {
                 'contentGatingEnabled' => contentLockEnabledHere(),
                 /* #2280 — 'public-domain' | 'licensed'. Present ONLY when the public-domain rule is in
                    force for this request. Clients branch on this value, never on wording (rule #35). */
-                ...(pdScopeRuleOn() ? ['contentScope' => pdScopeContentScopeLabel()] : []),
+                ...pdScopeContentScopeField(),
                 /* #1470 W1 — whether Sign in with Apple for WEB is enabled on
                    THIS channel (Services ID configured AND channel allow-
                    listed). Dormant/false until manage/configuration.php's

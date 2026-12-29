@@ -157,6 +157,7 @@ function pdScopeRuleOn(): bool
             $csv = $row ? (string)$row[0] : PD_SCOPE_DEFAULT_CSV;
             $on = pdScopeChannelListed($csv, ihymns_environment());
         } catch (\Throwable $e) {
+            pdScopeNoteFailedRead($e);
             $on = true;   /* cannot tell => fail closed */
         }
     }
@@ -181,6 +182,7 @@ function pdScopeTierAllowsCopyrighted(string $tierName): bool
         $st->close();
         return $row !== null && (int)$row[0] === 1;
     } catch (\Throwable $e) {
+        pdScopeNoteFailedRead($e);
         return false;
     }
 }
@@ -200,6 +202,7 @@ function pdScopeUserLicenceCoversLyrics(?int $userId): bool
         }
         return false;
     } catch (\Throwable $e) {
+        pdScopeNoteFailedRead($e);
         return false;
     }
 }
@@ -214,6 +217,7 @@ function pdScopeRequestHasGatedKey(): bool
                 && apiKeyVerify(getDbMysqli(), $raw, 'content:gated') !== null;
         }
     } catch (\Throwable $e) {
+        pdScopeNoteFailedRead($e);
     }
     return false;
 }
@@ -227,6 +231,7 @@ function pdScopePresenceLicensed(?string $presenceToken): bool
         return function_exists('serviceMode_presenceCcliNumber') && function_exists('serviceMode_channel')
             && serviceMode_presenceCcliNumber(getDbMysqli(), $presenceToken, serviceMode_channel()) !== null;
     } catch (\Throwable $e) {
+        pdScopeNoteFailedRead($e);
         return false;
     }
 }
@@ -256,6 +261,7 @@ function pdScopeViewerState(?int $userId, ?string $presenceToken = null): string
             'presenceLicensed' => pdScopePresenceLicensed($presenceToken),
         ]);
     } catch (\Throwable $e) {
+        pdScopeNoteFailedRead($e);
         $state = 'restricted';
     }
     pdScopeState($memoKey, $state);
@@ -298,6 +304,7 @@ function pdScopeRequestRestricted(): bool
             $uid = $u ? (int)$u['Id'] : null;
         }
     } catch (\Throwable $e) {
+        pdScopeNoteFailedRead($e);
         $uid = null;   /* cannot tell who => treated as signed out */
     }
     $r = pdScopeViewerState($uid, pdScopeRequestPresenceToken()) !== 'licensed';
@@ -309,6 +316,25 @@ function pdScopeRequestRestricted(): bool
 function pdScopeContentScopeLabel(): string
 {
     return pdScopeRequestRestricted() ? 'public-domain' : 'licensed';
+}
+
+/** A read this file swallowed: noted, so no answer tells a client its reading rights shrank (D-176). */
+function pdScopeNoteFailedRead(\Throwable $e): void
+{
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+    accessCheckFailed($e);
+}
+
+/**
+ * The `contentScope` field of app_status / auth_me. Clients empty their saved songs when it changes and treat a
+ * missing field as "change nothing", so it is left out when the rule is off or a read behind it failed.
+ */
+function pdScopeContentScopeField(): array
+{
+    if (!pdScopeRuleOn()) { return []; }
+    $label = pdScopeContentScopeLabel();
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+    return accessCheckFailed() ? [] : ['contentScope' => $label];
 }
 
 /** Do the confirmation columns exist? Fail closed callers treat false as "nothing is confirmed". */

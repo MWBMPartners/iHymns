@@ -62,7 +62,8 @@ const ua = read('js/modules/user-auth.js');
 t('app_status answer is observed', /_appStatus\s*=\s*await r\.json\(\);[\s\S]{0,300}observeContentScope\(/.test(ua));
 t('auth_me answer is observed',    /const data = await res\.json\(\);[\s\S]{0,300}observeContentScope\(/.test(ua));
 t('sign-out calls onSignOutContentScope (twice: sign-out and account deletion)', (ua.match(/onSignOutContentScope\(\)/g) || []).length === 2);
-t('server sends the field only when the rule is on', /pdScopeRuleOn\(\) \? \['contentScope'/.test(read('api.php')));
+t('server sends the field only through the one helper, in app_status and auth_me', (read('api.php').match(/\.\.\.pdScopeContentScopeField\(\)/g) || []).length === 2);
+t('the helper leaves it out when the rule is off or a read failed', /if \(!pdScopeRuleOn\(\)\) \{ return \[\]; \}[\s\S]{0,200}accessCheckFailed\(\) \? \[\]/.test(read('includes/pd_scope.php')));
 
 console.log(failed === 0 ? '\nAll content-scope assertions passed.' : `\n${failed} FAILED`);
 process.exit(failed === 0 ? 0 : 1);

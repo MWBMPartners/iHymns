@@ -62,6 +62,14 @@ const auth = strip('IHFeatures/AppRootViewModel+Auth.swift');
 const signInSync = strip('IHFeatures/AppRootViewModel+MergeAsk.swift');
 t('after sign-in the answer is asked for again', /await refreshCurrentUser\((?:resolvingUnknownOwner: false)?\)\s*(?:\/\/[^\n]*\s*)*(?:takeOverDeviceSettingsIfPersonChanged\(\)\s*(?:\/\/[^\n]*\s*)*)?await refreshContentScope\(\)/.test(signInSync));
 t('sign-out (and account deletion) empty a licensed reader\'s saved songs', /closeOnDevice\(open[\s\S]{0,900}?await refreshAccountState\(\)\s*(?:\/\/[^\n]*\s*)*await clearContentScopeAtSignOut\(\)/.test(auth));
+// D-176: the server leaves the word out after a failed read. A reader of that answer must not take it as "rule off"
+// and show titles: every use of the live status value is a change-only one, or falls back to the remembered word.
+const liveReads = execSync('git ls-files "' + kit + '**/*.swift"', { cwd: root }).toString().split('\n').filter(Boolean)
+    .flatMap((f) => read(f).replace(/\/\/.*$/gm, '').split('\n').filter((l) => /appStatus\?\.contentScope/.test(l)));
+t('found the reads of the live status word (floor 2)', liveReads.length >= 2);
+t('each falls back to the remembered word or only watches for a change', liveReads.every((l) =>
+    /appStatus\?\.contentScope \?\? ContentScopeMemory\(\)\.load\(\)/.test(l) || /\.onChange\(of: rootViewModel\.appStatus\?\.contentScope\)/.test(l)));
+t('a missing word changes nothing', /guard let next else \{ return \.none \}/.test(scope));
 
 console.log(failed === 0 ? '\nAll assertions passed.' : `\n${failed} FAILED`);
 process.exit(failed === 0 ? 0 : 1);

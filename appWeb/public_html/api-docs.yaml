@@ -7530,6 +7530,8 @@ paths:
                       request (#2280). `public-domain` = this viewer sees only
                       confirmed public-domain songs; `licensed` = full catalogue.
                       Clients empty their saved song data when it changes.
+                      Also left out when a database read behind it failed: a
+                      missing value means "change nothing".
                   emailLoginEnabled:
                     type: boolean
                     description: True when an email service is configured (email_service != 'none').
