@@ -26,7 +26,9 @@ function ok(string $label, bool $cond): void
 require_once $web . '/includes/song_snapshot.php';
 
 /* The field list comes from the editor's own constant, cut out of api2.php. */
-$api2 = (string)file_get_contents($web . '/manage/editor/api2.php');
+/* #2441: the single writers moved to includes/song_editor_core.php, so read both as one source. */
+$api2 = (string)file_get_contents($web . '/manage/editor/api2.php')
+    . preg_replace('/^<\?php/', '', (string)file_get_contents($web . '/includes/song_editor_core.php'));
 $p = strpos($api2, 'const ED2_META_FIELDS = [');
 eval(substr($api2, $p, strpos($api2, "\n];", $p) - $p + 3));
 ok('the editable field list was read from api2.php (' . count(ED2_META_FIELDS) . ' fields)', count(ED2_META_FIELDS) > 15);

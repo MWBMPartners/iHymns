@@ -81,7 +81,10 @@ $GLOBALS['_mysqliConnection'] = $db;
 
 /* ---- cut the real functions and constants out of api2.php ---- */
 /* IHYMNS_TEST_API2 lets the mutation proof point this at a deliberately broken COPY of api2.php. */
-$api2 = (string)file_get_contents(getenv('IHYMNS_TEST_API2') ?: ($web . '/manage/editor/api2.php'));
+/* #2441: the single writers moved to includes/song_editor_core.php, so read both as one source. */
+/* IHYMNS_TEST_CORE does for the core what IHYMNS_TEST_API2 does for the endpoint (mutation proofs). */
+$api2 = (string)file_get_contents(getenv('IHYMNS_TEST_API2') ?: ($web . '/manage/editor/api2.php'))
+    . preg_replace('/^<\?php/', '', (string)file_get_contents(getenv('IHYMNS_TEST_CORE') ?: ($web . '/includes/song_editor_core.php')));
 $tokens = token_get_all($api2);
 $funcs = []; $depth = 0; $n = count($tokens);
 for ($i = 0; $i < $n; $i++) {
@@ -127,7 +130,7 @@ foreach (['ED2_META_FIELDS', 'ED2_CREDIT_TABLES'] as $c) {
 $need = closureOf($funcs, ['ed2_applySongSnapshot', 'ed2_touchRevision', 'ed2_buildSongSnapshot', 'ed2_songExists', 'ed2_restoredDetailFields', 'ed2_restoreNoteOnce']);
 foreach ($need as $fn) {
     /* the cut-out code finds its includes by dirname(__DIR__, 2); point that at the real docroot */
-    if (!function_exists($fn)) { eval(str_replace(['dirname(__DIR__, 2)', 'dirname(dirname(__DIR__))'], [var_export($web, true), var_export($web, true)], $funcs[$fn])); }
+    if (!function_exists($fn)) { eval(str_replace(['dirname(__DIR__, 2)', 'dirname(dirname(__DIR__))', '__DIR__'], [var_export($web, true), var_export($web, true), var_export($web . '/includes', true)], $funcs[$fn])); }
 }
 echo '  (loaded ' . count($need) . " real functions from api2.php)\n";
 

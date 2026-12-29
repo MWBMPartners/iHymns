@@ -184,7 +184,8 @@ if (is_file($pdSuggestFile)) {
     $api2File = $pub . '/manage/editor/api2.php';
     check('manage/editor/api2.php exists', is_file($api2File));
     if (is_file($api2File)) {
-        $api2Code = ed1862PhpCode((string)file_get_contents($api2File));
+        $api2Code = ed1862PhpCode((string)file_get_contents($api2File)
+            . preg_replace('/^<\?php/', '', (string)file_get_contents($pub . '/includes/song_editor_core.php'))); // #2441
         $creditTablesPos = strpos($api2Code, 'ED2_CREDIT_TABLES = [');
         check("api2.php defines ED2_CREDIT_TABLES", $creditTablesPos !== false);
         $derivedRoleToTable = [];
@@ -251,7 +252,7 @@ echo "-- Section 3: flag/PD-recompute wiring (tree-derived) --\n";
 
 /* Loaded once here, reused by Section 3's per-site checks below AND Section 4a. */
 $api2Src  = is_file($pub . '/manage/editor/api2.php') ? (string)file_get_contents($pub . '/manage/editor/api2.php') : '';
-$api2Code = ed1862PhpCode($api2Src);
+$api2Code = ed1862PhpCode($api2Src . preg_replace('/^<\?php/', '', (string)file_get_contents($pub . '/includes/song_editor_core.php'))); // #2441
 check('manage/editor/api2.php is readable', $api2Src !== '');
 
 /** Every .php file under $root whose comment-stripped source matches $needleRegex. */
@@ -294,6 +295,17 @@ check('derived at least 3 credit-table writer files (vacuity check)', count($cre
 foreach ($creditWriters as $path) {
     $rel = str_replace($repo . '/', '', $path);
     $code = ed1862PhpCode((string)file_get_contents($path));
+    /* #2441: song_editor_core.php only writes; its callers recompute after their commit. So the
+       obligation passes to every file that calls one of its credit writers. */
+    if (str_ends_with($path, '/includes/song_editor_core.php')) {
+        $callers = array_values(array_diff(ed1862ScanTree($pub, '/\b(ed2_creditApply|ed2_creditRemove|ed2_applySongSnapshot)\s*\(/'), [$path]));
+        check('at least one file calls the core credit writers (vacuity check)', count($callers) >= 1);
+        foreach ($callers as $caller) {
+            check(str_replace($repo . '/', '', $caller) . ' calls a core credit writer and recomputes public domain',
+                strpos(ed1862PhpCode((string)file_get_contents($caller)), 'pdRecomputeForSong(') !== false);
+        }
+        continue;
+    }
     check(
         "{$rel} references pdRecomputeForSong() or pdRecomputeForMusicianName() SOMEWHERE (file-level net)",
         strpos($code, 'pdRecomputeForSong(') !== false || strpos($code, 'pdRecomputeForMusicianName(') !== false

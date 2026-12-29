@@ -306,7 +306,9 @@ foreach ([
    symbols those assertions look for right beside the calls — so a raw scan
    is wrong-but-green the moment a call is deleted but its comment stays
    (proven by hand; see ttlStripComments()'s doc-block, rule #34). */
-$api2Src = ttlStripComments((string)file_get_contents($api2File));
+/* #2441: the single writers moved to includes/song_editor_core.php, so read both as one source. */
+$api2Src = ttlStripComments((string)file_get_contents($api2File)
+    . preg_replace('/^<\?php/', '', (string)file_get_contents($repoRoot . '/appWeb/public_html/includes/song_editor_core.php')));
 
 /* ---- 1. Behavioural: ihymns_meter_normalize() (§3.5's named cases). ---- */
 require_once $tuneHelpersFile;

@@ -191,6 +191,7 @@ $factAllow = [
     'includes/licence_registry.php',          // rightsFactColumnForLicence() helper (P4 Commit D)
     'manage/includes/migration-registry.php', // the P1 gating-facts card DDL + probe
     'manage/editor/api2.php',                  // the admin WRITE path (P4 Commit B)
+    'includes/song_editor_core.php',           // that path's writers, moved out of api2.php (#2441)
     'manage/songbooks.php',                    // songbook DEFAULT rights columns (P4 Commit C)
 ];
 $factOffenders = [];

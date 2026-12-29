@@ -89,7 +89,9 @@ $files = [
 foreach ($files as $k => $p) {
     if (!is_readable($p)) { fwrite(STDERR, "FATAL: cannot read {$k} at {$p}\n"); exit(1); }
 }
-$api2Code   = rpfPhpCode((string)file_get_contents($files['api2']));
+/* #2441: the single writers moved to includes/song_editor_core.php, so read both as one source. */
+$api2Code   = rpfPhpCode((string)file_get_contents($files['api2'])
+    . preg_replace('/^<\?php/', '', (string)file_get_contents($pub . '/includes/song_editor_core.php')));
 $editor2    = (string)file_get_contents($files['editor2']);      // template — check emit line raw
 $editor2Php = rpfPhpCode($editor2);
 $metaTab    = (string)file_get_contents($files['metaTab']);

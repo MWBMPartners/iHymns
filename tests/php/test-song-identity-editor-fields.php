@@ -362,7 +362,9 @@ foreach (['api2.php' => $api2File, 'metadata-tab.js' => $tabFile] as $label => $
         exit(1);
     }
 }
-$api2Src = (string)file_get_contents($api2File);
+/* #2441: the single writers moved to includes/song_editor_core.php, so read both as one source. */
+$api2Src = (string)file_get_contents($api2File)
+    . preg_replace('/^<\?php/', '', (string)file_get_contents($repoRoot . '/appWeb/public_html/includes/song_editor_core.php'));
 $tabSrc  = (string)file_get_contents($tabFile);
 
 /* ---- Every derived (#1741 P1) column name appears in ED2_META_FIELDS AND

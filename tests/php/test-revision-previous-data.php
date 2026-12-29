@@ -142,7 +142,9 @@ function extractCaseBody(string $src, string $caseName): string
 
 echo "\n#1743 — v2 revision PreviousData chain (api2.php write and restore)\n\n";
 
-$api2Src = (string)file_get_contents($editor . '/api2.php');
+/* #2441: the single writers moved to includes/song_editor_core.php, so read both as one source. */
+$api2Src = (string)file_get_contents($editor . '/api2.php')
+    . preg_replace('/^<\?php/', '', (string)file_get_contents(dirname($editor, 2) . '/includes/song_editor_core.php'));
 $coreSrc = (string)file_get_contents($editor . '/save_song_core.php');
 
 /* Strip /* ... *\/ block comments before matching so a doc-block that

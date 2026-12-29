@@ -945,7 +945,7 @@ $mustReach = [
     ['appWeb/public_html/includes/publisher_helpers.php', 'publisherResolvePickedOrCreate'],
     ['appWeb/public_html/includes/publisher_helpers.php', 'publisherFindOrCreateByName'],
     ['appWeb/public_html/includes/tune_helpers.php', 'tuneFindOrCreateByName'],
-    ['appWeb/public_html/manage/editor/api2.php', 'ed2_touchRevision'],
+    ['appWeb/public_html/includes/song_editor_core.php', 'ed2_touchRevision'],
     ['appWeb/public_html/includes/work_admin.php', 'workMedleyReplace'],
     ['appWeb/public_html/includes/song_redirects.php', 'songRedirectsTableReady'],
     ['appWeb/public_html/includes/musician_helpers.php', 'generateUniqueMusicianSlug'],

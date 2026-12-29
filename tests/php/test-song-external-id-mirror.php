@@ -687,7 +687,9 @@ foreach ([
 $helperSrc   = seimStripComments((string)file_get_contents($helperFile));
 $mediaSrc    = seimStripComments((string)file_get_contents($mediaIdsFile));
 $backfillSrc = seimStripComments((string)file_get_contents($backfillFile));
-$api2Src     = seimStripComments((string)file_get_contents($api2File));
+/* #2441: the single writers moved to includes/song_editor_core.php, so read both as one source. */
+$api2Src     = seimStripComments((string)file_get_contents($api2File)
+    . preg_replace('/^<\?php/', '', (string)file_get_contents($repoRoot . '/appWeb/public_html/includes/song_editor_core.php')));
 
 /* ---- 1. includes/song_external_ids.php exists (already fatal-checked
    above) and declares songExternalIdMirrorIsrc(). ---- */

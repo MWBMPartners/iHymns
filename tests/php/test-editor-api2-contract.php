@@ -72,7 +72,9 @@ function check(string $label, bool $cond): void
 echo "\n#1677 — v2 editor client <-> api2.php contract\n\n";
 
 $clientSrc = (string)file_get_contents($editor . '/v2/api-client.js');
-$apiSrc    = (string)file_get_contents($editor . '/api2.php');
+/* #2441: the single writers moved to includes/song_editor_core.php, so read both as one source. */
+$apiSrc    = (string)file_get_contents($editor . '/api2.php')
+    . preg_replace('/^<\?php/', '', (string)file_get_contents(dirname($editor, 2) . '/includes/song_editor_core.php'));
 
 /* Strip comments from the CLIENT before matching. This file's own doc-blocks
    necessarily quote `X-Requested-With` at length while explaining #1677, and a

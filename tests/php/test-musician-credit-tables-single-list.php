@@ -257,7 +257,9 @@ if (!defined('MUSICIAN_CREDIT_ROLE_TABLES')) {
 $api2Path = $pubDir . '/manage/editor/api2.php';
 $ed2Tables = [];
 if (is_readable($api2Path)) {
-    $api2Src = (string)file_get_contents($api2Path);
+    /* #2441: the single writers moved to includes/song_editor_core.php, so read both as one source. */
+$api2Src = (string)file_get_contents($api2Path)
+    . preg_replace('/^<\?php/', '', (string)file_get_contents($pubDir . '/includes/song_editor_core.php'));
     if (preg_match('/const\s+ED2_CREDIT_TABLES\s*=\s*\[(.*?)\];/s', $api2Src, $m)) {
         preg_match_all('/=>\s*\'(tblSong\w+)\'/', $m[1], $tm);
         $ed2Tables = $tm[1];
