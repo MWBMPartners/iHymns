@@ -847,13 +847,13 @@ foreach ($sections as $s) {
                             Every previous edit to this song, newest first, showing what kind of change it was, when, and by whom, with a <strong>Restore</strong> button on each row. <strong>Restore puts the song back to the state that row's edit left it in</strong> (i.e. it re-applies that historical change) &mdash; if you're used to the previous editor, note this lands one step further forward than its Restore did, which undid the change instead. <strong>Click a row to see what changed</strong> &mdash; a field-by-field summary of exactly what that edit added, removed or altered (lyrics sections, credits, metadata and more), so you know what you're restoring before you commit to it. Restore always creates a new revision rather than rewriting history, so nothing is destroyed either way and you can step again from wherever you land.
                         </dd>
                     </dl>
-                    <h3 class="h6">Saving, importing, exporting</h3>
+                    <h3 class="h6">Importing and exporting</h3>
                     <ul>
-                        <li><strong>Save</strong> happens automatically as you go &mdash; each change saves itself the moment you make it (a few fields debounce briefly), so there's no single Save button and nothing to lose by navigating away.</li>
-                        <li><strong>Validate</strong> runs every song past a quality check (missing required fields, invalid language tags, orphaned references) and lists any problems.</li>
-                        <li><strong>Import</strong> from JSON or CSV — small, single-file. For mass onboarding (e.g. a complete new hymnal), see the <strong>Bulk Import ZIP</strong> section below.</li>
-                        <li><strong>Export</strong> the current view as JSON or CSV.</li>
-                        <li><strong>Revisions</strong> is now its own tab (see above) rather than a separate history button.</li>
+                        <li><strong>Saving</strong> is described under <a href="#editor-saving">Saving, drafts and the shortcut</a> above.</li>
+                        <li><strong>Import</strong> opens its own page. It takes one song or songbook file, or a ZIP of them, and shows the largest file it can really take for each kind. For a complete new hymnal see <strong>Bulk Import ZIP</strong> below.</li>
+                        <li><strong>Export</strong> (on an open song) downloads that one song. It includes an <strong>iHymns JSON</strong> file which can be imported again. That file holds the words and main details, not chords, section names, singing parts, arrangers or tags, and it holds the last <em>saved</em> version.</li>
+                        <li><strong>Export songbook&hellip;</strong> downloads every song of one songbook in the format you pick. To export only some songs, tick them in the list and use the bulk export instead.</li>
+                        <li><strong>Revisions</strong> is its own tab (see above).</li>
                     </ul>
                     <h3 class="h6">Bulk Import ZIP</h3>
                     <p>
@@ -871,12 +871,12 @@ foreach ($sections as $s) {
                         <li><strong>INSERT-only contract:</strong> if a songbook or song already exists, it's left untouched — never overwritten. The summary reports created vs. existing counts so you can see what landed.</li>
                         <li><strong>Live progress widget:</strong> the upload completes almost immediately; the actual import runs in the background. A small fixed-position card pinned bottom-right polls the job status, shows a progress bar, and survives navigation between admin pages and the public app. Hard-reload the page mid-import and the widget reattaches.</li>
                         <li><strong>Notification on completion:</strong> a row is written to <a href="#notifications">Notifications</a> when the worker finishes, and (if you've granted permission) a native browser notification fires.</li>
-                        <li><strong>Caps:</strong> 100 MB upload, 100,000 entries per archive, 5 MiB per uncompressed entry, 500 MiB cumulative uncompressed. These are safety limits to stop an oversized upload from overwhelming the server — far above any real bundle.</li>
+                        <li><strong>Caps:</strong> 100 MB for a ZIP or a ProPresenter bundle or playlist, 64 MB for EasyWorship, 8 MB for an iHymns JSON file, 25 MB for other single files (the server's own upload limit can be lower); 100,000 entries per archive, 5 MiB per uncompressed entry, 500 MiB cumulative uncompressed. These are safety limits to stop an oversized upload from overwhelming the server — far above any real bundle.</li>
                     </ul>
 
                     <h3 class="h6">Worship-software import / export</h3>
                     <p>
-                        Beyond the <code>.SourceSongData</code> / OpenSong ZIP layout above, the editor reads and writes the common church-presentation formats. <strong>Import</strong> is via the same <em>Import</em> button (a single file or a ZIP of them); <strong>export</strong> is via the per-format dropdowns next to it (this song, or the whole filtered songbook).
+                        Beyond the <code>.SourceSongData</code> / OpenSong ZIP layout above, the editor reads and writes the common church-presentation formats. <strong>Import</strong> is via the same <em>Import</em> button (a single file or a ZIP of them); <strong>export</strong> is via a song's <em>Export</em> menu, the <em>Export songbook&hellip;</em> button, or the bulk export for ticked songs.
                     </p>
                     <ul>
                         <li><strong>OpenLP / OpenLyrics</strong> (<code>.xml</code>, <code>.osz</code>) — import + export. OpenLyrics carries its own songbook (<code>&lt;songbook name entry&gt;</code>), so single files don't need the folder convention.</li>
@@ -885,12 +885,12 @@ foreach ($sections as $s) {
                         <li><strong>FreeShow</strong> (<code>.show</code>) — import + export.</li>
                         <li><strong>VideoPsalm</strong> (<code>.json</code>) — import + export (a whole songbook is one JSON).</li>
                         <li><strong>OpenSong</strong> (<code>.xml</code>) — import (in ZIPs) + export.</li>
-                        <li><strong>Proclaim</strong> (<code>.txt</code> / <code>.rtf</code>) — import + export (plain text, one song per file).</li>
+                        <li><strong>Proclaim</strong> (<code>.txt</code> / <code>.rtf</code>) — import + export (plain text, one song per file). <span class="badge bg-warning text-dark">Experimental</span> Not yet checked in Proclaim itself.</li>
                         <li><strong>ChordPro</strong> (<code>.cho</code> / <code>.pro</code> / <code>.chopro</code> / <code>.crd</code> / <code>.chord</code>) — import + export. One ChordPro document is one song (OnSong / OpenSong / WorshipTools interop). On import it files under a "ChordPro Import" songbook unless the filename uses the <code>&lt;#&gt; (&lt;ABBR&gt;) - &lt;Title&gt;</code> shape; the lyrics-only exporter round-trips with it.</li>
-                        <li><strong class="text-warning">EasyWorship</strong> (its own song database format) — import + export. <span class="badge bg-warning text-dark">beta</span>
+                        <li><strong class="text-warning">EasyWorship</strong> (its own song database format) — import + export. <span class="badge bg-warning text-dark">Experimental</span>
                             <div class="alert alert-warning small mt-1 mb-1" role="alert">
                                 <i aria-hidden="true" class="bi bi-exclamation-triangle me-1"></i>
-                                <strong>EasyWorship import/export is a beta, unverified feature.</strong> It reads and writes EasyWorship's own song file format and round-trips correctly within iHymns, but it has <em>not</em> been verified against a live EasyWorship install — a real EasyWorship may expect extra data when reading a file iHymns exported. Treat results as provisional and check them in EasyWorship before relying on them.
+                                <strong>EasyWorship import/export is experimental.</strong> It reads and writes EasyWorship's own song file format and round-trips correctly within iHymns, but it has <em>not</em> been verified against a live EasyWorship install — a real EasyWorship may expect extra data when reading a file iHymns exported. Treat results as provisional and check them in EasyWorship before relying on them.
                             </div>
                         </li>
                     </ul>

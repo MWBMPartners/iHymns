@@ -12380,7 +12380,7 @@ paths:
         "405":
           description: GET issued — POST multipart required
         "413":
-          description: Uploaded zip exceeds the 100 MB import limit
+          description: The zip is over 100 MB, or over the server's own upload limit (the message says which)
         "500":
           description: Server is missing the PHP zip extension, or import threw
 
@@ -24750,7 +24750,7 @@ paths:
 # =============================================================================
 # Editor API v2 (admin) — #1201 per-action breakout
 # =============================================================================
-# All 50 actions dispatched by manage/editor/api2.php's switch($action). See
+# The actions dispatched by manage/editor/api2.php's switch($action). See
 # the "Editor API v2" tag description above for the shared auth / CSRF /
 # entitlement / wire-format conventions referenced by every entry below.
 
@@ -24824,6 +24824,102 @@ paths:
           description: "EasyWorship Songs.db (application/x-sqlite3), Content-Disposition attachment; X-Song-Count header carries the exported count"
         "404":
           description: No songs found for the given id/abbr
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "500":
+          description: Export failed
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  /manage/editor/api2.php?action=songbook_export:
+    get:
+      operationId: editorSongbookExport
+      tags: [Editor API v2]
+      summary: Every song of one songbook, for an export built in the browser (#1601)
+      description: |
+        GET, editor role only. The staff view: disabled songbooks are included
+        and no viewer limits apply. It is not the public
+        `/api?action=songbook_export`, which does apply them.
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [songbook_export] }
+        - name: abbr
+          in: query
+          required: true
+          schema: { type: string, example: MP }
+      responses:
+        "200":
+          description: The songs and the songbook's details
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  songs: { type: array, items: { type: object } }
+                  songbook: { type: object, nullable: true }
+        "400":
+          description: Missing or badly formed abbreviation
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "500":
+          description: Export failed
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  /manage/editor/api2.php?action=ihymns_export:
+    get:
+      operationId: editorIhymnsExport
+      tags: [Editor API v2]
+      summary: One song or one songbook as iHymns JSON (#1601)
+      description: |
+        GET, editor role only. Writes the saved songs in the interchange shape
+        `import_file` reads back (`meta`, `songbooks`, `songs`). It carries words
+        and main details only: no chords, section names, singing parts, arrangers
+        or tags. A song the importer would refuse is left out and listed in
+        `leftOut`. Pass `id` or `abbr`; `id` wins if both are given.
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [ihymns_export] }
+        - name: id
+          in: query
+          schema: { type: string, example: CP-0202 }
+        - name: abbr
+          in: query
+          schema: { type: string, example: MP }
+      responses:
+        "200":
+          description: The document, a file name, and what was left out or changed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  filename: { type: string, example: MP.ihymns.json }
+                  document: { type: object }
+                  leftOut:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        reason: { type: string }
+                  notes:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        note: { type: string }
+        "400":
+          description: Neither id nor a well formed abbr was given
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: No songs found
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "422":
+          description: None of the songs can be written in this format
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "500":
           description: Export failed
@@ -27223,7 +27319,12 @@ paths:
         ChordPro (`chordpro`) — `.pro` is ambiguous between ChordPro's own
         convention and ProPresenter, so it can never map to one format by
         extension alone. `pro7` is also explicitly pickable (operator
-        override), same as `pro6`/`opensong`. Max 25 MB.
+        override), same as `pro6`/`opensong`. `.txt` and `.rtf` are read as
+        Proclaim.
+
+        Size limits by format: ProPresenter bundles and playlists 100 MB,
+        EasyWorship 64 MB, iHymns JSON 8 MB, everything else 25 MB. The
+        server's own upload limits can be lower.
 
         `dryRun="1"` (#1674) previews the import: every real pre-flight
         decision (existence check +, when `dedupeMode=skip-title`, the
@@ -27270,7 +27371,10 @@ paths:
                   songs_failed: { type: integer }
                   dry_run: { type: boolean, description: Echoes back whether this was a dry-run preview (#1674). }
         "400":
-          description: No file / upload error, file too large, unknown/undetected format, or the file failed to parse (a genuine client error — wrong/bad file)
+          description: No file / upload error, unknown/undetected format, or the file failed to parse (a genuine client error — wrong/bad file)
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "413":
+          description: The file is over the limit for its format, the server does not have enough memory for it, or it was over the server's upload limit (the message says which)
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "405":
           description: POST required
@@ -27350,7 +27454,7 @@ paths:
           description: No file / upload error, or an EasyWorship/synchronous import that failed to parse
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "413":
-          description: Uploaded zip exceeds the 100 MB import limit
+          description: The zip is over 100 MB, or over the server's own upload limit (the message says which)
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "422":
           description: dryRun="1" was posted but this deployment hasn't run the ZIP dry-run migration yet (#1911); import a single file to preview instead, or ask an admin to apply it
