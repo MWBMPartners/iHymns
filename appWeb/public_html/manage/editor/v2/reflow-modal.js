@@ -10,7 +10,8 @@
  *  mountReflowModal(triggerBtn, { store, api, songId, toast }) -> teardown fn
  * ========================================================================== */
 
-import { reflowParseText, REFLOW_TYPES } from './reflow.js';
+import { iconBtn } from './ui-helpers.js';
+import { reflowParseText, reflowMergeUp, reflowSplit, REFLOW_TYPES } from './reflow.js';
 
 export function mountReflowModal(triggerBtn, opts) {
     const { store, api, songId } = opts;
@@ -93,6 +94,9 @@ export function mountReflowModal(triggerBtn, opts) {
             const typeSel = document.createElement('select');
             typeSel.className = 'form-select form-select-sm';
             typeSel.style.width = '150px';
+            /* #1601 — every control has its own name, with the section it belongs to. */
+            const which = 'Section ' + (index + 1);
+            typeSel.setAttribute('aria-label', which + ' type');
             REFLOW_TYPES.forEach((t) => {
                 const o = document.createElement('option');
                 o.value = t;
@@ -108,23 +112,33 @@ export function mountReflowModal(triggerBtn, opts) {
             numInput.className = 'form-control form-control-sm';
             numInput.style.width = '80px';
             numInput.placeholder = '#';
+            numInput.setAttribute('aria-label', which + ' number');
             numInput.value = block.number != null ? String(block.number) : '';
             numInput.addEventListener('change', () => { block.number = numInput.value ? parseInt(numInput.value, 10) : null; });
 
             const spacer = document.createElement('span');
             spacer.className = 'me-auto';
 
+            const ta = document.createElement('textarea');
+
+            const merge = iconBtn('bi-arrow-up-square', which + ': merge into the section above', index === 0,
+                () => { if (reflowMergeUp(blocks, index)) renderBlocks(); }, { className: 'btn btn-sm btn-outline-secondary' });
+            const split = iconBtn('bi-scissors', which + ': split at the cursor', false, () => {
+                if (reflowSplit(blocks, index, ta.selectionStart)) renderBlocks();
+                else toast('Put the cursor where the new section should start, then press Split.', 'info');
+            }, { className: 'btn btn-sm btn-outline-secondary' });
+
             const del = document.createElement('button');
             del.type = 'button';
             del.className = 'btn btn-sm btn-outline-danger';
             del.title = 'Remove section';
-            del.setAttribute('aria-label', 'Remove section');
+            del.setAttribute('aria-label', which + ': remove');
             del.innerHTML = '<i class="bi bi-x-lg" aria-hidden="true"></i>';
             del.addEventListener('click', () => { blocks.splice(index, 1); renderBlocks(); });
 
-            header.append(typeSel, numInput, spacer, del);
+            header.append(typeSel, numInput, spacer, merge, split, del);
 
-            const ta = document.createElement('textarea');
+            ta.setAttribute('aria-label', which + ' lyrics');
             ta.className = 'form-control border-0';
             ta.rows = Math.max(2, block.lines.length);
             ta.value = block.lines.join('\n');

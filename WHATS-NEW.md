@@ -12,6 +12,7 @@ with none of the behind-the-scenes technical detail.
 
 ## 1.4.0 — 28 September 2026
 
+- For song editors: Paste & Reflow can join a section onto the one above, or split one at the cursor.
 - For song editors: the Preview now shows a song in the order it is sung, with choruses set in and the writers and copyright underneath.
 - Locked songs no longer show a line of their words in search or Song of the Day.
 - For song editors: a song can no longer be saved without a title.

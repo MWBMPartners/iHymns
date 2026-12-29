@@ -101,4 +101,42 @@ export function reflowParseText(rawText) {
     return blocks;
 }
 
+/* ---- hand corrections to a parsed list (#1601, as the old editor had) ----
+   Each changes `blocks` in place and returns true when it did something. Auto-numbering only
+   fills numbers that are still empty, so one typed by hand is never changed. */
+
+/** Join a section onto the one above it, with a blank line between. */
+export function reflowMergeUp(blocks, index) {
+    if (index <= 0 || index >= blocks.length) return false;
+    blocks[index - 1].lines = blocks[index - 1].lines.concat([''], blocks[index].lines);
+    blocks.splice(index, 1);
+    reflowAutoNumber(blocks);
+    return true;
+}
+
+/**
+ * Cut a section in two at the cursor position `pos` in its text; with no usable cursor, at its
+ * first blank line. The lower half takes the same type. Never makes an empty section.
+ */
+export function reflowSplit(blocks, index, pos) {
+    const block = blocks[index];
+    if (!block) return false;
+    const text = block.lines.join('\n');
+    let cut = null;
+    if (pos != null && pos > 0 && pos < text.length) {
+        cut = [text.slice(0, pos), text.slice(pos)];
+    } else {
+        const gap = text.indexOf('\n\n');
+        if (gap !== -1) cut = [text.slice(0, gap), text.slice(gap + 2)];
+    }
+    if (!cut) return false;
+    const above = cut[0].replace(/\s+$/, '').split('\n');
+    const below = cut[1].replace(/^\s+/, '').split('\n');
+    if (!above.join('').trim() || !below.join('').trim()) return false;
+    block.lines = above;
+    blocks.splice(index + 1, 0, { type: block.type, number: null, lines: below });
+    reflowAutoNumber(blocks);
+    return true;
+}
+
 export { REFLOW_TYPES };
