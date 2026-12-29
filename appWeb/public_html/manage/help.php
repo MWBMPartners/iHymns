@@ -1876,6 +1876,12 @@ foreach ($sections as $s) {
                     <p class="small">
                         The church service screen carries a <strong>Presentation-app control</strong> card that mints a <strong>driver key</strong>. An external presentation app (ProPresenter and the like) can then drive which song is current using that key — writing through the <em>same</em> mechanism the operator console uses. Mint, list, and revoke keys from that card.
                     </p>
+                    <h3 class="h6">Church service extras (off until switched on)</h3>
+                    <p class="small">
+                        Two extras are off everywhere until a global admin ticks a site under <strong>Settings &rarr; Live &rarr; Church service extras</strong>. When a site is ticked:
+                        <strong>Words on the big screen</strong> &mdash; on the Church service screen, <em>What this screen shows</em> can be changed from <em>Code only</em> (the default) to <em>Words</em>, which shows the song's words with a small joining code and QR in the bottom-right corner. The choice is remembered on that device only. The screen joins the service on its own pass, so the words follow the leader; if the connection drops it keeps the last words and tries again. Songs the church may not show give the plain message &ldquo;This song can't be shown on this screen.&rdquo;. The first section carries one small line with the writers and copyright owner (none for a public-domain song).
+                        <strong>Run from a set list</strong> &mdash; on the Church service screen and on <em>Lead a church service</em>, <em>Choose a set list</em> gives Previous song / Next song, a line such as &ldquo;Song 3 of 7 &middot; Next: &hellip;&rdquo;, a numbered order, and a <em>Show the order</em> switch (on by default). Searching for a song still works; a song that isn't in the list says so, and Next carries on from where the service was.
+                    </p>
                     <h3 class="h6">The join QR</h3>
                     <p class="small">
                         The projection screen shows a scannable <strong>QR of the join URL</strong> beside the typed code. If the QR service isn't available, the QR image simply doesn't appear and the always-visible <strong>typed code</strong> is the fallback — nothing breaks.

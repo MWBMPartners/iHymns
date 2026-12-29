@@ -31623,10 +31623,30 @@ components:
       description: |
         The whitelisted broadcast state hint shared by `live_follow_create`
         / `live_follow_update` / `service_broadcast` (and echoed back by
-        their poll/join counterparts). NEVER raw client JSON — only these
-        three keys survive server-side validation, each clamped to a safe
-        range; an empty/all-invalid input is stored as `null`.
+        their poll/join counterparts). NEVER raw client JSON — only the keys
+        listed here survive server-side validation, each clamped to a safe
+        range; an empty/all-invalid input is stored as `null`. **The whole
+        state is REPLACED on every send** (it is not merged), so a sender that
+        carries a `round` must carry the `run` block too, or the place is lost.
+        A church service screen (a `role: projector` joiner) reads `displayState`
+        (blackout / logo), `run` and `round` from `service_poll` / `service_join`.
       properties:
+        displayState:
+          type: string
+          enum: [live, blackout, logo]
+          description: |
+            (#2423) What the screen shows: the song (`live`), nothing (`blackout`) or the
+            church's logo (`logo`). `blank` is kept in step (true unless `live`).
+        lineIndex:
+          type: integer
+          minimum: 0
+          maximum: 9999
+          description: The line the leader is on, clamped to [0, 9999].
+        round:
+          type: object
+          description: |
+            (#2073) The round (canon) step the leader is on: `id`, `step`, `playing`,
+            `startedAt`, `layout` and the timing fields. Replaced with the rest of the state.
         blank:
           type: boolean
           description: Presenter screen is intentionally blanked.
