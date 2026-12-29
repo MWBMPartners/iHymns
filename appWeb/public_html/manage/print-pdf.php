@@ -24,19 +24,18 @@ declare(strict_types=1);
  * by a same-origin authenticated POST to `/manage/print-pdf.php` —
  * `tests/php/test-print-one-renderer.php` also asserts the not-public shape.
  *
- * GATE — AUTHENTICATION ONLY, NO ADDITIONAL ENTITLEMENT (deliberate; see
- * plan §3.1): the HTML this endpoint converts is data the caller could
- * already read through the public `song_data` API (which is itself already
- * tier-gated server-side, `api.php` `song_detail`/`song_data` actions) — a
- * PDF is a FORMATTING service, never an access grant (plan §2 "trust
- * note"). The surfaces that will call this endpoint in a later phase (the
- * template editor's Preview-as-PDF, a future Download-PDF button) each
- * carry their OWN page-level gate (`manage_songbooks` for the editor);
- * requiring a second, narrower entitlement HERE would just be a second copy
- * of a check those callers already make. This is why
- * `tests/php/test-admin-gate-parity.php` (which pairs a NAV ENTRY's
- * advertised entitlement with its page's own gate) correctly has nothing to
- * check here — this file has no nav entry, because it is not a page.
+ * GATE — SIGN-IN, THEN THE SONGS (#2439). A PDF is a file the person keeps,
+ * so every `song` / `batch` document must name its song (`meta.songId`) and
+ * that song must pass the ONE export check (`includes/export_scope.php`) for
+ * this person. Any refusal refuses the WHOLE request (403, reason word and
+ * `leftOut`): a half-made PDF would hide what was dropped, and a failed check
+ * refuses too. Honest limit: this proves the person may export the songs
+ * NAMED, not that the HTML sent holds only those songs. That is accepted
+ * because a person can only send words they already have.
+ * `preview` names no real song, so it is only for people who may open the
+ * template editor (`manage_songbooks`, the gate of
+ * `manage/print-templates.php`).
+ * This file has no nav entry, because it is not a page.
  *
  * AUTH — BEARER-THEN-COOKIE (API-coverage C6,
  * `.claude/api-coverage-2026-08-28.md` §4.1): a native curator app has no
@@ -52,7 +51,7 @@ declare(strict_types=1);
  * `manage/editor/api.php`, and `manage/places-api.php` already use for their
  * own Bearer support. A Bearer request that resolves to a valid user is
  * authenticated exactly as a cookie session would be — same $currentUser
- * shape, same "no additional entitlement" contract above, same everything
+ * shape, same export check above, same everything
  * downstream. This endpoint's CSRF gate (403, below) is UNCHANGED by this —
  * it still requires `validateCsrfRequest()` to pass regardless of which auth
  * path won; a native caller sends `X-Requested-With` like any other
@@ -64,7 +63,10 @@ declare(strict_types=1);
  *   400  malformed JSON body / an unsupported `mode` / a cap breached
  *        (document count, `bodyHtml` size, `css` size, total request size).
  *   401  not authenticated (`?ping=1` too).
- *   403  CSRF check failed (`validateCsrfRequest()`, rule #29).
+ *   403  CSRF check failed (`validateCsrfRequest()`, rule #29); or a named
+ *        song may not be exported / was not named (`reason:
+ *        "songs_not_allowed"` with `leftOut`); or `preview` by somebody
+ *        without `manage_songbooks` (`reason: "preview_not_allowed"`).
  *   405  method is neither POST nor a `?ping=1` GET.
  *   429  rate-limited (`enforceReadRateLimitKeyed('pdf', 20)`, fail-open).
  *   503  the mPDF engine isn't vendored/loadable on this install
@@ -98,6 +100,7 @@ declare(strict_types=1);
  *
  * PIPELINE ORDER (fixed, mirrors `qr.php`'s cheap-checks-first shape):
  *   auth(401) → CSRF(403) → rate-limit(429) → parse+cap(400) →
+ *   song check or preview gate(403) →
  *   sanitise HTML+CSS (`includes/html_sanitizer.php`, the P2 module — reused,
  *   never forked) → engine-available(503) → `ihymnsPdfRender()` (adapt +
  *   convert, `includes/pdf_renderer.php`) → stream.
@@ -272,9 +275,6 @@ $currentUser = _pdfResolveAuthenticatedUser();
 if (!$currentUser) {
     _pdfFailJson(401, 'Authentication required.');
 }
-/* Deliberately NO userHasEntitlement() check here — see the file doc-block's
-   "GATE" section for why that is the considered design, not an omission. */
-
 /* ---- CSRF (403) ---- */
 $csrfHeaderToken = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? null;
 if (!validateCsrfRequest(is_string($csrfHeaderToken) ? $csrfHeaderToken : null)) {
@@ -328,6 +328,56 @@ if (strlen($cssRaw) > PDF_MAX_CSS_BYTES) {
     _pdfFailJson(400, 'css exceeds the size cap.');
 }
 
+/* ---- Who may make this PDF (403, #2439) ---- see the doc-block's "GATE". */
+$pdfSongIds = [];   // one checked song id per document, in order (not used for 'preview')
+if ($mode === 'preview') {
+    if (!userHasEntitlement('manage_songbooks', $currentUser['role'] ?? null)) {
+        http_response_code(403);
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: no-store');
+        echo json_encode(['error' => 'Only people who can edit print templates can preview one.', 'reason' => 'preview_not_allowed']);
+        exit;
+    }
+} else {
+    $pdfAsked = [];
+    foreach ($documentsRaw as $d) {
+        $v = is_array($d['meta'] ?? null) ? ($d['meta']['songId'] ?? null) : null;
+        $v = is_string($v) ? trim($v) : '';
+        $pdfAsked[] = preg_match('/^[A-Za-z0-9_-]{1,40}$/', $v) ? $v : '';
+    }
+    $pdfLeftOut = null;
+    try {
+        require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'export_scope.php';
+        require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'SongData.php';
+        $pdfDb     = getDbMysqli();
+        $pdfViewer = exportViewer($currentUser, trim((string)($_GET['platform'] ?? 'PWA')), pdScopeRequestPresenceToken());
+        $pdfCheck  = exportPartition($pdfDb, exportLoadSongs(new SongData(), $pdfDb, $pdfAsked), $pdfViewer);
+        if ($pdfCheck['leftOut']['count'] === 0 && count($pdfCheck['songs']) === count($pdfAsked)) {
+            /* The song's own id, whatever form the page sent (a public id, or one that has since moved). */
+            $pdfSongIds = array_map(static fn(array $s): string => (string)($s['id'] ?? ''), $pdfCheck['songs']);
+        } else {
+            $pdfLeftOut = $pdfCheck['leftOut'];
+        }
+    } catch (\Throwable $e) {
+        error_log('[print-pdf] the song check failed, refusing: ' . $e->getMessage());
+        $pdfLeftOut = [
+            'count' => count($pdfAsked),
+            'songs' => array_map(static fn(string $id): array => ['id' => $id, 'reason' => 'check_failed'], $pdfAsked),
+        ];
+    }
+    if ($pdfLeftOut !== null) {
+        http_response_code(403);
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: no-store');
+        echo json_encode([
+            'error'   => 'No PDF was made: not every song can go into it. Reload the page and try again.',
+            'reason'  => 'songs_not_allowed',
+            'leftOut' => $pdfLeftOut,
+        ]);
+        exit;
+    }
+}
+
 $pageOptionsRaw = $body['pageOptions'] ?? null;
 $filenameRaw    = (string)($body['filename'] ?? 'ihymns-print');
 
@@ -340,7 +390,7 @@ $pdfSetlistId = preg_replace('/[^a-zA-Z0-9_\-]/', '', mb_substr(trim((string)($b
 
 /* ---- Sanitise (P2's ONE sanitiser — reused, never forked, plan §5.2) ---- */
 $sanitisedDocs = [];
-foreach ($documentsRaw as $d) {
+foreach (array_values($documentsRaw) as $pdfDocNo => $d) {
     /* #1767 remainder P7 (§7.1 point 4) — sanitise with the 'layout'
        profile, not 'print'. 'layout' is a STRICT superset of 'print' (every
        tag/attribute/class-pattern/img-src shape 'print' allows, 'layout'
@@ -372,7 +422,9 @@ foreach ($documentsRaw as $d) {
            ::_pdfRunningHeaderHtml()); never rendered as markup. */
         'book'   => isset($rawMeta['book'])   ? mb_substr(trim((string)$rawMeta['book']), 0, 120) : null,
     ];
-    $sanitisedDocs[] = ['bodyHtml' => $sanHtml, 'meta' => $safeMeta];
+    /* The id the usage record is keyed on: the checked song's own id. 'preview' has no checked song. */
+    $usageSongId = $pdfSongIds[$pdfDocNo] ?? trim((string)($safeMeta['songId'] ?? ''));
+    $sanitisedDocs[] = ['bodyHtml' => $sanHtml, 'meta' => $safeMeta, 'usageSongId' => $usageSongId];
 }
 $sanCss = ihymnsSanitizeCss($cssRaw);
 
@@ -406,8 +458,8 @@ if (!ihymnsPdfEngineAvailable()) {
    ENFORCED rather than advisory: the notice comes from the caller's OWN
    re-resolved licence (printUsageResolveCcliLicence(), NEVER trusting
    anything the POST claimed) and the song's REAL CCLI number
-   (printUsageSongCcliNumber(), a fresh DB read keyed on the sanitised
-   meta.songId — never parsed out of the POSTed bodyHtml), so a client
+   (printUsageSongCcliNumber(), a fresh DB read keyed on the checked
+   song's own id — never parsed out of the POSTed bodyHtml), so a client
    cannot strip it by omitting/editing the HTML it sends. Empty for every
    document without a qualifying licence or a song with no CCLI number — a
    verified no-op for the overwhelming majority of renders/documents. */
@@ -417,7 +469,7 @@ foreach ($sanitisedDocs as $pdfDocIdx => $pdfDoc) {
     $ccliNotice     = '';
     $pdfDocCcliNumber = '';
     if ($pdfLicence !== null) {
-        $pdfDocSongId = trim((string)($pdfDoc['meta']['songId'] ?? ''));
+        $pdfDocSongId = $pdfDoc['usageSongId'];
         if ($pdfDocSongId !== '' && preg_match('/^[A-Za-z0-9_-]{1,32}$/', $pdfDocSongId)) {
             $pdfDocCcliNumber = printUsageSongCcliNumber($pdfDocSongId);
             if ($pdfDocCcliNumber !== '') {
@@ -471,7 +523,7 @@ if ($pdfCopiesRaw !== null) {
        usage report, so this is hardening, not a live cross-tenant issue. */
     $pdfCopiesRaw = max(1, min(10000, (int)$pdfCopiesRaw));
     foreach ($sanitisedDocs as $pdfDoc) {
-        $pdfLogSongId = trim((string)($pdfDoc['meta']['songId'] ?? ''));
+        $pdfLogSongId = $pdfDoc['usageSongId'];
         $pdfLogCcli   = (string)($pdfDoc['ccliNumber'] ?? '');
         if ($pdfLogSongId === '' || $pdfLogCcli === '' || !preg_match('/^[A-Za-z0-9_-]{1,32}$/', $pdfLogSongId)) {
             continue; // this document doesn't qualify — no licence, no CCLI number on the song, or an invalid songId

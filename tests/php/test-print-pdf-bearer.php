@@ -54,9 +54,8 @@ declare(strict_types=1);
  *      `ihymnsPdfEngineAvailable()`, unaffected by the auth change.
  *   6. The 401 JSON failure shape (`_pdfFailJson(401, 'Authentication
  *      required.')`, no redirect) is unchanged on the POST path.
- *   7. The endpoint's own "no additional entitlement beyond auth" contract
- *      is unchanged — no `userHasEntitlement()`/`requireAdmin()` call was
- *      introduced by this change.
+ *   7. Bearer and cookie callers meet the same checks. The only permission
+ *      asked for is the template editor's, for `preview` (#2439).
  *   8. `manage/print-pdf.php` still passes `php -l`.
  *
  * HOW TO RE-PROVE THIS FILE IS NOT VACUOUS (rule #34 — done once by hand
@@ -326,8 +325,10 @@ if ($code !== '') {
 
     /* ---- unchanged contracts this change must NOT touch ---- */
     check(
-        'still NO userHasEntitlement()/requireAdmin() call anywhere (auth-only gate contract unchanged, rule: file doc-block "GATE")',
-        strpos($code, 'userHasEntitlement(') === false && strpos($code, 'requireAdmin(') === false
+        'the only permission asked is the template editor\'s, for preview; no requireAdmin() (file doc-block "GATE", #2439)',
+        substr_count($code, 'userHasEntitlement(') === 1
+            && strpos($code, "userHasEntitlement('manage_songbooks'") !== false
+            && strpos($code, 'requireAdmin(') === false
     );
     check(
         'CSRF gate still calls validateCsrfRequest() unconditionally (not exempted for Bearer — out of this change\'s scope)',

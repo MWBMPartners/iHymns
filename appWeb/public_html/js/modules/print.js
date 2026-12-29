@@ -22,7 +22,7 @@ import { apiFetch } from '../utils/api-client.js';
 import { fetchMyOrgs } from './org-logo.js';   /* #1840 — the shared my_organisations fetch */
 /* #2439 — a printout or file takes its songs from the export check, and shows what was left out. */
 import { fetchSongsForExport, exportOfflineMessage } from './export-songs.js';
-import { showLeftOut } from './export-left-out.js';
+import { showLeftOut, leftOutCount } from './export-left-out.js';
 /* #2073 commit 8 — "who sings this line" (voice parts + echo) in print/PDF
    output. renderLyrics() below already interleaves a per-line CHORD row and
    uses `<div class="print-line">` rather than `<p>`, so — unlike
@@ -1055,7 +1055,8 @@ export function pdfRelativiseServerImgSrc(html, origin) {
  *
  * Branches on HTTP STATUS (rule #35), never the response prose: 503 → the
  * PDF engine isn't installed on this server, fall back to Print; 401 → the
- * session lapsed since the ping check; 429 → rate-limited; anything else →
+ * session lapsed since the ping check; 403 with `leftOut` → a song may not go
+ * into the PDF, so none was made (#2439); 429 → rate-limited; anything else →
  * a generic retry toast.
  *
  * @param {object} app
@@ -1107,6 +1108,20 @@ export async function downloadPrintPdf(app, payload) {
         const stem = (payload && typeof payload.filename === 'string' && payload.filename) || 'ihymns-print';
         triggerBlobDownload(blob, stem + '.pdf');
         return true;
+    }
+    if (res.status === 403) {
+        /* #2439 — the server refuses the whole PDF and says which songs. A 403 without that list is the
+           page's sign-in check, which the last branch below covers. */
+        const body = await res.json().catch(() => null);
+        const count = leftOutCount(body && body.leftOut);
+        if (count) {
+            const docs = Array.isArray(payload && payload.documents) ? payload.documents : [];
+            const titles = {};
+            docs.forEach((d) => { if (d && d.meta && d.meta.songId) { titles[d.meta.songId] = d.meta.title; } });
+            await showLeftOut(body.leftOut, { total: docs.length, kept: docs.length - count, titles });
+            app.showToast?.('No PDF was made. Reload the page and try again.', 'warning', 5000);
+            return false;
+        }
     }
     if (res.status === 503) {
         app.showToast?.("PDF isn't available on this server — use Print instead.", 'warning', 4500);
