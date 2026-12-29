@@ -1317,13 +1317,13 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'avatar.php';   /* #2300 W
                     <span id="analytics-consent-status" class="privacy-consent-status text-muted ms-2">Not set</span>
                     <small class="text-muted d-block">
                         <?php if ($settingsHasGa4 && $settingsHasClarity): ?>
-                            Allow Google Analytics and Microsoft Clarity to collect anonymous usage data.
+                            Allow Google Analytics and Microsoft Clarity to collect usage data.
                         <?php elseif ($settingsHasGa4): ?>
-                            Allow Google Analytics to collect anonymous usage data.
+                            Allow Google Analytics to collect usage data.
                         <?php elseif ($settingsHasClarity): ?>
-                            Allow Microsoft Clarity to collect anonymous usage data.
+                            Allow Microsoft Clarity to collect usage data.
                         <?php endif; ?>
-                        No personal information is collected or shared.
+                        This includes your network address, details of your browser and device, and what you do on our pages.
                         <?php if ($settingsHasPlausible): ?>
                             <br>Plausible Analytics runs regardless (cookieless and privacy-friendly).
                         <?php endif; ?>

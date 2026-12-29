@@ -369,4 +369,22 @@ chk('the page says the address search is sent without the person\'s name or emai
 chk('_placesUserAgent() exists and never reads the person ($user, email, name)', $uaBody !== '' && !preg_match('/\$user\b|email|\bname\b|displayName|username/i', $uaCode), $uaCode);
 chk('_placesUserAgent() returns the generic contact only', str_contains($uaCode, 'admin@ihymns.app'));
 
+
+echo "13. the analytics consent wording (#2406)\n";
+/* An analytics service that loads receives the person's network address (the privacy page says so, section 3), so neither the
+   banner nor the Settings switch may say nothing personal is collected. */
+$index = (string)file_get_contents($web . '/index.php');
+$banner = preg_match('/<div id="analytics-consent-banner".*?<\/div>\s*<\/div>/s', $index, $bm) ? $bm[0] : '';
+$toggle = preg_match('/data-settings-item="analytics-consent".*?<\/label>/s', $settings, $tm) ? $tm[0] : '';
+$falseClaim = '/no personal (data|information) (is|are) (collected|shared)/i';
+foreach (['the consent banner' => $banner, 'the Settings switch' => $toggle] as $where => $html) {
+    chk("$where is there", $html !== '');
+    chk("$where never says no personal data is collected", $html !== '' && preg_match($falseClaim, $html) !== 1);
+    chk("$where says the service receives your network address", stripos($html, 'network address') !== false);
+}
+chk('the banner links to the privacy page', str_contains($banner, 'href="/privacy"'));
+chk('the privacy page says the same about the network address', stripos($text, 'receives your network address') !== false);
+$dntNote = preg_match('/DO NOT TRACK \(DNT\) DETECTION.*?\*\//s', (string)file_get_contents($web . '/includes/config.php'), $dm) ? $dm[0] : '';
+chk('the DNT comment in config.php does not claim nothing identifying is logged', $dntNote !== '' && stripos($dntNote, 'No personally identifiable information is logged') === false && stripos($dntNote, 'network address') !== false);
+
 exit($fail === 0 ? 0 : 1);

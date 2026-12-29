@@ -2175,7 +2175,8 @@ if (!empty($breadcrumbItems)) {
         <div class="d-flex align-items-center justify-content-between gap-3 flex-wrap">
             <p class="mb-0 small">
                 <i class="fa-solid fa-chart-simple me-1" aria-hidden="true"></i>
-                We use analytics to improve iHymns. No personal data is collected.
+                We use analytics to improve iHymns. If you accept, <?= $hasGa4 && $hasClarity ? 'Google Analytics and Microsoft Clarity receive' : ($hasGa4 ? 'Google Analytics receives' : 'Microsoft Clarity receives') ?>
+                your network address, details of your browser and device, and what you do on our pages.
                 <a href="/privacy" data-navigate="privacy" class="consent-link">Learn more</a>
             </p>
             <div class="d-flex gap-2 flex-shrink-0">

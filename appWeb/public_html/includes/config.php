@@ -47,10 +47,11 @@ define('APP_SETLIST_SHARE_DIR', APP_DATA_SHARE . DIRECTORY_SEPARATOR . 'setlist_
 /* =========================================================================
  * DO NOT TRACK (DNT) DETECTION
  *
- * Respects the DNT HTTP header. When DNT is active:
- *   - Analytics still runs (for aggregate statistics)
- *   - IP addresses are anonymised in analytics platforms
- *   - No personally identifiable information is logged
+ * Reads the DNT HTTP header. What it changes is the analytics only (index.php):
+ *   - Google Analytics still loads, asked to anonymise the network address and store nothing
+ *   - Matomo is told Do-Not-Track; Plausible and Fathom load as usual; Clarity does not load
+ * It does NOT stop our own request log, which still records the network address, browser
+ * description, page, country and, when signed in, the account number (see the privacy page).
  * ========================================================================= */
 
 define('USER_DNT', (

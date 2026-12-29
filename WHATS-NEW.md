@@ -12,6 +12,7 @@ with none of the behind-the-scenes technical detail.
 
 ## 1.4.0 — 28 September 2026
 
+- The analytics question now says plainly what the analytics services receive.
 - On a phone with a notch, Present keeps the words and buttons clear of it.
 - Joining a live session that has only just started now shows the first song straight away.
 - A song now gets the same ProPresenter file name however you export it.
