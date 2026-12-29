@@ -367,6 +367,7 @@ $tableExists = static function (\mysqli $db, string $table): bool {
     return $exists;
 };
 
+$moreSuggestions = false;
 try {
 
 /* Which optional edge-source tables are present on this install? (Any may be
@@ -470,29 +471,13 @@ if ($extLinksTableExists) {
     }
 }
 
-/* (d) Pre-scored fuzzy cross-book pairs (not dismissed, not already linked).
-   Weaker pairs (under 0.80, #2441) are stored but wait for a list of their own.
-   The NOT EXISTS pre-filter joins the dismissed table, so it is dropped when
-   that table is unmigrated (dismissal suppression then has nothing to filter,
-   and $dismissedPairs is empty anyway). */
+/* (d) Pre-scored fuzzy cross-book pairs (not dismissed), best first. Which
+   pairs may join a group here is duplicateSongSuggestedPairs()'s rule. */
 if ($suggTableExists) {
-    $sr = $db->query(
-        $dismissedTableExists
-            ? 'SELECT s.SongIdA, s.SongIdB
-                 FROM tblSongLinkSuggestions s
-                WHERE s.Score >= 0.800
-                  AND NOT EXISTS (
-                        SELECT 1 FROM tblSongLinkSuggestionsDismissed d
-                         WHERE d.SongIdA = s.SongIdA AND d.SongIdB = s.SongIdB)
-                LIMIT 5000'
-            : 'SELECT s.SongIdA, s.SongIdB FROM tblSongLinkSuggestions s WHERE s.Score >= 0.800 LIMIT 5000'
-    );
-    if ($sr) {
-        while ($row = $sr->fetch_assoc()) {
-            $a = (string)$row['SongIdA']; $b = (string)$row['SongIdB'];
-            if (isset($songs[$a], $songs[$b])) { $union($a, $b); }
-        }
-        $sr->close();
+    $suggested = duplicateSongSuggestedPairs($db, $dismissedTableExists);
+    $moreSuggestions = $suggested['more'];
+    foreach ($suggested['pairs'] as [$a, $b]) {
+        if (isset($songs[$a], $songs[$b])) { $union($a, $b); }
     }
 }
 
@@ -510,6 +495,7 @@ foreach ($clusters as $members) {
     foreach ($members as $sid) { $candidateIds[$sid] = true; }
 }
 $candidateIds = array_keys($candidateIds);
+$storedScores = $suggTableExists ? duplicateSongStoredScores($db, array_map('strval', $candidateIds)) : [];
 
 /* ---- 2. Heavy pass — first-line lyric + authors + lyrics count, CANDIDATES
  *         ONLY (never the whole corpus; rule #17). Chunked IN(). ---- */
@@ -618,11 +604,11 @@ foreach ($clusters as $members) {
     $n = count($members);
     for ($i = 0; $i < $n; $i++) {
         for ($j = $i + 1; $j < $n; $j++) {
-            $s = ihymns_sim_score($feat[$members[$i]] ?? [], $feat[$members[$j]] ?? []);
+            $pa = $members[$i]; $pb = $members[$j];
+            if (strcmp($pa, $pb) > 0) { [$pa, $pb] = [$pb, $pa]; }
+            $s = duplicateSongPairScore($feat[$members[$i]] ?? [], $feat[$members[$j]] ?? [], $storedScores[$pa . '|' . $pb] ?? null);
             if ($s['signal'] !== 'fuzzy') { $signalsFired[$s['signal']] = true; }
             if ($s['score'] > $best['score']) { $best = $s; }
-            $pa = $members[$i]; $pb = $members[$j];
-            if ($pa > $pb) { [$pa, $pb] = [$pb, $pa]; }
             if (!isset($dismissedPairs[$pa . '|' . $pb])) { $allDismissed = false; }
         }
     }
@@ -764,6 +750,10 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
         </div>
     <?php elseif ($totalClusters === 0): ?>
         <div class="alert alert-success" role="status"><i aria-hidden="true" class="bi bi-check-circle me-1"></i>No potential duplicates or counterparts detected.</div>
+    <?php endif; ?>
+
+    <?php if ($moreSuggestions): ?>
+        <div class="alert alert-info" role="status"><i aria-hidden="true" class="bi bi-info-circle me-1"></i>Only the 5,000 strongest suggestions are used here; there are more. Link, merge or dismiss some, then reload to see the rest.</div>
     <?php endif; ?>
 
     <?php

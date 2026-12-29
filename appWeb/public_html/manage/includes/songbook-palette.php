@@ -9,7 +9,7 @@ declare(strict_types=1);
  * Colour to a songbook when the create form / bulk import leaves the
  * field blank. Required by both:
  *   - /manage/songbooks (case 'create')
- *   - /manage/editor/api.php (_bulkImport_upsertSongbook)
+ *   - includes/song_importers.php (_bulkImport_upsertSongbook)
  *
  * Picker contract:
  *   pickAutoSongbookColour(mysqli $db): string

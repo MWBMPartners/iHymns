@@ -236,6 +236,15 @@ $formats = [
                 bp.textContent = (isDryRun ? 'Songbooks that would be created: ' : 'Songbooks created: ') + books.join(', ');
                 resultEl.appendChild(bp);
             }
+            /* A ProPresenter playlist also makes a set list. */
+            if (Number(data.setlists_created || 0) > 0 && data.setlist) {
+                const sp = document.createElement('p');
+                sp.className = 'small mb-1';
+                const count = Number(data.setlist.songCount || 0);
+                sp.textContent = (isDryRun ? 'Set list that would be created: ' : 'Set list created: ')
+                    + data.setlist.name + ' (' + count + (count === 1 ? ' song)' : ' songs)');
+                resultEl.appendChild(sp);
+            }
             const errs = (data.errors || []);
             if (errs.length) {
                 const ul = document.createElement('ul');

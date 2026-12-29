@@ -38,9 +38,8 @@ declare(strict_types=1);
  *
  * WHO CALLS THIS
  * ----------------------------------------------------------------------------
- * Every `tblSongMedia` writer (api2.php `media_upload` / `media_delete`,
- * the legacy `manage/editor/api.php` `song_media_upload` /
- * `song_media_delete`), POST-COMMIT, own failure boundary — this file NEVER
+ * Every `tblSongMedia` writer (api2.php `media_upload` / `media_delete`),
+ * POST-COMMIT, own failure boundary — this file NEVER
  * throws (see `songMediaRecomputeFlags()`'s doc-block) because a denorm
  * hiccup must never cost a curator their media upload/delete. Guarded by
  * `tests/php/test-editor2-metadata-1862.php`'s tree-derived wiring scan: any
@@ -52,7 +51,6 @@ declare(strict_types=1);
  * an open Apache config.
  *
  * @link appWeb/public_html/manage/editor/api2.php                 media_upload / media_delete hooks
- * @link appWeb/public_html/manage/editor/api.php                  legacy song_media_upload / song_media_delete hooks
  * @link appWeb/.sql/migrate-reconcile-media-flags.php              the one-time reconcile card (manual, docroot-sensitive)
  * @link tests/php/test-editor2-metadata-1862.php                  the tree-derived wiring guard
  * @see #1862, epic #1863

@@ -224,3 +224,4 @@ machine-detectable:
 | [D-178](178-sweep-every-swallowed-error-on-the-lock-path.md) | 2026-12-29 | Every swallowed error on the lock path dealt with at once | In force |
 | [D-179](179-unreadable-lock-switch-counts-as-on.md) | 2026-12-29 | Unreadable lock switch: hide words, keep saved copies | In force, being built |
 | [D-180](180-whats-new-logs-kept-current-for-web-and-each-app.md) | 2026-12-29 | What's New logs for web and each app, always current | In force, being built |
+| [D-181](181-release-holding-current-work-is-1-9-0.md) | 2026-12-29 | The release holding the current work is 1.9.0 | In force |

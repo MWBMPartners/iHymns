@@ -90,11 +90,8 @@ $_extLinkEditorPath = $_publicRoot . '/js/modules/external-links-editor.js';
 $_extLinkEditorVer  = is_file($_extLinkEditorPath) ? (string)filemtime($_extLinkEditorPath) : '1';
 /* #1594 part 2 — shared combobox keyboard + ARIA helper (window.iHymnsComboboxA11y).
    Loaded globally, eager, same pattern as external-link-detect.js above, so every
-   admin typeahead/popover (works.php add-song, renderEntityPicker.js, editor.js's
-   tag + credit-person popovers, …) can call it without its own extra <script> tag.
-   The two pages with a bespoke <head> that skip head-libs.php entirely
-   (manage/editor/index.php, which loads editor.js as a classic non-module script)
-   load this file explicitly instead, right alongside their own place-search.js load. */
+   admin typeahead/popover (works.php add-song, renderEntityPicker.js, v2 editor
+   tag + credit-person popovers, …) can call it without its own extra <script> tag. */
 $_comboboxA11yPath = $_publicRoot . '/js/modules/combobox-a11y.js';
 $_comboboxA11yVer  = is_file($_comboboxA11yPath) ? (string)filemtime($_comboboxA11yPath) : '1';
 ?>

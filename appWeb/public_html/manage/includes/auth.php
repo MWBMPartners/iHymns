@@ -2125,7 +2125,7 @@ function _validateCsrfRequestCore(?string $token): bool
      * `strcasecmp($h, $host)` compared `example.com` against `example.com:8080`
      * and could never be equal — so on a non-default port this whole
      * same-origin route was dead and every rule-#29 caller (the editor save,
-     * duplicate-songs merge/delete, places-api, the legacy editor POST gate)
+     * duplicate-songs merge/delete, places-api, the editor API's POST gate)
      * fell back to needing the baked session token that route exists to stop
      * depending on.
      *

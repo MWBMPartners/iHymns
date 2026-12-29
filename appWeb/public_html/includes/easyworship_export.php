@@ -23,7 +23,7 @@ declare(strict_types=1);
  * parsers — see that file's header for the established precedent this
  * follows.
  *
- * Epic #1601 is retiring the legacy v1 `manage/editor/api.php` in favour of
+ * Epic #1601 retired the legacy v1 `manage/editor/api.php` in favour of
  * `api2.php`. The #1629 audit that inventoried v1-only endpoints still in use
  * by v2 found four consumers of v1 endpoints and MISSED this one: the v2
  * export menu's "EasyWorship (beta)" button (`manage/editor/v2/export.js`)

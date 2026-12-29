@@ -422,8 +422,8 @@ function songMatchRefreshSong(\mysqli $db, string $songId): void
 
 /**
  * Note a saved or imported song; its refresh happens after the response has
- * gone, once per song. A large import gets ten seconds and no more: the next
- * rebuild does the rest.
+ * gone, once per song. A large import gets songMatchFlushSeconds() and no more:
+ * the next rebuild does the rest.
  */
 function songMatchQueueRefresh(string $songId): void
 {
@@ -432,18 +432,32 @@ function songMatchQueueRefresh(string $songId): void
     if (!$registered) {
         $registered = true;
         register_shutdown_function(static function (): void {
-            if (function_exists('fastcgi_finish_request')) { fastcgi_finish_request(); }
+            /* The person's other requests must not wait behind the session lock. */
+            if (session_status() === PHP_SESSION_ACTIVE) { session_write_close(); }
+            $sentEarly = function_exists('fastcgi_finish_request');
+            if ($sentEarly) { fastcgi_finish_request(); }
             if (function_exists('getDbMysqli')) {
-                try { songMatchFlushQueue(getDbMysqli()); } catch (\Throwable $e) { error_log('[songMatchQueueRefresh] ' . $e->getMessage()); }
+                try { songMatchFlushQueue(getDbMysqli(), songMatchFlushSeconds($sentEarly, PHP_SAPI)); } catch (\Throwable $e) { error_log('[songMatchQueueRefresh] ' . $e->getMessage()); }
             }
         });
     }
 }
 
-/** Refresh the queued songs, for at most ten seconds. */
-function songMatchFlushQueue(\mysqli $db): void
+/**
+ * How long the refresh may run. Where the reply cannot be sent first (no
+ * fastcgi_finish_request) the person is waiting, so it gets two seconds, enough
+ * for a saved song. It is not skipped: only a curator's Rebuild would otherwise
+ * bring the index up to date.
+ */
+function songMatchFlushSeconds(bool $replySentEarly, string $sapi): float
 {
-    $until = microtime(true) + 10;
+    return $replySentEarly || $sapi === 'cli' ? 10.0 : 2.0;
+}
+
+/** Refresh the queued songs, for at most this long. */
+function songMatchFlushQueue(\mysqli $db, float $seconds = 10.0): void
+{
+    $until = microtime(true) + $seconds;
     foreach (array_keys($GLOBALS['_songMatchQueue'] ?? []) as $songId) {
         unset($GLOBALS['_songMatchQueue'][$songId]);
         songMatchRefreshSong($db, (string)$songId);

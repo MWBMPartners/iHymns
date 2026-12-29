@@ -499,7 +499,7 @@ try {
  * #1089's write layer has been complete since it landed — curators can
  * enter per-line translations AND transliterations today via
  * includes/line_enrichment.php + manage/editor/api2.php's
- * line_translation_upsert, called from editor.js. What was missing was
+ * line_translation_upsert, called from the song editor. What was missing was
  * a render site: for a long time nothing in includes/pages/song.php or
  * js/modules/*.js ever read tblLyricLineTranslations, so curated work
  * was invisible — untested and unused. An interlinear "Show

@@ -8,21 +8,16 @@ declare(strict_types=1);
  * ============================================================================
  *
  * The single, authoritative implementation of the Song Editor's whole-song
- * save (the legacy `save_song` action, #394). Extracted VERBATIM from the
- * legacy editor api.php `case 'save_song':` so BOTH the legacy api.php and the
- * v2 api2.php call the SAME code — no forked save logic, no drift, no
+ * save (the `save_song` action, #394). Both the v2 editor (api2.php) and earlier
+ * implementations call the SAME code — no forked save logic, no drift, no
  * divergence in the project's PRIMARY SAVE PATH (CLAUDE.md modularity rule).
  *
- * This is a pure-ish extraction: the SQL, transaction, component/credit/
- * revision/ISWC-works write logic is byte-for-byte the original. The ONLY
- * change is response EMISSION — every place the original case did
- *   `http_response_code(N); echo json_encode(X); break;`
- * (or the success `echo`) now RETURNS `['status' => N, 'body' => X]` so each
- * caller can emit the response in its own house style (legacy api.php echoes
- * directly; api2.php routes it through ed2_respond()).
+ * Response logic is abstracted: the SAVE FUNCTION RETURNS `['status' => N, 'body' => X]`
+ * so each caller can emit the response in its own house style (api2.php routes it
+ * through ed2_respond()).
  *
  * Behaviour-preserving: the upstream callers must already have established
- * authentication + the editor role (both api.php and api2.php gate this above
+ * authentication + the editor role (api2.php gates this above
  * the dispatch), read no request state this function doesn't read itself
  * (it reads php://input + $_SERVER directly, exactly as the original did),
  * and the returned status/body is identical to what the original case emitted.
@@ -1557,14 +1552,12 @@ function editorSaveSongCore(): array
              * staged was thrown away on save while the UI cheerfully toasted
              * "Translation link added." — silent data loss.
              *
-             * WHY it broke: the only writers were the legacy api.php
-             * add_translation / remove_translation endpoints, which have ZERO JS
-             * call sites (fully implemented, never wired). When the whole-corpus
+             * WHY it broke: the orphaned endpoints had ZERO JS call sites
+             * (fully implemented, never wired). When the whole-corpus
              * `save` was tombstoned (#1016) the per-record save_song became the
              * only write path, and the translations write never came across.
-             * Fixing it HERE — in the shared core — means both the legacy editor
-             * (api.php) and the v2 editor (api2.php) get it, per the CLAUDE.md
-             * modularity rule, rather than resurrecting the orphaned endpoints.
+             * Fixing it HERE — in the shared core — means the v2 editor gets it,
+             * per the CLAUDE.md modularity rule.
              *
              * SEMANTICS (directional, NOT reciprocal — this matches every existing
              * reader/writer, so no guess was needed):

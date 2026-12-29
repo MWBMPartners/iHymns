@@ -481,20 +481,40 @@ if (!function_exists('ihymns_sim_words_answer')) {
      *
      * ELI5: how much of the shorter song's wording is also in the other one?
      *
-     * DETAILED: 'same' = same fingerprint, or 80% of the shorter copy's phrases
-     * with 30 words in each; 'altered' = 40% up to 80%; 'different' = 30 words
+     * DETAILED: 'same' = same fingerprint, or 80% of the shorter copy's phrases,
+     * in either case with 30 words in each; 'altered' = 40% up to 80%; 'different' = 30 words
      * in each and under 20%; anything else (including no lyrics) is 'unknown'.
      */
     function ihymns_sim_words_answer(array $a, array $b): string
     {
         if ($a['count'] === 0 || $b['count'] === 0) { return 'unknown'; }
-        if ($a['key'] === $b['key']) { return 'same'; }
+        $enough  = $a['count'] >= 30 && $b['count'] >= 30;
+        /* A line or two can be the whole of two different hymns' records. */
+        if ($a['key'] === $b['key']) { return $enough ? 'same' : 'unknown'; }
         $shorter = min(count($a['phrases']), count($b['phrases']));
         $overlap = $shorter > 0 ? count(array_intersect_key($a['phrases'], $b['phrases'])) / $shorter : 0.0;
-        $enough  = $a['count'] >= 30 && $b['count'] >= 30;
         if ($overlap >= 0.80) { return $enough ? 'same' : 'unknown'; }
         if ($overlap >= 0.40) { return 'altered'; }
         return ($enough && $overlap < 0.20) ? 'different' : 'unknown';
+    }
+}
+
+if (!function_exists('ihymns_sim_is_placeholder_name')) {
+    /**
+     * Is this credit a stand-in for "nobody knows", not a person?
+     *
+     * ELI5: two hymns both marked "Traditional" were not written by the same
+     * somebody.
+     *
+     * DETAILED: a name opening or closing with traditional / anonymous /
+     * unknown (so "Traditional Welsh Melody" and "Author Unknown" count), or
+     * one of a few whole phrases.
+     */
+    function ihymns_sim_is_placeholder_name(string $name): bool
+    {
+        $folded = ihymns_sim_name_normalise($name);
+        $word = '(?:trad|traditional|traditionnel|tradicional|anon|anonymous|anonyme|anonimo|anonymus|unknown)';
+        return preg_match('/^' . $word . '\b|\b' . $word . '$|^(?:public domain|various|various authors)$/', $folded) === 1;
     }
 }
 
@@ -514,6 +534,7 @@ if (!function_exists('ihymns_sim_shared_person')) {
     {
         foreach (['writers' => 'writer', 'composers' => 'composer'] as $list => $role) {
             foreach ((array)($a[$list] ?? []) as $x) {
+                if (ihymns_sim_is_placeholder_name((string)$x)) { continue; }
                 $tx = ihymns_sim_name_tokens((string)$x);
                 sort($tx);
                 foreach (array_merge((array)($b['writers'] ?? []), (array)($b['composers'] ?? [])) as $y) {
@@ -551,6 +572,14 @@ if (!function_exists('ihymns_sim_compare')) {
      */
     function ihymns_sim_compare(array $a, array $b): array
     {
+        /* A placeholder credit says nothing about who wrote a hymn, so it is left
+           out before anything is compared (a shared one then needs a real name). */
+        foreach (['writers', 'composers'] as $list) {
+            $keep = static fn($n): bool => !ihymns_sim_is_placeholder_name((string)$n);
+            $a[$list] = array_values(array_filter((array)($a[$list] ?? []), $keep));
+            $b[$list] = array_values(array_filter((array)($b[$list] ?? []), $keep));
+        }
+
         $features = static function (array $s): array {
             $lines  = array_values((array)($s['lines'] ?? []));
             $titles = [];

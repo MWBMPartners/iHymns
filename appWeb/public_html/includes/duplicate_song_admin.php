@@ -83,6 +83,7 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
 }
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_soft_delete.php';   /* songVisibleSql() */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_similarity.php';    /* ihymns_sim_score() */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_redirects.php';     /* #1343 — permalink forwarding on merge */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_external_ids.php';  /* #1749 — move the store's rows, don't let the FK cascade eat them */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_public_id.php';     /* #1343-B — keep the /song/<PublicId> permalink alive too */
@@ -328,6 +329,71 @@ function duplicateSongRebuildSuggestions(): array
         if (ob_get_level() > 0) { ob_end_clean(); }
         return ['ok' => false, 'status' => 500, 'error' => 'Rebuild failed: ' . $e->getMessage()];
     }
+}
+
+/**
+ * The pre-scored pairs that may form groups on the Find Duplicates page, best
+ * first.
+ *
+ * ELI5: which pairs from the last rebuild are strong enough to show together.
+ *
+ * DETAILED: under 0.80 waits for a list of its own (#2441). So does a pair
+ * whose only grounds are that some of the words are the same (two hymns with
+ * one closing doxology): a group here is ticked ready to link or merge. Such a
+ * pair scores exactly 0.80 with no shared identifier; anything that lifts it
+ * higher lists it. `more` says the limit cut the list short.
+ *
+ * @return array{pairs:list<array{0:string,1:string}>, more:bool}
+ */
+function duplicateSongSuggestedPairs(\mysqli $db, bool $dismissedTableExists, int $limit = 5000): array
+{
+    /* WordsMatch arrived with the "linked song details" migration; before it no
+       pair could be scored from altered words. */
+    $hasWords = $db->query("SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+        AND TABLE_NAME = 'tblSongLinkSuggestions' AND COLUMN_NAME = 'WordsMatch'")->fetch_row() !== null;
+    $where = 's.Score >= 0.800';
+    if ($hasWords) { $where .= " AND NOT (s.WordsMatch = 'altered' AND s.`Signal` = 'fuzzy' AND s.Score <= 0.800)"; }
+    if ($dismissedTableExists) {
+        $where .= ' AND NOT EXISTS (SELECT 1 FROM tblSongLinkSuggestionsDismissed d WHERE d.SongIdA = s.SongIdA AND d.SongIdB = s.SongIdB)';
+    }
+    $res = $db->query("SELECT s.SongIdA, s.SongIdB FROM tblSongLinkSuggestions s WHERE {$where}
+                        ORDER BY s.Score DESC, s.SongIdA, s.SongIdB LIMIT " . ($limit + 1));
+    $pairs = $res->fetch_all(MYSQLI_NUM);
+    $res->close();
+    return ['pairs' => array_slice($pairs, 0, $limit), 'more' => count($pairs) > $limit];
+}
+
+/**
+ * The stored score of every pair among these songs.
+ *
+ * @param list<string> $ids
+ * @return array<string, array{score:float, confidence:string}> keyed "lowerId|higherId"
+ */
+function duplicateSongStoredScores(\mysqli $db, array $ids): array
+{
+    $out = [];
+    foreach (array_chunk($ids, 200) as $chunk) {
+        $ph = implode(',', array_fill(0, count($chunk), '?'));
+        $st = $db->prepare("SELECT SongIdA, SongIdB, Score, Confidence FROM tblSongLinkSuggestions WHERE SongIdA IN ({$ph})");
+        $st->bind_param(str_repeat('s', count($chunk)), ...$chunk);
+        $st->execute();
+        foreach ($st->get_result()->fetch_all(MYSQLI_ASSOC) as $r) {
+            $out[$r['SongIdA'] . '|' . $r['SongIdB']] = ['score' => (float)$r['Score'], 'confidence' => (string)$r['Confidence']];
+        }
+        $st->close();
+    }
+    return $out;
+}
+
+/**
+ * One pair's score for the badge: the stored one when a rebuild wrote it (it
+ * weighs words and tunes too), otherwise today's formula. The part-scores
+ * behind the small labels are always the formula's.
+ */
+function duplicateSongPairScore(array $featA, array $featB, ?array $stored): array
+{
+    $score = ihymns_sim_score($featA, $featB);
+    return $stored === null ? $score : array_merge($score, $stored);
 }
 
 /**

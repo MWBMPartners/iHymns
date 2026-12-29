@@ -623,7 +623,7 @@ function songRestore(\mysqli $db, string $songId, ?int $userId): array
  * pointing somewhere sensible (another song, or a friendly "removed" page).
  *
  * THIS IS THE ONE COPY of the delete dance. It previously existed TWICE,
- * near-identically (manage/editor/api.php delete_song + api2.php delete_song
+ * near-identically (the old editor API's delete_song + api2.php delete_song
  * — the modularity rule's worst case for an irreversible operation); both
  * endpoints now soft-delete, and this body is the verbatim-in-behaviour move
  * of what they used to do:

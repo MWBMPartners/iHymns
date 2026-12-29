@@ -1145,7 +1145,7 @@ function installGlobalActivityLogHandlers(string $source): void
               we can't change the headers but can append a JSON
               trailer separated by a newline boundary that the
               frontend's response.text() reads. The
-              `_fetchAndParseSongs()` extractor in editor.js parses
+              old editor's `_fetchAndParseSongs()` extractor parsed
               `JSON.parse(body)` then falls through to a regex search
               for the trailer pattern.
 
@@ -1171,9 +1171,9 @@ function installGlobalActivityLogHandlers(string $source): void
             echo $body;
         } else {
             /* Best-effort trailer. The frontend's existing extractor
-               (`_fetchAndParseSongs` in editor.js) tries
-               JSON.parse(body) first; if that fails it currently
-               drops the detail. A follow-up could extend the
+               (the old editor's) tried
+               JSON.parse(body) first and dropped the detail if that
+               failed. A follow-up could extend the
                extractor to look for the `\n\n` trailer marker, but
                for now this still preserves the detail in the
                response body for any consumer that wants it. */

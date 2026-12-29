@@ -3,15 +3,14 @@
 declare(strict_types=1);
 
 /**
- * iHymns — Song Editor v2 SHELL (#1200, Phase 5)
+ * iHymns — Song Editor v2 (#1200, Phase 5)
  *
- * The real v2 editor: a song-list sidebar (api2.php load_index) + a tabbed
+ * The current editor: a song-list sidebar (api2.php load_index) + a tabbed
  * editor that loads songs on click WITHOUT a full page reload — each switch
  * tears down the current tab instances, re-hydrates the reactive store from
  * load_song, and remounts the tabs for the new song. New / Delete / Import /
  * Paste & Reflow / Export live in the toolbar. Every edit still saves instantly,
- * atomically + granularly through the clean v2 API (api2.php). This lives
- * ALONGSIDE the legacy editor until per-phase cutover.
+ * atomically + granularly through the clean v2 API (api2.php).
  *
  * Open: /manage/editor/editor2.php   (optionally ?song=<SongId> to deep-link)
  */
@@ -237,7 +236,7 @@ $pdSuggestForJs = [
 <body class="p-0">
     <!-- a11y audit L8 (WCAG 2.4.1 Bypass Blocks, 2026-08-30): this shell
          already had an <h1> (below) but no skip link — same standalone-
-         shell reasoning as manage/editor/index.php's own copy (this page
+         shell reasoning as other standalone admin shells (this page
          deliberately doesn't include admin-nav.php, see the comment
          below). -->
     <a href="#v2-main"
@@ -246,11 +245,11 @@ $pdSuggestForJs = [
         Skip to main content
     </a>
     <?php
-    /* Slim editor navbar (Issue A, #1856) — adapted from the legacy editor's
-       (manage/editor/index.php:170-269) minus its Save/Revisions/Import
+    /* Slim editor navbar (Issue A, #1856) — adapted from the old editor's
+       minus its Save/Revisions/Import
        actions, which live in the v2 toolbar inside <main> instead.
        Deliberately NOT admin-nav.php: the editor is a focused full-screen
-       tool (same call the legacy editor made); .navbar-editor is the shared
+       tool (same call the old editor made); .navbar-editor is the shared
        class the admin.css narrow-viewport rules (<576px) already compact. */
     ?>
     <nav class="navbar navbar-editor d-flex align-items-center">

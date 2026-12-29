@@ -10,18 +10,17 @@ declare(strict_types=1);
  * a user. Everything that wants to tell someone something writes it here.
  *
  * In detail: the `INSERT INTO tblNotifications (...)` statement had been
- * copy-pasted into three separate files before this helper existed —
+ * copy-pasted into multiple files before this helper existed —
  *
  *   - manage/editor/api2.php   (bulk-import completion)
- *   - manage/editor/api.php    (bulk-import completion, the v1 twin)
  *   - manage/notifications.php (the admin broadcast fan-out)
  *
- * — and #1638 needed a FOURTH (setlist collaboration invites). Four copies of
+ * — and #1638 needed a THIRD (setlist collaboration invites). Three copies of
  * one INSERT is exactly what the CLAUDE.md modularity rule forbids, and the
  * copies had already drifted: only the admin broadcast knew that the
  * Environment / ExpiresAt columns are migration-gated (#1238) and that
  * ActionUrl is `NOT NULL DEFAULT ''` so binding NULL throws. A new caller
- * copying the wrong twin inherits a 500 nobody notices until a user reports it.
+ * copying the wrong instance inherits a 500 nobody notices until a user reports it.
  *
  * ---------------------------------------------------------------------------
  * BEST-EFFORT IS THE CONTRACT, NOT A CONVENIENCE
@@ -29,8 +28,8 @@ declare(strict_types=1);
  *
  * ELI5: if the doorbell is broken, the parcel still gets delivered.
  *
- * The precedent is manage/editor/api.php's own comment — "a tblNotifications
- * failure must not poison the import". A notification is a courtesy attached
+ * The precedent: a tblNotifications failure must not poison the import.
+ * A notification is a courtesy attached
  * to some other operation that has ALREADY succeeded (an import finished, a
  * collaborator was added to a setlist). If the courtesy fails, the operation
  * must still report success, because the durable state change already

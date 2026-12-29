@@ -176,7 +176,7 @@ final class MusicXmlImporter
         /* SECURITY: reject a container.xml rootfile path that tries to escape
            the archive (zip-internal traversal / absolute path) before handing
            it to getFromName — the .mxl is untrusted. Same guard the bulk-import
-           ZIP reader uses (manage/editor/api.php). On reject, fall through to
+           ZIP reader uses (includes/song_importers.php). On reject, fall through to
            the first-non-container-.xml scan below. */
         if ($rootPath !== null
             && (str_contains($rootPath, '..') || str_starts_with($rootPath, '/'))) {

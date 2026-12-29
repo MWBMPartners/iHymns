@@ -75,8 +75,7 @@
      * location, not the <script src> that defined it (same rule as
      * relative href/src elsewhere in HTML — there is no per-script base).
      * https://developer.mozilla.org/docs/Web/API/Window/fetch
-     * This module is loaded from THREE surfaces sharing one docroot: the
-     * v1 editor (/manage/editor/index.php), the v2 editor
+     * This module is loaded from TWO surfaces sharing one docroot: the song editor
      * (/manage/editor/editor2.php) and the public export-ui.js
      * (loaded from any /song/<id> or /songbook/<abbr> page, #1166). Only
      * the editor pages happen to live under /manage/editor/, so a relative
@@ -137,7 +136,7 @@
                killed every PP7 export in the browser. pp7-proto-static.js is a
                `pbjs -t static` build that writes the encoder out longhand (no
                eval) and exposes the schema tree as window.iHymnsPP7Proto. The
-               three browser surfaces (v1 editor index.php, v2 editor
+               browser surfaces (the song editor
                editor2.php, public export-ui.js) all load it before this module,
                so the static branch is what runs in production. */
             var staticRoot = options.protoStatic

@@ -100,6 +100,20 @@ chk('under 30 words cannot be called different', ihymns_sim_compare(song(['lines
 chk('under 30 words a high overlap is not called the same', ihymns_sim_compare(song(['lines' => hymn('a', 2)]), song(['lines' => hymn('a', 3)]))['words'] === 'unknown');
 chk('a recorded translation wins', ihymns_sim_compare(song(['lines' => $full, 'translation' => true]), song(['lines' => $full]))['words'] === 'translation');
 
+echo "Placeholder writers and very short words\n";
+foreach (['Traditional', 'Trad.', 'Anonymous', 'Anon', 'Unknown', 'Unknown Author', 'Public Domain', 'Traditional Welsh Melody'] as $who) {
+    $x = song(['title' => 'One', 'firstLine' => $amazing, 'writers' => [$who], 'composers' => [$who]]);
+    $y = song(['title' => 'Two', 'firstLine' => $amazing, 'writers' => [$who], 'composers' => [$who]]);
+    chk("{$who} is not a person two songs can share", ihymns_sim_shared_person($x, $y) === null);
+    $r = ihymns_sim_compare($x, $y);
+    chk("{$who} on both adds nothing: the pair scores as one with no people",
+        abs($r['score'] - 0.82) < 0.0005 && preg_grep('/^Same (writer|composer)/', $r['reasons']) === [], sprintf('%.3f %s', $r['score'], implode(' | ', $r['reasons'])));
+}
+chk('a real name beside a placeholder still counts', ihymns_sim_shared_person(['writers' => ['Traditional', 'John Newton']], ['writers' => ['Anon', 'Newton, John']])['name'] === 'John Newton');
+$short = ['Holy holy holy is the Lord', 'Holy is the Lord'];
+$r = ihymns_sim_compare(song(['title' => 'One', 'lines' => $short]), song(['title' => 'Two', 'lines' => $short]));
+chk('identical words under 30 are not called the same', $r['words'] === 'unknown' && !in_array('Same words', $r['reasons'], true) && $r['score'] < 0.95, $r['words'] . ' ' . $r['score']);
+
 echo "Music answer\n";
 $m = static fn($x, $y) => ihymns_sim_compare(song(['tuneId' => $x]), song(['tuneId' => $y]))['music'];
 chk('same tune id', $m(3, 3) === 'same');

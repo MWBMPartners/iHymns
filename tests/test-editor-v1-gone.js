@@ -68,7 +68,10 @@ for (const [label, re, only] of BANNED) {
 const index = code(join(PUB, 'manage/editor/index.php'));
 check('the old address forwards with a 302 to the current editor',
     /header\(\s*'Location: \/manage\/editor\/editor2\.php'[^;]*,\s*true,\s*302\s*\)/.test(index));
-check('the old address keeps the query string', /QUERY_STRING/.test(index));
+/* The query string is read into one variable and that variable ends the Location. */
+const qs = /(\$\w+)\s*=\s*implode\(\s*'&'[\s\S]*?\$_SERVER\['QUERY_STRING'\]/.exec(index);
+check('the old address keeps the query string', !!qs && new RegExp(
+    `header\\(\\s*'Location: /manage/editor/editor2\\.php'\\s*\\.\\s*\\(\\s*\\${qs[1]}\\s*!==\\s*''\\s*\\?\\s*'\\?'\\s*\\.\\s*\\${qs[1]}\\s*:\\s*''\\s*\\)`).test(index));
 check('the old address drops `legacy`', /\^legacy\(=\|\$\)/.test(index));
 check('the old address serves no page of its own', !/<!DOCTYPE|<html/i.test(index));
 

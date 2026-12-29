@@ -81,8 +81,8 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 
 /* apiTokenResolveBearerUser() — the shared Authorization: Bearer verification
    core (includes/api_tokens.php; `.claude/api-coverage-2026-08-28.md` §3 X3
    — a native venue/place picker has no /manage/ session cookie), the SAME
-   function manage/editor/api2.php's and the legacy manage/editor/api.php's
-   seams delegate to (rule #22 — one verification core, not a third copy
+   function manage/editor/api2.php's seam
+   delegates to (rule #22 — one verification core, not a third copy
    forked here). auth.php (required above) already pulls in db_mysql.php, so
    getDbMysqli() below needs no extra require. */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'api_tokens.php';
@@ -183,7 +183,7 @@ try {
             exit;
         }
         /* Done with the session: a search can take seconds, and a held session lock would stall every other
-           request this person makes (as manage/editor/api.php does). Nothing below writes to the session. */
+           request this person makes. Nothing below writes to the session. */
         if (session_status() === PHP_SESSION_ACTIVE) { session_write_close(); }
         $placesUid = (int)($currentUser['id'] ?? $currentUser['Id'] ?? 0);
         /* Per-person limit (a 429 and exit when exceeded; fails open if the limiter table is absent). */

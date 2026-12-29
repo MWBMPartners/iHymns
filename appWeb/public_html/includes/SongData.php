@@ -29,7 +29,7 @@ declare(strict_types=1);
  *
  * It is the READ side only — nothing in this file writes. Its consumers are
  * `api.php` (the whole public JSON surface + the SPA page fragments under
- * `includes/pages/*`), `manage/editor/api.php` + `api2.php`, the sitemap, the
+ * `includes/pages/*`), `manage/editor/api2.php`, the sitemap, the
  * exporters and the OG-image renderer. Writes live elsewhere:
  * `manage/editor/save_song_core.php`, `includes/song_importers.php`,
  * `includes/lyric_lines_sync.php`, `includes/song_soft_delete.php`.
@@ -332,7 +332,7 @@ class SongData
      *
      * CALL SITES (the #1765 read-path census — keep this list and the code
      * in lockstep, rule #35): `manage/missing-numbers.php`,
-     * `manage/editor/api.php` (5 sites), `manage/editor/api2.php` (2 sites).
+     * `manage/editor/api2.php` (2 sites).
      * `manage/gating-noop-verify.php` deliberately stays `new SongData()` —
      * it verifies the PUBLIC payload, so it must see exactly what the
      * public sees, disabled books included in the exclusion.
@@ -2986,7 +2986,7 @@ class SongData
             $row['copyrightHolder']    = (string)($row['copyrightHolder'] ?? '');
             /* #892 — decode the JSON int-array column when present.
                Surfaces as `arrangement` to match the shape that the
-               Song Editor (`editor.js`) and pages/song.php both read. */
+               song editor and pages/song.php both read. */
             if (array_key_exists('arrangementJson', $row)) {
                 $row['arrangement'] = $this->_decodeArrangement($row['arrangementJson']);
                 unset($row['arrangementJson']);
@@ -3030,7 +3030,7 @@ class SongData
             $songLinksMap = $this->_externalLinksMap('song', $songIds);
             /* #1912 — alternative titles bulked in too, same shape/keying as
                getSongById()'s single-song attach below (:4451-4452). Needed
-               so the interchange bundle (manage/editor/api.php's
+               so the interchange bundle (the editor's
                songbook_export -> getSongs()) round-trips alt titles: without
                this, an export always emitted alternativeTitles=[] for every
                song no matter what tblSongAlternativeTitles held, and the

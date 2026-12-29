@@ -4,9 +4,9 @@
  * Second half of the #1594 combobox consolidation. `place-search.js` (read
  * that file first — it's the reference implementation this helper was
  * extracted from) hardened ONE typeahead into a complete ARIA 1.2 combobox.
- * Eight-and-a-half further typeahead implementations across the codebase
+ * Multiple further typeahead implementations across the codebase
  * (manage/works.php's add-song search, manage/includes/renderEntityPicker.js,
- * three popovers in manage/editor/editor.js, manage/editor/v2/tags-tab.js,
+ * the v2 editor's tag + credit-person popovers, manage/editor/v2/tags-tab.js,
  * js/modules/service-broadcast.js, js/modules/compare.js and — ARIA only —
  * js/modules/search.js) were all independent, divergent, and mostly
  * keyboard-hostile: the modularity rule (.claude/CLAUDE.md, "when a piece
@@ -36,17 +36,16 @@
  *     external-link-detect.js and place-search.js — and read
  *     `window.iHymnsComboboxA11y` directly. It is loaded once, globally,
  *     from `manage/includes/head-libs.php` (mirrors how that file already
- *     loads external-link-detect.js for every admin page); the two pages
- *     with a bespoke `<head>` that skips head-libs.php (editor/index.php,
- *     which loads editor.js as a classic non-module script) load it
- *     explicitly instead, right where place-search.js already is.
+ *     loads external-link-detect.js for every admin page); a page with a
+ *     bespoke `<head>` that skips head-libs.php (editor/editor2.php) loads
+ *     it explicitly instead, right where place-search.js already is.
  *   - SPA / v2-editor ES modules (search.js, compare.js,
  *     service-broadcast.js, editor/v2/tags-tab.js) import it for its
  *     side effect — `import '/js/modules/combobox-a11y.js';` — then also
  *     read `window.iHymnsComboboxA11y`. This file deliberately contains
  *     NO `import`/`export` statement: that keyword is a hard SyntaxError
  *     when a file is loaded via a classic (non type="module") <script src>
- *     tag, which is exactly how editor.js, works.php and
+ *     tag, which is exactly how works.php and
  *     renderEntityPicker.js consume their globals today. Avoiding
  *     `export` is what lets ONE file serve both worlds instead of forking
  *     into two copies — see the CLAUDE.md modularity rule this whole
@@ -154,7 +153,7 @@
      *        Escape-while-open). Tab returns false even when it commits,
      *        because Tab is deliberately never "consumed" (see above) —
      *        callers that want to skip their own fallback Enter-handling
-     *        (e.g. editor.js's "Enter with no highlight creates a new
+     *        (e.g. a tag field's "Enter with no highlight creates a new
      *        tag from the typed text") should check the highlight
      *        themselves for that one case, exactly as place-search.js's
      *        own Enter branch does.
@@ -280,7 +279,7 @@
      * @param {string} config.idPrefix
      *        Must be unique per combobox instance on the page (several of
      *        these sites can have more than one live on screen at once —
-     *        e.g. two credit-person popovers in editor.js). Callers
+     *        e.g. two credit-person popovers in the editor). Callers
      *        already have a natural unique string available (an element
      *        id, or their own module-scoped counter) — see each call
      *        site's usage for the value chosen.

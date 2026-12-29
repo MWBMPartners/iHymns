@@ -1542,9 +1542,7 @@ function registerMusicianByName(
  * only the role table — it never ran this normalisation, so a curator's
  * `{first, surname, suffix}` payload (once the v2 UI is ported) had
  * nowhere to be reassembled server-side. Centralising it here means PHP
- * stays the single source of truth for the name maths (the browser-side
- * mirror lives in `editor.js`'s `composePersonNameJs`/`decomposePersonNameJs`,
- * which is retired with the legacy editor per #1601 scope 3 — see
+ * stays the single source of truth for the name maths (see
  * `.claude/CLAUDE.md`'s modularity rule: extract first, reuse everywhere).
  *
  * Body is a byte-for-byte move of the `$normaliseCreditEntry` closure —

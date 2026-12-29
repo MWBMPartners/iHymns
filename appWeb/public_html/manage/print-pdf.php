@@ -47,8 +47,8 @@ declare(strict_types=1);
  * EXACTLY the pre-existing `isAuthenticated()`/`getCurrentUser()` `/manage/`
  * cookie-session check, unchanged in every particular. This is the SAME
  * Bearer-then-cookie ordering `song-media.php`'s `_songMedia_resolveViewer()`
- * uses, and the SAME shared-core wiring `manage/editor/api2.php`,
- * `manage/editor/api.php`, and `manage/places-api.php` already use for their
+ * uses, and the SAME shared-core wiring `manage/editor/api2.php`
+ * and `manage/places-api.php` already use for their
  * own Bearer support. A Bearer request that resolves to a valid user is
  * authenticated exactly as a cookie session would be — same $currentUser
  * shape, same export check above, same everything

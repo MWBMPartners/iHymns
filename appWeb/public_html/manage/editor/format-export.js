@@ -67,9 +67,7 @@
      * export-filename.js first: `manage/editor/v2/export.js` and the
      * public `js/modules/export-ui.js` both do, as a side-effect `import`
      * at the top of each — see the comment there. When the global isn't
-     * there (today, only the legacy v1 editor doesn't load it — #1721
-     * remainder, tracked separately since that page is out of scope for
-     * this fix) this degrades to the OLD "<Number> <Title>" naming that
+     * there this degrades to the OLD "<Number> <Title>" naming that
      * has always been here, rather than throwing — a page that hasn't
      * picked up the shared helper keeps working exactly as it did before.
      *

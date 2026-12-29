@@ -3,7 +3,7 @@
  * plan §4, M2/M3)
  *
  * One module, four surfaces: the songbook editor's create-form + edit-modal,
- * the v1 song editor's Metadata tab + per-line inline pickers, and the v2
+ * and the song
  * editor's Metadata tab + enrichment panel. Renders four text inputs
  * (Language, Script, Region, Variant) — each backed by a LIVE-SEARCH
  * suggestion panel, never a `<datalist>` — plus a live "IETF tag:" preview
@@ -16,7 +16,7 @@
  * This module used to render a `<datalist>` per subtag and resolve it via
  * `document.getElementById(input.list)`. Two of this module's FOUR dynamic
  * callers boot on a still-DETACHED subtree (`enrichment-panel.js`'s
- * `buildIetfPicker()`, `editor.js`'s `buildInlineIetfPicker()`) —
+ * `buildIetfPicker()`, the old editor's `buildInlineIetfPicker()`) —
  * `getElementById()` only ever searches the LIVE document (MDN: "must be
  * part of the document tree"), so a `<datalist>` inside a detached
  * `document.createElement()` subtree was invisible to it. Resolving that

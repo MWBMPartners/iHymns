@@ -969,8 +969,8 @@ function apiTokenBearerHeaderValue(): ?string
  * `api.php` is a dispatcher script that routes on `$_GET['action']` the
  * instant it is loaded, so nothing may `require` it as a library to reuse
  * that logic directly — this function is the shared extraction every OTHER
- * Bearer-capable endpoint (`manage/editor/api2.php`, the legacy
- * `manage/editor/api.php`, `manage/places-api.php`) delegates to instead of
+ * Bearer-capable endpoint (`manage/editor/api2.php`,
+ * `manage/places-api.php`) delegates to instead of
  * each forking its own copy of the same SQL, which is exactly the "shared
  * module" the modularity rule (CLAUDE.md, top of file) requires once a
  * second consumer appears.

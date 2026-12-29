@@ -538,8 +538,8 @@ function ed2_respond(array $payload, int $code = 200): void {
  *
  * DETAILED — a thin wrapper over `apiTokenResolveBearerUser()`
  * (`includes/api_tokens.php`), the shared verification core every
- * Bearer-capable endpoint delegates to (rule #22 — this file, the legacy
- * `manage/editor/api.php`, and `manage/places-api.php` all call the SAME
+ * Bearer-capable endpoint delegates to (rule #22 — this file
+ * and `manage/places-api.php` both call the SAME
  * function rather than each forking its own copy of the sha256-hash /
  * `tblApiTokens` JOIN `tblUsers` query). Returned in the exact lowercase-key
  * shape `getCurrentUser()` returns (`id`/`username`/`display_name`/`role`/
@@ -616,9 +616,7 @@ function ed2_requireEntitlement(string $key): void
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $action = (string)($_REQUEST['action'] ?? '');
 $body   = [];
-/* Skipped when api.php loads this file for its functions: it reads the request and runs its own CSRF
-   check, which also accepts a same-site Origin, so the stricter one below must not refuse its saves. */
-if ($method === 'POST' && !defined('IHYMNS_ED2_LIBRARY')) {
+if ($method === 'POST') {
     $raw  = file_get_contents('php://input') ?: '';
     $body = json_decode($raw, true);
     if (!is_array($body)) { $body = []; }
@@ -639,8 +637,8 @@ if ($method === 'POST' && !defined('IHYMNS_ED2_LIBRARY')) {
        Strict, ihymns_auth = Lax) so a cross-site POST carries no identity → 401.
        (2) X-Requested-With: XMLHttpRequest is a forbidden header name a cross-
        origin <form>/navigation cannot set without a CORS preflight we never
-       honour — so only same-origin `fetch()` (editor.js ed2EnrichApi, which
-       already sends it) reaches here. That eliminates the classic CSRF surface
+       honour — so only same-origin `fetch()` (which this editor's client
+       sends it from) reaches here. That eliminates the classic CSRF surface
        without depending on a fragile embedded token.
        BEARER EXEMPTION (`.claude/api-coverage-2026-08-28.md` §3 X1): a
        Bearer-authenticated POST carries no ambient browser credential at
@@ -1098,10 +1096,6 @@ function ed2_baselineBeforeWrite(\mysqli $db, string $action, array $body, array
         ed2_ensureBaselineRevision($db, $id);
     }
 }
-
-/* The old editor API (api.php) loads this file for the functions above only, so its save keeps the same
-   copy of the original (#1601). It has already checked the sign-in; nothing below runs for it. */
-if (defined('IHYMNS_ED2_LIBRARY')) { return; }
 
 /* -------------------------------------------------------------- Dispatch --- */
 

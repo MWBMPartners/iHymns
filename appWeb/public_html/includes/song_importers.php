@@ -2040,8 +2040,7 @@ function _bulkImport_processZip(string $zipPath, ?\mysqli $jobDb = null, ?int $j
            ZIP entry with this extension is resolved HERE, once, by
            content-sniffing it via the ONE shared sniff
            (_bulkImport_sniffProDialect()) — the exact same authority the
-           client (editor.js) and api2.php's import_file 'proauto' target
-           both defer to. Reassigning $kind lets this entry fall straight
+           api2.php import_file 'proauto' target defers to. Reassigning $kind lets this entry fall straight
            into whichever per-kind branch below already exists ('pro6', for
            a mis-extensioned .pro6 export) or is added by this rider ('pro7'
            / 'chordpro-in-zip') — a folder of mixed .pro dialects imports
@@ -5900,8 +5899,7 @@ function _bulkImport_pro7NoteCells(array $notes, int $lineCount): array
  * genuinely ambiguous: ChordPro's own documentation blesses the extension,
  * AND ProPresenter 6/7+ both use it, so routing by extension alone
  * mis-parses real files as text. This is the SERVER-side, AUTHORITATIVE
- * sniff — the one thing every client-side guess (editor.js's
- * `sniffProContent()`) and every server entry point (api2.php's
+ * sniff — the one thing any client-side guess and every server entry point (api2.php's
  * `import_file` `'proauto'` target, this file's own `_bulkImport_processZip()`
  * per-entry router) must resolve to before doing any real parsing. A wrong
  * CLIENT route can never corrupt data because this function re-decides from
@@ -5934,7 +5932,6 @@ function _bulkImport_pro7NoteCells(array $notes, int $lineCount): array
  *                      just a lead sample — only the first 4 KB is used)
  * @return string one of 'pro6' | 'pro7' | 'chordpro'
  * @see .claude/propresenter-interop-1968-plan.md §3.1
- * @see appWeb/public_html/manage/editor/editor.js  sniffProContent() — the client-side convenience twin
  */
 function _bulkImport_sniffProDialect(string $body): string
 {

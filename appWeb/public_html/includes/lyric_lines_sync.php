@@ -205,7 +205,7 @@ function lyricLinesEnsurePrimaryVersion(\mysqli $db, string $songId): int
  * correct — that line is gone).
  *
  * MATCHING IS BY CONTENT, NOT `ComponentId`. `tblSongComponents` has no stable
- * natural key, and the legacy editor `save_song` (plus the v2 `components_replace`
+ * natural key, and a whole-song `save_song` (plus the `components_replace`
  * "Paste & Reflow" / single-song-import and snapshot-restore paths) DELETE +
  * re-INSERT every component on save, minting fresh component Ids. So `ComponentId`
  * is a soft traceability hint only — lines are aligned by part identity

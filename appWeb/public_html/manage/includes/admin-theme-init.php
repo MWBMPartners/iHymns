@@ -31,7 +31,7 @@ declare(strict_types=1);
  *     ... <link rel="stylesheet" ...> ...
  *
  * Loaded from `head-libs.php` (every admin page) and from
- * `manage/editor/index.php` (which has its own bespoke <head>
+ * `manage/editor/editor2.php` (which has its own bespoke <head>
  * that doesn't go through head-libs.php).
  *
  * Replaces the per-page hardcoded `<html data-bs-theme="dark">`
