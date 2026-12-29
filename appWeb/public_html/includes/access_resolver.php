@@ -262,6 +262,15 @@ function accessResolve(array $viewer, array $facts, string $action): array
     $upgradeTo = $verdict['upgradeTo'] ?? null;
     $source    = 'tier';
 
+    /* D-164 — the viewer's words caps already include their own licence; the level verdict does not. */
+    if (!$allowed && ($action === 'view_lyrics' || $action === 'view_copyrighted')
+        && !empty($viewer['caps'][$action])) {
+        $allowed = true;
+        $reason = '';
+        $upgradeTo = null;
+        $source = 'licence';
+    }
+
     /* Presence OR-grant for the two CCLI-gated caps. */
     if (!$allowed && $presenceCcli && ($action === 'view_copyrighted' || $action === 'play_audio')) {
         $allowed = true;

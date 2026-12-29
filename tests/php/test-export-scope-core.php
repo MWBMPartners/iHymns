@@ -24,6 +24,9 @@ declare(strict_types=1);
  *   M21 unreadable organisation choices use the site value            M22 switch off returns the whole song
  *   M23 words blanked on screen exported   M24 ... even for admins                        M25 ... even for partner keys
  *   M26 feature rules applied to a key     M27 the migration needs the brand-colour columns
+ *   M28 a personal licence is not passed to the viewer   M29 any licence counts, not only lyric ones
+ *   M30 the general verdict ignores a personal licence
+ *   M31 church licences counted as the person's own     M32 a personal licence also opens audio
  */
 
 $repo = dirname(__DIR__, 2);
@@ -216,8 +219,6 @@ foreach ([false, true] as $lock) {
             $want = $basis === 'none' ? $pdOnly : $whole;
             if ($restricted) { $want = $pdView; }
             if ($lock && $basis !== 'admin') { $want['T-1'] = 'special_rule'; }
-            /* This person's level may not view copyrighted words, so with locking on they are blanked on screen. */
-            if ($lock && $basis === 'licence') { $want['T-3'] = 'special_rule'; }
             $got = outcome(exportPartition($db, $all, $v));
             chk("{$label}: songs", $got === $want, json_encode($got));
         }
@@ -234,7 +235,7 @@ chk('words only: words kept, chords, tune and files gone', $b['components'][0]['
 chk('a song that is not allowed is removed, not sent blank', count($r['songs']) === 2 && $r['leftOut']['count'] === 2);
 sites($db, true, false);
 $r = exportPartition($db, [song('T-3', $facts)], exportViewer($people['same level, own CCLI licence'][0]));
-chk('locking on: words blanked on screen are not exported, licence number or not', $r['songs'] === [] && $r['leftOut']['songs'] === [['id' => 'T-3', 'reason' => 'special_rule']], json_encode($r));
+chk('locking on: a personal CCLI licence shows the words on screen, so they are exported (D-164)', ($r['songs'][0]['components'][0]['lines'] ?? null) === ['words of T-3'] && $r['leftOut']['count'] === 0, json_encode($r));
 $r = exportPartition($db, [song('T-3', $facts)], exportViewer($people['free account'][0]));
 chk('locking on: attached files and saving offline follow the viewing rules', $r['songs'][0]['media'] === [] && $r['songs'][0]['hasAudio'] === false && $r['songs'][0]['offlineAllowed'] === false
     && ($r['songs'][0]['components'][0]['lines'] ?? null) === ['words of T-3'], json_encode($r['songs'][0]));
@@ -271,6 +272,54 @@ unset($GLOBALS['testKey']);
 $db->query("UPDATE tblAppSettings SET SettingValue = '0' WHERE SettingKey = 'feature_gating_rules_enabled'");
 $db->query("DELETE FROM tblGatingRules");
 sites($db, false, false);
+
+echo "2b. a valid personal licence lets its holder view the words (D-164)\n";
+function mkLicence(\mysqli $db, int $uid, string $type, string $key, ?string $expires = null, int $active = 1): void
+{
+    $st = $db->prepare('INSERT INTO tblContentLicences (UserId, LicenceType, LicenceKey, ExpiresAt, IsActive) VALUES (?, ?, ?, ?, ?)');
+    $st->bind_param('isssi', $uid, $type, $key, $expires, $active);
+    $st->execute();
+}
+$cases = [
+    /* label => [id, CCLI number on the account, licence row or null, may view?] */
+    'own well-formed CCLI number'       => [30, '1234567', null, true],
+    'own badly formed CCLI number'      => [31, '12ab', null, false],
+    'no licence at all'                 => [32, '', null, false],
+    'own live CCLI licence row'         => [33, '', ['ccli', '', null, 1], true],
+    'own expired CCLI licence row'      => [34, '', ['ccli', '', '2000-01-01 00:00:00', 1], false],
+    'own switched-off CCLI licence row' => [35, '', ['ccli', '', null, 0], false],
+    'own licence that covers no lyrics' => [36, '', ['mrl', '', null, 1], false],
+    'own plan licence, no coverage'     => [37, '', ['ihymns_basic', '', null, 1], false],
+];
+foreach ($cases as $label => [$uid, $ccli, $row, $may]) {
+    mkUser($db, $uid, 'user', 'public', $ccli);
+    if ($row !== null) { mkLicence($db, $uid, ...$row); }
+    sites($db, true, false);
+    $viewer = accessViewerContext($uid, 'PWA', null, []);
+    $out = accessApplySong(song('T-3', $facts), $viewer);
+    chk("{$label}: words " . ($may ? 'shown' : 'hidden'), isset($out['components']) === $may, json_encode($out['restrictionReason'] ?? null));
+    chk("{$label}: the general verdict agrees", accessResolve($viewer, [], 'view_copyrighted')['allowed'] === $may);
+    chk("{$label}: a licence opens words only, not files", empty($viewer['caps']['play_audio']) && $out['media'] === [] && !accessMediaAllowed('audio', [], $viewer));
+    chk("{$label}: the song page agrees", !empty($viewer['caps']['view_copyrighted']) === $may);
+}
+sites($db, true, false);
+chk('an inactive account\'s own number gives nothing', (static function () use ($db, $facts): bool {
+    mkUser($db, 38, 'user', 'public', '1234567');
+    $db->query('UPDATE tblUsers SET IsActive = 0 WHERE Id = 38');
+    return !isset(accessApplySong(song('T-3', $facts), accessViewerContext(38, 'PWA', null, []))['components']);
+})());
+/* A church licence is not the person's own: it keeps working through the level only, as before. */
+mkUser($db, 39, 'user', 'public');
+$db->query("INSERT INTO tblOrganisations (Id, Name, Slug) VALUES (9, 'Nine', 'nine')");
+$db->query('INSERT INTO tblOrganisationMembers (UserId, OrgId) VALUES (39, 9)');
+$db->query("INSERT INTO tblContentLicences (OrgId, LicenceType, LicenceKey) VALUES (9, 'ccli', '')");
+sites($db, true, false);
+chk('a church licence row that raises no level is not treated as the person\'s own',
+    !isset(accessApplySong(song('T-3', $facts), accessViewerContext(39, 'PWA', null, []))['components']));
+sites($db, false, false);
+chk('locking off: the song is returned byte for byte, licence or not',
+    contentGatingApply(song('T-3', $facts), 30) === song('T-3', $facts) && contentGatingApply(song('T-3', $facts), 32) === song('T-3', $facts)
+    && accessApplySong(song('T-3', $facts), accessViewerContext(30, 'PWA', null, [])) === song('T-3', $facts));
 
 echo "3. order, repeats, moved, unknown and unreadable songs\n";
 sites($db, false, false);

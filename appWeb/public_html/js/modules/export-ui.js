@@ -294,10 +294,7 @@ export function initSongExport(songId) {
             const options = exportOptionsFor(fmtKey, readLinesPerSlide(menu));
             try {
                 toast('Preparing export…', 'info');
-                /* `include=arrangements` so ProPresenter gets the song's
-                   named running orders too (#1081). */
-                const got = await fetchSongsForExport([songId],
-                    fmtKey === 'proPresenter7' ? 'arrangements' : '');
+                const got = await fetchSongsForExport([songId]);
                 if (!(await showLeftOut(got.leftOut, { total: 1, kept: got.songs.length }))) { return; }
                 const data = { song: got.songs[0] };
                 if (!data.song) { throw new Error('song not found'); }

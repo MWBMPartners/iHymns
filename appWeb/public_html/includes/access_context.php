@@ -59,6 +59,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'db_mysql.php';        /* getDbMysq
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'ccli_validator.php';  /* resolveEffectiveTier / checkTierAccess / TIER_ACTION_CAP_MAP */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'content_gating.php';  /* contentGatingEnabled / contentGating_userHasCcli */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'licences.php';        /* getUserEffectiveLicenceTypes() */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'licence_registry.php'; /* licenceCovers() */
 
 /**
  * The exact keys of a viewer-context struct, in order. Every reader indexes the
@@ -72,6 +73,8 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'licences.php';        /* getUserEf
  *   tier           string — resolveEffectiveTier(); '' and anonymous → 'public'.
  *   caps           array<string,bool> — the six TIER_ACTION_CAP_MAP actions via
  *                           checkTierAccess(); NO presence OR (the resolver adds it).
+ *                           view_lyrics + view_copyrighted are also true when the
+ *                           person's OWN licence covers showing lyrics (D-164).
  *   hasCcli        bool   — contentGating_userHasCcli() (deny-on-error).
  *   licences       string[] — getUserEffectiveLicenceTypes() + presence 'ccli'
  *                           (deny-on-error → []). Consumed only by accessResolve()
@@ -180,8 +183,38 @@ function accessViewerContext(?int $userId, string $platform = 'PWA', ?string $pr
         $licences = [];
     }
 
-    /* (7) caps — computed inside assemble via checkTierAccess (the pure seam). */
-    return accessViewerAssemble($gatingEnabled, $userId, $platform, $tier, $hasCcli, $licences, $presenceToken, $presenceCcli, false);
+    /* (7) D-164 — the person's OWN licence that covers lyrics. */
+    $ownLyricsLicence = accessViewerOwnLyricsLicence($userId);
+
+    /* (8) caps — computed inside assemble via checkTierAccess (the pure seam). */
+    return accessViewerAssemble($gatingEnabled, $userId, $platform, $tier, $hasCcli, $licences, $presenceToken, $presenceCcli, false, $ownLyricsLicence);
+}
+
+/**
+ * Does this person hold a licence of their OWN that covers showing lyrics? (D-164)
+ *
+ * ELI5: a church's licence already raises its members' level, which opens the words. A person's own
+ * licence did not, so someone on a level without copyrighted words saw nothing.
+ *
+ * Only licences held by the person count (church licences keep working through the level, as before).
+ * What is valid is decided by getUserEffectiveLicences() alone (live, unexpired, and for CCLI a
+ * well-formed number; FORMAT ONLY, never checked with CCLI, #1668). What covers lyrics is decided by
+ * the licence registry. Any error means no: this only ever opens something.
+ */
+function accessViewerOwnLyricsLicence(?int $userId): bool
+{
+    if ($userId === null) { return false; }
+    try {
+        $db = getDbMysqli();
+        foreach (getUserEffectiveLicences($userId) as $licence) {
+            if ($licence['source'] === 'user' && licenceCovers($db, (string)$licence['type'], 'lyrics_display')) {
+                return true;
+            }
+        }
+    } catch (\Throwable $e) {
+        error_log('[access_context] own-licence check failed: ' . $e->getMessage());
+    }
+    return false;
 }
 
 /**
@@ -204,9 +237,10 @@ function accessViewerContext(?int $userId, string $platform = 'PWA', ?string $pr
  * @param string|null $presenceToken
  * @param bool        $presenceCcli
  * @param bool        $bypass        When true, caps are FAIL-CLOSED (all false).
+ * @param bool        $ownLyricsLicence The person's own licence covers showing lyrics (D-164).
  * @return array Keyed by ACCESS_VIEWER_KEYS.
  */
-function accessViewerAssemble(bool $gatingEnabled, ?int $userId, string $platform, string $tier, bool $hasCcli, array $licenceTypes, ?string $presenceToken, bool $presenceCcli, bool $bypass): array
+function accessViewerAssemble(bool $gatingEnabled, ?int $userId, string $platform, string $tier, bool $hasCcli, array $licenceTypes, ?string $presenceToken, bool $presenceCcli, bool $bypass, bool $ownLyricsLicence = false): array
 {
     /* The six gateable actions — from the ONE map (rule #28B). */
     $caps = [];
@@ -219,6 +253,14 @@ function accessViewerAssemble(bool $gatingEnabled, ?int $userId, string $platfor
             $r = checkTierAccess($tier, $action, $hasCcli);
             $caps[$action] = !empty($r['allowed']);
         }
+    }
+
+    /* D-164 — a valid licence of the person's own opens the WORDS, whatever their level says
+       (as a church's licence does by raising the level). Words only: audio and files still follow
+       the level. */
+    if ($ownLyricsLicence && !$bypass) {
+        $caps['view_lyrics']      = true;
+        $caps['view_copyrighted'] = true;
     }
 
     /* Presence 'ccli' — the ONE injection point (unconditional append, mirroring
