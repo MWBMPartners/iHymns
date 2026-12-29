@@ -351,7 +351,7 @@ ok('the docroot walk actually scanned files (parser not broken)', $scanned > 200
 $expected = [
     $docroot . '/includes/lyrics_ingest.php',
     $docroot . '/includes/song_importers.php',
-    $docroot . '/manage/editor/api2.php',
+    $docroot . '/includes/song_editor_core.php',   // #2441: the lyrics rebuild moved out of api2.php
     $docroot . '/manage/editor/save_song_core.php',
 ];
 sort($expected);
