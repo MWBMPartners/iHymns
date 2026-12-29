@@ -3,6 +3,8 @@
 Date 2026-12-29. Code read at 028b4bf7; the only later commit (2f679cd8, import size limits) does not touch the exporter. Nothing in the repo was changed.
 Evidence base: 52 real `.pro` files (51 Mac, 1 Windows; mostly version 21.4, also 20, 18.4 and 7.x), 7 real bundles, 2 real playlists, against 10 files made by our real exporter from invented songs. ProPresenter itself was NOT available, so "ours differs" is proven and "that is why it fails" is not, unless stated.
 
+**Correction, 2026-12-29 (owner hand test, ProPresenter 22.2 on Mac):** files T1 (today's code) and T2 both show their words. Missing opacity is therefore NOT the cause of blank slides; read E1 and section 2 with that in mind. The public site ihymns.app was found to be serving the exporter from `main` (August, before the #1918 and #1950 fixes), whose text boxes have no size and no font information. That is now the likeliest cause, pending the owner's test of a file made with that old code.
+
 ## 1. Proven faults
 
 ### Export
