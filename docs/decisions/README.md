@@ -211,3 +211,6 @@ machine-detectable:
 | [D-165](165-no-pull-request-before-the-local-check.md) | 2026-12-29 | No pull request until the independent check has finished locally | In force |
 | [D-166](166-import-work-website-first-then-mac-helper.md) | 2026-12-29 | Import work: website first, then the Mac helper | In force, not built |
 | [D-167](167-quick-fixes-and-next-improvements-approved.md) | 2026-12-29 | Quick fixes and next website and admin improvements approved | In force, being built |
+| [D-168](168-fix-old-editor-propresenter-names-on-all-sites.md) | 2026-12-29 | Old editor ProPresenter names fixed on all sites now | In force |
+| [D-169](169-propresenter-translators-in-author-others-in-notes.md) | 2026-12-29 | ProPresenter: translators in Author, other extra details in Notes | In force, being built |
+| [D-170](170-propresenter-album-box-is-a-choice-off-by-default.md) | 2026-12-29 | ProPresenter Album box is a choice, blank by default | In force, being built |
