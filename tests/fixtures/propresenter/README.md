@@ -14,6 +14,13 @@ lists the fixtures that were **excluded** for carrying live copyright — e.g.
 `TestTranslated.pro` = "Oceans (Where Feet May Fail)" © 2012 Hillsong, CCLI 6428767 —
 and the owner's own SDAH v21.4 samples, withheld pending decision D3).
 
+## Folder paths
+
+Folder names under `Users/` and `CloudStorage/` in these files (the upstream
+`v7-feature-test-win.pro` too) are neutralised with `tools/pp7-scrub-paths.js`: same lengths, same shape, same file names, so the
+bytes differ from the source file only there. Run it on any new fixture;
+`tests/test-pp7-fixture-paths.js` fails otherwise.
+
 ## Licence
 
 Both source projects are MIT-licensed. Full licence text: see each project's own

@@ -201,7 +201,7 @@ $fixtures = [
     // "Sanitised line N" — the parse SHAPE is what this asserts, never the (removed) lyric text.
     'owner-v21-001-media-sanitised.probundle' => [
         'proName'          => '001 (SDAH) - Praise To The Lord The Almighty (Lobe den Herren).pro',
-        'mediaNames'       => ['/Users/church/Library/CloudStorage/OneDrive-SharedLibraries-CambridgeSeventh-dayAdventistChurch/ProjectionMedia - Documents/[Backgrounds]/Music/Music Notes.mp4'],
+        'mediaNames'       => ['/Users/exampl/Library/CloudStorage/OneDrive-examplefolderex-mplefolderexampl-folderexamplefolde/examplefolderex - lefoldere/[xamplefolde]/Music/Music Notes.mp4'],
         'parses'           => true,
         'expectedTitle'    => 'Praise To The Lord The Almighty (Lobe den Herren)',
         'expectedCcli'     => '43073',

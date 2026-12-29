@@ -54,11 +54,10 @@
  * broken-EOCD ZIP64 quirk) stays covered by the UNTOUCHED MIT fixtures
  * (`bussnet-export-from-pp.probundle`, `bussnet-testbild.probundle`, the synthetic-zip64 fixture).
  *
- * PRIVACY NOTE: the media references and (for `.probundle`) the media entry NAME retain the
- * owner's real absolute paths (their macOS username / church library path). That is deliberate —
- * the resolution logic keys on the url-decoded basename + a longest-suffix match of `local.path`,
- * so the real path shape IS the coverage (plan §6.4). D3 sanitises LYRICS (the copyright concern),
- * not directory names, and the fixtures live in the owner's own private repository.
+ * PRIVACY NOTE: this repository is public. Folder names under `Users/` and `CloudStorage/` (account
+ * and organisation names) are neutralised in every output by `tools/pp7-scrub-paths.js`; lengths,
+ * the path shape and file names stay, so the basename + longest-suffix media matching is still
+ * exercised. Guard: tests/test-pp7-fixture-paths.js.
  *
  * Usage:
  *   node tools/pp7-sanitise-fixture.js --in <path> --out <path> [--media <tiny.mp4>]
@@ -78,6 +77,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import protobuf from 'protobufjs';
+import { scrubPathBuffer } from './pp7-scrub-paths.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -415,13 +415,13 @@ function sanitiseFile(inPath, outPath, mediaPath) {
   const ext = path.extname(inPath).toLowerCase();
   if (ext === '.pro') {
     const { bytes, rewritten } = sanitiseProBuffer(buf);
-    fs.writeFileSync(outPath, bytes);
+    fs.writeFileSync(outPath, scrubPathBuffer(bytes));
     console.log(`  ${path.basename(outPath)} ← ${path.basename(inPath)} (.pro, ${rewritten} RTF payload(s) sanitised, ${bytes.length}b)`);
   } else if (ext === '.probundle' || ext === '.proplaylist') {
     if (!mediaPath) { throw new Error('--media <tiny.mp4> is required for .probundle/.proplaylist'); }
     const tiny = fs.readFileSync(mediaPath);
     const { bytes, rewrittenPro, mediaReplaced, entryCount } = sanitiseProbundleBuffer(buf, tiny);
-    fs.writeFileSync(outPath, bytes);
+    fs.writeFileSync(outPath, scrubPathBuffer(bytes));
     console.log(`  ${path.basename(outPath)} ← ${path.basename(inPath)} (${ext}, ${entryCount} entries, ${rewrittenPro} RTF payload(s), ${mediaReplaced} media→tiny, ${bytes.length}b)`);
   } else {
     throw new Error(`unsupported input extension: ${ext}`);

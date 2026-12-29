@@ -75,12 +75,12 @@ echo "-- (A) resolver truth table --\n";
 /* Layout 1 — absolute external path (the owner's real 001 bundle shape): the
    ZIP entry NAME is the decoded absolute path; the ref's absoluteString is the
    SAME path percent-encoded (`%20`, `%5B`). */
-$absEntry = e('/Users/church/Library/CloudStorage/OneDrive-SharedLibraries-CambridgeSeventh-dayAdventistChurch/ProjectionMedia - Documents/[Backgrounds]/Music/Music Notes.mp4');
+$absEntry = e('/Users/exampl/Library/CloudStorage/OneDrive-examplefolderex-mplefolderexampl-folderexamplefolde/examplefolderex - lefoldere/[xamplefolde]/Music/Music Notes.mp4');
 $absIndex = _bulkImport_pp7IndexMediaByBasename([$absEntry]);
 $absRef = [
-    'absoluteString' => 'file:///Users/church/Library/CloudStorage/OneDrive-SharedLibraries-CambridgeSeventh-dayAdventistChurch/ProjectionMedia%20-%20Documents/%5BBackgrounds%5D/Music/Music%20Notes.mp4',
+    'absoluteString' => 'file:///Users/exampl/Library/CloudStorage/OneDrive-examplefolderex-mplefolderexampl-folderexamplefolde/examplefolderex%20-%20lefoldere/%5Bxamplefolde%5D/Music/Music%20Notes.mp4',
     'localRoot'      => 2,
-    'localPath'      => 'Library/CloudStorage/OneDrive-SharedLibraries-CambridgeSeventh-dayAdventistChurch/ProjectionMedia - Documents/[Backgrounds]/Music/Music Notes.mp4',
+    'localPath'      => 'Library/CloudStorage/OneDrive-examplefolderex-mplefolderexampl-folderexamplefolde/examplefolderex - lefoldere/[xamplefolde]/Music/Music Notes.mp4',
 ];
 ok('absolute-path ref resolves to its bundled entry (percent-decoded Music%20Notes.mp4 → Music Notes.mp4)',
     resolvedName(_bulkImport_pp7ResolveMediaRef($absRef, $absIndex)) === $absEntry['name']);
@@ -140,7 +140,7 @@ ok("audio/mpeg → 'audio'", _bulkImport_pp7KindFromMime('audio/mpeg') === 'audi
 ok("application/pdf → null (not an ingestible background kind)", _bulkImport_pp7KindFromMime('application/pdf') === null);
 ok("'' → null", _bulkImport_pp7KindFromMime('') === null);
 
-ok("basename of a Unix path", _bulkImport_pp7Basename('/Users/x/Media/Music Notes.mp4') === 'Music Notes.mp4');
+ok("basename of a Unix path", _bulkImport_pp7Basename('/Users/e/Media/Music Notes.mp4') === 'Music Notes.mp4');
 ok("basename of a Windows path (splits on backslash — real, from v7-feature-test-win)",
     _bulkImport_pp7Basename('C:\\ProgramData\\Renewed Vision Media\\Images\\ImageSample1.jpg') === 'ImageSample1.jpg');
 ok("basename of a bare filename", _bulkImport_pp7Basename('Loop.mov') === 'Loop.mov');

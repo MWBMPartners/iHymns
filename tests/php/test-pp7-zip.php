@@ -175,7 +175,7 @@ $expectedInventory = [
     // assets/tiny.mp4 stub. Re-emitted as a CLEAN STORED zip (both entries method 0), so — unlike the
     // broken-EOCD synthetic-zip64 fixture — ZipArchive opens it and section (b)'s oracle covers it too.
     'owner-v21-001-media-sanitised.probundle' => [
-        '/Users/church/Library/CloudStorage/OneDrive-SharedLibraries-CambridgeSeventh-dayAdventistChurch/ProjectionMedia - Documents/[Backgrounds]/Music/Music Notes.mp4' => ['method' => 0, 'size' => 20480],
+        '/Users/exampl/Library/CloudStorage/OneDrive-examplefolderex-mplefolderexampl-folderexamplefolde/examplefolderex - lefoldere/[xamplefolde]/Music/Music Notes.mp4' => ['method' => 0, 'size' => 20480],
         '001 (SDAH) - Praise To The Lord The Almighty (Lobe den Herren).pro'                                                                                              => ['method' => 0, 'size' => 54708],
     ],
 ];
