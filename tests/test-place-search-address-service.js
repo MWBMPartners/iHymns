@@ -147,7 +147,7 @@ async function main() {
     pk.value = 'Bel'; pk.dispatchEvent(new window.Event('input', { bubbles: true })); await flush();
     mode = 'slow';
     pk.value = 'Belf'; pk.dispatchEvent(new window.Event('input', { bubbles: true })); await flush();
-    pk.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    pkPanel.querySelector('[role="option"]').dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, cancelable: true }));   // click the old row (Enter no longer picks an old row after new typing)
     if (release) release();
     await flush(50);
     assert(pkPanel.style.display === 'none', 'a late answer after picking does not reopen the panel');
@@ -239,7 +239,7 @@ async function main() {
     pd.value = 'Newry'; pd.dispatchEvent(new window.Event('input', { bubbles: true })); await flush(180);
     pd.value = 'Newry2'; pd.dispatchEvent(new window.Event('input', { bubbles: true }));   // a search is now waiting its turn
     const npd = urls.length;
-    pd.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));   // pick the old result
+    pdPanel.querySelector('[role="option"]').dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, cancelable: true }));   // click the old result row
     await flush(250);
     assert(urls.length === npd && pdPanel.style.display === 'none', 'picking a result also cancels a typing search still waiting (nothing sent, list stays closed)');
     const cl = window.document.createElement('input'); window.document.body.appendChild(cl);
@@ -257,8 +257,29 @@ async function main() {
     await flush();
     assert(clPanel.style.display === 'block', 'and a new thorough search can start straight afterwards');
 
+    console.log('--- a thorough answer drops an old arrow choice; too little text is shown and re-announced ---');
+    mode = 'ok';
+    {
+        const e2 = window.document.createElement('input'); window.document.body.appendChild(e2);
+        window.iHymnsPlaceSearch.attach(e2, { minChars: 3, debounceMs: 0 });
+        const live2 = Array.from(window.document.querySelectorAll('[aria-live]')).pop();
+        const pn2 = window.document.getElementById(e2.getAttribute('aria-controls'));
+        const key2 = (k, extra) => e2.dispatchEvent(new window.KeyboardEvent('keydown', Object.assign({ key: k, bubbles: true, cancelable: true }, extra || {})));
+        e2.value = 'Bel'; e2.dispatchEvent(new window.Event('input', { bubbles: true })); await flush();
+        key2('ArrowDown');                                 // the person chose a row of the typing results
+        key2('Enter', { shiftKey: true }); await flush();  // a thorough answer arrives with NO new typing
+        key2('Tab');
+        assert(e2.value === 'Bel', 'Tab after a thorough answer does not apply the earlier arrow choice (box stays: ' + e2.value + ')');
+        e2.value = 'Be';
+        key2('Enter', { shiftKey: true });
+        assert(/at least 3 characters/i.test(pn2.textContent) && pn2.style.display === 'block', 'too little text: the message is SHOWN in the list, not only spoken');
+        const first = live2.textContent;
+        key2('Enter', { shiftKey: true });
+        assert(/at least 3 characters/i.test(live2.textContent) && live2.textContent !== first, 'a repeat press changes the live-region text so it is spoken again');
+    }
+
     console.log('--- plain messages: already running, 500, 403, no data (and the stale "Searching more thoroughly" is cleared) ---');
-    for (const [m, want, label] of [['busy', /thorough search is already running/i, 'already running'], ['err500', /unavailable/i, 'HTTP 500'], ['err403', /unavailable/i, 'HTTP 403'], ['nodata', /no data/i, 'no data']]) {
+    for (const [m, want, label] of [['busy', /earlier thorough search is still finishing/i, 'already running'], ['err500', /unavailable/i, 'HTTP 500'], ['err403', /unavailable/i, 'HTTP 403'], ['nodata', /no data/i, 'no data']]) {
         const e1 = window.document.createElement('input'); window.document.body.appendChild(e1);
         window.iHymnsPlaceSearch.attach(e1, { minChars: 1, debounceMs: 0 });
         const live1 = Array.from(window.document.querySelectorAll('[aria-live]')).pop();

@@ -346,6 +346,7 @@ function placesNominatimBackoffFile(string $cacheDir): string
 function placesNominatimBackedOff(string $cacheDir): bool
 {
     $f = placesNominatimBackoffFile($cacheDir);
+    clearstatcache(true, $f);   /* PHP caches file facts for the whole request: a marker written a moment ago must be seen */
     if (is_file($f) && (int)filemtime($f) + PLACES_NOMINATIM_BACKOFF_S > time()) { return true; }
     return placesApcuAvailable() && apcu_exists('ihymns_nominatim_backoff');
 }
@@ -409,6 +410,12 @@ function placesSearch(string $query, int $limit, string $cacheDir, string $userA
         }
         /* Backed off already? Say so BEFORE queueing for the one-a-second turn, so a refused request holds no turn. */
         if (placesNominatimBackedOff($cacheDir)) { return ['results' => [], 'ok' => false]; }
+        /* Same for "could a back-off even be remembered?": checked here, beside the other early refusal, so a refused
+           search never holds the shared turn (the same check inside placesNominatimCall stays as a second line). */
+        if (!placesNominatimCanRememberBackoff($cacheDir)) {
+            error_log('[places_client] no writable cache folder and no APCu: refusing the thorough search (a back-off could not be remembered)');
+            return ['results' => [], 'ok' => false];
+        }
         $results = $db instanceof \mysqli
             ? placesNominatimGate($db, static fn() => placesNominatimCall($query, $limit, $userAgent, $cacheDir), (int)($opts['lockWait'] ?? PLACES_NOMINATIM_WAIT_S))
             : null;

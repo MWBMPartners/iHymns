@@ -197,7 +197,7 @@ try {
             $findDb = getDbMysqli();
             if (!placesFindLockAcquire($findDb, $placesUid)) {
                 http_response_code(429);
-                echo json_encode(['error' => 'A thorough search is already running.', 'reason' => 'find_in_progress']);
+                echo json_encode(['error' => 'Your earlier thorough search is still finishing. Try again in a few seconds.', 'reason' => 'find_in_progress']);
                 exit;
             }
             enforceReadRateLimit('places_find', PLACES_FIND_PER_MIN, 0, placesLimiterKey($placesUid));

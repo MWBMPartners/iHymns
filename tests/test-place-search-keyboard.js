@@ -208,6 +208,40 @@ async function main() {
     await flush(20);
     assert(hidden.value !== '', 'Tab -> pickCandidate() eventually set the hidden Id from the upsert response');
 
+    // --- Tab must not apply a stale or pointer-only highlight ------------
+    console.log('\n--- New typing drops the old highlight; the pointer alone never counts; focus cancels a pending close ---');
+    input.value = 'SydA';
+    input.dispatchEvent(new window.Event('input', { bubbles: true }));
+    await flush(30);
+    input.dispatchEvent(keyEvent(window, 'ArrowDown'));   // the person chose row 1 for the OLD text
+    input.value = 'SydAB';                                // ...then kept typing
+    input.dispatchEvent(new window.Event('input', { bubbles: true }));
+    const staleTab = keyEvent(window, 'Tab');
+    input.dispatchEvent(staleTab);
+    assert(input.value === 'SydAB', 'Tab right after more typing does NOT overwrite the newer text with an old suggestion');
+    await flush(30);                                      // new results arrive: row 0 is pre-highlighted again
+    input.dispatchEvent(keyEvent(window, 'Tab'));
+    assert(input.value === 'SydAB', 'Tab after fresh results (nothing arrowed to) still leaves the typed text alone');
+
+    input.value = 'SydP';
+    input.dispatchEvent(new window.Event('input', { bubbles: true }));
+    await flush(30);
+    const ptrOpts = Array.from(panel.querySelectorAll('[role="option"]'));
+    ptrOpts[2].dispatchEvent(new window.Event('mousemove', { bubbles: true }));   // pointer drift only
+    input.dispatchEvent(keyEvent(window, 'Tab'));
+    assert(input.value === 'SydP', 'Tab after only moving the mouse over a row does NOT fill the box (only keys count as choosing)');
+
+    input.value = 'SydF';
+    input.dispatchEvent(new window.Event('input', { bubbles: true }));
+    await flush(30);
+    input.dispatchEvent(new window.Event('blur'));
+    input.dispatchEvent(new window.Event('focus'));       // focus comes straight back (e.g. after the button)
+    await flush(250);
+    assert(panel.style.display === 'block', 'focus returning inside the close delay cancels the pending close (the list stays open)');
+    input.dispatchEvent(new window.Event('blur'));
+    await flush(250);
+    assert(panel.style.display === 'none', 'a blur that is not followed by focus still closes the list');
+
     // --- Escape closes the panel AND stops propagation ----------------
     console.log('\n--- Escape closes panel + stopPropagation (does not also close the drawer) ---');
     input.value = 'Syd2';

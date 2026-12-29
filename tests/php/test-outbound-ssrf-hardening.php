@@ -107,7 +107,7 @@ foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($repo . '/
         $guarded[] = $fi->getPathname();
     }
 }
-chk('(5) the tree scan found the four outbound clients (webhooks, cuercode, intapps, ia)', count($guarded) === 4);
+chk('(5) the tree scan found the five outbound clients (webhooks, cuercode, intapps, ia, places_client)', count($guarded) === 5);
 foreach ($guarded as $path) {
     $code = (string)preg_replace('#/\*.*?\*/#s', '', (string)file_get_contents($path));
     $n = basename($path);

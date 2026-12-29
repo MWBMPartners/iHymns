@@ -82,7 +82,8 @@
  *     fills the hidden Id with the returned tblPlaces row Id.
  *   - Down/Up cycles the highlight, Home/End jump to the first/last
  *     candidate, Enter accepts, Tab commits the highlighted candidate
- *     and then moves focus on as normal, Escape closes without
+ *     ONLY if the person moved the highlight with the keys (the
+ *     pre-highlighted first row is not a choice), then moves focus on, Escape closes without
  *     changing the value (and does not propagate further — see the
  *     #1594 note below for why that matters inside a Bootstrap
  *     offcanvas/modal host).
@@ -120,8 +121,9 @@
  *        call) — Chrome ignores `off` on address-shaped fields and
  *        was intercepting Down/Up/Enter at the browser level before
  *        our `onKeydown` ever ran.
- *     2. Tab now COMMITS the highlighted candidate (`pickCandidate()`)
- *        instead of silently discarding it via `onBlur()`'s bare
+ *     2. Tab now COMMITS a candidate the person ARROWED to (`navigated`,
+ *        set by keys only; reset by new typing or new results) via
+ *        `pickCandidate()` instead of silently discarding it via `onBlur()`'s bare
  *        `closePanel()`; Tab is never `preventDefault()`-ed so focus
  *        still moves on as normal (no keyboard trap).
  *     3. Home / End jump the highlight to the first / last candidate.
@@ -644,7 +646,7 @@
                    @link https://developer.mozilla.org/en-US/docs/Web/API/Element/mousemove_event */
                 item.addEventListener('mousemove', () => {
                     if (highlight === i) return;
-                    navigated = true;
+                    /* Pointer drift moves the highlight but is NOT a choice: only keys set `navigated`. */
                     highlight = i;
                     renderPanel();
                 });
@@ -736,8 +738,8 @@
                 if (requestId !== currentRequest) return;
                 setStatus('idle');
                 if (reason === 'find_in_progress') {
-                    renderHint('A thorough search is already running. Your text is saved as typed.');
-                    announce('A thorough search is already running.');
+                    renderHint('Your earlier thorough search is still finishing \u2014 try again in a few seconds. Your text is saved as typed.');
+                    announce('Your earlier thorough search is still finishing. Try again in a few seconds.');
                     return;
                 }
                 renderHint('Too many searches \u2014 wait a minute and try again. Your text is saved as typed.');
@@ -874,6 +876,12 @@
             if (settings.hiddenIdInput && settings.hiddenIdInput.value !== '') {
                 setHiddenId('');
             }
+            /* New typing makes any old highlight stale: Tab/Enter must not apply an old suggestion over newer text. */
+            navigated = false;
+            if (candidates.length && highlight !== -1) {
+                highlight = -1;
+                renderPanel();
+            }
             const q = inputEl.value.trim();
             if (q === lastQuery) return;
             lastQuery = q;
@@ -889,10 +897,15 @@
         }
 
         /* Search the text that is in the box RIGHT NOW (not what was last typed a moment ago). */
+        let tooShortToggle = false;
         function runThorough() {
             const q = inputEl.value.trim();
             if (q.length < settings.minChars) {
-                announce('Type at least ' + settings.minChars + ' characters');
+                const tooShort = 'Type at least ' + settings.minChars + ' characters';
+                renderHint(tooShort);
+                /* A live region does not repeat identical text: alternate a trailing space so a repeat is spoken again. */
+                tooShortToggle = !tooShortToggle;
+                announce(tooShort + (tooShortToggle ? '' : '\u00a0'));
                 return;
             }
             lastQuery = q;

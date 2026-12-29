@@ -1608,7 +1608,7 @@ paths:
                     items: { type: object }
         "401": { description: Authentication required }
         "403": { description: Editor or church-admin access required }
-        "429": { description: "Too many searches (wait a minute), or a thorough search is already running (`reason` is `find_in_progress`; that refusal does not use one of the 5 a minute)" }
+        "429": { description: "Too many searches (wait a minute), or the person's earlier thorough search is still finishing (`reason` is `find_in_progress`; that refusal does not use one of the 5 a minute)" }
 
   /api.php?action=print_templates:
     get:
@@ -27468,6 +27468,17 @@ paths:
         snapshot, then records a forced `restore` revision so the trail
         stays linear. `songId`, if supplied, is a defense-in-depth check
         that the revision belongs to the expected song.
+
+        Three kinds of stored copy are understood (the whole-song form, a
+        bare database row, and the legacy editor's own form); a key a copy
+        never mentioned is left alone, never emptied. Before anything is
+        replaced, a copy of the CURRENT song is saved (action
+        `before-restore`); if that copy cannot be saved nothing is restored
+        (500, `reason: safety_copy_failed`). A copy in none of the three
+        forms is refused with 422 `reason: snapshot_unrecognised`. The
+        answer says what was restored and what was kept, cleared or not
+        restored. Translation links and the songbook are never changed by a
+        restore.
       requestBody:
         required: true
         content:
@@ -27488,6 +27499,19 @@ paths:
                 properties:
                   ok: { type: boolean, example: true }
                   songId: { type: string }
+                  shape: { type: string, enum: [v2, row, payload], description: "Which kind of stored copy it was." }
+                  restored: { type: array, items: { type: string }, description: "Plain-words list of what was put back." }
+                  kept: { type: array, items: { type: string }, description: "Things the copy did not mention, so the current value was kept (check them)." }
+                  cleared: { type: array, items: { type: string }, description: "Things cleared because the copy did not carry them (the safety copy still holds them)." }
+                  notRestored:
+                    type: array
+                    description: Things that could not be carried over, each with a plain reason.
+                    items:
+                      type: object
+                      properties:
+                        field: { type: string }
+                        reason: { type: string }
+                  safetyRevisionId: { type: integer, description: "Id of the revision holding the song exactly as it was just before this restore." }
         "400":
           description: Missing revisionId
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
@@ -27496,6 +27520,12 @@ paths:
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "409":
           description: "The supplied songId doesn't match the revision's own song, or the revision has no stored snapshot to restore"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "422":
+          description: "The stored copy is in none of the three known forms (`reason: snapshot_unrecognised`); nothing was changed"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "500":
+          description: "A copy of the current song could not be saved first (`reason: safety_copy_failed`); nothing was restored"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
   /manage/editor/api2.php?action=save_song:

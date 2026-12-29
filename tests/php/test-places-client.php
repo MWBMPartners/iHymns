@@ -232,6 +232,22 @@ if ($dbA === null) {
     $dbA->query("SELECT RELEASE_LOCK('" . PLACES_NOMINATIM_LOCK . "')")->free();
     $tr = 0; $status = 200; $body = '[]';
     ok(placesNominatimCall('x', 5, 'ua', '/dev/null/cannot-write') === null && $tr === 0, 'no writable cache folder (and no APCu): the thorough search is refused, Nominatim is not called');
+    /* the same refusal through placesSearch(): decided BEFORE the shared turn, so it neither waits for it nor calls out */
+    $dbA->query("SELECT GET_LOCK('" . PLACES_NOMINATIM_LOCK . "', 0)")->free();
+    $t0 = microtime(true);
+    $r = placesSearch('nowhere to remember', 5, '/dev/null/cannot-write', 'ua', 'find', ['db' => $dbB, 'lockWait' => 2]);
+    ok($r['ok'] === false && (microtime(true) - $t0) < 1.0 && $tr === 0, 'no way to remember a back-off: the refusal holds no turn and waits for none (' . round(microtime(true) - $t0, 2) . ' s)');
+    $dbA->query("SELECT RELEASE_LOCK('" . PLACES_NOMINATIM_LOCK . "')")->free();
+    /* a back-off marker removed during the same request is seen at once (PHP's remembered file facts are cleared) */
+    placesNominatimStartBackoff($c3);
+    ok(placesNominatimBackedOff($c3) === true, 'a fresh back-off marker is seen');
+    exec('rm -f ' . escapeshellarg(placesNominatimBackoffFile($c3)));   /* removed by ANOTHER process: PHP's own unlink() would clear the cache itself */
+    ok(placesNominatimBackedOff($c3) === false, 'a marker removed within the same request is no longer seen (no stale file facts)');
+    /* an OLD marker is seen as expired, then ANOTHER process refreshes it: the refresh must be seen in the same request */
+    touch(placesNominatimBackoffFile($c3), time() - PLACES_NOMINATIM_BACKOFF_S - 50);
+    ok(placesNominatimBackedOff($c3) === false, 'an expired marker means no back-off');
+    exec('touch ' . escapeshellarg(placesNominatimBackoffFile($c3)));
+    ok(placesNominatimBackedOff($c3) === true, 'a marker refreshed by another process during this request is seen (stat cache cleared)');
     exec('rm -rf ' . escapeshellarg($c3));
 }
 exec('rm -rf ' . escapeshellarg($cache));
