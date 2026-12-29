@@ -461,20 +461,44 @@ export class LiveFollow {
             /* #1770 C3/C5 — the CCLI-unlock presence token; absent unless the
                presence table exists AND the server actually minted one. */
             this.presenceToken = (typeof r.data.presenceToken === 'string' && r.data.presenceToken) ? r.data.presenceToken : null;
-            this.followRev  = (typeof r.data.revision === 'number') ? r.data.revision : 0;
+            /* #2435 — with a presence token the join was judged before its cookie existed, so
+               the revision is not "seen" yet (see _drawFirstPicture below). */
+            this.followRev  = (!this.presenceToken && typeof r.data.revision === 'number') ? r.data.revision : 0;
             this.followHost = r.data.hostDisplayName || '';
             this._writeFollowState();
             if (this.presenceToken) { setPresenceCookie(this.presenceToken); }
             this._showFollowBanner();
-            this._startPolling();
             this.app.showToast('Following ' + (this.followHost ? ('“' + this.followHost + '”') : 'the leader') + '.', 'success');
-            showFollowerRun(r.data.state && r.data.state.run);
-            this._applyFollowState(r.data.currentSongId, r.data.componentIndex, r.data.songUnavailable === true);
+            await this._drawFirstPicture(r.data);
             return { joined: true, reason: null };
         } catch (_e) {
             if (!opts.fromService) { this.app.showToast('Could not join the session (network error). Check your connection and try again.', 'danger'); }
             return { joined: false, reason: 'network' };
         }
+    }
+
+    /**
+     * #2435 — the first picture after joining. When the join minted a presence token (the host's
+     * licence), its answer was worked out BEFORE the cookie was set, so it can wrongly say "song
+     * unavailable". Ask once more with since=0 and draw from that; if that ask fails, draw the
+     * join's answer without its "unavailable" verdict and leave the revision at 0.
+     *
+     * @param {Object} joined  the live_follow_join answer
+     */
+    async _drawFirstPicture(joined) {
+        const code = this.followCode;
+        const licensed = !!this.presenceToken;
+        const drawn = licensed ? await this._poll(0) : false;
+        if (!code || this.followCode !== code) { return; }   /* left, or the poll said it is over */
+        if (!drawn) {
+            showFollowerRun(joined.state && joined.state.run);
+            if (!(licensed && joined.songUnavailable === true)) {
+                this.followRev = (typeof joined.revision === 'number') ? joined.revision : 0;
+                this._writeFollowState();
+                this._applyFollowState(joined.currentSongId, joined.componentIndex, joined.songUnavailable === true);
+            }
+        }
+        this._startPolling();
     }
 
     leaveFollow(silent = false) {
@@ -500,9 +524,11 @@ export class LiveFollow {
     }
     _stopPolling() { if (this._pollTimer) { clearInterval(this._pollTimer); this._pollTimer = null; } }
 
-    async _poll() {
-        if (!this.followCode || this._polling) { return; }
+    /** @param {number} [since] revision to ask from (default: the last seen). Returns true when a changed picture was drawn. */
+    async _poll(since) {
+        if (!this.followCode || this._polling) { return false; }
         this._polling = true;
+        const code = this.followCode;
         try {
             /* Append the per-follower token so the server buckets THIS device's
                poll rate (#1377); omit it when absent so an older server still
@@ -510,8 +536,9 @@ export class LiveFollow {
             const tokenQs = this.followToken ? ('&token=' + encodeURIComponent(this.followToken)) : '';
             const r = await this._api('live_follow_poll', {
                 method: 'GET',
-                query: '&code=' + encodeURIComponent(this.followCode) + '&since=' + this.followRev + tokenQs,
+                query: '&code=' + encodeURIComponent(code) + '&since=' + (since === undefined ? this.followRev : since) + tokenQs,
             });
+            if (this.followCode !== code) { return false; }   /* left while the answer was on its way */
             /* Env went into maintenance mid-session — tell the follower ONCE (not every
                2.5s tick) and keep the session so updates resume when the site returns,
                instead of silently freezing. */
@@ -533,6 +560,7 @@ export class LiveFollow {
             if (d.changed === true) {
                 showFollowerRun(d.state && d.state.run);
                 this._applyFollowState(d.currentSongId, d.componentIndex, d.songUnavailable === true);
+                return true;
             }
         } catch (_e) {
             /* Transient network blip — keep the session, retry next tick. */

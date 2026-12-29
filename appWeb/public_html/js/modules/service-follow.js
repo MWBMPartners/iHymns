@@ -239,20 +239,43 @@ export class ServiceFollow {
                 return { joined: false, reason };
             }
             this.token = r.data.presenceToken;
-            this.rev = (typeof r.data.revision === 'number') ? r.data.revision : 0;
+            this.rev = 0;   /* nothing is "seen" until a picture judged with the cookie has been drawn */
             try { sessionStorage.setItem(SF_PRESENCE_KEY, JSON.stringify({ token: this.token, rev: this.rev })); } catch (_e) {}
             setPresenceCookie(this.token);
             this._showBanner();
-            this._startPolling();
             this.app.showToast('You’re following the service.', 'success');
-            this._syncRoundState(r.data.state);
-            showFollowerRun(r.data.state && r.data.state.run);
-            this._applyState(r.data.currentSongId, r.data.componentIndex, r.data.songUnavailable === true);
+            await this._drawFirstPicture(r.data);
             return { joined: true, reason: null };
         } catch (_e) {
             this.app.showToast('Could not join the service (network error). Check your connection and try again.', 'danger');
             return { joined: false, reason: 'network' };
         }
+    }
+
+    /**
+     * #2435 — the first picture after joining. The join answer was worked out BEFORE this page
+     * had set the licence cookie, so for a licensed church it can say "song unavailable" (or
+     * hide the next title) wrongly, and the next poll would say "nothing changed". So ask once
+     * more with since=0 and draw from THAT answer (the church screen does the same,
+     * service-screen-feed.js). If that ask fails, draw what the join said, but never its
+     * "unavailable" verdict: the revision stays 0, so the next poll judges it again.
+     *
+     * @param {Object} joined  the service_join answer
+     */
+    async _drawFirstPicture(joined) {
+        const token = this.token;
+        const drawn = await this._poll(0);
+        if (!token || this.token !== token) { return; }   /* left, or the poll said it is over */
+        if (!drawn) {
+            this._syncRoundState(joined.state);
+            showFollowerRun(joined.state && joined.state.run);
+            if (joined.songUnavailable !== true) {
+                this.rev = (typeof joined.revision === 'number') ? joined.revision : 0;
+                try { sessionStorage.setItem(SF_PRESENCE_KEY, JSON.stringify({ token: this.token, rev: this.rev })); } catch (_e) {}
+                this._applyState(joined.currentSongId, joined.componentIndex, false);
+            }
+        }
+        this._startPolling();
     }
 
     leaveService(silent = false) {
@@ -276,11 +299,14 @@ export class ServiceFollow {
     }
     _stopPolling() { if (this._pollTimer) { clearInterval(this._pollTimer); this._pollTimer = null; } }
 
-    async _poll() {
-        if (!this.token || this._polling) { return; }
+    /** @param {number} [since] revision to ask from (default: the last seen). Returns true when a changed picture was drawn. */
+    async _poll(since) {
+        if (!this.token || this._polling) { return false; }
         this._polling = true;
+        const token = this.token;
         try {
-            const r = await this._api('service_poll', { method: 'GET', query: '&presenceToken=' + encodeURIComponent(this.token) + '&since=' + this.rev });
+            const r = await this._api('service_poll', { method: 'GET', query: '&presenceToken=' + encodeURIComponent(token) + '&since=' + (since === undefined ? this.rev : since) });
+            if (this.token !== token) { return false; }   /* left while the answer was on its way */
             /* Mid-service maintenance — notify once, keep following so updates resume. */
             if (r.status === 503 || (r.data && r.data.maintenance)) {
                 if (!this._maintNotified) {
@@ -306,7 +332,7 @@ export class ServiceFollow {
             } else if (d.endingSoon === false) {
                 this._endingSoonShown = false;
             }
-            if (typeof d.revision === 'number') {
+            if (typeof d.revision === 'number' && d.active === true) {
                 this.rev = d.revision;
                 try { sessionStorage.setItem(SF_PRESENCE_KEY, JSON.stringify({ token: this.token, rev: this.rev })); } catch (_e) {}
             }
@@ -314,6 +340,7 @@ export class ServiceFollow {
                 this._syncRoundState(d.state);
                 showFollowerRun(d.state && d.state.run);
                 this._applyState(d.currentSongId, d.componentIndex, d.songUnavailable === true);
+                return true;
             }
         } catch (_e) {
             /* transient — retry next tick */
