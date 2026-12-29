@@ -190,3 +190,7 @@ machine-detectable:
 | [D-144](144-close-song-editor-v2-gaps-then-retire-v1.md) | 2026-12-29 | Song Editor: close the v2 gaps (translation links, old-version restore, import limits, .rtf, exports) first; retire v1 later in its own approved change; keep /manage/editor/ as a redirect | In force, not built |
 | [D-145](145-propresenter-live-fix-and-priority.md) | 2026-12-29 | ProPresenter is next in the queue; public site gets an export-only fix by one pull request from a branch made from main; merge approved separately | In force, being built |
 | [D-146](146-bulk-exports-only-include-songs-the-person-can-use.md) | 2026-12-29 | Songbook, collection and set list exports, in every format, include only songs the person can use under their organisation licence or their own | In force, not built |
+| [D-147](147-export-access-follows-the-account-level.md) | 2026-12-29 | An account level that may view copyrighted songs may also export them | In force, not built |
+| [D-148](148-which-songs-count-as-public-domain-for-exports-is-a-setting.md) | 2026-12-29 | Public domain for exports means confirmed by default; a Global Admin setting, delegable to organisation admins | In force, not built |
+| [D-149](149-admins-are-exempt-from-the-export-rule.md) | 2026-12-29 | Global admins and admins are exempt from the export rule and can make a full backup; other staff are not | In force, not built |
+| [D-150](150-export-rule-covers-single-songs-and-print.md) | 2026-12-29 | The export rule also covers single songs and printing | In force, not built |

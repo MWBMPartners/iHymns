@@ -13,3 +13,5 @@
 **Supersedes:** Nothing.
 
 **Related:** #2296, #2280, rules #28 and #57.
+
+**Superseded in part by:** D-147.
