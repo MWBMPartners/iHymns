@@ -1,5 +1,11 @@
 ## [unreleased] — alpha
 
+- fix(editor): restoring an older version of a song, duplicating a song and saving a new draft no
+  longer turn "First published year" into 1 (or a blank year into 0). Songs already changed this
+  way are not repaired by this fix.
+- fix(editor): restoring an older version of a song in the old editor (`?legacy=1`) no longer
+  blanks its CCLI number. Numbers already blanked are not repaired by this fix.
+
 ## [1.8.0] — 2026-12-24
 
 - change(account): changing your email address now asks you to confirm it is you (your current
