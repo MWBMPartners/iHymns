@@ -6284,7 +6284,8 @@ function _bulkImport_parsePro7(string $body, ?array &$namedArrangements = null):
  */
 function _bulkImport_pp7SaveArrangements(\mysqli $db, string $songId, array $arrangements): void
 {
-    if ($arrangements === []) {
+    /* A preview creates no song for these rows to belong to. */
+    if ($arrangements === [] || _bulkImport_dryRun()) {
         return;
     }
     try {

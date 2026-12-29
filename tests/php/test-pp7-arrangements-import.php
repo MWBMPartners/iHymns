@@ -213,6 +213,17 @@ try {
     @unlink($zipPath);
     $check('the song in the ZIP is created', ($z['songs_created'] ?? 0) === 1, json_encode($z));
     $check('its running orders are saved', $count() === $before + 2, (string)($count() - $before));
+    /* A preview writes nothing, so it must not even try (the song row it
+       would point at does not exist). INSERT IGNORE hides such a failure, so
+       a trigger counts the attempts. */
+    $db->query('CREATE TABLE `t_attempts` (`n` INT)');
+    $db->query('CREATE TRIGGER `t_attempt` BEFORE INSERT ON `tblSongArrangements` FOR EACH ROW INSERT INTO `t_attempts` VALUES (1)');
+    _bulkImport_dryRun(true);
+    $p = _bulkImport_processPro7($bytes, 'Previewed Lantern.pro');
+    _bulkImport_dryRun(false);
+    $check('the preview says the song would be created', ($p['songs_created'] ?? 0) === 1, json_encode($p));
+    $tried = (int)$db->query('SELECT COUNT(*) FROM `t_attempts`')->fetch_row()[0];
+    $check('the preview does not try to save running orders', $tried === 0, "{$tried} attempts");
 
 } catch (\Throwable $e) {
     $check('no unexpected error', false, $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine());
