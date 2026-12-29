@@ -288,7 +288,10 @@ export function initSongExport(songId) {
             const options = exportOptionsFor(fmtKey, readLinesPerSlide(menu));
             try {
                 toast('Preparing export…', 'info');
-                const data = await fetchJson('/api?action=song_data&id=' + encodeURIComponent(songId));
+                /* `include=arrangements` so ProPresenter gets the song's
+                   named running orders too (#1081). */
+                const data = await fetchJson('/api?action=song_data&id=' + encodeURIComponent(songId)
+                    + (fmtKey === 'proPresenter7' ? '&include=arrangements' : ''));
                 if (!data || !data.song) { throw new Error('song not found'); }
                 if (fmtKey === 'proPresenter7') {
                     await loadPP7();

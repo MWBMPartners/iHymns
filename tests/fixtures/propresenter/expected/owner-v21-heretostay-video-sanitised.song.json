@@ -105,7 +105,6 @@
     "warnings": [
         "skipped non-lyric group \"Song Title\"",
         "skipped non-lyric group \"Lyrics Background\"",
-        "arrangement referenced an unresolved group 316FF915-5FCD-454C-A8C5-664573556E0D",
         "artist_credits \"Anthem Worship (LLUC)\" is not imported (no tblSongArtists writer yet)"
     ],
     "mediaRefs": [

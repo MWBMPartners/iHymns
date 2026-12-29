@@ -5216,6 +5216,8 @@ function _bulkImport_pro7GroupType(string $label): array
         $wordMap = [
             'verse'       => 'verse',
             'chorus'      => 'chorus',
+            /* Kept as a chorus; the name itself stays as the label. */
+            'final chorus' => 'chorus', 'last chorus' => 'chorus',
             'refrain'     => 'refrain',
             'bridge'      => 'bridge',
             'pre-chorus'  => 'pre-chorus', 'prechorus'  => 'pre-chorus', 'pre chorus'  => 'pre-chorus',
@@ -5240,6 +5242,12 @@ function _bulkImport_pro7GroupType(string $label): array
             'v' => 'verse', 'c' => 'chorus', 'b' => 'bridge', 'p' => 'pre-chorus',
             't' => 'tag', 'i' => 'intro', 'o' => 'outro',
         ];
+    }
+
+    /* A Bible passage ("Romans 7:24-25") is not a section number. */
+    if (preg_match('/\d\s*:\s*\d/', $raw)) {
+        $word = $raw;
+        $num  = 0;
     }
 
     $wordLower = strtolower($word);
@@ -5916,8 +5924,9 @@ function _bulkImport_sniffProDialect(string $body): string
  * @see includes/pp7_timeline.php                    pp7TimelineStore() — the (dormant/gated) DB write side
  * @see tests/php/test-pp7-parse.php                 real-fixture validation
  */
-function _bulkImport_parsePro7(string $body): array
+function _bulkImport_parsePro7(string $body, ?array &$namedArrangements = null): array
 {
+    $namedArrangements = [];
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'propresenter7_decode.php';
 
     try {
@@ -5957,6 +5966,9 @@ function _bulkImport_parsePro7(string $body): array
        surviving component list, not the raw cue_groups array"). */
     $components              = [];
     $paletteGroupUuidToIndex = [];
+    /* Groups we leave out on purpose: an arrangement naming one is normal and
+       is not worth a warning. */
+    $leftOutGroupUuids       = [];
     foreach ($decoded['cueGroups'] as $group) {
         $groupName   = (string)($group['groupName'] ?? '');
         $trimmedName = trim($groupName);
@@ -5964,7 +5976,10 @@ function _bulkImport_parsePro7(string $body): array
         if (strcasecmp($trimmedName, 'Song Title') === 0
             || strcasecmp($trimmedName, 'Lyrics Background') === 0
             || strcasecmp($trimmedName, 'Blank') === 0
+            /* The title slide iHymns itself writes (#2296). */
+            || strcasecmp($trimmedName, 'Title') === 0
         ) {
+            $leftOutGroupUuids[(string)($group['groupUuid'] ?? '')] = true;
             // "Blank" added for the PR-1 correctness-defect fix — see this
             // function's doc-block point 3 for the full "why font-size
             // filtering alone can't reach this one" reasoning.
@@ -6002,7 +6017,15 @@ function _bulkImport_parsePro7(string $body): array
             array_pop($lines);
             array_pop($chords);
         }
-        if (empty($lines)) {
+        /* A wordless Interlude (or other music-only part) is a real step in
+           the running order, so it stays as an empty section (#2296). */
+        $musicOnly = empty($lines) && in_array(
+            _bulkImport_pro7GroupType($groupName)['type'],
+            ['interlude', 'instrumental', 'vamp', 'solo', 'breakdown', 'intro', 'outro'],
+            true
+        );
+        if (empty($lines) && !$musicOnly) {
+            $leftOutGroupUuids[(string)($group['groupUuid'] ?? '')] = true;
             $warnings[] = $trimmedName !== ''
                 ? "group \"{$trimmedName}\" had no lyric text — skipped"
                 : 'an unnamed group had no lyric text — skipped';
@@ -6062,7 +6085,7 @@ function _bulkImport_parsePro7(string $body): array
         }
     }
 
-    if (empty($components)) {
+    if (implode('', array_merge([], ...array_column($components, 'lines'))) === '') {
         return [null, 'no lyric text found in ProPresenter 7+ document'];
     }
 
@@ -6108,13 +6131,35 @@ function _bulkImport_parsePro7(string $body): array
         foreach ((array)($chosenArrangement['groupIdentifiers'] ?? []) as $gid) {
             if (isset($paletteGroupUuidToIndex[$gid])) {
                 $indices[] = $paletteGroupUuidToIndex[$gid];
-            } else {
+            } elseif (!isset($leftOutGroupUuids[$gid])) {
                 $warnings[] = "arrangement referenced an unresolved group {$gid}";
             }
         }
         $identity = range(0, count($components) - 1);
         if (!empty($indices) && $indices !== $identity) {
             $arrangement = $indices;
+        }
+    }
+
+    /* Every arrangement, not only the selected one (#2296). Only worth keeping
+       when the file has more than one; the selected one is already the song's
+       own running order. */
+    if (count($decoded['arrangements']) > 1) {
+        foreach ($decoded['arrangements'] as $a) {
+            $name = trim((string)($a['name'] ?? ''));
+            $indices = [];
+            foreach ((array)($a['groupIdentifiers'] ?? []) as $gid) {
+                if (isset($paletteGroupUuidToIndex[$gid])) {
+                    $indices[] = $paletteGroupUuidToIndex[$gid];
+                }
+            }
+            if ($name !== '' && $indices !== []) {
+                $namedArrangements[] = [
+                    'name'      => mb_substr($name, 0, 255),
+                    'indexes'   => $indices,
+                    'isDefault' => $chosenArrangement !== null && ($a['uuid'] ?? '') === ($chosenArrangement['uuid'] ?? ''),
+                ];
+            }
         }
     }
 
@@ -6206,6 +6251,33 @@ function _bulkImport_parsePro7(string $body): array
     }
 
     return [$result, null];
+}
+
+/**
+ * Keep a newly imported song's named arrangements (#2296). A site without the
+ * table, or a failure here, never fails the song itself.
+ *
+ * @param list<array{name:string,indexes:list<int>,isDefault:bool}> $arrangements
+ */
+function _bulkImport_pp7SaveArrangements(\mysqli $db, string $songId, array $arrangements): void
+{
+    if ($arrangements === []) {
+        return;
+    }
+    try {
+        $stmt = $db->prepare(
+            'INSERT IGNORE INTO `tblSongArrangements` (`SongId`, `Name`, `IsDefault`, `ComponentOrderJson`) VALUES (?, ?, ?, ?)'
+        );
+        foreach ($arrangements as $a) {
+            $default = $a['isDefault'] ? 1 : 0;
+            $json    = json_encode($a['indexes']);
+            $stmt->bind_param('ssis', $songId, $a['name'], $default, $json);
+            $stmt->execute();
+        }
+        $stmt->close();
+    } catch (\Throwable $e) {
+        error_log('[pp7 import] arrangements not saved for ' . $songId . ': ' . $e->getMessage());
+    }
 }
 
 /**
@@ -6331,7 +6403,7 @@ function _bulkImport_processPro7(string $body, ?string $filenameHint = null, boo
 {
     /* @disabled-visible: importer / batch system path (#1765) — operates over all
        songbooks regardless of public disabled state */
-    [$parsed, $reason] = _bulkImport_parsePro7($body);
+    [$parsed, $reason] = _bulkImport_parsePro7($body, $namedArrangements);
     if ($parsed === null) {
         return [
             'ok'                     => false,
@@ -6377,7 +6449,7 @@ function _bulkImport_processPro7(string $body, ?string $filenameHint = null, boo
     $songsFailed  = 0;
     $errors       = [];
     [$action, $saveErr] = _bulkImport_saveSong($db, $song);
-    if ($action === 'create')       { $songsCreated = 1; }
+    if ($action === 'create')       { $songsCreated = 1; _bulkImport_pp7SaveArrangements($db, (string)$song['id'], $namedArrangements); }
     elseif ($action === 'skipped')  { $songsSkipped = 1; }
     else {
         $songsFailed = 1;

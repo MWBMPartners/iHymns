@@ -215,9 +215,7 @@
     ],
     "warnings": [
         "skipped non-lyric group \"Song Title\"",
-        "skipped non-lyric group \"Lyrics Background\"",
-        "arrangement referenced an unresolved group B697E02C-445D-4BF2-B239-482DFE5EF26D",
-        "arrangement referenced an unresolved group E9E6BC93-2F6A-4871-B948-31DEEE36696C"
+        "skipped non-lyric group \"Lyrics Background\""
     ],
     "mediaRefs": [
         {
