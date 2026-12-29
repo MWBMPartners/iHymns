@@ -292,16 +292,18 @@ ok('org_admin_venue_save does NOT re-embed a raw "UPDATE tblOrgVenues" (would be
 $venueDeleteBody = caseBodyFor($api, '$action', 'org_admin_venue_delete');
 ok('org_admin_venue_delete delegates to venueAdminDeleteVenue(',
     caseBodyContains($venueDeleteBody, 'venueAdminDeleteVenue('));
-ok('org_admin_venue_delete delegates to venueAdminGetVenue( (gates on the row\'s CURRENT org before deleting)',
-    caseBodyContains($venueDeleteBody, 'venueAdminGetVenue('));
+ok('org_admin_venue_delete gates via the shared venueAdminOwnershipRefusal( (#2423), which resolves venueAdminGetVenue( (gates on the row\'s CURRENT org before deleting)',
+    caseBodyContains($venueDeleteBody, 'venueAdminOwnershipRefusal(')
+        && strpos((string)file_get_contents(dirname(__DIR__, 2) . '/appWeb/public_html/includes/venue_admin.php'), 'venueAdminGetVenue(') !== false);
 ok('org_admin_venue_delete does NOT re-embed a raw "DELETE FROM tblOrgVenues" (would be a forked write)',
     !caseBodyContains($venueDeleteBody, 'DELETE FROM tblOrgVenues'));
 
 $scheduleSaveBody = caseBodyFor($api, '$action', 'org_admin_schedule_save');
 ok('org_admin_schedule_save delegates to venueAdminSaveSchedule(',
     caseBodyContains($scheduleSaveBody, 'venueAdminSaveSchedule('));
-ok('org_admin_schedule_save resolves its gate via venueAdminGetVenue( (org_id is DERIVED from the venue, never trusted from the caller)',
-    caseBodyContains($scheduleSaveBody, 'venueAdminGetVenue('));
+ok('org_admin_schedule_save gates via the shared venueAdminOwnershipRefusal( (#2423), which resolves venueAdminGetVenue( (org_id is DERIVED from the venue, never trusted from the caller)',
+    caseBodyContains($scheduleSaveBody, 'venueAdminOwnershipRefusal(')
+        && strpos((string)file_get_contents(dirname(__DIR__, 2) . '/appWeb/public_html/includes/venue_admin.php'), 'venueAdminGetVenue(') !== false);
 ok('org_admin_schedule_save does NOT trust a posted org_id ($body[\'org_id\']) — OrgId must be derived from the venue',
     !caseBodyContains($scheduleSaveBody, "\$body['org_id']"));
 ok('org_admin_schedule_save does NOT re-embed a raw "INSERT INTO tblOrgServiceSchedules" (would be a forked write)',
@@ -312,8 +314,9 @@ ok('org_admin_schedule_save does NOT re-embed a raw "UPDATE tblOrgServiceSchedul
 $scheduleDeleteBody = caseBodyFor($api, '$action', 'org_admin_schedule_delete');
 ok('org_admin_schedule_delete delegates to venueAdminDeleteSchedule(',
     caseBodyContains($scheduleDeleteBody, 'venueAdminDeleteSchedule('));
-ok('org_admin_schedule_delete delegates to venueAdminGetSchedule( (gates on the row\'s CURRENT org before deleting)',
-    caseBodyContains($scheduleDeleteBody, 'venueAdminGetSchedule('));
+ok('org_admin_schedule_delete gates via the shared venueAdminOwnershipRefusal( (#2423), which resolves venueAdminGetSchedule( (gates on the row\'s CURRENT org before deleting)',
+    caseBodyContains($scheduleDeleteBody, 'venueAdminOwnershipRefusal(')
+        && strpos((string)file_get_contents(dirname(__DIR__, 2) . '/appWeb/public_html/includes/venue_admin.php'), 'venueAdminGetSchedule(') !== false);
 ok('org_admin_schedule_delete does NOT re-embed a raw "DELETE FROM tblOrgServiceSchedules" (would be a forked write)',
     !caseBodyContains($scheduleDeleteBody, 'DELETE FROM tblOrgServiceSchedules'));
 

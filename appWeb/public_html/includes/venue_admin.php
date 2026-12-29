@@ -516,3 +516,79 @@ function venueAdminDeleteSchedule(\mysqli $db, int $scheduleId): ?array
     $del->close();
     return ['orgId' => (int)$row['OrgId']];
 }
+
+/* =============================================================================
+ * OWNERSHIP CHECK (#2423 item 3) — the ONE "may this person change this church's
+ * venue or service time?" check, used by all four page actions in
+ * `manage/venues.php` AND the four `org_admin_venue_*` / `org_admin_schedule_*`
+ * API cases (rules #22, #48, #1587).
+ *
+ * ELI5: before a venue or service time is saved or deleted, look at WHICH
+ * church owns it today and WHICH church the request is aimed at. The person
+ * must be allowed to act on BOTH. Checking only the church named in the
+ * request is not enough: someone could name their own church but point at
+ * another church's venue number.
+ *
+ * `$mayActOn` is a callable `fn(int $orgId): bool` supplied by the caller (the
+ * page and the API each know who the person is), so this file holds no notion
+ * of "who is signed in".
+ * ========================================================================= */
+
+/** The words shown when a person reaches for a church that is not theirs. */
+const IHYMNS_VENUE_NOT_YOUR_CHURCH = 'You can only manage venues for your own church.';
+
+/**
+ * Check one of the four write actions against the church(es) it touches.
+ *
+ * @param  string   $action  'venue_save' | 'venue_delete' | 'schedule_save' | 'schedule_delete'
+ * @param  array    $input   the POST / JSON fields (org_id, venue_id, schedule_id)
+ * @param  callable $mayActOn fn(int $orgId): bool
+ * @return array{status:int,error:string,kind:string}|null  null = allowed. status 403 = not your church;
+ *         404 = the venue / time named does not exist (kind says which), so the caller can answer as it always did.
+ */
+function venueAdminOwnershipRefusal(\mysqli $db, string $action, array $input, callable $mayActOn): ?array
+{
+    $deny = static fn(): array => ['status' => 403, 'error' => IHYMNS_VENUE_NOT_YOUR_CHURCH, 'kind' => 'forbidden'];
+    $missing = static fn(string $kind): array => ['status' => 404, 'error' => 'Not found.', 'kind' => $kind];
+
+    $venueId    = (int)($input['venue_id'] ?? 0);
+    $scheduleId = (int)($input['schedule_id'] ?? 0);
+
+    switch ($action) {
+        case 'venue_save':
+            /* The church the venue is being saved INTO … */
+            if (!$mayActOn((int)($input['org_id'] ?? 0))) { return $deny(); }
+            /* … and, on an update, the church that owns it NOW (stops moving someone else's venue). */
+            if ($venueId > 0) {
+                $existing = venueAdminGetVenue($db, $venueId);
+                if ($existing === null) { return $missing('venue'); }
+                if (!$mayActOn((int)$existing['OrgId'])) { return $deny(); }
+            }
+            return null;
+
+        case 'venue_delete':
+            $existing = venueAdminGetVenue($db, $venueId);
+            if ($existing === null) { return $missing('venue'); }
+            return $mayActOn((int)$existing['OrgId']) ? null : $deny();
+
+        case 'schedule_save':
+            /* The venue the time is being put on (its church is the time's church) … */
+            $venue = venueAdminGetVenue($db, $venueId);
+            if ($venue === null) { return $missing('venue'); }
+            if (!$mayActOn((int)$venue['OrgId'])) { return $deny(); }
+            /* … and, on an update, the church that owns the time NOW (stops re-parenting someone else's time). */
+            if ($scheduleId > 0) {
+                $existing = venueAdminGetSchedule($db, $scheduleId);
+                if ($existing === null) { return $missing('schedule'); }
+                if (!$mayActOn((int)$existing['OrgId'])) { return $deny(); }
+            }
+            return null;
+
+        case 'schedule_delete':
+            $existing = venueAdminGetSchedule($db, $scheduleId);
+            if ($existing === null) { return $missing('schedule'); }
+            return $mayActOn((int)$existing['OrgId']) ? null : $deny();
+    }
+    /* An action this check does not know is refused, never waved through. */
+    return $deny();
+}

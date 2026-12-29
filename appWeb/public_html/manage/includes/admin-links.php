@@ -31,6 +31,8 @@ declare(strict_types=1);
  *                  that gates on its entitlement alone. The nav-gate
  *                  parity guard verifies each sentinel page really does
  *                  check userIsOrgAdminOf (rule #1587 / #1667).
+ *                  `'org_admin_only'` (#2423) is the narrower twin: church
+ *                  admins / owners only, NOT Service leaders (D-135).
  */
 
 if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
@@ -114,7 +116,9 @@ $_adminLinks = [
        out of People; these are the where/when/how of a service, not people). */
     /* Venues & service times (#1325) — the where/when of an org; foundation for
        Service Mode (#1323). Same entitlement as Organisations. */
-    ['venues',               '/manage/venues',               'bi-geo-alt',           'Venues',                   'manage_organisations',        'Live'       ],
+    /* #2423 item 3: the page also admits a church admin / owner for their OWN church, but NOT a Service leader
+       (D-135), so it carries the narrower 'org_admin_only' sentinel, not 'org_admin'. */
+    ['venues',               '/manage/venues',               'bi-geo-alt',           'Venues',                   'manage_organisations',        'Live',                 'org_admin_only'],
     /* Projector Screen (#1335) — the projector page that runs a live service +
        shows the rotating join code. Page self-gates to manage_organisations OR
        an org admin (userIsOrgAdminOf), so the row carries the 'org_admin' sentinel
@@ -212,6 +216,14 @@ function visibleAdminLinks(?string $role, ?int $userId = null): array
                entitlement-only view rather than throwing. */
             /* #2419: the Access row is also visible to anyone who can open any one of its tabs. */
             if (($l[6] ?? null) === 'access_any' && accessAreaAnyVisible($role)) {
+                return true;
+            }
+            /* 'org_admin_only' (#2423): a church admin / owner ONLY. A Service leader may start and run services
+               but may not edit venues, so this must NOT use userCanLeadServicesOf(). */
+            if (($l[6] ?? null) === 'org_admin_only'
+                && $userId !== null
+                && function_exists('userIsOrgAdminOf')
+                && !empty(userIsOrgAdminOf($userId))) {
                 return true;
             }
             if (($l[6] ?? null) === 'org_admin'

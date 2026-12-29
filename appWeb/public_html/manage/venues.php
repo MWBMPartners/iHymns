@@ -44,9 +44,20 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 
 
 adminRequireSignedIn();
 $currentUser = getCurrentUser();
-if (!$currentUser || !userHasEntitlement('manage_organisations', $currentUser['role'] ?? null)) {
+/* #2423 item 3 — who may open this page: iHymns staff (manage_organisations) OR a church admin / owner
+   (userIsOrgAdminOf, non-empty). NOT a "Service leader": leaders may only start, drive and end services
+   (D-135), so userCanLeadServicesOf() is deliberately not used here. */
+$currentUserId = (int)($currentUser['id'] ?? $currentUser['Id'] ?? 0);
+$isStaff       = $currentUser && userHasEntitlement('manage_organisations', $currentUser['role'] ?? null);
+$myOrgIds      = $isStaff ? [] : userIsOrgAdminOf($currentUserId);
+if (!$currentUser || (!$isStaff && $myOrgIds === [])) {
     adminDenyEntitlement('manage_organisations');
 }
+/* "May this person act on this church?" — staff: any; a church admin: only their own church(es). The ONE
+   ownership check (venueAdminOwnershipRefusal, includes/venue_admin.php) is given this and runs on every write below. */
+$mayActOnOrg = static function (int $orgId) use ($isStaff, $myOrgIds): bool {
+    return $isStaff || ($orgId > 0 && in_array($orgId, $myOrgIds, true));
+};
 $activePage = 'venues';
 
 $error   = '';
@@ -202,6 +213,19 @@ function venueNextOccurrences(array $s, int $n = 3): array
     return $out;
 }
 
+/**
+ * Run the shared ownership check for one POST action and stop (throw) if the church is not the person's own.
+ * A venue or time that does not exist (the check's 404) is let through: the write core already answers that
+ * its own way, and there is no church to protect.
+ */
+function venuesRequireOwnership(\mysqli $db, string $action, callable $mayActOnOrg): void
+{
+    $refusal = venueAdminOwnershipRefusal($db, $action, $_POST, $mayActOnOrg);
+    if ($refusal !== null && $refusal['status'] === 403) {
+        throw new \RuntimeException($refusal['error']);
+    }
+}
+
 /* ===================================================================
  * POST actions — every one CSRF-checked + bind_param. OrgId for a
  * schedule is DERIVED from its venue (never trusted from the client).
@@ -220,6 +244,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $schemaReady) {
                API action (rule #22). Validation/defaults/SQL are unchanged;
                only the source of the input and the failure signal moved. */
             case 'venue_save': {
+                venuesRequireOwnership($db, 'venue_save', $mayActOnOrg);
                 $result = venueAdminSaveVenue($db, $_POST);
                 logActivity(
                     $result['created'] ? 'venue.create' : 'venue.edit',
@@ -232,6 +257,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $schemaReady) {
 
             /* ---- Venue delete (CASCADE removes its schedules) ---- */
             case 'venue_delete': {
+                venuesRequireOwnership($db, 'venue_delete', $mayActOnOrg);
                 $venueId = (int)($_POST['venue_id'] ?? 0);
                 $deleted = venueAdminDeleteVenue($db, $venueId);
                 if ($deleted !== null) {
@@ -243,6 +269,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $schemaReady) {
 
             /* ---- Service schedule create / update ---- */
             case 'schedule_save': {
+                venuesRequireOwnership($db, 'schedule_save', $mayActOnOrg);
                 $result = venueAdminSaveSchedule($db, $_POST);
                 logActivity(
                     $result['created'] ? 'venue.schedule.create' : 'venue.schedule.edit',
@@ -255,6 +282,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $schemaReady) {
 
             /* ---- Schedule delete ---- */
             case 'schedule_delete': {
+                venuesRequireOwnership($db, 'schedule_delete', $mayActOnOrg);
                 $schedId = (int)($_POST['schedule_id'] ?? 0);
                 $deleted = venueAdminDeleteSchedule($db, $schedId);
                 if ($deleted !== null) {
@@ -282,8 +310,24 @@ $selectedVenueId = (int)($_GET['venue'] ?? 0);
 
 if ($schemaReady) {
     try {
-        $res = $db->query('SELECT Id, Name FROM tblOrganisations ORDER BY Name ASC');
-        $orgs = $res ? $res->fetch_all(MYSQLI_ASSOC) : [];
+        if ($isStaff) {
+            $res = $db->query('SELECT Id, Name FROM tblOrganisations ORDER BY Name ASC');
+            $orgs = $res ? $res->fetch_all(MYSQLI_ASSOC) : [];
+        } else {
+            /* A church admin sees only their own church(es) (#2423 item 3). The id list comes from the
+               membership table and is bound, never typed in. */
+            $ph   = implode(',', array_fill(0, count($myOrgIds), '?'));
+            $stmt = $db->prepare("SELECT Id, Name FROM tblOrganisations WHERE Id IN ($ph) ORDER BY Name ASC");
+            $stmt->bind_param(str_repeat('i', count($myOrgIds)), ...$myOrgIds);
+            $stmt->execute();
+            $orgs = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+            $stmt->close();
+            /* ?org= (or a posted org_id) naming somebody else's church: say so and show their own instead. */
+            if ($selectedOrgId > 0 && !in_array($selectedOrgId, $myOrgIds, true)) {
+                $error = $error ?: IHYMNS_VENUE_NOT_YOUR_CHURCH;
+                $selectedOrgId = 0;
+            }
+        }
         if ($selectedOrgId <= 0 && $orgs) { $selectedOrgId = (int)$orgs[0]['Id']; }
 
         if ($selectedOrgId > 0) {
@@ -306,7 +350,7 @@ if ($schemaReady) {
             $selectedVenueId = 0;
         }
     } catch (\Throwable $e) {
-        $error = $error ?: 'Could not load venues. The schema may need migrating (/manage/setup-database).';
+        $error = $error ?: ($isStaff ? 'Could not load venues. The schema may need migrating (/manage/setup-database).' : 'Could not load venues. Ask an iHymns admin to finish setting this up.');
         error_log('[manage/venues.php] load: ' . $e->getMessage());
     }
 }
@@ -386,9 +430,13 @@ function venuesUrl(array $overrides = []): string
                         The <code>tblOrgVenues</code> / <code>tblOrgServiceSchedules</code> tables don't
                         exist on this environment yet. Migrations aren't applied automatically on deploy.
                     </p>
+                    <?php if ($isStaff): ?>
                     <a class="btn btn-sm btn-amber-solid" href="/manage/setup-database">
                         <i aria-hidden="true" class="bi bi-database-gear me-1"></i>Open Database Setup → run “Org Venues &amp; Service Schedules”
                     </a>
+                    <?php else: ?>
+                    <p class="small mb-0">Ask an iHymns admin to finish setting this up.</p>
+                    <?php endif; ?>
                 </div>
             </div>
         <?php else: ?>

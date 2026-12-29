@@ -145,6 +145,34 @@ if (preg_match_all($sentinelRe, $src, $sm, PREG_SET_ORDER)) {
     }
 }
 
+/* #2423 — the narrower 'org_admin_only' sentinel: church admins / owners ONLY, never a Service leader (D-135).
+   The page must call userIsOrgAdminOf() and must NOT call userCanLeadServicesOf() (which also admits leaders), and
+   visibleAdminLinks() must handle the sentinel with userIsOrgAdminOf(). Derived from the same registry. */
+$onlyRe = "~\[\s*'([a-z0-9\-]+)'\s*(?:,\s*'[^']*'\s*){5},\s*'org_admin_only'\s*\]~i";
+$onlyChecked = 0;
+if (preg_match_all($onlyRe, $src, $om, PREG_SET_ORDER)) {
+    foreach ($om as $orow) {
+        $slug = $orow[1];
+        $page = $manage . '/' . $slug . '.php';
+        if (!is_file($page)) { $skipped[] = "{$slug} (org_admin_only sentinel, no {$slug}.php)"; continue; }
+        $pageSrc = preg_replace('~/\*.*?\*/~s', '', (string) file_get_contents($page)) ?? '';
+        $onlyChecked++;
+        if (!str_contains($pageSrc, 'userIsOrgAdminOf')) {
+            $failures[] = "{$slug}.php — nav row carries 'org_admin_only' but the page never calls userIsOrgAdminOf().";
+        }
+        if (str_contains($pageSrc, 'userCanLeadServicesOf')) {
+            $failures[] = "{$slug}.php — 'org_admin_only' page calls userCanLeadServicesOf(), which also admits Service leaders (D-135).";
+        }
+    }
+    $linksFn = preg_replace('~/\*.*?\*/~s', '', (string) file_get_contents($links)) ?? '';
+    $block = preg_match("~=== 'org_admin_only'(.*?)return true;~s", $linksFn, $bm) ? $bm[1] : '';
+    if (!str_contains($block, '!empty(userIsOrgAdminOf(') || str_contains($block, 'userCanLeadServicesOf')) {
+        $failures[] = "admin-links.php — visibleAdminLinks() must handle 'org_admin_only' with !empty(userIsOrgAdminOf(...)) (never userCanLeadServicesOf()).";
+    }
+} else {
+    $failures[] = "no 'org_admin_only' sentinel row found — the Venues row must carry it (#2423).";
+}
+
 if ($checked === 0) {
     fwrite(STDERR, "FAIL: 0 pages checked — every nav row resolved to a missing file, so this\n");
     fwrite(STDERR, "      guard is vacuous. That is itself the finding.\n");
@@ -162,9 +190,10 @@ if ($failures) {
 
 printf(
     "PASS: %d admin page(s) gate on the entitlement their nav entry advertises; "
-    . "%d 'org_admin' sentinel page(s) check userIsOrgAdminOf().%s\n",
+    . "%d 'org_admin' sentinel page(s) check userIsOrgAdminOf(); %d 'org_admin_only' page(s) exclude Service leaders.%s\n",
     $checked,
     $sentinelChecked,
+    $onlyChecked,
     $skipped ? ' Skipped: ' . implode(', ', $skipped) . '.' : ''
 );
 exit(0);

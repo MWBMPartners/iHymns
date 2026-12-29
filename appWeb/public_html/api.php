@@ -21394,16 +21394,14 @@ if ($action !== null) {
                     sendJson(['error' => 'Not available on this environment yet.'], 503);
                     break;
                 }
-                if ($venueId > 0) {
-                    $existing = venueAdminGetVenue($db, $venueId);
-                    if ($existing === null) {
-                        sendJson(['error' => 'Venue not found.'], 404);
-                        break;
-                    }
-                    if (!userCanActOnOrg($authUser, (int)$existing['OrgId'])) {
-                        sendJson(['error' => 'Not authorised on this organisation.'], 403);
-                        break;
-                    }
+                /* #2423 item 3 — the ONE ownership check (includes/venue_admin.php), shared with
+                   manage/venues.php: the posted church AND, on an update, the church that owns the venue now. */
+                $refusal = venueAdminOwnershipRefusal($db, 'venue_save', $body, static function (int $o) use ($authUser): bool {
+                    return userCanActOnOrg($authUser, $o);
+                });
+                if ($refusal !== null) {
+                    sendJson(['error' => $refusal['status'] === 403 ? 'Not authorised on this organisation.' : 'Venue not found.'], $refusal['status']);
+                    break;
                 }
 
                 $result = venueAdminSaveVenue($db, $body);
@@ -21450,13 +21448,11 @@ if ($action !== null) {
                     sendJson(['error' => 'Not available on this environment yet.'], 503);
                     break;
                 }
-                $existing = venueAdminGetVenue($db, $venueId);
-                if ($existing === null) {
-                    sendJson(['error' => 'Venue not found.'], 404);
-                    break;
-                }
-                if (!userCanActOnOrg($authUser, (int)$existing['OrgId'])) {
-                    sendJson(['error' => 'Not authorised on this organisation.'], 403);
+                $refusal = venueAdminOwnershipRefusal($db, 'venue_delete', $body, static function (int $o) use ($authUser): bool {
+                    return userCanActOnOrg($authUser, $o);
+                });
+                if ($refusal !== null) {
+                    sendJson(['error' => $refusal['status'] === 403 ? 'Not authorised on this organisation.' : 'Venue not found.'], $refusal['status']);
                     break;
                 }
 
@@ -21508,33 +21504,15 @@ if ($action !== null) {
                     sendJson(['error' => 'Not available on this environment yet.'], 503);
                     break;
                 }
-                $venue = venueAdminGetVenue($db, $venueId);
-                if ($venue === null) {
-                    sendJson(['error' => 'Unknown venue.'], 404);
+                /* #2423 item 3 — the ONE ownership check: the church of the venue the time goes on AND, on an
+                   update, the church that owns the existing time (the cross-tenant guard, F1, now shared). */
+                $refusal = venueAdminOwnershipRefusal($db, 'schedule_save', $body, static function (int $o) use ($authUser): bool {
+                    return userCanActOnOrg($authUser, $o);
+                });
+                if ($refusal !== null) {
+                    if ($refusal['status'] === 403) { sendJson(['error' => 'Not authorised on this organisation.'], 403); }
+                    else { sendJson(['error' => $refusal['kind'] === 'venue' ? 'Unknown venue.' : 'Schedule not found.'], 404); }
                     break;
-                }
-                if (!userCanActOnOrg($authUser, (int)$venue['OrgId'])) {
-                    sendJson(['error' => 'Not authorised on this organisation.'], 403);
-                    break;
-                }
-
-                /* Cross-tenant IDOR guard (security audit 2026-08-29, F1):
-                   on an UPDATE, the existing schedule may belong to a DIFFERENT
-                   org than the posted venue. Re-check the caller against the
-                   EXISTING row's current owning org too — otherwise an admin of
-                   org A could re-parent org B's schedule onto their own venue.
-                   Mirrors org_admin_venue_save's existing-venue double-check. */
-                $existingScheduleId = (int)($body['schedule_id'] ?? 0);
-                if ($existingScheduleId > 0) {
-                    $existingSchedule = venueAdminGetSchedule($db, $existingScheduleId);
-                    if ($existingSchedule === null) {
-                        sendJson(['error' => 'Schedule not found.'], 404);
-                        break;
-                    }
-                    if (!userCanActOnOrg($authUser, (int)$existingSchedule['OrgId'])) {
-                        sendJson(['error' => 'Not authorised on this organisation.'], 403);
-                        break;
-                    }
                 }
 
                 $result   = venueAdminSaveSchedule($db, $body);
@@ -21581,13 +21559,11 @@ if ($action !== null) {
                     sendJson(['error' => 'Not available on this environment yet.'], 503);
                     break;
                 }
-                $existing = venueAdminGetSchedule($db, $scheduleId);
-                if ($existing === null) {
-                    sendJson(['error' => 'Service time not found.'], 404);
-                    break;
-                }
-                if (!userCanActOnOrg($authUser, (int)$existing['OrgId'])) {
-                    sendJson(['error' => 'Not authorised on this organisation.'], 403);
+                $refusal = venueAdminOwnershipRefusal($db, 'schedule_delete', $body, static function (int $o) use ($authUser): bool {
+                    return userCanActOnOrg($authUser, $o);
+                });
+                if ($refusal !== null) {
+                    sendJson(['error' => $refusal['status'] === 403 ? 'Not authorised on this organisation.' : 'Service time not found.'], $refusal['status']);
                     break;
                 }
 

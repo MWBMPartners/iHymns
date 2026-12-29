@@ -104,7 +104,16 @@ if ($placesBearerAuthed) {
     }
     $currentUser = getCurrentUser();
 }
-if (!$currentUser || !hasRole($currentUser['role'], 'editor')) {
+/* #2423 item 5: a church admin / owner (userIsOrgAdminOf non-empty) may use the address SEARCH, so they can fill in
+   their own church's venue. Anything that WRITES (upsert) stays editor-only exactly as before. The write check is
+   decided first, from the request alone, so a church admin can never reach it. */
+$placesIsWrite     = (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') || ((string)($_REQUEST['action'] ?? '') !== 'search');
+$placesIsEditor    = $currentUser && hasRole($currentUser['role'], 'editor');
+$placesIsChurchAdm = false;
+if ($currentUser && !$placesIsEditor && !$placesIsWrite) {
+    $placesIsChurchAdm = userIsOrgAdminOf((int)($currentUser['id'] ?? $currentUser['Id'] ?? 0)) !== [];
+}
+if (!$currentUser || (!$placesIsEditor && !$placesIsChurchAdm)) {
     http_response_code(403);
     echo json_encode(['error' => 'Editor access required.']);
     exit;
