@@ -1698,7 +1698,11 @@
         arr.push((val >>> 24) & 0xff);
     }
 
-    function buildZip(files) {
+    /* `utf8Names` sets ZIP flag bit 11 ("the names are UTF-8"), so accented
+       names survive unzipping a plain .zip (#2296 E13). Real ProPresenter
+       bundles and playlists do not set it, so ours do not either. */
+    function buildZip(files, zipOptions) {
+        var nameFlag = zipOptions && zipOptions.utf8Names ? 0x0800 : 0;
         var now = dosTime(new Date());
         var localChunks = [];
         var central = [];
@@ -1713,7 +1717,7 @@
             var lfh = [];
             writeU32(lfh, 0x04034b50);
             writeU16(lfh, 20);
-            writeU16(lfh, 0);
+            writeU16(lfh, nameFlag);
             writeU16(lfh, 0);
             writeU16(lfh, now.time);
             writeU16(lfh, now.date);
@@ -1735,7 +1739,7 @@
             writeU32(cdh, 0x02014b50);
             writeU16(cdh, 20);
             writeU16(cdh, 20);
-            writeU16(cdh, 0);
+            writeU16(cdh, nameFlag);
             writeU16(cdh, 0);
             writeU16(cdh, now.time);
             writeU16(cdh, now.date);
@@ -2010,7 +2014,7 @@
     async function exportAllAsZip(songs, options) {
         options = withSavedOptions(options);
         var files = await buildBulkFiles(songs, options);
-        var zipBytes = buildZip(files);
+        var zipBytes = buildZip(files, { utf8Names: true });
         var zipName = options.zipName
             ? sanitizeFilename(options.zipName) + '.zip'
             : buildBundleFilename({

@@ -113,7 +113,7 @@
         if (global.iHymnsProPresenter &&
             global.iHymnsProPresenter._internal &&
             typeof global.iHymnsProPresenter._internal.buildZip === 'function') {
-            return global.iHymnsProPresenter._internal.buildZip(files);
+            return global.iHymnsProPresenter._internal.buildZip(files, { utf8Names: true });
         }
         throw new Error('ZIP writer unavailable (propresenter-export.js not loaded).');
     }
