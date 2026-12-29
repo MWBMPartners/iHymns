@@ -46,13 +46,16 @@ $uuid = static fn(int $n): string => sprintf('00000000-0000-4000-8000-%012d', $n
 $id   = static fn(int $n): string => $len(1, $uuid($n));
 
 /* A cue with one slide; `$text === ''` is a slide with nothing on it. */
-$cue = static function (int $n, string $text) use ($len, $num, $id): string {
+$cue = static function (int $n, string $text, string $note = '') use ($len, $num, $id): string {
     $slide = '';
     if ($text !== '') {
         $element = $len(1, $len(13, $len(5, '{\\rtf1\\ansi ' . $text . '}'))) . $num(4, 2);
         $slide   = $len(1, $element);
     }
-    $action = $num(9, 11) . $len(23, $len(2, $len(1, $slide)));
+    /* PresentationSlide { base_slide = 1, notes = 2 { rtf_data = 1 } } */
+    $presentationSlide = $len(1, $slide);
+    if ($note !== '') { $presentationSlide .= $len(2, $len(1, '{\\rtf1\\ansi ' . $note . '}')); }
+    $action = $num(9, 11) . $len(23, $len(2, $presentationSlide));
     return $len(1, $id($n)) . $len(10, $action);
 };
 
@@ -70,16 +73,17 @@ $pro = static function (array $groups, array $orders, string $selected) use ($le
         $out .= $len(11, $body);
         if ($name === $selected) { $out .= $len(10, $id($aNo)); }
     }
-    foreach ($groups as $i => [$name, $text]) {
+    foreach ($groups as $i => $group) {
+        [$name, $text] = $group;
         $out .= $len(12, $len(1, $len(1, $id(100 + $i)) . $len(2, $name)) . $len(2, $id(200 + $i)));
-        $out .= $len(13, $cue(200 + $i, $text));
+        $out .= $len(13, $cue(200 + $i, $text, $group[2] ?? ''));
     }
     return $out;
 };
 
 $groups = [
     ['Title', 'Invented Lantern Song'],
-    ['Verse 1', 'Quiet lanterns glow'],
+    ['Verse 1', 'Quiet lanterns glow', 'Start softly'],
     ['Interlude', ''],
     ['Final Chorus', 'Carry the lantern home'],
     ['Romans 7:24-25', 'A pretend reading'],
@@ -94,6 +98,8 @@ $parsed ??= ['components' => [], 'arrangement' => null, 'warnings' => []];
 $c = $parsed['components'];
 $types = array_map(static fn(array $x): string => $x['type'] . ':' . $x['number'] . ':' . count($x['lines']), $c);
 $check('"Title" is not a section; the wordless Interlude is', $types === ['verse:1:1', 'interlude:0:0', 'chorus:0:1', 'refrain:0:1'], implode(' ', $types));
+$check('a slide\'s notes are kept against its line', ($c[0]['notes'] ?? null) === ['Start softly'], json_encode($c[0]['notes'] ?? null));
+$check('a section whose slides have no notes gets none', !array_key_exists('notes', $c[2] ?? []));
 $check('"Final Chorus" is a chorus that keeps its name', ($c[2]['label'] ?? null) === 'Final Chorus');
 $check('a Bible passage keeps its name and gets no number', ($c[3]['label'] ?? null) === 'Romans 7:24-25');
 $check('the selected running order keeps the Interlude', $parsed['arrangement'] === [0, 1, 0, 2, 3], json_encode($parsed['arrangement']));
@@ -173,6 +179,8 @@ try {
     $q = $db->query('SELECT `Type` FROM `tblSongComponents` WHERE `SongId` = \'' . $db->real_escape_string($sid) . '\' ORDER BY `SortOrder`');
     while ($row = $q->fetch_row()) { $rows[] = (string)$row[0]; }
     $check('the wordless Interlude is saved as a section', $rows === ['verse', 'interlude', 'chorus', 'refrain'], implode(' ', $rows));
+    $note = $db->query('SELECT l.`Note` FROM `tblLyricLines` l JOIN `tblSongComponents` c ON c.`Id` = l.`ComponentId` WHERE c.`SongId` = \'' . $db->real_escape_string($sid) . '\' AND l.`Note` IS NOT NULL')->fetch_all();
+    $check('the note is saved on the line', $note === [['Start softly']], json_encode($note));
     $rows = [];
     $q = $db->query('SELECT `Name`, `IsDefault`, `ComponentOrderJson` FROM `tblSongArrangements` WHERE `SongId` = \'' . $db->real_escape_string($sid) . '\' ORDER BY `Name`');
     while ($row = $q->fetch_row()) { $rows[] = [(string)$row[0], (int)$row[1], json_decode((string)$row[2], true)]; }

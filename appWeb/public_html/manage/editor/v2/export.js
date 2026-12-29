@@ -103,6 +103,7 @@ function buildExportSong(store) {
             number: c.number,
             lines:  Array.isArray(c.lines)  ? c.lines  : [],
             chords: Array.isArray(c.chords) ? c.chords : null,
+            notes:  Array.isArray(c.notes)  ? c.notes  : null,   // ProPresenter slide notes
         }));
     return {
         id:           s.SongId || s.id || '',

@@ -5765,6 +5765,39 @@ function _bulkImport_pro7AppendCueLines(array &$lines, string $text, array $chor
 }
 
 /**
+ * Keep one slide's operator notes against the first line that slide gave.
+ *
+ * @param array<int,string> $notes line position => note
+ */
+function _bulkImport_pro7AddNote(array &$notes, int $line, array $cue): void
+{
+    $text = isset($cue['notesRtf']) ? trim(_bulkImport_rtfToText((string)$cue['notesRtf'])) : '';
+    if ($text !== '') {
+        $notes[$line] = isset($notes[$line]) ? $notes[$line] . "\n" . $text : $text;
+    }
+}
+
+/**
+ * The section's `notes` array, parallel to its lines, or nothing when no slide
+ * had notes. A note from a slide with no words goes to the last line.
+ *
+ * @param array<int,string> $notes
+ * @return array{notes?:list<string>}
+ */
+function _bulkImport_pro7NoteCells(array $notes, int $lineCount): array
+{
+    if ($notes === [] || $lineCount < 1) {
+        return [];
+    }
+    $cells = array_fill(0, $lineCount, '');
+    foreach ($notes as $line => $note) {
+        $at = min($line, $lineCount - 1);
+        $cells[$at] = $cells[$at] === '' ? $note : $cells[$at] . "\n" . $note;
+    }
+    return ['notes' => $cells];
+}
+
+/**
  * The ONE `.pro` content-sniff (#1968 P0/P1, plan §3.1) — `.pro` is
  * genuinely ambiguous: ChordPro's own documentation blesses the extension,
  * AND ProPresenter 6/7+ both use it, so routing by extension alone
@@ -6005,13 +6038,16 @@ function _bulkImport_parsePro7(string $body, ?array &$namedArrangements = null):
 
         $lines  = [];
         $chords = [];
+        $notes  = []; /* line position => the slide's operator notes */
         foreach ((array)($group['cueIdentifiers'] ?? []) as $cueUuid) {
             if (!isset($cuesByUuid[$cueUuid])) {
                 $warnings[] = "cue {$cueUuid} referenced by group \"{$trimmedName}\" was not found";
                 continue;
             }
             $sel = _bulkImport_pro7SelectCueText($cuesByUuid[$cueUuid], $translationLayerCount, $warnings);
+            $first = count($lines);
             _bulkImport_pro7AppendCueLines($lines, $sel['text'], $sel['chordCells'], $chords);
+            _bulkImport_pro7AddNote($notes, $first, $cuesByUuid[$cueUuid]);
             /* Mark as referenced — whatever remains in $cuesByUuid after
                every group has been walked is step 4's "unreferenced cues". */
             unset($cuesByUuid[$cueUuid]);
@@ -6045,6 +6081,7 @@ function _bulkImport_parsePro7(string $body, ?array &$namedArrangements = null):
         if ($hasChords) {
             $component['chords'] = $chords;
         }
+        $component += _bulkImport_pro7NoteCells($notes, count($lines));
         if ($mapped['label'] !== null) {
             $component['label'] = $mapped['label'];
         }
@@ -6069,6 +6106,8 @@ function _bulkImport_parsePro7(string $body, ?array &$namedArrangements = null):
             $lines  = [];
             $chords = [];
             _bulkImport_pro7AppendCueLines($lines, $sel['text'], $sel['chordCells'], $chords);
+            $notes = [];
+            _bulkImport_pro7AddNote($notes, 0, $cue);
             while (!empty($lines) && trim((string)end($lines)) === '') {
                 array_pop($lines);
                 array_pop($chords);
@@ -6083,6 +6122,7 @@ function _bulkImport_parsePro7(string $body, ?array &$namedArrangements = null):
             if ($hasChords) {
                 $verseComponent['chords'] = $chords;
             }
+            $verseComponent += _bulkImport_pro7NoteCells($notes, count($lines));
             $components[] = $verseComponent;
             $warnings[]   = "cue {$uuid} was not referenced by any group — appended as verse {$vnum}";
         }

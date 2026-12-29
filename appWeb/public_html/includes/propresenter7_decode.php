@@ -246,6 +246,12 @@ if (!defined('IHYMNS_PP7_FIELDS_DEFINED')) {
     /** rv.data.PresentationSlide (presentationSlide.proto). */
     define('PP7_FIELDS_PRESENTATION_SLIDE', [
         'base_slide' => 1, // presentationSlide.proto:12
+        'notes'      => 2, // presentationSlide.proto:13
+    ]);
+
+    /** rv.data.PresentationSlide.Notes: the operator's notes for one slide. */
+    define('PP7_FIELDS_SLIDE_NOTES', [
+        'rtf_data' => 1, // presentationSlide.proto:19
     ]);
 
     /** rv.data.Slide (slide.proto). */
@@ -1119,12 +1125,16 @@ if (!function_exists('pp7DecodeSlide')) {
 
 if (!function_exists('pp7DecodePresentationSlide')) {
     /** rv.data.PresentationSlide → its base_slide's elements (pp7DecodeSlide()'s output). */
-    function pp7DecodePresentationSlide(string $buf, int $depth): array
+    function pp7DecodePresentationSlide(string $buf, int $depth, string &$notesRtf = ''): array
     {
         $elements = [];
         foreach (_pp7Walk($buf, $depth) as [$fieldNumber, $wireType, $value]) {
             if ($fieldNumber === PP7_FIELDS_PRESENTATION_SLIDE['base_slide'] && $wireType === 2) {
                 $elements = pp7DecodeSlide((string)$value, $depth + 1);
+            } elseif ($fieldNumber === PP7_FIELDS_PRESENTATION_SLIDE['notes'] && $wireType === 2) {
+                foreach (_pp7Walk((string)$value, $depth + 1) as [$n, $w, $v]) {
+                    if ($n === PP7_FIELDS_SLIDE_NOTES['rtf_data'] && $w === 2) { $notesRtf = (string)$v; }
+                }
             }
         }
         return $elements;
@@ -1134,12 +1144,12 @@ if (!function_exists('pp7DecodePresentationSlide')) {
 if (!function_exists('pp7DecodeActionSlideType')) {
     /** rv.data.Action.SlideType → the `presentation` branch's elements, or [] for a `prop`
      *  slide (props carry no lyric text and are out of scope for song import). */
-    function pp7DecodeActionSlideType(string $buf, int $depth): array
+    function pp7DecodeActionSlideType(string $buf, int $depth, string &$notesRtf = ''): array
     {
         $elements = [];
         foreach (_pp7Walk($buf, $depth) as [$fieldNumber, $wireType, $value]) {
             if ($fieldNumber === PP7_FIELDS_ACTION_SLIDE_TYPE['presentation'] && $wireType === 2) {
-                $elements = pp7DecodePresentationSlide((string)$value, $depth + 1);
+                $elements = pp7DecodePresentationSlide((string)$value, $depth + 1, $notesRtf);
             }
         }
         return $elements;
@@ -1160,17 +1170,18 @@ if (!function_exists('pp7DecodeAction')) {
         $type = null;
         $elements = [];
         $media = null;
+        $notesRtf = '';
         foreach (_pp7Walk($buf, $depth) as [$fieldNumber, $wireType, $value]) {
             if ($fieldNumber === PP7_FIELDS_ACTION['type'] && $wireType === 0) {
                 $type = (int)$value;
             } elseif ($fieldNumber === PP7_FIELDS_ACTION['slide'] && $wireType === 2) {
-                $elements = pp7DecodeActionSlideType((string)$value, $depth + 1);
+                $elements = pp7DecodeActionSlideType((string)$value, $depth + 1, $notesRtf);
             } elseif ($fieldNumber === PP7_FIELDS_ACTION['media'] && $wireType === 2) {
                 $media = pp7DecodeActionMediaType((string)$value, $depth + 1);
             }
         }
         if ($type === PP7_ACTION_TYPE_VALUES['ACTION_TYPE_PRESENTATION_SLIDE']) {
-            return ['kind' => 'slide', 'elements' => $elements, 'media' => null];
+            return ['kind' => 'slide', 'elements' => $elements, 'media' => null, 'notesRtf' => $notesRtf];
         }
         if ($type === PP7_ACTION_TYPE_VALUES['ACTION_TYPE_MEDIA']) {
             return ['kind' => 'media', 'elements' => [], 'media' => $media];
@@ -1194,12 +1205,14 @@ if (!function_exists('pp7DecodeCue')) {
         $slideElementInfos = [];
         $slideElementChords = [];
         $mediaRefs = [];
+        $notesRtf = '';
         foreach (_pp7Walk($buf, $depth) as [$fieldNumber, $wireType, $value]) {
             if ($fieldNumber === PP7_FIELDS_CUE['uuid'] && $wireType === 2) {
                 $uuid = pp7DecodeUuid((string)$value, $depth + 1);
             } elseif ($fieldNumber === PP7_FIELDS_CUE['actions'] && $wireType === 2) {
                 $action = pp7DecodeAction((string)$value, $depth + 1);
                 if ($action['kind'] === 'slide') {
+                    if ($action['notesRtf'] !== '') { $notesRtf = $action['notesRtf']; }
                     foreach ($action['elements'] as $el) {
                         $slideRtf[] = $el['rtf'];
                         $slideElementInfos[] = $el['info'];
@@ -1210,13 +1223,15 @@ if (!function_exists('pp7DecodeCue')) {
                 }
             }
         }
-        return [
+        $out = [
             'uuid'               => $uuid,
             'slideRtf'           => $slideRtf,
             'slideElementInfos'  => $slideElementInfos,
             'slideElementChords' => $slideElementChords,
             'mediaRefs'          => $mediaRefs,
         ];
+        if ($notesRtf !== '') { $out['notesRtf'] = $notesRtf; }
+        return $out;
     }
 }
 

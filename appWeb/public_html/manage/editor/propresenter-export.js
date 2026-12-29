@@ -1407,6 +1407,9 @@
             var compChords = Array.isArray(comp.chords) ? comp.chords : [];
             var chunked = chunkParallel(getComponentLines(comp), compChords, options.linesPerSlide);
             var lineChunks = chunked.lineChunks;
+            /* Operator notes (one per line) go on the slide that shows the line. */
+            var noteChunks = chunkParallel(getComponentLines(comp),
+                Array.isArray(comp.notes) ? comp.notes : [], options.linesPerSlide).cellChunks;
 
             var memberCueIds = [];
             for (var c = 0; c < lineChunks.length; c++) {
@@ -1416,6 +1419,12 @@
                 var actionName = label.short + (lineChunks.length > 1 ? '.' + (c + 1) : '');
                 var chordAttrs = linesChordAttributes(lineChunks[c], chunked.cellChunks[c]);
                 var lyricCue = makeLyricCue(actionName, buildRTF(lineChunks[c], style), chordAttrs, style);
+                var slideNotes = noteChunks[c].filter(Boolean);
+                if (slideNotes.length) {
+                    lyricCue.cue.actions[0].slide.presentation.notes = {
+                        rtf_data: new TextEncoder().encode(buildRTF(slideNotes.join('\n').split('\n')))
+                    };
+                }
                 cues.push(lyricCue.cue);
                 memberCueIds.push(lyricCue.cueId);
             }
