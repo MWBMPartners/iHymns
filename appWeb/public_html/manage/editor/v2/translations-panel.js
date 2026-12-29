@@ -17,9 +17,14 @@
  *   - The save sends the whole wanted list AND the list as it was loaded
  *     (`base`). The server saves only when the stored links still equal
  *     `base`; otherwise it answers 409 reason "changed" with the current
- *     list, this panel shows that list, keeps what you wanted, and asks you
- *     to check it and press Save again (rule #35: status + reason, never
- *     the sentence).
+ *     list. This panel then MERGES: only the changes YOU made (against the
+ *     old list) are applied on top of the new one, so a link somebody else
+ *     added or changed is kept. It says what they changed, flags any language
+ *     you both changed (yours is shown, with a "Use theirs" button), and asks
+ *     you to press Save again (rule #35: status + reason, never the
+ *     sentence).
+ *   - Changes you make while a Save is still on its way are kept: the reply
+ *     is merged the same way, against the list that was sent.
  *   - Pick-only: you can only link to a song that already exists (rule #43
  *     applies to registries; a song is made in its own editor, not here).
  *   - Language starts as the picked song's own language and is editable
@@ -55,6 +60,36 @@ function sameLinks(a, b) {
     const ka = a.map(linkKey).sort();
     const kb = b.map(linkKey).sort();
     return ka.length === kb.length && ka.every((k, i) => k === kb[i]);
+}
+
+/** One link per language per song, so the language is the slot a link sits in. */
+function byLanguage(list) {
+    return new Map(list.map((t) => [String(t.language || '').trim().toLowerCase(), t]));
+}
+
+/**
+ * Three-way merge. `from` is the list both sides started from, `mine` is what
+ * this person has now, `theirs` is what the server holds now. Per language:
+ * if this person did not touch it, the server's wins; if they did, theirs is
+ * kept only when the server did not move too (otherwise it is a conflict: this
+ * person's choice is shown, and reported so they can see it).
+ */
+function mergeLinks(from, mine, theirs) {
+    const f = byLanguage(from), m = byLanguage(mine), t = byLanguage(theirs);
+    const val = (x) => (x ? linkKey(x) : '');
+    const merged = [];
+    const changes = [];     // what the server changed: {before, after}
+    const conflicts = [];   // both changed the same language: {mine, theirs}
+    for (const lang of new Set([...t.keys(), ...m.keys(), ...f.keys()])) {
+        const before = f.get(lang), me = m.get(lang), them = t.get(lang);
+        const iChanged = val(me) !== val(before);
+        const theyChanged = val(them) !== val(before);
+        if (theyChanged) { changes.push({ before, after: them }); }
+        if (iChanged && theyChanged && val(me) !== val(them)) { conflicts.push({ lang, mine: me, theirs: them }); }
+        const keep = iChanged ? me : them;
+        if (keep) { merged.push(Object.assign({}, keep)); }
+    }
+    return { merged, changes, conflicts };
 }
 
 function songLabel(t) {
@@ -154,9 +189,43 @@ export function mountTranslationsPanel(container, opts) {
     }
     setPicker('');
 
-    function showNotice(text) {
+    function showNotice(text, lines, conflicts) {
         notice.textContent = text || '';
+        (lines || []).forEach((line) => {
+            const div = document.createElement('div');
+            div.textContent = line;
+            notice.appendChild(div);
+        });
+        (conflicts || []).forEach((c) => {
+            const div = document.createElement('div');
+            div.className = 'mt-1';
+            const lang = (c.mine || c.theirs).language;
+            const words = document.createElement('span');
+            words.textContent = 'You both changed the ' + lang + ' link. Yours: '
+                + (c.mine ? songLabel(c.mine) : 'removed') + '. Theirs: '
+                + (c.theirs ? songLabel(c.theirs) : 'removed') + '. Yours is in the list. ';
+            const use = document.createElement('button');
+            use.type = 'button';
+            use.className = 'btn btn-sm btn-outline-secondary py-0 px-1';
+            use.textContent = 'Use theirs';
+            use.setAttribute('aria-label', 'Use their ' + lang + ' link instead of yours');
+            use.addEventListener('click', () => {
+                wanted = wanted.filter((t) => String(t.language).trim().toLowerCase() !== c.lang);
+                if (c.theirs) { wanted.push(Object.assign({}, c.theirs)); }
+                div.textContent = 'Their ' + lang + ' link is now in the list.';
+                changed();
+            });
+            div.append(words, use);
+            notice.appendChild(div);
+        });
         notice.classList.toggle('d-none', !text);
+    }
+
+    /** One plain line for each thing somebody else changed. */
+    function describeChange(c) {
+        if (!c.before) { return 'They added a ' + c.after.language + ' link to ' + songLabel(c.after) + '.'; }
+        if (!c.after) { return 'They removed the ' + c.before.language + ' link to ' + songLabel(c.before) + '.'; }
+        return 'They changed the ' + c.after.language + ' link from ' + songLabel(c.before) + ' to ' + songLabel(c.after) + '.';
     }
 
     function setAddEnabled(on) {
@@ -203,18 +272,31 @@ export function mountTranslationsPanel(container, opts) {
 
     /* ---- holding the change until Save ---- */
     async function send() {
+        /* What goes out now. The person can go on changing `wanted` while this is on its way. */
+        const sent = wanted.slice();
+        const sentBase = base;
         let res;
         try {
-            res = await api.saveTranslations(songId, toWire(wanted), toWire(base));
+            res = await api.saveTranslations(songId, toWire(sent), toWire(sentBase));
         } catch (e) {
             if (e && e.status === 409 && e.reason === 'changed') {
-                /* Someone else changed the links. Show what is there now, keep what the person wanted, ask them to look. */
+                /* Someone else changed the links. Put this person's own changes on top of the new list. */
+                let current = null;
                 try {
                     const cur = await api.listTranslations(songId);
-                    if (!disposed && cur && Array.isArray(cur.translations)) { base = cur.translations; }
+                    if (cur && Array.isArray(cur.translations)) { current = cur.translations; }
                 } catch (_e) { /* the old base stays; the next save will say changed again */ }
-                showNotice('The translation links were changed by someone else after you opened this song, so nothing was saved. Your changes are still here. Check the list, then press Save again.');
-                renderRows();
+                if (disposed) { return false; }
+                if (!current) {
+                    showNotice('The translation links were changed by someone else after you opened this song, so nothing was saved. The new list could not be loaded. Your changes are still here; press Save to try again.');
+                    return false;
+                }
+                const m = mergeLinks(sentBase, wanted, current);
+                base = current;
+                wanted = m.merged;
+                showNotice('The translation links were changed by someone else after you opened this song, so nothing was saved. Their changes are now in the list, and yours are still here. Check it, then press Save again.',
+                    m.changes.map(describeChange), m.conflicts);
+                changed();
                 return false;
             }
             if (e && e.status === 409 && e.reason === 'not_migrated') {
@@ -225,22 +307,21 @@ export function mountTranslationsPanel(container, opts) {
             return false;
         }
         const back = Array.isArray(res.translations) ? res.translations : [];
-        /* Read-back: every link that was wanted must now be stored, or it is not "saved" (the save core can skip a
+        /* Read-back: every link that was sent must now be stored, or it is not "saved" (the save core can skip a
            link it cannot write and says so in `warnings`). */
-        const missing = wanted.filter((w) => !back.some((b) => linkKey(b) === linkKey(w)));
+        const missing = sent.filter((w) => !back.some((b) => linkKey(b) === linkKey(w)));
+        /* Changes made since sending are re-applied on top of what is now stored. */
+        wanted = mergeLinks(sent, wanted, back).merged;
         base = back;
         showNotice('');
         if (Array.isArray(res.warnings) && res.warnings.length) {
             toast(res.warnings.join(' '), 'warning');
         }
+        changed();   // queues what is still different, or clears the queue
         if (missing.length) {
-            wanted = wanted.filter((w) => !missing.includes(w));
-            renderRows();
             toast('Some translation links could not be saved: ' + missing.map(songLabel).join(', ') + '.', 'warning');
             return false;
         }
-        wanted = back.map((t) => Object.assign({}, t));
-        renderRows();
         return true;
     }
 
