@@ -4490,8 +4490,9 @@ function importPro6(file) {
 /**
  * importProPresenter7(file) — ProPresenter 7+ single-song .pro import
  * (epic #1968 / #885). A .pro protobuf presentation is one song with no
- * songbook, so the server files it under a "ProPresenter 7 Import" (PP7)
- * songbook. Reached only after importJSON()'s change handler content-sniffs
+ * songbook, so the server files it under "ProPresenter 7 Import" (PP7), or
+ * under an existing songbook named in the file name ("001 (SDAH) - Title").
+ * Reached only after importJSON()'s change handler content-sniffs
  * a ".pro" upload (sniffProContent()) and finds binary protobuf bytes — the
  * SERVER re-sniffs the same way authoritatively, so this wrapper never runs
  * against a file the server would reject as not-actually-PP7. A folder of

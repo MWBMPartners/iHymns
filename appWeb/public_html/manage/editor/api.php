@@ -2554,7 +2554,8 @@ switch ($action) {
      *   multipart field "pro7" = one .pro protobuf document.
      *
      * A .pro presentation is one song; it carries no songbook, so the song
-     * is filed under a single "ProPresenter 7 Import" (PP7) songbook. Slide
+     * is filed under "ProPresenter 7 Import" (PP7), unless the file name
+     * points at a songbook we already have (_bulkImport_pp7ChooseBook()). Slide
      * text is a dual-dialect RTF blob inside the protobuf — decoded +
      * flattened by the parser (_bulkImport_parsePro7(), which itself sits on
      * the pure wire-walker in includes/propresenter7_decode.php). A ZIP of

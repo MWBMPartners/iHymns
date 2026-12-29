@@ -523,8 +523,8 @@ try {
     ok('zero-.pro bundle: songs_created is 0', ($zeroProResult['songs_created'] ?? -1) === 0);
     ok('zero-.pro bundle: media is still reported (media_present = 1), never silently dropped even on total failure',
         ($zeroProResult['media_present'] ?? -1) === 1);
-    ok("zero-.pro bundle: media_files names the file ('only-a-picture.png')",
-        in_array('Media/only-a-picture.png', $zeroProResult['media_files'] ?? [], true));
+    ok("zero-.pro bundle: media_files names the file ('only-a-picture.png'), without its folder (#2296)",
+        ($zeroProResult['media_files'] ?? []) === ['only-a-picture.png']);
 } catch (\Throwable $e) {
     ok('zero-.pro bundle: _bulkImport_processProbundle() never throws (' . $e->getMessage() . ')', false);
 }

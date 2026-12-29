@@ -6209,6 +6209,75 @@ function _bulkImport_parsePro7(string $body): array
 }
 
 /**
+ * Choose the songbook (and number) for one ProPresenter 7 file from its name.
+ *
+ * ELI5: "001 (SDAH) - Title.pro" goes into the SDAH book as number 1, if we
+ * already have an SDAH book and number 1 is not taken. Anything else goes into
+ * "ProPresenter 7 Import". A file name can never invent a new songbook.
+ *
+ * Detail (#2296 build step 4). Two name shapes are read, from the last part of
+ * the path only:
+ *   - `<number> (<ABBR>) - <anything>` gives a book and a number;
+ *   - `[<ABBR>]` anywhere gives a book only.
+ * Either is used only when a songbook with that abbreviation already exists,
+ * so "[Video]" or "(Live)" can never create one. When the number is already
+ * used in that book, nothing in the book is touched: deciding whether it is the
+ * same song again is a separate question (re-import matching, not built), so
+ * the song is kept in the import book and the report says so.
+ *
+ * @param \mysqli     $db
+ * @param string|null $filenameHint the uploaded or in-archive file name
+ * @return array{abbr:string,name:string,number:?int,warnings:list<string>}
+ *         `number` is null when the caller should take the next free number.
+ */
+function _bulkImport_pp7ChooseBook(\mysqli $db, ?string $filenameHint): array
+{
+    $default = ['abbr' => 'PP7', 'name' => 'ProPresenter 7 Import', 'number' => null, 'warnings' => []];
+    $leaf = _bulkImport_pp7Basename((string)$filenameHint);
+    $number = null;
+    if (preg_match('/^\s*(\d{1,4})\s*\(([A-Za-z0-9_\-]{1,10})\)\s*-\s*\S/u', $leaf, $m)) {
+        $number = (int)$m[1];
+        $token  = $m[2];
+    } elseif (preg_match('/\[([A-Za-z0-9_\-]{1,10})\]/', $leaf, $m)) {
+        $token = $m[1];
+    } else {
+        return $default;
+    }
+
+    /* @disabled-visible: importer / batch system path (#1765) — a book that is
+       switched off still exists and still owns its abbreviation */
+    $stmt = $db->prepare('SELECT `Abbreviation`, `Name` FROM `tblSongbooks` WHERE `Abbreviation` = ? LIMIT 1');
+    $stmt->bind_param('s', $token);
+    $stmt->execute();
+    $book = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    if ($book === null) {
+        return $default;
+    }
+    $abbr   = (string)$book['Abbreviation'];
+    $chosen = ['abbr' => $abbr, 'name' => (string)$book['Name'], 'number' => null, 'warnings' => []];
+    if ($number === null || $number <= 0) {
+        return $chosen;
+    }
+
+    $songId = sprintf('%s-%04d', strtoupper($abbr), $number);
+    /* @deleted-visible: a hidden song still holds its number (#1694) */
+    /* @disabled-visible: importer number check — spans every song in the book */
+    $stmt = $db->prepare('SELECT 1 FROM `tblSongs` WHERE `SongId` = ? OR (`SongbookAbbr` = ? AND `Number` = ?) LIMIT 1');
+    $stmt->bind_param('ssi', $songId, $abbr, $number);
+    $stmt->execute();
+    $taken = $stmt->get_result()->fetch_row() !== null;
+    $stmt->close();
+    if ($taken) {
+        $default['warnings'][] = "{$abbr} already has a song with number {$number}, so this file was put in "
+            . "'ProPresenter 7 Import' and {$abbr} was not changed.";
+        return $default;
+    }
+    $chosen['number'] = $number;
+    return $chosen;
+}
+
+/**
  * Synchronous single-file ProPresenter 7+ import — mirrors
  * `_bulkImport_processPro6()`'s shape exactly (dedupe wiring lives inside
  * `_bulkImport_saveSong()` itself, per rule #22 — nothing bespoke needed
@@ -6277,19 +6346,18 @@ function _bulkImport_processPro7(string $body, ?string $filenameHint = null, boo
         }
     }
 
-    /* .pro has no songbook — file it under a single "ProPresenter 7 Import"
-       songbook (abbr "PP7", or a bracketed token from the upload filename),
-       exactly like PP6's precedent at L4083-4088. */
+    /* .pro carries no songbook: the file name may point at one we already
+       have, otherwise it goes into "ProPresenter 7 Import" (PP7). */
     $db       = getDbMysqli();
-    $bookName = 'ProPresenter 7 Import';
-    $abbr     = _bulkImport_videopsalmAbbrevFromHint($filenameHint, '');
-    if ($abbr === 'VP' || $abbr === '') { $abbr = 'PP7'; }
+    $choice   = _bulkImport_pp7ChooseBook($db, $filenameHint);
+    $bookName = $choice['name'];
+    $abbr     = $choice['abbr'];
 
     $state             = _bulkImport_upsertSongbook($db, $abbr, $bookName, null);
     $songbooksCreated  = ($state === 'created')  ? [$abbr] : [];
     $songbooksExisting = ($state === 'existing') ? [$abbr] : [];
 
-    $number = _bulkImport_nextSongNumberFor($db, $abbr);
+    $number = $choice['number'] ?? _bulkImport_nextSongNumberFor($db, $abbr);
     $song   = _bulkImport_assembleSong($parsed, $abbr, $bookName, $number);
 
     $songsCreated = 0;
@@ -6320,7 +6388,7 @@ function _bulkImport_processPro7(string $body, ?string $filenameHint = null, boo
         'songs_failed'           => $songsFailed,
         'parsed_by_format'       => ['propresenter7' => $songsCreated + $songsSkipped],
         'errors'                 => $errors,
-        'warnings'               => $parsed['warnings'] ?? [],
+        'warnings'               => array_merge($parsed['warnings'] ?? [], $choice['warnings']),
         /* #1968 PR-3 — see this function's doc-block @return note. */
         'song_id'                => $song['id'] ?? null,
         'title'                  => $song['title'] ?? '',
@@ -6331,7 +6399,12 @@ function _bulkImport_processPro7(string $body, ?string $filenameHint = null, boo
        precedent — every caller reads named keys). The bundle/playlist
        processors read this to ingest a resolved media file into tblSongMedia. */
     if (!empty($parsed['mediaRefs'])) {
-        $summary['media_refs'] = $parsed['mediaRefs'];
+        /* The references hold full folder paths from the computer the file was
+           made on. Only the bundle and playlist importers need them (to find
+           the matching file), so a bare upload's answer does not carry them. */
+        if (!$warnUnembeddedMedia) {
+            $summary['media_refs'] = $parsed['mediaRefs'];
+        }
         /* Only a BARE `.pro` upload warns here: a lone `.pro` references media
            by absolute path but carries no container to resolve it against, so
            nothing can be ingested (the owner's real `Here To Stay …[Video].pro`
@@ -6971,7 +7044,9 @@ function _bulkImport_processProbundle(string $bytes, ?string $filenameHint = nul
     $mediaEntries = $classified['media'];
 
     $mediaCount = count($mediaEntries);
-    $mediaNames = array_map(static fn(array $e): string => $e['name'], $mediaEntries);
+    /* File names only: an entry's full name can be a folder path on the
+       computer the bundle was made on. */
+    $mediaNames = array_map(static fn(array $e): string => _bulkImport_pp7Basename($e['name']), $mediaEntries);
 
     if (empty($proEntries)) {
         return $emptyFail("No ProPresenter presentation found in {$bundleLabel}.", $mediaCount, $mediaNames);
@@ -6996,12 +7071,13 @@ function _bulkImport_processProbundle(string $bytes, ?string $filenameHint = nul
     $ingestActive = _bulkImport_pp7MediaIngestActive($db);
 
     foreach ($proEntries as $entry) {
-        $name = $entry['name'];
+        /* For messages and filing: the file name, without any folders. */
+        $name = _bulkImport_pp7Basename($entry['name']);
 
         /* Plan §4.2: "Non-root .pro entries (none observed in real bundles)
            are imported the same with a warning." Root = the entry's OWN
            name carries no '/' at all (it sits at the archive's top level). */
-        if (strpos($name, '/') !== false) {
+        if (strpos($entry['name'], '/') !== false) {
             $agg['warnings'][] = "'{$name}' is not at the bundle root — imported anyway";
         }
 
@@ -7009,7 +7085,7 @@ function _bulkImport_processProbundle(string $bytes, ?string $filenameHint = nul
             $proBytes = pp7ZipReadEntry($bytes, $entry);
         } catch (\Throwable $e) {
             $agg['songsFailed']++;
-            $agg['errors'][] = ['entry' => $name, 'error' => 'could not extract from bundle: ' . $e->getMessage()];
+            $agg['errors'][] = ['entry' => $name, 'error' => 'could not extract from bundle: ' . str_replace($entry['name'], $name, $e->getMessage())];
             continue;
         }
 
@@ -7622,13 +7698,14 @@ if (!function_exists('_bulkImport_proplaylistResolveEmbedded')) {
         try {
             $proBytes = pp7ZipReadEntry($bytes, $zipEntriesByName[$entryName]);
         } catch (\Throwable $e) {
-            return $cache[$entryName] = $fail('could not extract from bundle: ' . $e->getMessage());
+            return $cache[$entryName] = $fail('could not extract from bundle: '
+                . str_replace($entryName, _bulkImport_pp7Basename($entryName), $e->getMessage()));
         }
 
         /* THE reuse point — identical to _bulkImport_processProbundle()'s
            own single call site: one _bulkImport_processPro7() call per
            entry, this entry's OWN name as its filenameHint. */
-        $inner = _bulkImport_processPro7($proBytes, $entryName);
+        $inner = _bulkImport_processPro7($proBytes, _bulkImport_pp7Basename($entryName));
         if (!($inner['ok'] ?? false)) {
             return $cache[$entryName] = $fail($inner['error'] ?? 'ProPresenter 7+ parse failed');
         }
@@ -7802,6 +7879,8 @@ function _bulkImport_processProplaylist(int $userId, string $bytes, ?string $fil
     $proEntryNames = $bundle['proEntries'];
     $mediaNames    = $bundle['mediaEntries'];
     $mediaCount    = count($mediaNames);
+    /* What the report shows: file names without the folders they came from. */
+    $mediaShown    = array_map('_bulkImport_pp7Basename', $mediaNames);
 
     $plan         = _bulkImport_proplaylistBuildPlan($document, $proEntryNames);
     $playlistName = _bulkImport_proplaylistName($document, $filenameHint);
@@ -7866,13 +7945,13 @@ function _bulkImport_processProplaylist(int $userId, string $bytes, ?string $fil
                     }
                 }
                 foreach ($res['warnings'] as $w) {
-                    $warnings[] = "{$entry['entryName']}: {$w}";
+                    $warnings[] = _bulkImport_pp7Basename($entry['entryName']) . ": {$w}";
                 }
                 if ($res['ok']) {
                     $songs[] = $res['songRef'];
                 } else {
                     $songsFailed += $res['failed'];
-                    $errors[] = ['entry' => $entry['entryName'], 'error' => $res['error'] ?? 'import failed'];
+                    $errors[] = ['entry' => _bulkImport_pp7Basename($entry['entryName']), 'error' => $res['error'] ?? 'import failed'];
                 }
                 break;
 
@@ -7980,7 +8059,7 @@ function _bulkImport_processProplaylist(int $userId, string $bytes, ?string $fil
        wording, not two importers each typing their own prose) still fires so
        nothing is silently dropped. */
     if (!$ingestActive) {
-        $mediaWarning = _bulkImport_pp7MediaDeferredWarning($mediaCount, $mediaNames);
+        $mediaWarning = _bulkImport_pp7MediaDeferredWarning($mediaCount, $mediaShown);
         if ($mediaWarning !== null) {
             $warnings[] = $mediaWarning;
         }
@@ -7998,7 +8077,7 @@ function _bulkImport_processProplaylist(int $userId, string $bytes, ?string $fil
         'errors'                 => $errors,
         'warnings'               => $warnings,
         'media_present'          => $mediaCount,
-        'media_files'            => $mediaNames,
+        'media_files'            => $mediaShown,
     ];
     if ($ingestActive) {
         $summary['media_ingested']   = (int)$mediaIngestAcc['ingested'];
