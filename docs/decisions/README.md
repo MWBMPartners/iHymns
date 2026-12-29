@@ -217,3 +217,4 @@ machine-detectable:
 | [D-171](171-fix-old-editor-delete-message-if-on-live-sites.md) | 2026-12-29 | Old editor delete message: fix where live (not on live sites) | In force |
 | [D-172](172-book-import-is-for-system-admins-only.md) | 2026-12-29 | Book import is for system admins only | In force |
 | [D-173](173-old-editor-removed-from-alpha-in-this-set-of-work.md) | 2026-12-29 | Old Song Editor removed from alpha in this set of work | In force, not built |
+| [D-174](174-all-editor-gaps-closed-before-old-editor-goes.md) | 2026-12-29 | Every editor gap closed before the old editor goes | In force, being built |
