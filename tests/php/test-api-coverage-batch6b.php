@@ -369,7 +369,7 @@ foreach ([
     'ihymns_canonical_ia_identifier(',
     'iaCachedMetadata(',
     'iaCachedFulltext(',
-    'iaRecSegmentOcr(',
+    'iaRecSplitBook(',
     'iaRecSongFeatures(',
     'iaRecScoreCandidates(',
     'iaRecPersistRun(',
@@ -435,7 +435,7 @@ ok("manage/songbook-series.php's 'marcxml_import' case is UNCHANGED (still has i
    batch's API twin is a genuine PARALLEL caller, not a refactor of the
    page (which stays its own self-contained, session-only surface). */
 foreach ([
-    'iaCachedMetadata(', 'iaCachedFulltext(', 'iaRecSegmentOcr(',
+    'iaCachedMetadata(', 'iaCachedFulltext(', 'iaRecSplitBook(',
     'iaRecSongFeatures(', 'iaRecScoreCandidates(', 'iaRecPersistRun(',
 ] as $fnCall) {
     ok("manage/ia-reconcile.php still calls {$fnCall} directly (untouched by this batch)",

@@ -27673,7 +27673,8 @@ if ($action !== null) {
                     break;
                 }
 
-                $candidates = iaRecSegmentOcr($fulltext['text']);
+                $split      = iaRecSplitBook($identifier, $metadata, $fulltext['text']);
+                $candidates = $split['candidates'];
                 if (!$candidates) {
                     sendJson(['error' => 'The OCR text was fetched (' . strlen($fulltext['text']) . ' bytes) but could '
                         . 'not be segmented into any hymn-shaped candidates.'], 422);
@@ -27690,6 +27691,7 @@ if ($action !== null) {
                     'gaps'       => $reportResult['summary']['counts']['gap'] ?? 0,
                 ]);
                 sendJson([
+                    'word_positions' => $split['wordPositions'],
                     'ok'           => true,
                     'identifier'   => $identifier,
                     'songbookAbbr' => $songbookAbbr,

@@ -224,7 +224,7 @@ const IA_REC_WRITE_VERB_RE = '/\b(INSERT|UPDATE|DELETE|REPLACE|TRUNCATE|ALTER|DR
 const IA_REC_SONG_TABLE_RE = '/\btbl(Songs|SongComponents|LyricLines|Lyrics|Songbooks)\b/';
 const IA_REC_OWN_TABLE_RE  = '/\btblIa(FetchCache|ImportCandidates)\b/';
 
-$newFiles = ['ia_client.php' => $clientFile, 'ia_reconcile.php' => $reconcileFile, 'manage/ia-reconcile.php' => $pageFile];
+$newFiles = ['ia_client.php' => $clientFile, 'ia_reconcile.php' => $reconcileFile, 'ia_layout.php' => $includesDir . '/ia_layout.php', 'manage/ia-reconcile.php' => $pageFile];
 $sawAnyWriteVerb = false;
 $sawOwnTableWrite = false;
 

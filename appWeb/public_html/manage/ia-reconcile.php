@@ -203,7 +203,8 @@ if ($method === 'POST' && (string)($_POST['action'] ?? '') === 'run') {
                     . 'text file (<code>_djvu.txt</code>), or the response exceeded the size cap. '
                     . 'Nothing was changed.';
             } else {
-                $candidates = iaRecSegmentOcr($fulltext['text']);
+                $split = iaRecSplitBook($identifier, $metadata, $fulltext['text']);
+                $candidates = $split['candidates'];
                 if (!$candidates) {
                     $errorMessage = 'The OCR text was fetched (' . number_format(strlen($fulltext['text'])) . ' bytes) '
                         . 'but could not be segmented into any hymn-shaped candidates.';
@@ -212,8 +213,12 @@ if ($method === 'POST' && (string)($_POST['action'] ?? '') === 'run') {
                     $reportResult = iaRecScoreCandidates($candidates, $songFeatures);
 
                     $persisted = iaRecPersistRun($db, $identifier, $songbookAbbr, $fulltext['sha256'], $reportResult['candidates']);
+                    if (!$split['wordPositions']) {
+                        $amberMessage = 'The word positions for this book could not be read, so it was split from '
+                            . 'the plain text, which is much less accurate. ';
+                    }
                     if (!$persisted) {
-                        $amberMessage = 'Results were computed but NOT persisted — run the "IA Reconcile" '
+                        $amberMessage .= 'Results were computed but NOT persisted — run the "IA Reconcile" '
                             . 'migration card on <a href="/manage/setup-database">Database Setup</a> '
                             . 'to keep results across page loads.';
                     }

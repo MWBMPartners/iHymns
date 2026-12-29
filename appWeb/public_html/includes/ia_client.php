@@ -109,6 +109,8 @@ const IA_MAX_METADATA_BYTES = 2097152;
 /* 15 MiB — deliberately UNDER MEDIUMTEXT's 16,777,215-byte cap so a cached
    payload can never overflow tblIaFetchCache.Payload. */
 const IA_MAX_FULLTEXT_BYTES = 15728640;
+/* The word-position file is far bigger than the text: 13 MB and 19 MB for the two books on #1766. */
+const IA_MAX_WORDBOX_BYTES = 41943040;
 
 /* Collections that refuse a book: lending copies, "view online only", and items
    limited by place or sign-in. Any one is enough (the safe reading: an open
@@ -405,7 +407,8 @@ function iaAccessRefusal(array $metadata): ?string
         if (!is_array($file) || !_iaFlagSet($file['private'] ?? null)) {
             continue;
         }
-        if (($file['format'] ?? '') === 'DjVuTXT' || str_ends_with((string)($file['name'] ?? ''), '_djvu.txt')) {
+        if (($file['format'] ?? '') === 'DjVuTXT' || str_ends_with((string)($file['name'] ?? ''), '_djvu.txt')
+            || str_ends_with((string)($file['name'] ?? ''), '_djvu.xml')) {
             $locked = true;
         }
     }
@@ -678,6 +681,60 @@ function _iaPickFulltextFile(string $identifier, array $metadata): ?array
 }
 
 /**
+ * ELI5: download one file of an item that has already been checked as open.
+ * @param array{fileName:string,url:string} $picked
+ */
+function _iaDownloadFile(string $identifier, array $picked, int $maxBytes): ?string
+{
+    $baseUrl       = _iaBaseUrl();
+    $allowLoopback = _iaAllowLoopback();
+    $baseParts     = parse_url($baseUrl);
+    $baseScheme    = is_array($baseParts) ? strtolower((string)($baseParts['scheme'] ?? '')) : '';
+    $baseHost      = is_array($baseParts) ? strtolower((string)($baseParts['host'] ?? '')) : '';
+    $baseIsLoopbackStub = $allowLoopback
+        && $baseScheme === 'http'
+        && in_array($baseHost, ['127.0.0.1', '::1', 'localhost'], true);
+
+    if ($baseIsLoopbackStub) {
+        $path = '/download/' . rawurlencode($identifier) . '/' . rawurlencode($picked['fileName']);
+        $resolved = _iaResolveUrl($baseUrl, $path, true);
+        if ($resolved === null) {
+            return null;
+        }
+        [$url] = $resolved;
+    } else {
+        $url = $picked['url']; /* already host-bound to .archive.org via _iaDatanodeUrl() */
+    }
+
+    $resp = _iaHttpGet($url, IA_CURL_TIMEOUT_FULLTEXT, $maxBytes);
+    return $resp !== null && $resp['status'] === 200 ? $resp['bytes'] : null;
+}
+
+/**
+ * ELI5: the word-position file (`_djvu.xml`): every word and the box it was
+ * found in, used to split a book into hymns (#1766). Not cached: it is large.
+ * The book is checked first, exactly as for the text.
+ */
+function iaFetchWordBoxes(string $identifier, array $metadata): ?string
+{
+    if (!iaIdentifierValid($identifier) || iaAccessRefusal($metadata) !== null) {
+        return null;
+    }
+    $server = (string)($metadata['server'] ?? '');
+    $dir    = (string)($metadata['dir'] ?? '');
+    foreach ((array)($metadata['files'] ?? []) as $file) {
+        $name = is_array($file) ? (string)($file['name'] ?? '') : '';
+        if (!str_ends_with($name, '_djvu.xml') || (int)($file['size'] ?? 0) > IA_MAX_WORDBOX_BYTES) {
+            continue;
+        }
+        $url = _iaDatanodeUrl($server, $dir, $name);
+        return $url === null ? null
+            : _iaDownloadFile($identifier, ['fileName' => $name, 'url' => $url], IA_MAX_WORDBOX_BYTES);
+    }
+    return null;
+}
+
+/**
  * ELI5: actually download the OCR text.
  * WHY: TWO dial branches, both host-bound:
  *   - real archive.org  -> the `_iaDatanodeUrl()` built from metadata (no
@@ -711,32 +768,12 @@ function iaFetchFulltext(string $identifier, ?array $metadata = null): ?array
         return null;
     }
 
-    $baseUrl       = _iaBaseUrl();
-    $allowLoopback = _iaAllowLoopback();
-    $baseParts     = parse_url($baseUrl);
-    $baseScheme    = is_array($baseParts) ? strtolower((string)($baseParts['scheme'] ?? '')) : '';
-    $baseHost      = is_array($baseParts) ? strtolower((string)($baseParts['host'] ?? '')) : '';
-    $baseIsLoopbackStub = $allowLoopback
-        && $baseScheme === 'http'
-        && in_array($baseHost, ['127.0.0.1', '::1', 'localhost'], true);
-
-    if ($baseIsLoopbackStub) {
-        $path = '/download/' . rawurlencode($identifier) . '/' . rawurlencode($picked['fileName']);
-        $resolved = _iaResolveUrl($baseUrl, $path, true);
-        if ($resolved === null) {
-            return null;
-        }
-        [$url] = $resolved;
-    } else {
-        $url = $picked['url']; /* already host-bound to .archive.org via _iaDatanodeUrl() */
-    }
-
-    $resp = _iaHttpGet($url, IA_CURL_TIMEOUT_FULLTEXT, IA_MAX_FULLTEXT_BYTES);
-    if ($resp === null || $resp['status'] !== 200) {
+    $bytes = _iaDownloadFile($identifier, $picked, IA_MAX_FULLTEXT_BYTES);
+    if ($bytes === null) {
         return null;
     }
 
-    $text = _iaSanitizeText($resp['bytes']);
+    $text = _iaSanitizeText($bytes);
     return [
         'text'     => $text,
         'fileName' => $picked['fileName'],

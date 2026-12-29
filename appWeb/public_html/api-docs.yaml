@@ -21255,6 +21255,7 @@ paths:
                   fileName:      { type: string, nullable: true, description: The OCR text file matched on archive.org. }
                   fetchedAt:     { type: string, nullable: true, format: date-time }
                   persisted:     { type: boolean, description: false when the audit-bookkeeping tables aren't migrated yet — the report is still returned. }
+                  word_positions: { type: boolean, description: 'true when the book was split using where its words sit on the page; false when only the plain text could be used (much less accurate).' }
                   summary:
                     type: object
                     description: Verdict counts (exact/strong/review/gap/unscorable) + coverage percentage.

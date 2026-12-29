@@ -38,6 +38,7 @@ declare(strict_types=1);
  * @see includes/song_soft_delete.php  songVisibleSql() — never score a soft-deleted song
  */
 
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'ia_layout.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'title_normalize.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_similarity.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_soft_delete.php';
@@ -495,6 +496,23 @@ function _iaRecApplySanityBounds(array $candidates): array
     foreach ($out as $i => &$c) { $c['index'] = $i; }
     unset($c);
     return $out;
+}
+
+/**
+ * ELI5: split a book the best way it allows — by where each word sits on the
+ * page, or from the plain text when the Archive has no word positions.
+ *
+ * @param array<mixed> $metadata the live metadata already checked as open
+ * @return array{candidates:list<array>,wordPositions:bool}
+ */
+function iaRecSplitBook(string $identifier, array $metadata, string $text): array
+{
+    $xml = iaFetchWordBoxes($identifier, $metadata);
+    $candidates = $xml !== null ? iaLayoutSegment($xml) : [];
+    if ($candidates) {
+        return ['candidates' => $candidates, 'wordPositions' => true];
+    }
+    return ['candidates' => iaRecSegmentOcr($text), 'wordPositions' => false];
 }
 
 /**
