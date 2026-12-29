@@ -2765,21 +2765,61 @@ class SongData
         return hash('xxh64', ((int)$this->_hasPublicIdColumn()) . '|' . $this->_visible());
     }
 
-    /** @var array{0:int,1:int}|null [limit, offset] while getSongsPage() is running. */
-    private ?array $songsPage = null;
+    /** @var string[]|null the SongIds wanted while getSongsPage() is running. */
+    private ?array $songsPageIds = null;
+
+    /** The order songs are listed in within a book (s = tblSongs, b = tblSongbooks); SongId settles ties. */
+    private const BOOK_ORDER_SQL = 's.SongbookAbbr ASC,
+                         CASE
+                            WHEN b.IsOfficial = 1 AND s.Number IS NOT NULL THEN 0
+                            ELSE 1
+                         END ASC,
+                         s.Number ASC,
+                         LOWER(s.Title) ASC';
 
     /**
-     * One page of a songbook, in the same order and shape as getSongs(). The editor's
-     * whole-book exports read a large book a page at a time so it does not all sit in
-     * memory at once. (Not an argument of getSongs(): test doubles override that.)
+     * A songbook's SongIds in the order getSongs() lists them. The whole-book
+     * exports read this once and then fetch the songs a page at a time.
+     *
+     * @return string[]
      */
-    public function getSongsPage(string $songbookId, int $limit, int $offset): array
+    public function getSongIdsInBookOrder(string $songbookId): array
     {
-        $this->songsPage = [max(1, $limit), max(0, $offset)];
+        if ($this->jsonMode) {
+            return array_column($this->getSongs($songbookId), 'id');
+        }
+        $songbookId = strtoupper(trim($songbookId));
+        $sql = 'SELECT s.SongId FROM tblSongs s
+                LEFT JOIN tblSongbooks b ON b.Abbreviation = s.SongbookAbbr
+                WHERE s.SongbookAbbr = ? AND '
+            . ((APP_CONFIG['features']['public_domain_only'] ?? false) ? 's.LyricsPublicDomain = 1 AND ' : '')
+            . $this->_visible()
+            . ' ORDER BY ' . self::BOOK_ORDER_SQL . ', s.SongId ASC';
+        $stmt = $this->db->prepare($sql);
+        $stmt->bind_param('s', $songbookId);
+        $stmt->execute();
+        $result = $stmt->get_result();
+        $ids = [];
+        while ($row = $result->fetch_row()) { $ids[] = (string)$row[0]; }
+        $stmt->close();
+        return $ids;
+    }
+
+    /**
+     * The given songs of a songbook, in the same order and shape as getSongs(). The
+     * editor's whole-book exports read a large book a page at a time so it does not all
+     * sit in memory at once. (Not an argument of getSongs(): test doubles override that.)
+     *
+     * @param string[] $songIds
+     */
+    public function getSongsPage(string $songbookId, array $songIds): array
+    {
+        if ($songIds === []) { return []; }
+        $this->songsPageIds = array_values($songIds);
         try {
             return $this->getSongs($songbookId);
         } finally {
-            $this->songsPage = null;
+            $this->songsPageIds = null;
         }
     }
 
@@ -2819,7 +2859,8 @@ class SongData
                 $songbookId = strtoupper(trim($songbookId));
                 $songs = array_values(array_filter($songs, fn($s) => strtoupper($s['songbook']) === $songbookId));
             }
-            return $this->songsPage === null ? $songs : array_slice($songs, $this->songsPage[1], $this->songsPage[0]);
+            if ($this->songsPageIds === null) { return $songs; }
+            return array_values(array_filter($songs, fn($s) => in_array($s['id'], $this->songsPageIds, true)));
         }
 
         $where = [];
@@ -2842,6 +2883,12 @@ class SongData
            sitemap). Unconditional: '1=1' un-migrated, so $where is now never
            empty and the clause below always renders a WHERE. */
         $where[] = $this->_visible();
+
+        if ($this->songsPageIds !== null) {
+            $where[] = 's.SongId IN (' . implode(',', array_fill(0, count($this->songsPageIds), '?')) . ')';
+            array_push($params, ...$this->songsPageIds);
+            $types .= str_repeat('s', count($this->songsPageIds));
+        }
 
         $whereClause = !empty($where) ? 'WHERE ' . implode(' AND ', $where) : '';
 
@@ -2889,19 +2936,10 @@ class SongData
                 FROM tblSongs s
                 LEFT JOIN tblSongbooks b ON b.Abbreviation = s.SongbookAbbr
                 {$whereClause}
-                ORDER BY s.SongbookAbbr ASC,
-                         CASE
-                            WHEN b.IsOfficial = 1 AND s.Number IS NOT NULL THEN 0
-                            ELSE 1
-                         END ASC,
-                         s.Number ASC,
-                         LOWER(s.Title) ASC";
+                ORDER BY " . self::BOOK_ORDER_SQL;
 
-        if ($this->songsPage !== null) {
-            /* SongId breaks ties, so no song is repeated or missed between pages. */
-            $sql .= ", s.SongId ASC LIMIT ? OFFSET ?";
-            array_push($params, $this->songsPage[0], $this->songsPage[1]);
-            $types .= 'ii';
+        if ($this->songsPageIds !== null) {
+            $sql .= ', s.SongId ASC';   /* the same tie-break getSongIdsInBookOrder() used */
         }
 
         $stmt = $this->db->prepare($sql);

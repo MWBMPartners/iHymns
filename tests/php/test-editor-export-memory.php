@@ -12,8 +12,8 @@ declare(strict_types=1);
  *
  * Without IHYMNS_TEST_DSN the database part prints SKIP: NOT RUN, a gap, never a quiet pass.
  *
- * Mutations made, seen red, restored: (a) stop after the first page; (b) page without the SongId
- * tie-break; (c) hold the pages as arrays and encode at the end; (d) make the memory check always pass.
+ * Mutations made, seen red, restored: (a) stop after the first page; (b) page by LIMIT/OFFSET instead of from the
+ * ID list read once; (c) hold the pages as arrays and encode at the end; (d) make the memory check always pass.
  *
  *   IHYMNS_TEST_DSN="host=127.0.0.1;port=43811;user=root;pass=" php tests/php/test-editor-export-memory.php
  */
@@ -143,18 +143,20 @@ foreach (editorSongbookSongPages('PG') as $i => $page) {
     foreach ($page as $song) { $seen[] = $song['id']; }
     /* first an already-read song goes (would pull the rest back), later one sorting first arrives (would push them on) */
     if ($i === 0) { $other->query("DELETE FROM tblSongs WHERE SongId = '" . $seen[0] . "'"); }
-    if ($i === 1) { $other->query("INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, Language) VALUES ('PG-0000', NULL, 'Same Title', 'PG', 'en')"); }
+    if ($i === 1) {
+        $other->query("INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, Language) VALUES ('PG-0000', NULL, 'Same Title', 'PG', 'en')");
+        $other->query("DELETE FROM tblSongs WHERE SongId = '" . $before[count($before) - 1] . "'");   /* not read yet */
+    }
 }
+$gone = array_pop($before);
 sort($before); $got = $seen; sort($got);
-chk('every song that was there when it started, once each', $got === $before, count($seen) . ' read, ' . count(array_unique($seen)) . ' different, missing: ' . implode(' ', array_diff($before, $seen)));
-$after = array_column(SongData::forAdmin()->getSongs('PG'), 'id');
-chk('the read is closed afterwards: the next one sees the changes', in_array('PG-0000', $after, true) && !in_array($seen[0], $after, true));
-foreach (editorSongbookSongPages('PG') as $page) { break; }   /* given up part way */
-unset($page);
+chk('every song still there, once each; the one deleted before its page is left out', $got === $before,
+    count($seen) . ' read, ' . count(array_unique($seen)) . ' different, missing: ' . implode(' ', array_diff($before, $seen)) . ' extra: ' . implode(' ', array_diff($seen, $before)));
 $other->query("DELETE FROM tblSongs WHERE SongId = 'PG-0000'");
-chk('...also when it is given up part way', !in_array('PG-0000', array_column(SongData::forAdmin()->getSongs('PG'), 'id'), true));
-$other->query("INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, Language) VALUES ('" . $seen[0] . "', NULL, 'Same Title', 'PG', 'en')");
-lyricLinesWriteComponents($db, $seen[0], [['type' => 'verse', 'number' => 1, 'lines' => ['A line put back'], 'chords' => ['G']]]);
+foreach ([$seen[0], $gone] as $back) {
+    $other->query("INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, Language) VALUES ('" . $back . "', NULL, 'Same Title', 'PG', 'en')");
+    lyricLinesWriteComponents($db, $back, [['type' => 'verse', 'number' => 1, 'lines' => ['A line put back'], 'chords' => ['G']]]);
+}
 $all = SongData::forAdmin()->getSongs('PG');
 
 echo "3. a server that cannot give the memory gets a clear refusal\n";

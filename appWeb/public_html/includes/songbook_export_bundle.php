@@ -38,27 +38,20 @@ function editorSongbookRecord(string $abbr): ?array
 
 /**
  * The book's songs, a page at a time, so the whole book is never held as PHP arrays.
- * All pages are read from one unchanging view of the database, so a song added or
- * deleted by someone else part way through cannot make another be skipped or repeated.
+ * The book's song IDs are read once, in order, and the pages are taken from that list,
+ * so a song added or deleted by someone else part way through cannot make another be
+ * skipped or repeated. (Deliberately not one long transaction: the reads behind a song
+ * swallow some errors, which is only safe outside a transaction.)
  *
  * @return Generator<int,array<int,array>>
  */
 function editorSongbookSongPages(string $abbr): Generator
 {
     $songData = SongData::forAdmin();
-    $db = getDbMysqli();   /* the same connection SongData reads with */
-    $db->query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
-    $db->begin_transaction(MYSQLI_TRANS_START_WITH_CONSISTENT_SNAPSHOT | MYSQLI_TRANS_START_READ_ONLY);
-    try {
-        for ($offset = 0; ; $offset += EDITOR_EXPORT_PAGE_SIZE) {
-            $page = $songData->getSongsPage($abbr, EDITOR_EXPORT_PAGE_SIZE, $offset);
-            $count = count($page);
-            if ($count > 0) { yield $page; }
-            unset($page);
-            if ($count < EDITOR_EXPORT_PAGE_SIZE) { break; }
-        }
-    } finally {
-        $db->commit();
+    foreach (array_chunk($songData->getSongIdsInBookOrder($abbr), EDITOR_EXPORT_PAGE_SIZE) as $ids) {
+        $page = $songData->getSongsPage($abbr, $ids);
+        if ($page !== []) { yield $page; }
+        unset($page);
     }
 }
 
