@@ -14,7 +14,8 @@ declare(strict_types=1);
  * Without IHYMNS_TEST_DSN the database checks print SKIP and do NOT run; the tree check still runs.
  *
  * Mutation-proven (rule #34), each made once, seen red, put back: index.php reading the lines itself;
- * the public-domain test removed; the locking branch removed.
+ * the public-domain test removed; the locking branch removed; the words condition taken out of the SQL; the special-rule check taken
+ * out of contentGatingApply(); the display check taken out of the export; `platform` not passed to search.
  */
 
 require_once __DIR__ . '/lib/live_http_harness.php';
@@ -108,7 +109,7 @@ try {
 
     echo "5. lyrics search: a locked song is neither quoted nor found by its words\n";
     $setting('content_gating_channels', 'production');
-    $search = static fn(string $q, array $o = []): array => lh_call($ctx, 'production', 'search', ['query' => '&lyrics=1&q=' . urlencode($q)] + $o);
+    $search = static fn(string $q, string $more = ''): array => lh_call($ctx, 'production', 'search', ['query' => '&lyrics=1&q=' . urlencode($q) . $more]);
     $ids = static fn(array $r): array => array_column($r['data']['results'] ?? [], 'id');
     foreach (['quaggaword', 'qu'] as $word) {
         $r = $search($word);
@@ -124,6 +125,109 @@ try {
     }
     $setting('content_gating_channels', 'none');
     ok(count($ids($search('quaggaword'))) === 2, 'with nothing locked both songs are found by their words');
+
+    echo "6. many locked matches: nothing readable is lost, order and \"load more\" are kept, same number of queries\n";
+    $setting('content_gating_channels', 'production');
+    require_once $web . '/includes/SongData.php';
+    $GLOBALS['_mysqliConnection'] = $db;
+    $songData = new SongData();
+    $byTitle = [['key' => 'title', 'dir' => 'asc']];
+    $asked = static function (string $q = 'quaggaword', int $limit = 10, int $offset = 0, array $sort = [], string $platform = 'PWA') use ($songData): array {
+        return array_column($songData->searchSongs($q, null, $limit, $offset, true, [], $sort, $platform), 'id');
+    };
+    $statements = static function () use ($db): int {
+        $n = 0;
+        foreach ($db->query("SHOW SESSION STATUS WHERE Variable_name IN ('Com_select', 'Com_stmt_execute')") as $row) { $n += (int)$row['Value']; }
+        return $n;
+    };
+    $cost = static function () use ($asked, $statements): int { $a = $statements(); $asked(); return $statements() - $a; };
+    $asked();   /* first call fills the once-per-process caches */
+    $few = $cost();
+
+    $add = static function (string $id, int $number, string $title, int $pd) use ($db): void {
+        $st = $db->prepare("INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, LyricsText, LyricsPublicDomain) VALUES (?, ?, ?, 'CP', 'quaggaword again', ?)");
+        $st->bind_param('sisi', $id, $number, $title, $pd); $st->execute(); $st->close();
+    };
+    $db->begin_transaction();
+    for ($i = 0; $i < 5200; $i++) { $add(sprintf('CP-L%05d', $i), 100 + $i, sprintf('Filler %05d', $i), 0); }
+    $add('CP-PD', 9000, 'Zulu readable', 1);
+    $add('CP-TT', 9001, 'Aardvark quaggaword', 0);
+    $db->commit();
+    $all = $asked('quaggaword', 10, 0, $byTitle);
+    ok($all === ['CP-TT', 'CP-1', 'CP-PD'], 'by title: the title hit, then both readable songs (' . implode(',', $all) . ')');
+    ok($asked('quaggaword', 1, 0, $byTitle) === ['CP-TT'] && $asked('quaggaword', 1, 2, $byTitle) === ['CP-PD']
+        && $asked('quaggaword', 1, 3, $byTitle) === [], 'pages follow the same order and end');
+    $r = $search('quaggaword', '&limit=2&sort=title');
+    ok(($r['data']['hasMore'] ?? null) === true && $ids($r) === ['CP-TT', 'CP-1'], 'the request says there is more');
+    $r = $search('quaggaword', '&limit=3&sort=title');
+    ok(($r['data']['hasMore'] ?? null) === false, 'and says when there is not');
+    ok($asked('qu', 10, 0, $byTitle) === ['CP-TT', 'CP-1', 'CP-PD'], 'the short (two-letter) search does the same');
+    $many = $cost();
+    ok($many <= $few + 1 && $many < 40, "queries do not grow with matches ($few then $many)");
+
+    echo "7. special rules: search, the full song, the random song and a songbook export all follow them\n";
+    $db->query("DELETE FROM tblSongs WHERE SongId LIKE 'CP-L%'");
+    $rule = static function (string $song, string $type, string $targetType, string $target, string $action = 'all') use ($db): void {
+        $st = $db->prepare("INSERT INTO tblContentRestrictions (EntityType, EntityId, RestrictionType, TargetType, TargetId, Effect, AppliesToAction) VALUES ('song', ?, ?, ?, ?, 'deny', ?)");
+        $st->bind_param('sssss', $song, $type, $targetType, $target, $action); $st->execute(); $st->close();
+    };
+    $db->query("UPDATE tblAccessTiers SET CanViewCopyrighted = 1, CanViewLyrics = 1 WHERE Name = 'public'");
+    $rule('CP-1', 'block_platform', 'platform', 'Android');
+    ok(in_array('CP-1', $asked('quaggaword', 10000, 0), true), 'a rule for another platform changes nothing');
+    ok(!in_array('CP-1', $asked('quaggaword', 10000, 0, [], 'Android'), true), 'the platform asked for is honoured');
+    ok(in_array('CP-1', $ids($search('quaggaword', '&sort=title')), true)
+        && !in_array('CP-1', $ids($search('quaggaword', '&sort=title&platform=Android')), true)
+        && in_array('CP-2', $ids($search('quaggaword', '&sort=title&platform=Android')), true), 'and by the request');
+    $db->query('DELETE FROM tblContentRestrictions');
+
+    $rule('CP-2', 'require_licence', 'licence_type', 'ccli');
+    $detail = static fn(string $action, string $q) => lh_call($ctx, 'production', $action, ['query' => $q]);
+    foreach (['song_detail', 'song_data'] as $action) {
+        $r = $detail($action, '&id=CP-2');
+        ok($r['status'] === 200 && !str_contains($r['raw'], 'Zebrawords') && ($r['data']['song']['restrictionReason'] ?? '') === 'restricted_by_rule', "$action: no words");
+    }
+    ok(str_contains($detail('song_detail', '&id=CP-1')['raw'], 'Zebrawords'), 'a song with no rule keeps them');
+    $r = $detail('songbook_export', '&abbr=CP');
+    ok($r['status'] === 200 && !str_contains($r['raw'], 'Zebrawords CP-2'), 'songbook export: not handed over');
+    $db->query('DELETE FROM tblContentRestrictions');
+    $rule('CP-2', 'require_licence', 'licence_type', 'ccli', 'display');
+    ok(!str_contains($detail('songbook_export', '&abbr=CP')['raw'], 'Zebrawords CP-2'), 'a screen-only rule keeps it out of an export too');
+    $db->query('DELETE FROM tblContentRestrictions');
+    $rule('*', 'require_licence', 'licence_type', 'ccli');
+    $r = $detail('random', '&songbook=CP');
+    ok($r['status'] === 200 && !str_contains($r['raw'], 'Zebrawords') && !empty($r['data']['song']['contentRestricted']), 'random: no words');
+    ok($asked('quaggaword', 10, 0, $byTitle) === ['CP-TT'], 'a whole-catalogue rule leaves only title hits');
+    $rule('CP-1', 'require_org', 'organisation', '*');
+    ok($asked('quaggaword', 10, 0, $byTitle) === ['CP-TT'], 'and still after a second rule');
+    $db->query('DELETE FROM tblContentRestrictions');
+
+    echo "8. a rule that strips the words counts as words held back\n";
+    $db->query("INSERT INTO tblGatingCapabilities (CapKey, Label, DefaultValue) VALUES ('CanReadWords', 'Words', 0)");
+    $db->query("INSERT INTO tblGatingRules (CapKey, BehaviorKind, ParamsJson, Enabled) VALUES ('CanReadWords', 'strip_payload_keys', '{\"keys\":[\"components\"]}', 1)");
+    $setting('feature_gating_rules_enabled', '1');
+    $r = $search('quaggaword', '&sort=title');
+    ok($ids($r) === ['CP-TT'], 'search finds titles only (' . implode(',', $ids($r)) . ')');
+    $setting('feature_gating_rules_enabled', '0');
+
+    echo "9. an API key never widens what a public preview quotes\n";
+    require_once $web . '/includes/api_keys.php';
+    $key = apiKeyGenerate();
+    $st = $db->prepare("INSERT INTO tblApiKeys (Label, KeyHash, KeyPrefix, Scope) VALUES ('t', ?, ?, 'content:gated')");
+    $st->bind_param('ss', $key['hash'], $key['prefix']); $st->execute(); $st->close();
+    $db->query("UPDATE tblAccessTiers SET CanViewCopyrighted = 0 WHERE Name = 'public'");
+    $_SERVER['HTTP_X_API_KEY'] = $key['raw'];
+    ok(songWordsScope(null, null) === null, 'the key itself passes locking');
+    ok(songPublicPreviewLines(['id' => 'CP-2', 'lyricsPublicDomain' => false, 'components' => [['lines' => ['x']]]], 2) === [], 'but a preview ignores it');
+    unset($_SERVER['HTTP_X_API_KEY']);
+
+    echo "10. the themed Song of the Day never picks a song by locked words\n";
+    $db->query("UPDATE tblSongs SET LyricsPublicDomain = 0 WHERE SongId IN ('CP-PD', 'CP-TT')");
+    $db->query("UPDATE tblSongs SET LyricsText = 'quaggaword themeword' WHERE SongId IN ('CP-1', 'CP-2')");
+    require_once $web . '/includes/SongOfTheDay.php';
+    $themed = new ReflectionMethod(SongOfTheDay::class, 'themedPick');
+    $picks = [];
+    foreach (range(0, 5) as $seed) { $picks[] = $themed->invoke(new SongOfTheDay($db), ['name' => 't', 'keywords' => ['themeword']], [], $seed); }
+    ok(array_unique($picks) === ['CP-1'], 'only the public-domain song is picked (' . implode(',', array_unique($picks)) . ')');
 } finally {
     lh_stop($ctx);
 }

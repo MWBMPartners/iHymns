@@ -1196,7 +1196,9 @@ if ($action !== null) {
 
             /* Over-fetch by one so we can report hasMore for "load more"
                pagination without a separate COUNT round-trip. */
-            $results = $songData->searchSongs($query, $bookId, $limit + 1, $offset, $includeLyrics, $_langSubtags, $sortSpec);
+            /* The app's `platform` is passed on, so a rule that refuses one platform refuses search there too. */
+            $results = $songData->searchSongs($query, $bookId, $limit + 1, $offset, $includeLyrics, $_langSubtags, $sortSpec,
+                trim((string)($_GET['platform'] ?? 'PWA')));
 
             $hasMore = count($results) > $limit;
             if ($hasMore) {

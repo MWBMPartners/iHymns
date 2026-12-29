@@ -3763,7 +3763,7 @@ class SongData
      *                                    comments), not an oversight.
      * @return array Matching song objects
      */
-    public function searchSongs(string $query, ?string $songbookId = null, int $limit = 50, int $offset = 0, bool $includeLyrics = true, array $langSubtags = [], array $sortSpec = []): array
+    public function searchSongs(string $query, ?string $songbookId = null, int $limit = 50, int $offset = 0, bool $includeLyrics = true, array $langSubtags = [], array $sortSpec = [], string $platform = 'PWA'): array
     {
         $query = trim($query);
         if ($query === '') {
@@ -3782,12 +3782,13 @@ class SongData
 
         /* Content locking: who may read which words. null = nothing is locked here, or words are not searched.
            A song whose words this person may not read must not be FOUND by those words either. */
-        $judge = null;
+        $wordScope = null;   /* null = no words are held back: the queries are exactly as they always were */
         if ($includeLyrics) {
             require_once __DIR__ . DIRECTORY_SEPARATOR . 'public_preview.php';
-            $judge = songWordsJudge(
+            $wordScope = songWordsScope(
                 function_exists('getAuthenticatedUser') ? getAuthenticatedUser() : null,
-                pdScopeRequestPresenceToken()
+                pdScopeRequestPresenceToken(),
+                $platform
             );
         }
 
@@ -3800,7 +3801,7 @@ class SongData
                 if (mb_stripos($song['title'] ?? '', $q) !== false) { $results[] = $song; continue; }
                 foreach ($song['writers'] ?? [] as $w) { if (mb_stripos($w, $q) !== false) { $results[] = $song; continue 2; } }
                 foreach ($song['composers'] ?? [] as $c) { if (mb_stripos($c, $q) !== false) { $results[] = $song; continue 2; } }
-                if ($includeLyrics && ($judge === null || $judge($song))) {
+                if ($includeLyrics && songWordsScopeAllows($wordScope, $song)) {
                     foreach ($song['components'] ?? [] as $comp) {
                         foreach ($comp['lines'] ?? [] as $line) {
                             if (mb_stripos($line, $q) !== false) { $results[] = $song; continue 3; }
@@ -3841,12 +3842,7 @@ class SongData
         /* Very short queries (< 3 chars) sit below InnoDB's FULLTEXT
            minimum token length, so a LIKE scan is the only option. */
         /* The substring pass, honouring the lock (see _readableWordsPass()). */
-        $likePass = fn(): array => $this->_readableWordsPass(
-            $judge,
-            fn(int $l, int $o): array => $this->_searchByLike($query, $songbookId, $l, $o, $includeLyrics, $langSubtags, $sortSpec),
-            fn(int $l, int $o): array => $this->_searchByLike($query, $songbookId, $l, $o, false, $langSubtags, $sortSpec),
-            $limit, $offset
-        );
+        $likePass = fn(): array => $this->_searchByLike($query, $songbookId, $limit, $offset, $includeLyrics, $langSubtags, $sortSpec, $wordScope);
         if (mb_strlen($query) < 3 || empty($tokens)) {
             $results = $likePass();
         } else {
@@ -3902,14 +3898,9 @@ class SongData
                     }
                 }
 
-                /* One FULLTEXT pass, honouring the lock: the title-only twin finds locked songs by their titles. */
-                $titleFold = $judge !== null && $this->_searchFoldReady(false);
-                $ftPass = fn(string $expr, string $folded): array => $this->_readableWordsPass(
-                    $judge,
-                    fn(int $l, int $o): array => $this->_runFulltextSearch($expr, $matchCols, $songbookId, $l, $o, $langSubtags, $sortSpec, $folded, $foldedCols),
-                    fn(int $l, int $o): array => $this->_runFulltextSearch($expr, 's.Title', $songbookId, $l, $o, $langSubtags, $sortSpec, $titleFold ? $folded : '', 's.NormalizedTitle'),
-                    $limit, $offset
-                );
+                /* One FULLTEXT pass. $wordScope (when set) keeps held-back words out of the match itself. */
+                $ftPass = fn(string $expr, string $folded): array => $this->_runFulltextSearch(
+                    $expr, $matchCols, $songbookId, $limit, $offset, $langSubtags, $sortSpec, $folded, $foldedCols, $wordScope);
                 $results = $ftPass($primary, $foldedPrimary);
 
                 /* D2 hybrid — step 2: if requiring every term found nothing,
@@ -3930,7 +3921,7 @@ class SongData
            snippet) — only when lyrics search is on and the hit is in the
            body rather than the title. */
         if ($includeLyrics) {
-            $this->_attachLyricsSnippets($results, $tokens, $foldReady, $judge);
+            $this->_attachLyricsSnippets($results, $tokens, $foldReady, $wordScope);
         }
 
         /* D2 hybrid — step 3: writer/composer LIKE fallback when the
@@ -3955,42 +3946,6 @@ class SongData
         }
 
         return $results;
-    }
-
-    /**
-     * Run one search pass so that locked words cannot be searched.
-     *
-     * ELI5: when some songs' words are locked for this person, a locked song may only be found by its title.
-     *
-     * DETAIL: with nothing locked ($judge null) this is exactly `$run($limit, $offset)`. Otherwise the answer is
-     * (a) locked songs that the TITLE-ONLY search finds, then (b) songs the full search finds whose words may be
-     * read. Neither part depends on a locked word, so results, their order, "load more" and the "nothing found,
-     * try looser" step all behave the same whether or not a locked song holds the word. Rows are read in batches
-     * until the asked-for page is full (at most 25 batches each).
-     *
-     * @param (\Closure(array):bool)|null $judge from songWordsJudge()
-     * @param \Closure(int,int):array $run       the search over titles and words, given limit and offset
-     * @param \Closure(int,int):array $runTitles the same search over titles only
-     */
-    private function _readableWordsPass(?\Closure $judge, \Closure $run, \Closure $runTitles, int $limit, int $offset): array
-    {
-        if ($judge === null) {
-            return $run($limit, $offset);
-        }
-        $want = $limit > 0 ? $offset + $limit : PHP_INT_MAX;
-        $out  = [];
-        foreach ([[$runTitles, false], [$run, true]] as [$pass, $readable]) {
-            for ($batch = 0; $batch < 25 && count($out) < $want; $batch++) {
-                $rows = $pass(200, $batch * 200);
-                foreach ($rows as $row) {
-                    if ($judge($row) === $readable) {
-                        $out[$row['id']] = $row;
-                    }
-                }
-                if (count($rows) < 200) { break; }
-            }
-        }
-        return array_slice(array_values($out), $offset, $limit > 0 ? $limit : null);
     }
 
     /**
@@ -4156,7 +4111,7 @@ class SongData
      * folded-only hit; the `s.SongbookAbbr, s.Number` tie-break is untouched.
      * An empty $foldedExpr ⇒ byte-identical single-arm SQL (un-migrated install).
      */
-    private function _runFulltextSearch(string $ftQuery, string $matchCols, ?string $songbookId, int $limit, int $offset, array $langSubtags = [], array $sortSpec = [], string $foldedExpr = '', string $foldedCols = ''): array
+    private function _runFulltextSearch(string $ftQuery, string $matchCols, ?string $songbookId, int $limit, int $offset, array $langSubtags = [], array $sortSpec = [], string $foldedExpr = '', string $foldedCols = '', ?array $wordScope = null): array
     {
         if (trim($ftQuery) === '') {
             return [];
@@ -4170,13 +4125,14 @@ class SongData
             ? "(MATCH({$matchCols}) AGAINST(? IN BOOLEAN MODE) OR MATCH({$foldedCols}) AGAINST(? IN BOOLEAN MODE))"
             : "MATCH({$matchCols}) AGAINST(? IN BOOLEAN MODE)";
 
-        /* WHERE-side match bind(s) come FIRST in $params; the SELECT-side
-           relevance bind(s) are array_unshift-ed onto the front afterwards, so
-           the final order is [relevance…, whereMatch…, songbook?, lang…, limit,
-           offset] — exactly the placeholder order in the SQL below. */
+        $matchBind  = $useFolded ? [$ftQuery, $foldedExpr] : [$ftQuery];
+        $matchTypes = str_repeat('s', count($matchBind));
+
+        /* The SELECT (relevance) and the WHERE take the same values, in the same order: the WHERE copy goes in
+           $params now, the SELECT copy is put on the FRONT below. */
         $where  = [$whereMatch];
-        $params = $useFolded ? [$ftQuery, $foldedExpr] : [$ftQuery];
-        $types  = $useFolded ? 'ss' : 's';
+        $params = $matchBind;
+        $types  = $matchTypes;
 
         $where[] = $this->_visible();   /* #1694 — hidden songs never match */
 
@@ -4206,12 +4162,14 @@ class SongData
            out). Empty spec ⇒ today's unchanged default. */
         $orderBy = self::_searchOrderBy($sortSpec, true);
 
-        $sql = "SELECT s.SongId AS id, s.Number AS number, s.Title AS title,
+        $columns = 's.SongId AS id, s.Number AS number, s.Title AS title,
                        s.SongbookAbbr AS songbook, sb.Name AS songbookName,
                        s.Language AS language, s.Copyright AS copyright, s.Ccli AS ccli,
                        s.Verified AS verified, s.LyricsPublicDomain AS lyricsPublicDomain,
                        s.MusicPublicDomain AS musicPublicDomain,
-                       s.HasAudio AS hasAudio, s.HasSheetMusic AS hasSheetMusic,
+                       s.HasAudio AS hasAudio, s.HasSheetMusic AS hasSheetMusic';
+
+        $sql = "SELECT {$columns},
                        {$relevanceExpr} AS relevance
                 FROM tblSongs s
                 LEFT JOIN tblSongbooks sb ON sb.Abbreviation = s.SongbookAbbr
@@ -4219,14 +4177,49 @@ class SongData
                 ORDER BY {$orderBy}
                 {$limitClause}";
 
-        /* MATCH appears in SELECT (relevance) and WHERE — bind the relevance
-           side onto the FRONT. Folded mode doubles both (raw + folded). */
-        if ($useFolded) {
-            array_unshift($params, $ftQuery, $foldedExpr);
-            $types = 'ss' . $types;
+        /* Content locking: where this viewer may not read every song's words, a song's words count only when they
+           may be read. The matching is split in two, over songs that do not overlap: songs whose words may be read
+           are matched and ranked as usual; all the others by their TITLE alone, so a held-back word changes
+           neither the results nor their order. Sorting and "load more" then run over both together. Title-only
+           searches ($matchCols has no lyrics) need none of this.
+           Detail: two plain searches joined by UNION ALL, not one query choosing per row — one query mixing
+           MATCH() over both indexes inside CASE brought down MariaDB 11.4 in testing. */
+        if ($wordScope !== null && $matchCols !== 's.Title') {
+            [$readSql, $readTypes, $readParams] = songWordsScopeSql($wordScope, 's.');
+            $titles = ['s.Title' => $ftQuery];
+            if ($useFolded && $this->_searchFoldReady(false)) {
+                $titles['s.NormalizedTitle'] = $foldedExpr;
+            }
+            $titleMatch = array_map(static fn($c) => "MATCH({$c}) AGAINST(? IN BOOLEAN MODE)", array_keys($titles));
+            $titleBind  = array_values($titles);
+            $titleTypes = str_repeat('s', count($titleBind));
+            /* The filters that follow the match (hidden songs, songbook, languages) apply to both halves. */
+            $filterSql    = implode(' AND ', array_slice($where, 1)) . $langWhere;
+            $filterParams = array_slice($params, count($matchBind));
+            $filterTypes  = substr($types, strlen($matchTypes));
+
+            $sql = "SELECT {$columns}, m.relevance AS relevance
+                    FROM (
+                        SELECT s.SongId, {$relevanceExpr} AS relevance FROM tblSongs s
+                         WHERE {$readSql} AND {$whereMatch} AND {$filterSql}
+                        UNION ALL
+                        SELECT s.SongId, (" . implode(' + ', $titleMatch) . ") AS relevance FROM tblSongs s
+                         WHERE NOT {$readSql} AND (" . implode(' OR ', $titleMatch) . ") AND {$filterSql}
+                    ) m
+                    JOIN tblSongs s ON s.SongId = m.SongId
+                    LEFT JOIN tblSongbooks sb ON sb.Abbreviation = s.SongbookAbbr
+                    ORDER BY {$orderBy}
+                    {$limitClause}";
+            $params = array_merge(
+                $matchBind, $readParams, $matchBind, $filterParams,
+                $titleBind, $readParams, $titleBind, $filterParams
+            );
+            $types = $matchTypes . $readTypes . $matchTypes . $filterTypes
+                   . $titleTypes . $readTypes . $titleTypes . $filterTypes;
         } else {
-            array_unshift($params, $ftQuery);
-            $types = 's' . $types;
+            /* MATCH appears in SELECT (relevance) and WHERE — bind the relevance side onto the FRONT. */
+            $params = array_merge($matchBind, $params);
+            $types  = $matchTypes . $types;
         }
         if ($limit > 0) {
             $params[] = $limit;  $types .= 'i';
@@ -4246,7 +4239,7 @@ class SongData
      * FULLTEXT minimum token length. Returns lightweight rows; credits
      * are bulk-attached by the caller.
      */
-    private function _searchByLike(string $query, ?string $songbookId, int $limit, int $offset, bool $includeLyrics, array $langSubtags = [], array $sortSpec = []): array
+    private function _searchByLike(string $query, ?string $songbookId, int $limit, int $offset, bool $includeLyrics, array $langSubtags = [], array $sortSpec = [], ?array $wordScope = null): array
     {
         $like = '%' . $query . '%';
 
@@ -4278,6 +4271,13 @@ class SongData
         if ($foldedLike !== null) {
             $params[] = $foldedLike;
             $types   .= 's';
+        }
+        /* Content locking: the words clause counts only for songs whose words this viewer may read. */
+        if ($includeLyrics && $wordScope !== null) {
+            [$readSql, $readTypes, $readParams] = songWordsScopeSql($wordScope, 's.');
+            $where[0] = str_replace('s.LyricsText LIKE ?', "({$readSql} AND s.LyricsText LIKE ?)", $where[0]);
+            array_splice($params, 1, 0, $readParams);
+            $types = 's' . $readTypes . substr($types, 1);
         }
 
         $where[] = $this->_visible();   /* #1694 — hidden songs never match */
@@ -4424,7 +4424,7 @@ class SongData
      * @param string[] $tokens
      * @param bool     $foldReady whether the folded fallback should run
      */
-    private function _attachLyricsSnippets(array &$rows, array $tokens, bool $foldReady = false, ?\Closure $judge = null): void
+    private function _attachLyricsSnippets(array &$rows, array $tokens, bool $foldReady = false, ?array $wordScope = null): void
     {
         if (empty($rows) || empty($tokens)) {
             return;
@@ -4465,7 +4465,7 @@ class SongData
             }
             if ($inTitle) continue;
             /* Never quote a line of a song whose words are locked for this person. */
-            if ($judge !== null && !$judge($row)) continue;
+            if ($wordScope !== null && !songWordsScopeAllows($wordScope, $row)) continue;
 
             $found = false;
             foreach (($row['components'] ?? []) as $comp) {

@@ -20,7 +20,8 @@ with none of the behind-the-scenes technical detail.
 - For song editors: a song can no longer be saved without a title.
 - For song editors: the oldest entry in a song's history can now restore the version from before that change.
 - For song editors: the history of a song now keeps the original from before its first change, so you can go back to it.
-- Statistics services are now off until you accept them, Decline switches all of them off, and they never receive your search words or your favourites.
+- Statistics services are now off until you accept them, and Decline switches all of them off. With Do Not Track on you are not asked, and limited statistics may load unless you decline. They never receive your search words or your favourites.
+- Where some words are locked, search no longer looks inside them, and a restricted song shows no words in apps or exports either.
 - A song whose words are locked no longer shows Chords, Present or Practice buttons that do nothing.
 - Copying or saving a set list as text no longer names a song that is not available to you.
 - A shared song link no longer shows the first lines of a song whose words are locked or not available.

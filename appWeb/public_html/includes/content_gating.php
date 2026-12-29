@@ -246,7 +246,29 @@ function contentGatingApply(array $song, ?int $userId, string $platform = 'PWA',
         error_log('[content_gating] apply failed: ' . $_e->getMessage());
         return $song;
     }
-    return accessApplySong($song, $viewer);
+
+    /* The special rules (tblContentRestrictions) the song page applies: a song one of them refuses keeps no
+       words here either. It is put through the same pipeline as a viewer who may not view lyrics, so there is
+       one list of what counts as words. A partner key that passes locking passes these too. */
+    $refused = false;
+    if (empty($viewer['bypass'])) {
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'content_access.php';
+        try {
+            $refused = empty(checkContentAccess(
+                'song', (string)($song['id'] ?? ''), $userId, $platform, $presenceToken
+            )['allowed']);
+        } catch (\Throwable $_e) {
+            /* Fail-open, as the song page does (#28 rule C). */
+            error_log('[content_gating] special-rule check failed: ' . $_e->getMessage());
+        }
+    }
+    if (!$refused) {
+        return accessApplySong($song, $viewer);
+    }
+    $viewer['caps']['view_lyrics'] = false;
+    $out = accessApplySong($song, $viewer);
+    $out['restrictionReason'] = 'restricted_by_rule';
+    return $out;
 }
 
 /**

@@ -1,4 +1,5 @@
 ## [unreleased] — alpha
+- **Locked words, second review:** the lock is now part of the search query itself (nothing readable is lost, order and "load more" are kept, the number of queries does not grow with matches). Special rules now apply to the full song, the random song and exports, and search follows the app's platform. A rule that strips the words counts as words held back; an API key never widens a public preview; the themed Song of the Day no longer looks in locked words.
 - **Locked words, review fixes:** Song of the Day and lyrics search no longer quote locked words, a locked song is found only by its title, and a locked song page gets no display toolbar.
 - Song Editor: ticked songs can be downloaded as one file holding every detail (bulk Export, "Every detail"). It follows the same export rules and permissions as other exports, and cannot be imported (#1601, D-174).
 - feat(editor): small things the old editor did (#1601, D-173) — a reminder after Save for a song with no sections or an official-book song with no number, a "Find missing numbers" link, and a clear answer for `.ppt` files.

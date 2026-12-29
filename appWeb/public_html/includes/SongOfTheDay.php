@@ -160,8 +160,19 @@ final class SongOfTheDay
            whereas the old client only scanned the first two — a deliberate
            simplification: this pass only fires when NO title matched the
            theme at all (rare), and a broader body match still yields an
-           on-theme song without a JOIN/decode over per-component JSON. */
+           on-theme song without a JOIN/decode over per-component JSON.
+
+           The card is the same for everybody, so this pass only looks inside words a signed-out visitor may
+           read: a locked word must not decide which song is picked. */
         [$lw, $lt, $lp] = $this->keywordWhere('LyricsText', $keywords);
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'public_preview.php';
+        $scope = songWordsScope(null, null, 'PWA', []);
+        if ($scope !== null) {
+            [$readSql, $readTypes, $readParams] = songWordsScopeSql($scope);
+            $lw .= " AND {$readSql}";
+            $lt .= $readTypes;
+            $lp = array_merge($lp, $readParams);
+        }
         return $this->pickId($lw, $lt, $lp, $langSubtags, $seed);
     }
 

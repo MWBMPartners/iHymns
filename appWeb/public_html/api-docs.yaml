@@ -29474,12 +29474,14 @@ components:
         restrictionReason:
           type: string
           nullable: true
-          enum: [lyrics_not_available_on_tier, copyrighted_requires_higher_tier]
+          enum: [lyrics_not_available_on_tier, copyrighted_requires_higher_tier, restricted_by_rule]
           description: |
             Present only alongside `contentRestricted: true`. Distinguishes
             "this tier never sees lyrics" from "this song is copyrighted
             and needs a higher tier" so the client can render a tailored
-            upgrade prompt.
+            upgrade prompt. `restricted_by_rule`: an administrator's rule for
+            this song (or for every song) refuses this caller or platform, so
+            no upgrade prompt applies.
         offlineAllowed:
           type: boolean
           description: |

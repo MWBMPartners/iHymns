@@ -284,8 +284,11 @@ function exportPartition(\mysqli $db, array $songs, array $who, array &$wordsOnl
             $own = pdScopeSongFactsMany($db, $ids, (string)($who['pdBasis'] ?? 'confirmed'), $ownOk);
         }
         $rules = [];
+        $shown = [];
         if ($lockOn && !$exempt && $ids !== []) {
             $rules = checkBulkAccess('song', $ids, $uid, (string)($who['platform'] ?? 'PWA'), 'export');
+            /* A song whose words a special rule keeps off the screen is not handed over in a file either. */
+            $shown = checkBulkAccess('song', $ids, $uid, (string)($who['platform'] ?? 'PWA'), 'display');
         }
         $screen = null;
         if ($lockOn) {
@@ -327,6 +330,10 @@ function exportPartition(\mysqli $db, array $songs, array $who, array &$wordsOnl
             if ($lockOn) {
                 if (!$exempt && ($rules[$id] ?? null) !== true) {
                     $drop($askedId, array_key_exists($id, $rules) ? 'special_rule' : 'check_failed');
+                    continue;
+                }
+                if (!$exempt && empty($screen['bypass']) && ($shown[$id] ?? null) !== true) {
+                    $drop($askedId, 'special_rule');
                     continue;
                 }
                 $onScreen = accessApplySong($song, $screen);

@@ -32,15 +32,25 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_context.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_resolver.php';
 
 /**
- * May this viewer read this song's words, under content locking? Returns null when locking is off on this copy
- * of the site (nothing to check), otherwise a test to run on each song. The viewer is worked out once. A song
- * may be a full record or a search row: it needs `id` and `lyricsPublicDomain` (missing counts as NOT public
- * domain). Any error means no (fails CLOSED). The public-domain viewing rule is separate (pd_scope.php).
+ * Which songs' words may this viewer read, under content locking?
  *
- * @param array|null $user the signed-in person (Id or id), or null for a signed-out visitor
- * @return (\Closure(array):bool)|null
+ * ELI5: instead of asking song by song, work out once what this person may read, then use that answer for every
+ * song (and inside the database query itself).
+ *
+ * DETAIL: returns null when nothing is held back (locking off on this copy of the site, a partner key that passes
+ * locking, or a viewer and rules that hold back nothing), so callers keep exactly what they did before. Otherwise
+ * an array: `level` = 'all' | 'pd' (public-domain words only) | 'none'; `only` = the only song ids allowed (when a
+ * whole-catalogue rule refuses this viewer), else null; `except` = song ids refused by a special rule. No rule
+ * lives here: the level is read off accessApplySong() (which also runs the strip-part rules of
+ * gating_rules.php) and the special rules off checkContentAccess(). The number of queries depends on how many
+ * different KINDS of special rule exist, never on how many songs match a search. Any error means nothing may be
+ * read (fails CLOSED). The public-domain viewing rule is separate (pd_scope.php). Keys are upper-cased song ids.
+ *
+ * @param array|null        $user         the signed-in person (Id or id), or null for a signed-out visitor
+ * @param list<string>|null $apiKeyScopes null = read the request's API key; [] = ignore keys (public previews)
+ * @return array{level:string,only:?array<string,int>,except:array<string,int>}|null
  */
-function songWordsJudge(?array $user = null, ?string $presenceToken = null): ?\Closure
+function songWordsScope(?array $user = null, ?string $presenceToken = null, string $platform = 'PWA', ?array $apiKeyScopes = null): ?array
 {
     try {
         $db = getDbMysqli();
@@ -48,33 +58,88 @@ function songWordsJudge(?array $user = null, ?string $presenceToken = null): ?\C
         if (!in_array(ihymns_environment(), contentLockSitesStrict($db), true)) { return null; }
         $uid = (int)($user['Id'] ?? $user['id'] ?? 0);
         $uid = $uid > 0 ? $uid : null;
-        $viewer = accessViewerContext($uid, 'PWA', $presenceToken);
+        $viewer = accessViewerContext($uid, $platform, $presenceToken, $apiKeyScopes);
         if (!empty($viewer['bypass'])) { return null; }
+
+        /* The level: put a made-up song, once public domain and once not, through the song pipeline. */
+        $reads = static function (bool $publicDomain) use ($viewer): bool {
+            $out = accessApplySong([
+                'id' => '', 'lyricsPublicDomain' => $publicDomain,
+                'components' => [['type' => 'verse', 'number' => 1, 'lines' => ['x']]],
+            ], $viewer);
+            return empty($out['contentRestricted']) && !empty($out['components']);
+        };
+        $level = !$reads(true) ? 'none' : ($reads(false) ? 'all' : 'pd');
+
+        /* The special rules: read them once, group songs that carry the same ones, ask once per group. */
+        $perSong = [];
+        $wholeCatalogue = false;
+        foreach ($db->query("SELECT * FROM `tblContentRestrictions` WHERE `EntityType` = 'song'")->fetch_all(MYSQLI_ASSOC) as $rule) {
+            $songId = strtoupper(trim((string)$rule['EntityId']));
+            if ($songId === '*') { $wholeCatalogue = true; continue; }
+            $perSong[$songId][] = implode("\x1f", array_map(static fn($k) => (string)($rule[$k] ?? ''),
+                ['RestrictionType', 'TargetType', 'TargetId', 'Effect', 'Priority', 'AppliesToAction']));
+        }
+        $groups = [];
+        foreach ($perSong as $songId => $rules) {
+            sort($rules);
+            $groups[implode("\x1e", $rules)][] = (string)$songId;
+        }
+        $may = static fn(string $id): bool
+            => !empty(checkContentAccess('song', $id, $uid, $platform, $presenceToken)['allowed']);
+        /* '' carries no rule of its own, so it answers for every song a whole-catalogue rule alone covers. */
+        $others = !$wholeCatalogue || $may('');
+        $listed = [];
+        foreach ($groups as $ids) {
+            if ($may($ids[0]) !== $others) { $listed = array_merge($listed, $ids); }
+        }
+        $only   = $others ? null : array_flip($listed);
+        $except = $others ? array_flip($listed) : [];
+
+        if ($level === 'all' && $only === null && $except === []) { return null; }
+        return ['level' => $level, 'only' => $only, 'except' => $except];
     } catch (\Throwable $e) {
         error_log('[public_preview] check failed, treating words as locked: ' . $e->getMessage());
-        return static fn(array $song): bool => false;
+        return ['level' => 'none', 'only' => null, 'except' => []];
     }
-    $seen = [];
-    return static function (array $song) use ($uid, $presenceToken, $viewer, &$seen): bool {
-        try {
-            $id = (string)($song['id'] ?? '');
-            if ($id === '') { return false; }
-            if (!isset($seen[$id])) {
-                $song += ['lyricsPublicDomain' => false];
-                $seen[$id] = !empty(checkContentAccess('song', $id, $uid, 'PWA', $presenceToken)['allowed'])
-                    && empty(accessApplySong($song, $viewer)['contentRestricted']);
-            }
-            return $seen[$id];
-        } catch (\Throwable $e) {
-            error_log('[public_preview] check failed, treating words as locked: ' . $e->getMessage());
-            return false;
-        }
-    };
+}
+
+/** May this song's words be read under $scope? The song needs `id` and `lyricsPublicDomain` (missing = not PD). */
+function songWordsScopeAllows(?array $scope, array $song): bool
+{
+    if ($scope === null) { return true; }
+    $id = strtoupper((string)($song['id'] ?? ''));
+    return $id !== ''
+        && $scope['level'] !== 'none'
+        && ($scope['level'] === 'all' || !empty($song['lyricsPublicDomain']))
+        && ($scope['only'] === null || isset($scope['only'][$id]))
+        && !isset($scope['except'][$id]);
+}
+
+/**
+ * The same answer as an SQL condition on `tblSongs`, with its bound values. The SQL text is built only from
+ * constants and `?` marks; song ids are always bound (rule #5).
+ *
+ * @param string $prefix '' or a table alias with its dot, e.g. 's.'
+ * @return array{0:string,1:string,2:list<string>} condition, bind types, bind values
+ */
+function songWordsScopeSql(array $scope, string $prefix = ''): array
+{
+    if ($scope['level'] === 'none' || $scope['only'] === []) { return ['(0 = 1)', '', []]; }
+    $parts  = ['1 = 1'];
+    $params = [];
+    if ($scope['level'] === 'pd') { $parts[] = "{$prefix}`LyricsPublicDomain` = 1"; }
+    foreach (['IN' => $scope['only'] ?? [], 'NOT IN' => $scope['except']] as $operator => $ids) {
+        if ($ids === []) { continue; }
+        $parts[] = "{$prefix}`SongId` {$operator} (" . implode(',', array_fill(0, count($ids), '?')) . ')';
+        $params  = array_merge($params, array_map('strval', array_keys($ids)));
+    }
+    return ['(' . implode(' AND ', $parts) . ')', str_repeat('s', count($params)), $params];
 }
 
 /**
  * May a signed-out visitor read this song's words? Both rules: public-domain viewing, then content locking.
- * The song needs `id` and `lyricsPublicDomain`. Any error means no.
+ * The song needs `id` and `lyricsPublicDomain`. An API key on the request never counts. Any error means no.
  */
 function songPublicWordsAllowed(array $song): bool
 {
@@ -86,8 +151,7 @@ function songPublicWordsAllowed(array $song): bool
             && !pdScopeSongFacts(getDbMysqli(), $id)['lyrics']) {
             return false;
         }
-        $judge = songWordsJudge();
-        return $judge === null || $judge($song);
+        return songWordsScopeAllows(songWordsScope(null, null, 'PWA', []), $song);
     } catch (\Throwable $e) {
         error_log('[public_preview] check failed, quoting no words: ' . $e->getMessage());
         return false;
