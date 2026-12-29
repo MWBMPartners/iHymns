@@ -387,7 +387,10 @@
      * ELEMENT-level default ProPresenter shows in its inspector; the RTF
      * is what the Cocoa text engine actually parses for content. */
 
-    function buildRTF(lines) {
+    /* `style` (optional) is what a built-in look asks of this slide
+       (slideStyle()); left out, the text is the plain white, centred look and
+       the RTF is byte-for-byte what it was before looks existed. */
+    function buildRTF(lines, style) {
         var arr;
         if (Array.isArray(lines)) {
             arr = lines;
@@ -439,17 +442,24 @@
            + `\pardirnatural\partightenfactor0` + `\CocoaLigature0` are the
            Cocoa-dialect envelope; `\cocoartf<version>` is the load-bearing
            token that makes PP7's text reader extract the body at all. */
-        var fsHalfPoints = DEFAULT_FONT_SIZE * 2;
-        var colR = Math.round(DEFAULT_TEXT_COLOR.red * 255);
-        var colG = Math.round(DEFAULT_TEXT_COLOR.green * 255);
-        var colB = Math.round(DEFAULT_TEXT_COLOR.blue * 255);
+        var fsHalfPoints = (style ? style.size : DEFAULT_FONT_SIZE) * 2;
+        var colour = style ? style.colour : DEFAULT_TEXT_COLOR;
+        var colR = Math.round(colour.red * 255);
+        var colG = Math.round(colour.green * 255);
+        var colB = Math.round(colour.blue * 255);
+        var fontName = style ? style.fontName : DEFAULT_FONT_NAME;
+        var bold = style && style.bold ? '\\b' : '';
+        var italic = style && style.italic ? '\\i' : '';
+        var outline = style && style.outline ? '\\outl0\\strokewidth-40 \\strokec2' : '';
+        var black = style && style.outline ? '\\red0\\green0\\blue0;' : '';
+        var align = style && style.align === 'l' ? '\\ql' : '\\qc';
 
         return '{\\rtf1\\ansi\\ansicpg1252\\cocoartf2761\\cocoatextscaling0\\cocoaplatform0' +
-            '{\\fonttbl{\\f0\\fswiss\\fcharset0 ' + DEFAULT_FONT_NAME + ';}}' +
-            '{\\colortbl;\\red' + colR + '\\green' + colG + '\\blue' + colB + ';}' +
+            '{\\fonttbl{\\f0\\fswiss\\fcharset0 ' + fontName + ';}}' +
+            '{\\colortbl;\\red' + colR + '\\green' + colG + '\\blue' + colB + ';' + black + '}' +
             '{\\*\\expandedcolortbl;;}' +
-            '\\pard\\pardirnatural\\qc\\partightenfactor0' +
-            '\\f0\\fs' + fsHalfPoints + ' \\cf1 \\uc1 \\CocoaLigature0 ' +
+            '\\pard\\pardirnatural' + align + '\\partightenfactor0' +
+            '\\f0' + bold + italic + '\\fs' + fsHalfPoints + ' \\cf1 ' + outline + '\\uc1 \\CocoaLigature0 ' +
             parts.join('\\par\n') + '}';
     }
 
@@ -518,8 +528,49 @@
 
     var DEFAULT_EXPORT_OPTIONS = {
         linesPerSlide: 0,           /* 0 = no chunking */
-        preSlideOrder: 'lyrics'     /* 'lyrics' | 'title' | 'title-blank' */
+        preSlideOrder: 'lyrics',    /* 'lyrics' | 'title' | 'title-blank' */
+        look: 'plain'               /* a key from pp7-looks.js */
     };
+
+    /* The looks list and the remembered choices (#2296 steps 7 and 8) live in
+       pp7-looks.js, which every screen loads before this file. Without it
+       (an older page) everything is plain. */
+    function looksRegistry() {
+        if (global.iHymnsPP7Looks) return global.iHymnsPP7Looks;
+        return typeof require === 'function' ? require('./pp7-looks.js') : null;
+    }
+
+    /* The options a download button uses: what this device chose last time,
+       with anything the caller says on top. */
+    function withSavedOptions(options) {
+        var registry = looksRegistry();
+        return Object.assign({}, registry ? registry.read() : {}, options || {});
+    }
+
+    /* What a look asks of one slide, or null for the plain look. A chorus or
+       refrain may be set apart (bold, italic or its own colour). */
+    function slideStyle(lookKey, sectionType) {
+        var registry = looksRegistry();
+        var look = registry ? registry.findLook(lookKey) : null;
+        if (!look || look.key === 'plain') return null;
+        var chorus = sectionType === 'chorus' || sectionType === 'refrain';
+        var bold = look.bold || (chorus && look.chorusBold);
+        var italic = chorus && look.chorusItalic;
+        var face = (bold ? 'Bold' : '') + (italic ? 'Italic' : '');
+        return {
+            size: look.size,
+            bold: bold,
+            italic: italic,
+            /* The names real ProPresenter files use for Arial. */
+            fontName: face ? 'Arial-' + face + 'MT' : 'ArialMT',
+            colour: (chorus && look.chorusColour) || look.colour,
+            align: look.align,
+            box: look.box,
+            shadow: look.shadow,
+            outline: look.outline,
+            background: look.background
+        };
+    }
 
     function normaliseOptions(options) {
         options = options || {};
@@ -537,7 +588,10 @@
            unchanged (normaliseOptions otherwise whitelists only the two
            text options above, which would silently drop it). Shape:
            { filename, kind:'video'|'image', ext } or null/absent. */
-        return { linesPerSlide: lps, preSlideOrder: pso, backgroundMedia: options.backgroundMedia || null };
+        var registry = looksRegistry();
+        var lookKey = registry ? registry.findLook(options.look).key : 'plain';
+
+        return { linesPerSlide: lps, preSlideOrder: pso, look: lookKey, backgroundMedia: options.backgroundMedia || null };
     }
 
     /* Split a lines array into N-line chunks, dropping trailing empty
@@ -1013,7 +1067,7 @@
        call site: Title/Blank pre-slides) leaves `attributes` exactly as
        `defaultTextAttributes()` alone produced it — the #1080-style
        byte-safety property `tests/test-propresenter-export.js` pins. */
-    function makeLyricCue(name, rtfString, chordAttrs) {
+    function makeLyricCue(name, rtfString, chordAttrs, style) {
         var cueUuid = uuidMsg();
         var actionUuid = uuidMsg();
         var elementUuid = uuidMsg();
@@ -1021,6 +1075,23 @@
         var rtfBytes = new TextEncoder().encode(rtfString);
 
         var attributes = defaultTextAttributes();
+        var bounds = defaultTextBounds();
+        var textShadow = defaultTextShadow();
+        if (style) {
+            attributes.font = { name: style.fontName, size: style.size, family: DEFAULT_FONT_NAME };
+            if (style.bold) attributes.font.bold = true;
+            if (style.italic) attributes.font.italic = true;
+            attributes.text_solid_fill = style.colour;
+            if (style.outline) {
+                attributes.stroke_width = -2;
+                attributes.stroke_color = { alpha: 1 };
+            }
+            if (style.shadow) textShadow.enable = true;
+            if (style.box === 'lower') {
+                bounds.origin.y = 672;
+                bounds.size.height = SLIDE_HEIGHT - 672 - MARGIN;
+            }
+        }
         if (chordAttrs && chordAttrs.length) {
             attributes = Object.assign({}, attributes, { custom_attributes: chordAttrs });
         }
@@ -1039,11 +1110,11 @@
                             element: Object.assign({
                                 uuid: elementUuid,
                                 name: 'Lyrics',
-                                bounds: defaultTextBounds(),
+                                bounds: bounds,
                                 text: {
                                     rtf_data: rtfBytes,
                                     attributes: attributes,
-                                    shadow: defaultTextShadow(),
+                                    shadow: textShadow,
                                     vertical_alignment: TEXT_VERTICAL_ALIGNMENT_MIDDLE,
                                     scale_behavior: TEXT_SCALE_BEHAVIOR_SCALE_FONT_DOWN,
                                     margins: {},
@@ -1077,6 +1148,12 @@
                 }
             }
         };
+
+        if (style && style.background) {
+            var baseSlide = action.slide.presentation.base_slide;
+            baseSlide.draws_background_color = true;
+            baseSlide.background_color = style.background;
+        }
 
         return {
             cueId: cueUuid,
@@ -1284,7 +1361,8 @@
             var titleLines = [song.title || 'Untitled'];
             var creditLine = (song.writers || []).filter(Boolean).join(', ');
             if (creditLine) titleLines.push('', creditLine);
-            var titleCue = makeLyricCue('Title', buildRTF(titleLines));
+            var titleStyle = slideStyle(options.look, 'title');
+            var titleCue = makeLyricCue('Title', buildRTF(titleLines, titleStyle), null, titleStyle);
             cues.push(titleCue.cue);
             cue_groups.push({
                 group: { uuid: uuidMsg(), name: 'Title' },
@@ -1292,7 +1370,8 @@
             });
         }
         if (options.preSlideOrder === 'title-blank') {
-            var blankCue = makeLyricCue('Blank', buildRTF(['']));
+            var blankStyle = slideStyle(options.look, 'blank');
+            var blankCue = makeLyricCue('Blank', buildRTF([''], blankStyle), null, blankStyle);
             cues.push(blankCue.cue);
             cue_groups.push({
                 group: { uuid: uuidMsg(), name: 'Blank' },
@@ -1323,6 +1402,8 @@
         for (var i = 0; i < components.length; i++) {
             var comp = components[i];
             var label = componentLabel(comp);
+            var sectionType = (comp.type || 'verse').toLowerCase();
+            var style = slideStyle(options.look, sectionType);
             var compChords = Array.isArray(comp.chords) ? comp.chords : [];
             var chunked = chunkParallel(getComponentLines(comp), compChords, options.linesPerSlide);
             var lineChunks = chunked.lineChunks;
@@ -1334,22 +1415,24 @@
                    inside ProPresenter's cue palette. */
                 var actionName = label.short + (lineChunks.length > 1 ? '.' + (c + 1) : '');
                 var chordAttrs = linesChordAttributes(lineChunks[c], chunked.cellChunks[c]);
-                var lyricCue = makeLyricCue(actionName, buildRTF(lineChunks[c]), chordAttrs);
+                var lyricCue = makeLyricCue(actionName, buildRTF(lineChunks[c], style), chordAttrs, style);
                 cues.push(lyricCue.cue);
                 memberCueIds.push(lyricCue.cueId);
             }
 
             var sectionGroupId = uuidMsg();
             sectionGroupIds.push(sectionGroupId);
-            cue_groups.push({
-                group: {
-                    uuid: sectionGroupId,
-                    /* Per #887 spec revision: full human-readable name
-                       in the cue_group's group.name. */
-                    name: label.name
-                },
-                cue_identifiers: memberCueIds
-            });
+            var group = {
+                uuid: sectionGroupId,
+                /* Per #887 spec revision: full human-readable name
+                   in the cue_group's group.name. */
+                name: label.name
+            };
+            var registry = looksRegistry();
+            if (style && registry.findLook(options.look).sectionColours) {
+                group.color = registry.SECTION_COLOURS[sectionType] || registry.SECTION_COLOURS.other;
+            }
+            cue_groups.push({ group: group, cue_identifiers: memberCueIds });
         }
 
         /* ---- Arrangements (see arrangementPlan() above) -------------
@@ -1750,7 +1833,7 @@
 
     async function exportSong(song, options) {
         if (!song) throw new Error('exportSong: song argument is required');
-        options = options || {};
+        options = withSavedOptions(options);
         var bytes = await buildPresentation(song, options);
         var filename = buildFilename(song, {
             extension: '.pro',
@@ -1787,7 +1870,7 @@
     async function exportSongAsBundle(song, options) {
         if (!song) { throw new Error('exportSongAsBundle: song argument is required'); }
         if (!protoRoot) { await init(); }
-        options = options || {};
+        options = withSavedOptions(options);
 
         var bg = pickBackgroundMedia(song);
         if (!bg) {
@@ -1925,7 +2008,7 @@
 
     /* Bulk export → plain ZIP of `.pro` files. */
     async function exportAllAsZip(songs, options) {
-        options = options || {};
+        options = withSavedOptions(options);
         var files = await buildBulkFiles(songs, options);
         var zipBytes = buildZip(files);
         var zipName = options.zipName
@@ -1964,7 +2047,7 @@
          doesn't have any. ProPresenter will fall back to the receiving
          template's media references when the bundle is opened. */
     async function exportAllAsBundle(songs, options) {
-        options = options || {};
+        options = withSavedOptions(options);
         var files = await buildBulkFiles(songs, options);
 
         /* #1968 P2 (plan §4.3) — .pro entries sit at the bundle ROOT, exactly
@@ -2284,7 +2367,7 @@
         if (!setlist || typeof setlist !== 'object') {
             throw new Error('exportSetlistAsProplaylist: setlist argument is required');
         }
-        options = options || {};
+        options = withSavedOptions(options);
 
         var entries = resolveSetlistPlaylistEntries(setlist);
 
@@ -2427,6 +2510,8 @@
             mediaFormatToken: mediaFormatToken,
             sanitizeMediaFilename: sanitizeMediaFilename,
             normaliseOptions: normaliseOptions,
+            withSavedOptions: withSavedOptions,
+            slideStyle: slideStyle,
             chunkLines: chunkLines,
             /* #1968 P6 — chord position-mapping internals (SECTION 5d), exposed for unit tests. */
             chordCellPositions: chordCellPositions,
