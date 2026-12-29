@@ -197,6 +197,72 @@ const measure = () => true;
     ok(P.readPresenceCookie() === 'original', 'and the live tab can still give it back');
     P.clearPresenceCookie(); dom.window.localStorage.clear(); dom.window.sessionStorage.clear();
 }
+// 8d. review round 3: a crash then a reload within 30 seconds, a full/cleared shared record, a dead tab's pass, a clock set back
+{
+    globalThis.sessionStorage = dom.window.sessionStorage;
+    const realPerf = Object.getOwnPropertyDescriptor(globalThis, 'performance');
+    const navType = (t) => Object.defineProperty(globalThis, 'performance', { value: { getEntriesByType: () => [{ type: t }] }, configurable: true, writable: true });
+    const fresh = async (n) => import(pathToFileURL(path.join(root, 'js/utils/presence-identity.js')).href + '?r3=' + n);
+    const reset = () => { P.clearPresenceCookie(); dom.window.localStorage.clear(); dom.window.sessionStorage.clear(); };
+    // (i) crash, then a RELOAD at once (heartbeat still fresh): the pass IS given back; a duplicated tab (same record, type navigate) is not
+    reset(); P.setPresenceCookie('original');
+    const T1 = await fresh(1);
+    T1.swapPresenceCookie('tok-1');                          /* the page "crashes": never restored, heartbeat still fresh */
+    const T2 = await fresh(2);                               /* the reloaded page = a new page id, same sessionStorage */
+    navType('reload'); T2.recoverBorrowedPresenceCookie();
+    ok(P.readPresenceCookie() === 'original', 'a reload within 30 s still gives the earlier pass back');
+    reset(); P.setPresenceCookie('original');
+    const T3 = await fresh(3); T3.swapPresenceCookie('tok-3');
+    const T4 = await fresh(4);
+    navType('navigate'); T4.recoverBorrowedPresenceCookie();
+    ok(P.readPresenceCookie() === 'tok-3', 'a duplicated tab (not a reload) leaves a live tab\'s pass alone');
+    ok(dom.window.sessionStorage.getItem('ihymns_sf_borrowed') === null, 'and forgets the copy it inherited, so a later reload of the duplicate cannot take it');
+    // a dead tab's pass is never put back while another tab is working
+    reset(); P.setPresenceCookie('original');
+    const A = await fresh(5); const B = await fresh(6);
+    A.swapPresenceCookie('tok-A');
+    const recA = dom.window.sessionStorage.getItem('ihymns_sf_borrowed');
+    B.swapPresenceCookie('tok-B');
+    dom.window.localStorage.removeItem('ihymns_sf_hb_' + JSON.parse(recA).id);         /* A crashed */
+    P.setPresenceCookie('tok-A');                                                      /* the cookie is still A's */
+    dom.window.sessionStorage.setItem('ihymns_sf_borrowed', recA);
+    navType('reload'); P.recoverBorrowedPresenceCookie();
+    ok(P.readPresenceCookie() === 'tok-B', "recovering a crashed tab hands the cookie to the tab still working, never back to the dead tab's pass");
+    // (ii) the shared record is cleared while Words is on: the earlier value still comes back, from the tab itself
+    reset(); P.setPresenceCookie('original');
+    const C = await fresh(7);
+    const endC = C.swapPresenceCookie('tok-C');
+    dom.window.localStorage.clear();
+    endC();
+    ok(P.readPresenceCookie() === 'original', 'with the shared record cleared, closing still gives the earlier pass back');
+    reset(); P.setPresenceCookie('original');
+    const D = await fresh(8); D.swapPresenceCookie('tok-D'); dom.window.localStorage.clear();
+    const E = await fresh(9); navType('reload'); E.recoverBorrowedPresenceCookie();
+    ok(P.readPresenceCookie() === 'original', 'a crash plus a cleared shared record: the next load still gives the earlier pass back');
+    reset(); P.clearPresenceCookie();
+    const F = await fresh(10); const endF = F.swapPresenceCookie('tok-F'); dom.window.localStorage.clear(); endF();
+    ok(P.readPresenceCookie() === null, 'no earlier cookie and no shared record: cleared again');
+    // a fresh sign-in cookie set while others borrow becomes the value that goes back
+    reset(); P.setPresenceCookie('original');
+    const G = await fresh(11); const H = await fresh(12);
+    const endG = G.swapPresenceCookie('tok-G');
+    P.setPresenceCookie('fresh-signin');
+    const endH = H.swapPresenceCookie('tok-H');
+    endG(); endH();
+    ok(P.readPresenceCookie() === 'fresh-signin', 'a cookie that was not a borrowed token becomes the one put back');
+    // a heartbeat dated in the future is treated as dead, and stale heartbeat keys are swept
+    reset(); P.setPresenceCookie('original');
+    const J = await fresh(13); J.swapPresenceCookie('tok-J');
+    const recJ = JSON.parse(dom.window.sessionStorage.getItem('ihymns_sf_borrowed'));
+    dom.window.localStorage.setItem('ihymns_sf_hb_' + recJ.id, String(Date.now() + 3600000));
+    dom.window.localStorage.setItem('ihymns_sf_hb_oldtab', String(Date.now() - 3600000));
+    const K = await fresh(14); navType('navigate'); K.recoverBorrowedPresenceCookie();
+    ok(P.readPresenceCookie() === 'original', 'a heartbeat from the future counts as a dead tab');
+    const L = await fresh(15); L.swapPresenceCookie('tok-L');
+    ok(dom.window.localStorage.getItem('ihymns_sf_hb_oldtab') === null, 'stale heartbeat keys are swept');
+    if (realPerf) { Object.defineProperty(globalThis, 'performance', realPerf); } else { delete globalThis.performance; }
+    reset();
+}
 // 9. a blink while loading the words is NOT "can't be shown": it says it is loading and tries again; only a clear "no" is final
 {
     const timers = [];

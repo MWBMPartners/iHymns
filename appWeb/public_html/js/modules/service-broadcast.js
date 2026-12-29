@@ -133,6 +133,11 @@ export class ServiceBroadcaster {
         if (this.runEnabled) {
             await this._loadSetlists();
             await this._readResume();
+            if (!this._destroyed) {
+                /* keep the read-only "Now on the service" line fresh while another leader device may be moving the service */
+                this._nowTimer = setInterval(() => { this._readResume(); }, 15000);
+                if (this._nowTimer && typeof this._nowTimer.unref === 'function') { this._nowTimer.unref(); }
+            }
         }
     }
 
@@ -143,12 +148,8 @@ export class ServiceBroadcaster {
      * every phone (rule #51 — never guess a position). The leader taps a row in the order, or Next after choosing, to set the place.
      */
     async _readResume() {
-        let cur = null;
-        try {
-            const d = await this.apiCall('service_code_current', { method: 'GET', query: '&sessionId=' + encodeURIComponent(String(this.sessionId)) });
-            cur = d && d.ok && d.current && typeof d.current === 'object' ? d.current : null;
-        } catch (_e) { cur = null; }
-        if (this._destroyed || !cur) { return; }
+        const cur = await this._readCurrent();
+        if (this._destroyed || !cur) { return null; }
         let text = '';
         if (cur.run && cur.run.currentKind === 'cue' && cur.run.currentLabel) {
             text = String(cur.run.currentLabel);
@@ -157,14 +158,60 @@ export class ServiceBroadcaster {
             text = meta && meta.title ? String(meta.title) : String(cur.songId);
         }
         this._serviceNow = text;
+        this._serviceMine = this._isMine(cur);
         this._renderServiceNow();
+        return cur;
+    }
+
+    /** Ask the server where the service is now. null = could not be read (or the extras are off, so there is no answer). */
+    async _readCurrent() {
+        try {
+            const d = await this.apiCall('service_code_current', { method: 'GET', query: '&sessionId=' + encodeURIComponent(String(this.sessionId)) });
+            return d && d.ok && d.current && typeof d.current === 'object' ? d.current : null;
+        } catch (_e) { return null; }
+    }
+
+    /** The comparable shape of a place: song, section, set-list place and kind. Used for BOTH what the server holds and what this device sent. */
+    _sigOf(songId, componentIndex, run) {
+        return JSON.stringify([
+            songId ? String(songId) : null,
+            (componentIndex === undefined || componentIndex === null) ? null : Number(componentIndex),
+            run ? Number(run.position) : null,
+            run ? (run.currentKind === 'cue' ? 'cue' : 'song') : null,
+        ]);
+    }
+
+    /** Is the service still on what THIS device last sent? (A device that has sent nothing is "on it" only while the service is empty.) */
+    _isMine(cur) {
+        const now = this._sigOf(cur.songId, cur.componentIndex, cur.run);
+        return now === (this._sentSig || this._sigOf(null, null, null));
+    }
+
+    /**
+     * Before a change that only alters the state (choosing a list, "Show the order", a round step, a clear): read the service and
+     * allow the send ONLY if it is still on what this device last sent. Another leader device may have moved it; blindly resending
+     * the older song would drag everyone back. When it has moved, nothing is sent and the read-only line says where the service is.
+     * With the set-list extras off there is no `current` to read, so the old behaviour stands.
+     * @returns {Promise<boolean>} true = go ahead and send
+     */
+    async _stillMine() {
+        if (!this.runEnabled) { return true; }
+        const cur = await this._readResume();
+        if (this._destroyed) { return false; }
+        if (!cur) {
+            this._setStatus('Could not check where the service is, so nothing was sent. Try again.');
+            return false;
+        }
+        if (this._isMine(cur)) { return true; }
+        this._setRunNote('The service has moved on from this device (another leader changed it). Nothing was sent. Tap the song you are on.');
+        return false;
     }
 
     /** The read-only "Now on the service" line. Hidden once this device has sent something of its own. */
     _renderServiceNow() {
         const el = this._els && this._els.serviceNow;
         if (!el) { return; }
-        const show = !!this._serviceNow && !this._lastSongId && !this._pending && this.place < 0;
+        const show = !!this._serviceNow && this._serviceMine === false;
         el.textContent = show ? 'Now on the service: ' + this._serviceNow : '';
         el.hidden = !show;
     }
@@ -173,6 +220,7 @@ export class ServiceBroadcaster {
     destroy() {
         this._destroyed = true;
         clearTimeout(this._retryTimer);
+        if (this._nowTimer) { clearInterval(this._nowTimer); this._nowTimer = null; }
         if (this._onlineHook && typeof window !== 'undefined') { window.removeEventListener('online', this._onlineHook); }
         if (this.mount) { this.mount.innerHTML = ''; }
     }
@@ -293,16 +341,23 @@ export class ServiceBroadcaster {
     }
 
     /** The round step changed (null clears it): resend the SAME song and section with the new state. */
-    setRound(round) {
+    async setRound(round) {
         /* A step card has no round: a late round step (a still-running auto-play) must not put a round onto it (review fix M3). */
-        if (round && !this.currentSong) { return Promise.resolve(); }
+        if (round && !this.currentSong) { return; }
+        const before = this._round;
         this._round = round || null;
-        return this.resend();
+        const sent = await this.resend();
+        if (sent === false) { this._round = before; }
     }
 
-    /** Send the current song and section again because only the state changed (round, "Show the order"). */
-    resend() {
-        return this.broadcast(this._lastSongId, this._lastIndex);
+    /**
+     * Send the current song and section again because only the state changed (round, "Show the order").
+     * Guarded (#2423 review round 3): nothing is sent if another leader device has moved the service. Resolves false then.
+     */
+    async resend() {
+        if (!(await this._stillMine())) { return false; }
+        await this.broadcast(this._lastSongId, this._lastIndex);
+        return true;
     }
 
     /** Send the newest waiting change; on a passable failure schedule another try. */
@@ -339,6 +394,9 @@ export class ServiceBroadcaster {
         const stillNewest = () => !!this._pending && this._pending.seq === sent.seq;
         if (verdict === 'ok') {
             this._lastKey = key;
+            this._sentSig = this._sigOf(sent.songId, sent.componentIndex, state && state.run ? { position: state.run.position, currentKind: state.run.current && state.run.current.kind === 'cue' ? 'cue' : 'song' } : null);
+            this._serviceMine = true;
+            this._renderServiceNow();
             if (stillNewest()) { this._pending = null; }
             this._retryCount = 0;
             this._setStatus('');
@@ -393,7 +451,8 @@ export class ServiceBroadcaster {
     }
 
     /** Choose (or, with an empty id, drop) the set list the service runs from. Nothing is sent until a song is chosen. */
-    chooseSetList(id) {
+    async chooseSetList(id) {
+        ++this._selTok;   // an answer for an earlier song pick must not land on the new list
         const list = (id && this.setlists) ? this.setlists.find((l) => String(l.id) === String(id)) : null;
         const hadRun = !!this._buildState().run;
         if (!list) {
@@ -413,15 +472,18 @@ export class ServiceBroadcaster {
         /* Nothing is sent unless THIS device has already sent a song or step. If it was on a step card (Prayer...) and the new
            list has no place yet (or the list was dropped), the screens must not keep showing the old step: send a clear. */
         const nowRun = !!this._buildState().run;
-        if (this._lastSongId || nowRun) { this.resend(); }
-        else if (hadRun) { this._sendClear(); }
+        if (this._lastSongId || nowRun) { await this.resend(); }
+        else if (hadRun) { await this._sendClear(); }
     }
 
     /** Send an explicit "nothing is showing" (no song, no state). The ONLY way an empty change is sent. */
-    _sendClear() {
+    async _sendClear() {
+        if (!(await this._stillMine())) { return false; }
         this._lastSongId = null; this._lastIndex = null;
         this._pending = { songId: null, componentIndex: null, seq: ++this._seq, clear: true };
-        return this._flush();
+        await this._flush();
+        this._renderNowPlaying();
+        return true;
     }
 
     /** Previous song / Next song, from the place the leader is at (a song found by search does not move the place). */
@@ -455,16 +517,18 @@ export class ServiceBroadcaster {
     }
 
     /** The "Show the order" switch. */
-    setShowOrder(on) {
+    async setShowOrder(on) {
+        const before = this.showOrder;
         this.showOrder = on !== false;
-        return this.resend();
+        const sent = await this.resend();
+        if (sent === false) { this.showOrder = before; this._renderRun(); }
     }
 
     /** The one line under the set-list controls: where the leader is, and what is next. */
     runLine() {
         if (!this.order.length) { return ''; }
         const noun = serviceCountNoun(this.order);
-        if (this.place < 0) { return 'Not started. ' + this.order.length + (this.order.length === 1 ? ' step' : ' steps') + ' in the order.'; }
+        if (this.place < 0) { return 'Not started. ' + this.order.length + (this.order.length === 1 ? ' step' : ' steps') + ' in the order. Tap the song you are on, or press Next song to begin.'; }
         if (this.offList) { return 'Not in your set list. Next carries on from ' + noun.toLowerCase() + ' ' + (this.place + 1) + '.'; }
         const here = describePlace(this.order, this.place);
         if (!here) { return ''; }

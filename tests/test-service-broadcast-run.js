@@ -9,6 +9,7 @@
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'appWeb', 'public_html');
+import { createPretendService } from './lib/pretend-service.js';
 let failed = 0;
 const ok = (c, m) => { if (!c) { failed++; console.log('FAIL: ' + m); } };
 
@@ -30,8 +31,9 @@ const CUE_LIST = {
     plan: { slots: [{ type: 'prayer', id: 'p1', label: 'Prayer' }, { type: 'song', songId: 'CP-1' }, { type: 'song', songId: 'CP-2' }] },
 };
 
-function make(script) {
+function make(script, srv) {
     const sent = [];
+    srv = srv || createPretendService();
     const b = new ServiceBroadcaster({
         sessionId: 7, mount: null, runEnabled: true,
         apiCall: async (action, opts) => {
@@ -39,10 +41,12 @@ function make(script) {
                 const id = decodeURIComponent(String(opts.query).replace('&id=', ''));
                 return { song: { id, title: id, components: [{ type: 'verse', number: 1, lines: ['x'] }] } };
             }
+            if (action === 'service_code_current') { return srv.read(); }
             if (action === 'service_broadcast') {
                 sent.push(JSON.parse(JSON.stringify(opts.body)));
                 const r = script && script.length ? script.shift() : { ok: true };
                 if (r === 'throw') { throw new Error('offline'); }
+                if (r && r.ok) { srv.apply(opts.body); }
                 return r;
             }
             return {};
@@ -52,7 +56,7 @@ function make(script) {
     b._els = {};
     b.index = [];
     b.setlists = [LIST, CUE_LIST];
-    return { b, sent };
+    return { b, sent, srv };
 }
 const last = (h) => h.sent[h.sent.length - 1];
 
@@ -278,5 +282,68 @@ const mkResume = (cur, slow) => {
     const p3 = b.selectSong('C-3'); gates['C-3'](); await p3;
     ok(sent[sent.length - 1].songId === 'C-3' && !('state' in sent[sent.length - 1]), 'a round is not carried to the next song');
 }
+// 14. review round 3 (S3): two leader devices on ONE pretend service. A state-only change on a device the service has moved
+//     away from sends NOTHING, and the other device's place stays.
+{
+    const srv = createPretendService();
+    const A = make(null, srv); const B = make(null, srv);
+    // A sends Prayer; B then moves to song 4 (from its own list); A picks a list => nothing sent, B's song stays
+    A.b.chooseSetList('6'); await A.b.stepSong('next');
+    ok(srv.current.run && srv.current.run.currentKind === 'cue', 'A: the service is on Prayer');
+    B.b.chooseSetList('5');
+    await B.b.goToSlot(3);
+    ok(srv.current.songId === 'CP-3' && srv.current.run.position === 4, 'B: the service moved to song 4');
+    const aSent = A.sent.length; const bSent = B.sent.length;
+    await A.b.chooseSetList('5');
+    ok(A.sent.length === aSent && B.sent.length === bSent, 'A picking a list sends nothing');
+    ok(srv.current.songId === 'CP-3' && srv.current.run.position === 4, "and B's song stays on the service");
+    // A sent song 1, B moved to song 3, A toggles the order / chooses a list => nothing sent
+    const srv2 = createPretendService();
+    const A2 = make(null, srv2); const B2 = make(null, srv2);
+    A2.b.chooseSetList('5'); await A2.b.stepSong('next');                     // A: song 1
+    B2.b.chooseSetList('5'); await B2.b.goToSlot(2);                           // B: slot 3 (song One again)
+    const a2 = A2.sent.length;
+    await A2.b.setShowOrder(false);
+    ok(A2.sent.length === a2, 'A toggling "Show the order" sends nothing once B has moved the service');
+    ok(A2.b.showOrder === true, "and A's switch goes back to where it was (what was sent has not changed)");
+    await A2.b.setRound({ step: 1 });
+    ok(A2.sent.length === a2 && A2.b._round === null, 'a round step from the moved-away device is not sent either');
+    await A2.b.chooseSetList('6');
+    ok(A2.sent.length === a2, 'A choosing another list sends nothing');
+    ok(srv2.current.run.position === 3, "B's place is untouched");
+    // while the service is still on what A sent, the same changes DO go out
+    const srv3 = createPretendService(); const A3 = make(null, srv3);
+    A3.b.chooseSetList('5'); await A3.b.stepSong('next');
+    const a3 = A3.sent.length;
+    await A3.b.setShowOrder(false);
+    ok(A3.sent.length === a3 + 1 && A3.sent[a3].state.run.showOrder === false, 'when the service is still on A\'s song, the toggle is sent');
+    // a read that fails sends nothing and says so
+    const srv4 = createPretendService(); const A4 = make(null, srv4);
+    A4.b.chooseSetList('5'); await A4.b.stepSong('next');
+    const a4 = A4.sent.length;
+    A4.b.apiCall = async (a) => { if (a === 'service_code_current') { throw new Error('offline'); } return { ok: true }; };
+    await A4.b.setShowOrder(false);
+    ok(A4.sent.length === a4, 'if the service cannot be read, nothing is sent');
+    // the read-only line follows the service
+    const srv5 = createPretendService(); const A5 = make(null, srv5);
+    A5.b._els = { serviceNow: { textContent: '', hidden: true } };
+    A5.b.index = [{ id: 'CP-3', title: 'Three' }];
+    srv5.current = { songId: 'CP-3', componentIndex: 0, run: { position: 4, total: 4, currentKind: 'song', currentLabel: '' } };
+    await A5.b._readResume();
+    ok(A5.b._els.serviceNow.hidden === false && /Now on the service: Three/.test(A5.b._els.serviceNow.textContent), 'the line shows where the service is, refreshed on a read');
+    srv5.current = { songId: null, componentIndex: null, run: null };
+    await A5.b._readResume();
+    ok(A5.b._els.serviceNow.hidden === true, 'and goes away when the service is empty');
+    // choosing a list drops any slow answer for an earlier pick
+    const t0 = A5.b._selTok; A5.b.chooseSetList('5'); ok(A5.b._selTok === t0 + 1, 'choosing a list ignores a song answer still loading');
+    // a clear is guarded too
+    const srv6 = createPretendService(); const A6 = make(null, srv6); const B6 = make(null, srv6);
+    A6.b.chooseSetList('6'); await A6.b.stepSong('next');
+    B6.b.chooseSetList('5'); await B6.b.goToSlot(1);
+    const a6 = A6.sent.length;
+    await A6.b.chooseSetList('');
+    ok(A6.sent.length === a6 && srv6.current.songId === 'CP-2', 'dropping the list on a moved-away device does not clear the service');
+}
+{ const h = make(); h.b.chooseSetList('5'); ok(/Tap the song you are on/.test(h.b.runLine()), 'with no place yet the leader is told to tap the song they are on'); }
 console.log(failed ? failed + ' FAILED' : 'service broadcast run: all passed');
 process.exit(failed ? 1 : 0);

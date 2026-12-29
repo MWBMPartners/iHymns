@@ -110,9 +110,15 @@ export function readPresenceCookie() {
      LAST borrower ends, so "A starts, B starts, A closes, B closes" cannot leave A's old token behind.
    A duplicated tab copies sessionStorage, so it would otherwise "recover" the pass of a tab that is still alive: the record
    carries a per-page-load id, and recovery skips a record whose heartbeat is fresh.
-   KNOWN LIMIT: a borrowing tab that is hidden for a long time may have its heartbeat slowed by the browser; if a duplicate of
-   it is opened after more than HB_STALE_MS of that, the duplicate may take the pass back. Rare, and the words screen shows
-   "can't be shown" rather than anything wrong. */
+   A real RELOAD keeps sessionStorage too, but the page that wrote the record is gone even though its heartbeat is still fresh
+   (under HB_STALE_MS old), so on a reload the record is always recovered (told apart from a duplicated tab with the
+   Navigation Timing type). A duplicated tab that skips the record also forgets its inherited copy, so a later reload of the
+   duplicate cannot take the original tab's pass.
+   The person's earlier cookie value is ALSO kept in this page's memory and in this tab's sessionStorage record, so when the
+   shared localStorage record is full, blocked or cleared the earlier value still comes back.
+   A heartbeat dated in the future (a clock that was set back) counts as dead, and stale heartbeat keys are swept.
+   A tab that is hidden has its timers slowed by the browser, so the heartbeat is also written whenever the tab becomes visible
+   again. */
 const BORROW_KEY = 'ihymns_sf_borrowed';
 const LEDGER_KEY = 'ihymns_sf_borrow_ledger';
 const HB_PREFIX  = 'ihymns_sf_hb_';
@@ -135,36 +141,71 @@ function writeLedger(l) { if (l) { lsSet(LEDGER_KEY, JSON.stringify(l)); } else 
 function isAlive(id) {
     if (id === MY_ID) { return !!hbTimer; }
     const t = Number(lsGet(HB_PREFIX + id));
-    return Number.isFinite(t) && t > 0 && (Date.now() - t) < HB_STALE_MS;
+    const age = Date.now() - t;
+    /* a heartbeat from the future (the clock moved back) is not trusted */
+    return Number.isFinite(t) && t > 0 && age >= -HB_EVERY_MS && age < HB_STALE_MS;
 }
+/** Remove heartbeat keys of tabs that are gone (stale, unreadable or dated in the future). */
+function sweepHeartbeats() {
+    try {
+        const stale = [];
+        for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k && k.startsWith(HB_PREFIX)) {
+                const id = k.slice(HB_PREFIX.length);
+                if (id !== MY_ID && !isAlive(id)) { stale.push(k); }
+            }
+        }
+        stale.forEach((k) => lsDel(k));
+    } catch (_e) { /* private window */ }
+}
+function isReload() {
+    try {
+        const n = (typeof performance !== 'undefined' && performance.getEntriesByType) ? performance.getEntriesByType('navigation')[0] : null;
+        return !!n && n.type === 'reload';
+    } catch (_e) { return false; }
+}
+let visHooked = false;
 function beat() { lsSet(HB_PREFIX + MY_ID, String(Date.now())); }
 function startBeat() {
     beat();
     if (hbTimer) { return; }
     hbTimer = setInterval(beat, HB_EVERY_MS);
     if (hbTimer && typeof hbTimer.unref === 'function') { hbTimer.unref(); }
+    if (!visHooked && typeof document !== 'undefined' && document.addEventListener) {
+        visHooked = true;
+        document.addEventListener('visibilitychange', () => { if (hbTimer && document.visibilityState !== 'hidden') { beat(); } });
+    }
 }
 function stopBeat() {
     if (hbTimer) { clearInterval(hbTimer); hbTimer = null; }
     lsDel(HB_PREFIX + MY_ID);
 }
-function rememberBorrow(token) {
-    try { sessionStorage.setItem(BORROW_KEY, JSON.stringify({ id: MY_ID, token: token })); } catch (_e) { /* private window */ }
+function rememberBorrow(token, original) {
+    try { sessionStorage.setItem(BORROW_KEY, JSON.stringify({ id: MY_ID, token: token, original: original, hasOriginal: true })); } catch (_e) { /* private window */ }
 }
 function forgetBorrow() {
     try { sessionStorage.removeItem(BORROW_KEY); } catch (_e) { /* private window */ }
 }
 
 /** Take borrower `id` (who held `token`) out of the ledger and put the cookie right. Safe to call for a dead tab. */
-function endBorrow(id, token) {
+function endBorrow(id, token, fallback) {
     const ledger = readLedger();
-    if (!ledger) { return; }
+    if (!ledger) {
+        /* The shared record is missing (storage full, blocked or cleared): use the earlier value this tab kept itself, and only
+           when the cookie is still this tab's own token. */
+        if (fallback && fallback.known && readPresenceCookie() === token) {
+            if (fallback.value) { setPresenceCookie(fallback.value); } else { clearPresenceCookie(); }
+        }
+        return;
+    }
     delete ledger.borrowers[id];
     const live = Object.keys(ledger.borrowers).filter((k) => isAlive(k));
     const cur = readPresenceCookie();
     if (live.length) {
         /* Others are still borrowing: keep the cookie valid for them, and leave the original for the last one out. */
         for (const k of Object.keys(ledger.borrowers)) { if (!live.includes(k)) { delete ledger.borrowers[k]; } }
+        /* only a LIVE tab's token is ever put back here, never the ended tab's */
         if (cur === token) { setPresenceCookie(ledger.borrowers[live[live.length - 1]]); }
         writeLedger(ledger);
         return;
@@ -194,6 +235,8 @@ function endBorrow(id, token) {
 export function swapPresenceCookie(token) {
     let ledger = readLedger();
     const cur = readPresenceCookie();
+    /* worked out BEFORE the ledger is tidied: was the cookie one of the tokens tabs had borrowed (live or dead)? */
+    const curWasBorrowed = !!ledger && cur !== null && Object.keys(ledger.borrowers).some((k) => ledger.borrowers[k] === cur);
     if (ledger) {
         /* forget tabs that are gone; if none is left and the cookie is no longer one of their tokens, start afresh */
         const liveIds = Object.keys(ledger.borrowers).filter((k) => isAlive(k));
@@ -203,10 +246,17 @@ export function swapPresenceCookie(token) {
         else { for (const k of Object.keys(ledger.borrowers)) { if (!liveIds.includes(k)) { delete ledger.borrowers[k]; } } }
     }
     if (!ledger) { ledger = { original: cur, borrowers: {} }; }
+    else {
+        /* A cookie that is not one of the borrowed tokens was set by someone else meanwhile (a fresh sign-in): it is the
+           person's value now, so it is what the last tab must put back. */
+        if (!curWasBorrowed) { ledger.original = cur; }
+    }
+    const original = ledger.original === undefined ? null : ledger.original;
     ledger.borrowers[MY_ID] = token;
     writeLedger(ledger);
+    sweepHeartbeats();
     setPresenceCookie(token);
-    rememberBorrow(token);
+    rememberBorrow(token, original);
     startBeat();
     let done = false;
     return function restorePresenceCookie() {
@@ -214,7 +264,7 @@ export function swapPresenceCookie(token) {
         done = true;
         forgetBorrow();
         stopBeat();
-        endBorrow(MY_ID, token);
+        endBorrow(MY_ID, token, { known: true, value: original });
     };
 }
 
@@ -227,7 +277,11 @@ export function recoverBorrowedPresenceCookie() {
     let rec = null;
     try { rec = JSON.parse(sessionStorage.getItem(BORROW_KEY) || 'null'); } catch (_e) { rec = null; }
     if (!rec || typeof rec.token !== 'string') { return; }
-    if (rec.id && rec.id !== MY_ID && isAlive(rec.id)) { return; }
+    if (rec.id && rec.id !== MY_ID && isAlive(rec.id) && !isReload()) {
+        /* a duplicated tab inherited a copy of a live tab's record: it is not ours, so do not keep it either */
+        forgetBorrow();
+        return;
+    }
     forgetBorrow();
-    endBorrow(rec.id || MY_ID, rec.token);
+    endBorrow(rec.id || MY_ID, rec.token, { known: rec.hasOriginal === true, value: typeof rec.original === 'string' ? rec.original : null });
 }
