@@ -1189,6 +1189,26 @@ function ed2_buildSongSnapshot(\mysqli $db, string $songId): ?array {
 }
 
 /**
+ * What a restore, a duplicate or a new draft writes for a whole-number column.
+ *
+ * Song number, origin place and first published year hold a number; the other 'i' columns are
+ * yes/no ticks. Treating the year as a tick turned 1779 into 1 and a blank into 0. A year
+ * outside 500-2100 (the range the editor accepts) is damage from that, so it is not written.
+ *
+ * @return array{0:bool,1:?int} whether to write the column, and the value
+ */
+function ed2_snapshotIntValue(string $field, mixed $raw): array {
+    if ($field !== 'number' && $field !== 'originCityId' && $field !== 'firstPublishedYear') {
+        return [true, (int)((bool)$raw)];
+    }
+    $value = ($raw === null || $raw === '' || (int)$raw <= 0) ? null : (int)$raw;
+    if ($field === 'firstPublishedYear' && $value !== null && ($value < 500 || $value > 2100)) {
+        return [false, null];
+    }
+    return [true, $value];
+}
+
+/**
  * Apply a full song snapshot (a revision's NewData) onto the live song —
  * scalars + components + credits + tags + links — replacing each. The caller
  * owns the transaction. Tolerates an old scalar-only snapshot (the bare tblSongs
@@ -1260,9 +1280,8 @@ function ed2_applySongSnapshot(\mysqli $db, string $songId, array $snap): void {
         if (!array_key_exists($column, $songRow)) { continue; }
         $raw = $songRow[$column];
         if ($type === 'i') {
-            $value = ($field === 'number' || $field === 'originCityId')
-                ? (($raw === null || $raw === '' || (int)$raw <= 0) ? null : (int)$raw)
-                : (int)((bool)$raw);
+            [$ed2Write, $value] = ed2_snapshotIntValue($field, $raw);
+            if (!$ed2Write) { continue; }
         } else {
             $value = $raw === null ? '' : trim((string)$raw);
             /* 'TuneName' deliberately absent (#1741 P5c) — it is captured and
