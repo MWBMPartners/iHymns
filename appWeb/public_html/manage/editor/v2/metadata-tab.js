@@ -408,8 +408,8 @@ export function mountMetadataTab(container, opts) {
      * ELI5: typing no longer writes to the database; it puts the new value in the waiting list.
      */
     function debouncedSave(field, value) {
-        if (field === 'title') showTitleRefusal('');
         pw.queue(field, value, (v) => save(field, v), { base: loadedBase[field] });
+        if (field === 'title') showTitleRefusal('');
     }
 
     /** Draft Restore: put each remembered value back on screen and in the waiting list. Never sends. */
