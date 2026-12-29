@@ -30,6 +30,8 @@ declare(strict_types=1);
  *     rules still apply.
  *   - A song that is not allowed is REMOVED, never sent with blank words.
  *   - Any error leaves the song out. This fails CLOSED.
+ *   - With the site's export switch off (includes/export_settings.php), an export holds what it held before this
+ *     rule existed: what the viewing rules give.
  *
  * Give this file the FULL song as read from the database, not a copy already trimmed for viewing: a person whose
  * only reason is their own licence number would otherwise get blank words.
@@ -45,6 +47,7 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'db_mysql.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'maintenance.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'pd_scope.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'export_settings.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'ccli_validator.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'licences.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'content_lock_sites.php';
@@ -64,7 +67,7 @@ const EXPORT_VIEWING_MEDIA_KEYS = ['media', 'hasAudio', 'hasSheetMusic', 'offlin
  *
  * @param array|null $user the signed-in person (Id/Role or id/role), or null when signed out
  * @return array{basis:string,userId:?int,platform:string,presenceToken:?string,pdBasis:string}
- *         basis: 'admin' | 'key' | 'level' | 'licence' | 'none'
+ *         basis: 'off' (the export switch is off) | 'admin' | 'key' | 'level' | 'licence' | 'none'
  */
 function exportViewer(?array $user, string $platform = 'PWA', ?string $presenceToken = null): array
 {
@@ -78,6 +81,12 @@ function exportViewer(?array $user, string $platform = 'PWA', ?string $presenceT
         'pdBasis'       => 'confirmed',
     ];
     try {
+        $db = getDbMysqli();
+        if (!exportRuleOnHere($db)) {
+            $viewer['basis'] = 'off';
+            return $viewer;
+        }
+        $viewer['pdBasis'] = exportPdBasisFor($db, $uid);
         $viewer['basis'] = _exportViewerBasis($uid, (string)($user['Role'] ?? $user['role'] ?? ''));
     } catch (\Throwable $e) {
         error_log('[export_scope] could not work out the reason to export, treating as none: ' . $e->getMessage());
@@ -209,6 +218,11 @@ function exportPartition(\mysqli $db, array $songs, array $viewer): array
                     continue;
                 }
                 $onScreen = accessApplySong($song, $screen);
+                if ($basis === 'off') {
+                    /* Switch off: exactly what the viewing rules give, as exports did before this rule. */
+                    $kept[] = $onScreen;
+                    continue;
+                }
                 foreach (EXPORT_VIEWING_MEDIA_KEYS as $k) {
                     if (array_key_exists($k, $onScreen)) { $song[$k] = $onScreen[$k]; }
                 }

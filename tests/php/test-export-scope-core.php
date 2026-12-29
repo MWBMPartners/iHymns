@@ -19,6 +19,9 @@ declare(strict_types=1);
  *   M7 a failed check keeps the songs      M8 unreadable facts ignored                    M9 lock setting not read strictly
  *   M10 return the viewing copy (blanked)  M11 attached files not followed                M12 'flagged' ignored
  *   M13 a level named in the core          M14 another file passes a public-domain basis
+ *   M15 missing switch means off           M16 unreadable switch means off                M17 release flag ignored
+ *   M18 any role may change a setting      M19 loosest organisation choice wins           M20 'selected' ignores permission
+ *   M21 unreadable organisation choices use the site value            M22 switch off returns the whole song
  */
 
 $repo = dirname(__DIR__, 2);
@@ -119,6 +122,8 @@ $db->multi_query($schema);
 do { if ($r = $db->store_result()) { $r->free(); } } while ($db->more_results() && $db->next_result());
 
 $_SERVER['HTTP_HOST'] = 'example.test';
+/* The rule is not yet part of a release (includes/export_settings.php); the test turns it on. */
+$GLOBALS['ihymnsExportRuleReleased'] = true;
 /* Stand-ins for the partner-key check, which api.php normally loads. */
 function apiKeyFromRequest(): ?string { return $GLOBALS['testKey'] ?? null; }
 function apiKeyVerify(\mysqli $db, string $raw, string $scope): ?array { return $raw === 'ihk_good' && $scope === 'content:gated' ? ['Id' => 1] : null; }
@@ -277,6 +282,109 @@ $db->breakOn = null; sites($db, false, false);
 $db->breakOn = 'SettingValue';
 chk('the locking setting cannot be read => everything left out', $allFailed(exportPartition($db, $all, exportViewer($people['global admin'][0]))));
 $db->breakOn = null;
+
+echo "7. the site switch\n";
+sites($db, false, false);
+$put = static function (string $k, ?string $v) use ($db): void {
+    if ($v === null) { $db->query("DELETE FROM tblAppSettings WHERE SettingKey = '{$k}'"); }
+    else { $db->query("INSERT INTO tblAppSettings (SettingKey, SettingValue) VALUES ('{$k}', '{$v}') ON DUPLICATE KEY UPDATE SettingValue = '{$v}'"); }
+    $memo = &appSettingMemory(); $memo = [];
+    pdScopeReset();
+};
+foreach ([[null, true], ['', true], ['rubbish', true], ['production', true], ['alpha,beta,production', true], ['alpha,beta', false], ['none', false]] as [$stored, $on]) {
+    $put('export_rule_channels', $stored);
+    $v = exportViewer(null);
+    chk('switch ' . var_export($stored, true) . ' => the rule is ' . ($on ? 'on' : 'off') . ' for the live site', $v['basis'] === ($on ? 'none' : 'off'), $v['basis']);
+    chk('... and the songs follow', outcome(exportPartition($db, $all, $v)) === ($on ? $pdOnly : $whole));
+}
+$put('export_rule_channels', 'none');
+$db->breakOn = 'SettingValue';
+chk('a switch that cannot be read counts as ON', exportRuleOnHere($db) === true);
+$db->breakOn = null;
+$GLOBALS['ihymnsExportRuleReleased'] = false;
+$put('export_rule_channels', null);
+chk('until the rule is released it is off whatever the switch says', exportViewer(null)['basis'] === 'off');
+$GLOBALS['ihymnsExportRuleReleased'] = true;
+
+/* Switch off = what exports held before: the viewing rules, including a blanked lyric body when locking is on. */
+sites($db, true, false);
+$put('export_rule_channels', 'none');
+$off = exportPartition($db, $all, exportViewer($people['account level that may not, no licence'][0]));
+chk('switch off, locking on: special rules and the viewing copy apply, as before', ($off['leftOut']['songs'][0] ?? null) === ['id' => 'T-1', 'reason' => 'special_rule']
+    && !empty($off['songs'][1]['contentRestricted']) && !isset($off['songs'][1]['components']), json_encode($off));
+$off = exportPartition($db, $all, exportViewer($people['admin, level may not'][0]));
+chk('switch off: admins are not special', ($off['leftOut']['songs'][0]['reason'] ?? null) === 'special_rule');
+sites($db, false, true);
+chk('switch off: the public-domain viewing rule still applies', outcome(exportPartition($db, $all, exportViewer(null))) === ['T-1' => 'all', 'T-2' => 'words', 'T-3' => 'not_available', 'T-4' => 'not_available']);
+$put('export_rule_channels', null);
+
+echo "8. who may change the settings\n";
+foreach (['user', 'editor', 'admin', ''] as $role) {
+    chk("role '{$role}' cannot change them", !exportRuleSetSites($db, [], $role) && !exportPdBasisSet($db, 'flagged', $role) && !exportPdOrgChoiceSet($db, 'all', $role));
+}
+chk('nothing was written by those', (int)$db->query("SELECT COUNT(*) FROM tblAppSettings WHERE SettingKey LIKE 'export\\_%'")->fetch_row()[0] === 0);
+chk('a global admin can turn the switch off', exportRuleSetSites($db, [], 'global_admin') && exportRuleSitesFromStored(getAppSettingStrict('export_rule_channels', null, $db)) === []);
+chk('... and on for some sites', exportRuleSetSites($db, ['beta', 'Alpha', 'nowhere'], 'global_admin') && getAppSettingStrict('export_rule_channels', null, $db) === 'alpha,beta');
+chk('a global admin can set the basis and the choice, but not to other words', exportPdBasisSet($db, 'flagged', 'global_admin') && exportPdOrgChoiceSet($db, 'all', 'global_admin')
+    && !exportPdBasisSet($db, 'x', 'global_admin') && !exportPdOrgChoiceSet($db, 'x', 'global_admin') && exportPdBasisGlobal($db) === 'flagged' && exportPdOrgChoiceMode($db) === 'all');
+$put('export_rule_channels', null); $put('export_pd_basis', null); $put('export_pd_basis_org_choice', null);
+
+echo "9. which songs count as public domain\n";
+$db->query("INSERT INTO tblOrganisations (Id, Name, Slug) VALUES (2, 'Two', 'two'), (3, 'Three', 'three')");
+$db->query("INSERT INTO tblOrganisationMembers (UserId, OrgId) VALUES (3, 2), (3, 3)");
+$org = static function (int $id, ?string $basis, int $allowed, int $active = 1) use ($db): void {
+    $b = $basis === null ? 'NULL' : "'{$basis}'";
+    $db->query("UPDATE tblOrganisations SET ExportPdBasis = {$b}, ExportPdBasisAllowed = {$allowed}, IsActive = {$active} WHERE Id = {$id}");
+};
+$basisFor = static fn(?int $u): string => exportPdBasisFor($db, $u);
+chk('nothing set => confirmed', $basisFor(3) === 'confirmed' && $basisFor(null) === 'confirmed');
+$put('export_pd_basis', 'rubbish');
+chk('an unknown site-wide value => confirmed', $basisFor(3) === 'confirmed');
+$put('export_pd_basis', 'flagged');
+chk('the site-wide value applies to everybody', $basisFor(3) === 'flagged' && $basisFor(null) === 'flagged' && exportViewer(null)['pdBasis'] === 'flagged');
+$put('export_pd_basis', null);
+$org(2, 'flagged', 1); $org(3, null, 0);
+chk('organisations may not choose => their choice is ignored', $basisFor(3) === 'confirmed');
+$put('export_pd_basis_org_choice', 'selected');
+chk('selected: an allowed organisation that chose counts', $basisFor(3) === 'flagged' && exportViewer($people['account level that may not, no licence'][0])['pdBasis'] === 'flagged');
+chk('... only for its own members', $basisFor(1) === 'confirmed');
+$org(2, 'flagged', 0);
+chk('selected: permission withdrawn => the kept value is ignored', $basisFor(3) === 'confirmed');
+$put('export_pd_basis_org_choice', 'all');
+chk('all: every organisation that chose counts', $basisFor(3) === 'flagged');
+$org(3, 'confirmed', 0);
+chk('two organisations => the strictest choice', $basisFor(3) === 'confirmed');
+$org(3, 'confirmed', 0, 0);
+chk('an inactive organisation does not count', $basisFor(3) === 'flagged');
+$put('export_pd_basis', 'flagged'); $org(2, 'confirmed', 0);
+chk("an organisation may be stricter than the site", $basisFor(3) === 'confirmed');
+$org(2, 'wat', 0);
+chk('an unknown organisation value => confirmed', $basisFor(3) === 'confirmed');
+$db->breakOn = 'ExportPdBasisAllowed`';
+chk('organisation choices cannot be read => confirmed, not the looser site value', $basisFor(3) === 'confirmed');
+$db->breakOn = null;
+
+echo "10. before and after the migration\n";
+$db->query('ALTER TABLE tblOrganisations DROP COLUMN ExportPdBasis, DROP COLUMN ExportPdBasisAllowed');
+chk('columns missing => the site-wide value, no error', $basisFor(3) === 'flagged' && !exportPdOrgColumnsReady($db));
+$defs = static function () use ($db): array {
+    return $db->query("SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT, COLUMN_COMMENT FROM INFORMATION_SCHEMA.COLUMNS
+                        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblOrganisations' ORDER BY ORDINAL_POSITION")->fetch_all(MYSQLI_ASSOC);
+};
+define('DB_HOST', $hh); define('DB_USER', $us); define('DB_PASS', $pw); define('DB_NAME', $name); define('DB_PORT', $pt);
+define('IHYMNS_SETUP_DASHBOARD', true);
+$migrate = static function () use ($repo): string { ob_start(); require $repo . '/appWeb/.sql/migrate-export-pd-basis.php'; return (string)ob_get_clean(); };
+$first = $migrate();
+$second = $migrate();
+chk('the migration adds both columns, then skips them', substr_count($first, '[OK]') === 2 && substr_count($second, '[SKIP]') === 2, $first . $second);
+$after = $defs();
+$db->query('CREATE TABLE fresh_org LIKE tblOrganisations');
+preg_match('/CREATE TABLE IF NOT EXISTS tblOrganisations \(.*?\) ENGINE[^;]*;/s', $schema, $ddl);
+$db->query('SET FOREIGN_KEY_CHECKS = 0');
+$db->query('DROP TABLE tblOrganisations');
+$db->query($ddl[0]);
+$db->query('SET FOREIGN_KEY_CHECKS = 1');
+chk('a migrated table matches a fresh install, column for column', $defs() === $after, json_encode([array_column($after, 'COLUMN_NAME'), array_column($defs(), 'COLUMN_NAME')]));
 
 echo $fail === 0 ? "\nAll export-scope assertions passed.\n" : "\n$fail FAILED\n";
 exit($fail === 0 ? 0 : 1);

@@ -5569,4 +5569,20 @@ return [
             }
         },
     ],
+    /* #2439 (D-148): an organisation's own choice of which songs count as public domain for exports. Additive,
+       idempotent, pure DDL (rule #41). The probe reads the live schema (rule #19): pending until BOTH columns exist. */
+    'export-pd-basis' => [
+        'script' => 'migrate-export-pd-basis.php',
+        'card' => [
+            'title'  => 'Public-domain choice for organisations (#2439)',
+            'body'   => 'Adds <code>tblOrganisations.ExportPdBasis</code> and <code>ExportPdBasisAllowed</code>, so a global admin'
+                      . ' can let an organisation choose which songs count as public domain for its exports.'
+                      . ' <strong>Nothing is chosen and nothing changes.</strong> Additive and idempotent. Safe to re-run.',
+            'button' => 'Run Public-Domain Choice Migration',
+        ],
+        'probe' => static function (\mysqli $db): bool {
+            return !_migProbe_columnExists($db, 'tblOrganisations', 'ExportPdBasis')
+                || !_migProbe_columnExists($db, 'tblOrganisations', 'ExportPdBasisAllowed');
+        },
+    ],
 ];
