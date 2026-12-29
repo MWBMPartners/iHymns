@@ -82,3 +82,42 @@ export function setPresenceCookie(token) {
 export function clearPresenceCookie() {
     try { document.cookie = PRESENCE_COOKIE_NAME + '=; path=/; Max-Age=0; SameSite=Lax'; } catch (_e) { /* ignore */ }
 }
+
+/**
+ * The presence-token cookie as it is right now, or null when there is none. (#2423)
+ *
+ * ELI5: lets a page borrow the cookie for a while and put the earlier value back afterwards.
+ */
+export function readPresenceCookie() {
+    try {
+        const parts = String(document.cookie || '').split(';');
+        for (const raw of parts) {
+            const p = raw.trim();
+            if (p.startsWith(PRESENCE_COOKIE_NAME + '=')) {
+                const v = decodeURIComponent(p.slice(PRESENCE_COOKIE_NAME.length + 1));
+                return v === '' ? null : v;
+            }
+        }
+    } catch (_e) { /* cookies blocked */ }
+    return null;
+}
+
+/**
+ * Borrow the presence cookie: set it to `token` now, and get back a function that puts the EARLIER value
+ * back (or clears it if there was none). The function can be called more than once; only the first call acts.
+ * (#2423: the church service screen shows song words under its own pass while it is in "Words" mode, then gives
+ * the browser's earlier pass back when words are switched off, the service ends or the page closes.)
+ *
+ * @param {string} token the presence token the screen was given when it joined
+ * @returns {() => void} restore
+ */
+export function swapPresenceCookie(token) {
+    const earlier = readPresenceCookie();
+    setPresenceCookie(token);
+    let done = false;
+    return function restorePresenceCookie() {
+        if (done) { return; }
+        done = true;
+        if (earlier) { setPresenceCookie(earlier); } else { clearPresenceCookie(); }
+    };
+}

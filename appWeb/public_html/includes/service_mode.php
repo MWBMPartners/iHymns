@@ -1714,6 +1714,55 @@ function serviceMode_presenceCcliNumber(\mysqli $db, string $presenceToken, stri
     }
 }
 
+/**
+ * #2423 — the church's own CCLI licence number, for the line on the big screen's words ("Shown under your
+ * church's CCLI Copyright Licence #…"). Looked up by ORGANISATION (the church's operator page knows the venue's
+ * organisation; there is no phone and no presence pass yet), with the same rules as the org arm of
+ * serviceMode_presenceCcliNumber(): the organisation must be active, the licence live and unexpired, and a
+ * number that is present must pass the shared format check (licenceCcliQualifies). Returns null when the church
+ * holds no qualifying licence, '' when it holds one with no number written down. Fails closed (null) on any
+ * error. A ONE-SHOT lookup for the operator's page; it grants nothing.
+ */
+function serviceMode_orgCcliNumber(\mysqli $db, int $orgId): ?string
+{
+    if ($orgId <= 0) {
+        return null;
+    }
+    try {
+        if (serviceMode_orgLicencesTableExists($db)) {
+            $sql = "SELECT COALESCE(NULLIF(ol.LicenceNumber, ''), o.LicenceNumber) AS LicenceNumber
+                      FROM tblOrganisations o
+                      LEFT JOIN tblOrganisationLicences ol
+                             ON ol.OrganisationId = o.Id
+                            AND ol.LicenceType = 'ccli'
+                            AND ol.IsActive = 1
+                            AND (ol.ExpiresAt IS NULL OR ol.ExpiresAt > NOW())
+                     WHERE o.Id = ? AND o.IsActive = 1
+                       AND (ol.Id IS NOT NULL
+                            OR (o.LicenceType = 'ccli' AND (o.LicenceExpiresAt IS NULL OR o.LicenceExpiresAt > NOW())))
+                     LIMIT 1";
+        } else {
+            $sql = "SELECT o.LicenceNumber FROM tblOrganisations o
+                     WHERE o.Id = ? AND o.IsActive = 1 AND o.LicenceType = 'ccli'
+                       AND (o.LicenceExpiresAt IS NULL OR o.LicenceExpiresAt > NOW())
+                     LIMIT 1";
+        }
+        $stmt = $db->prepare($sql);
+        $stmt->bind_param('i', $orgId);
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+        if ($row === null) {
+            return null;
+        }
+        $number = (string)($row['LicenceNumber'] ?? '');
+        return licenceCcliQualifies($number, false) ? $number : null;
+    } catch (\Throwable $e) {
+        error_log('[service_mode/orgCcli] ' . $e->getMessage());
+        return null;
+    }
+}
+
 /* =============================================================================
  * L2 (#2338, Apple TV programme) — the church's logo for the TV projector.
  * =============================================================================
