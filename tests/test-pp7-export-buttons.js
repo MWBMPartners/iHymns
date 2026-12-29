@@ -166,6 +166,7 @@ await test('the old editor passes lines per slide for a song and a songbook', as
         fetch: async () => ({ ok: true, json: async () => ({ songs: [song], songbook: {} }) }),
         showToast: (m) => said.push(m),
         console, encodeURIComponent, Number, Math, parseInt, Promise,
+        songWithTextCredits: (s) => s,   /* editor.js's; test-pp7-credit-names.js runs the real one */
     };
     /* The sandbox cannot import(); this stands in for the export check (#2439), answering "all allowed". */
     sb.__import = async () => ({ allowedScreenSongs: async (songs) => songs });
