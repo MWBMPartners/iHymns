@@ -193,6 +193,9 @@ class iHymnsApp {
      */
     async init() {
         try {
+            /* iOS shows a pressed (:active) look only where something listens for touches (#2312). */
+            document.addEventListener('touchstart', () => {}, { passive: true });
+
             /* --- Initialise core modules --- */
 
             /* Subdomain cookie sync — pull settings from other *.ihymns.app

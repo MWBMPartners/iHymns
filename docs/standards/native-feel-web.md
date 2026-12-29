@@ -60,7 +60,7 @@ lose the place. Sheets that scroll on their own keep `overscroll-behavior: conta
 `touch-action: manipulation` (#2311; checked by the guard). *Why:* a quick second tap on Next must not zoom. Never set it on the
 lyric text; that stays pinch-zoomable.
 
-**R9 No grey tap flash (pending, #2312).** `-webkit-tap-highlight-color` is set on links and
+**R9 No grey tap flash.** (#2312; checked by the guard.) `-webkit-tap-highlight-color` is set on links and
 buttons, and the pressed look comes from `:active`. Chrome of the app (header, footer, bars) is
 `user-select: none`; **text people read (lyrics are already protected, notes, titles in lists) may
 still be selected where copying makes sense.**

@@ -117,6 +117,8 @@ $_savePolicy['userId'] = (int)(($currentUser['id'] ?? 0));
     import { bootBulkImportProgressWidget }
         from '/js/modules/bulk-import-progress.js?v=<?= htmlspecialchars($_bulkImportVersion, ENT_QUOTES) ?>';
     bootBulkImportProgressWidget();
+    /* iOS shows a pressed (:active) look only where something listens for touches (#2312). */
+    document.addEventListener('touchstart', () => {}, { passive: true });
 </script>
 
 <?php

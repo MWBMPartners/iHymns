@@ -75,7 +75,6 @@ const CONTROLS = ['a', 'button', '.btn', 'input', 'select', 'summary'];
 /** Rules the app does not meet yet: id -> { issue, reason }. Filled in with real issue numbers. */
 const PENDING = {
     R7:  { issue: 2310, reason: 'no overscroll-behavior on html/body, so a pull down on the installed app bounces or reloads' },
-    R9:  { issue: 2312, reason: 'no -webkit-tap-highlight-color, so taps flash the browser default grey box on Android Chrome' },
     R12: { issue: 2313, reason: 'no navigator.vibrate anywhere; taps on Previous / Next give no haptic tick where the browser allows one' },
 };
 
@@ -264,7 +263,32 @@ export function runChecks(src, { allowFixed = ALLOW_FIXED, pendingVh = PENDING_V
         for (const sel of CONTROLS) if (!set.has(sel)) bad('R8', `${sel} has no touch-action: manipulation (a quick second tap can zoom the page)`);
         for (const sel of set) if (/^(\*|html|body|:root)$|lyric/.test(sel)) bad('R8', `${sel} sets touch-action: manipulation: never on the page or the lyric text`);
     }
-    passed.R9 = appRules.some((r) => 'webkit-tap-highlight-color' && (r.decls['-webkit-tap-highlight-color'] || []).length > 0);
+    // R9: no grey tap flash, but every tap still shows a pressed look; the app's own bars cannot be text-selected.
+    {
+        const plain = appRules.filter((r) => !r.media.length);
+        const having = (prop, re) => new Set(plain.filter((r) => (r.decls[prop] || []).some((v) => re.test(v))).flatMap((r) => r.selectors));
+        const clear = having('-webkit-tap-highlight-color', /^transparent$/);
+        const pressed = new Set(plain.filter((r) => ['opacity', 'filter', 'transform'].some((p) => r.decls[p])).flatMap((r) => r.selectors));
+        for (const t of ['a', 'button', '.btn']) {
+            if (!clear.has(t)) bad('R9', `${t} has no -webkit-tap-highlight-color: transparent`);
+            if (!pressed.has(`:where(${t}):active`)) bad('R9', `${t} has no :where(${t}):active pressed look (a tap must still be visibly answered)`);
+        }
+        const noSelect = having('user-select', /^none$/), noSelectWk = having('-webkit-user-select', /^none$/), noCallout = having('-webkit-touch-callout', /^none$/);
+        const textAgain = having('user-select', /^text$/);
+        // The bars come from the stylesheet: header, footer, the two banners made in script, and every fixed service / set-list piece.
+        const bars = new Set(['.app-header', '.app-footer', '#service-follow-banner', '#live-follow-banner']);
+        for (const r of appRules) if ((r.decls.position || []).at(-1) === 'fixed') for (const sel of r.selectors) if (STRICT_FAMILY.test(sel)) bars.add(sel);
+        if (bars.size < 8) bad('R9', `only ${bars.size} bars found: the reader has stopped matching`);
+        for (const sel of bars) {
+            if (!noSelect.has(sel) || !noSelectWk.has(sel) || !noCallout.has(sel)) bad('R9', `${sel} can be text-selected or shows the long-press menu`);
+            for (const field of ['input', 'textarea']) if (!textAgain.has(`${sel} ${field}`)) bad('R9', `${sel} ${field} does not give text selection back to a form field`);
+        }
+        for (const sel of noSelect) if (/^(\*|html|body|:root)$/.test(sel)) bad('R9', `${sel} turns text selection off for the whole page`);
+        // iOS applies :active only where something listens for touches.
+        for (const [file, text] of [['js/app.js', src.appJs], ['manage/includes/admin-footer.php', src.adminFooter]]) {
+            if (!/addEventListener\(\s*'touchstart',\s*\(\)\s*=>\s*\{\},\s*\{\s*passive:\s*true\s*\}\s*\)/.test(stripBlockComments(text))) bad('R9', `${file} has no touchstart listener, so iOS never shows the pressed look`);
+        }
+    }
     passed.R12 = src.jsFiles.some((t) => /navigator\.vibrate\s*\(/.test(stripBlockComments(t)));
 
     // R10 / R11 are always required
@@ -281,7 +305,7 @@ export function runChecks(src, { allowFixed = ALLOW_FIXED, pendingVh = PENDING_V
         else if (!PENDING[id].issue) bad(id, 'PENDING entry has no issue number');
         else if (!PENDING[id].reason) bad(id, 'PENDING entry has no reason');
     }
-    for (const id of ['R7', 'R9', 'R12']) {
+    for (const id of ['R7', 'R12']) {
         if (!passed[id] && !PENDING[id]) bad(id, 'not met and not listed in PENDING with an issue');
     }
     // Nothing in the strict family may sit in an allow list.
@@ -310,6 +334,8 @@ const real = {
     indexPhp: read('index.php'),
     manifest: read('manifest.json'),
     jsFiles: walkJs(path.join(WEB, 'js')),
+    appJs: read('js/app.js'),
+    adminFooter: read('manage/includes/admin-footer.php'),
 };
 
 let failures = 0, passes = 0;
@@ -389,6 +415,14 @@ const mutations = [
     ['R12 stale pending (now met)', (s) => ({ ...s, jsFiles: [...s.jsFiles, 'navigator.vibrate(10);'] }), /R12.*now met/],
     ...CONTROLS.map((c) => [`R8 ${c} left out`, (s) => ({ ...s, appCss: s.appCss.replace(/\/\* controls \(#2311\) \*\/\n[^{]*\{/, (m) => m.split('\n').map((l) => (l.trim().replace(/[,{ ]+$/, '') === c ? (l.includes('{') ? '.gone-control {' : '.gone-control,') : l)).join('\n')) }), new RegExp(`R8: ${c.replace('.', '\\.')} has no`)]),
     ['R8 manipulation put on the lyrics', (s) => ({ ...s, appCss: s.appCss + '\n.lyric-line { touch-action: manipulation; }\n' }), /R8.*lyric/],
+    ['R9 tap colour removed', (s) => ({ ...s, appCss: s.appCss.replace('-webkit-tap-highlight-color: transparent', '-webkit-tap-highlight-color: grey') }), /R9.*tap-highlight/],
+    ['R9 pressed look removed', (s) => ({ ...s, appCss: s.appCss.replace(':where(button):active', ':where(button):hover') }), /R9: button has no/],
+    ['R9 a bar made selectable', (s) => ({ ...s, appCss: s.appCss.replace(/\.playlist-bar,(\n\.service-strip,)/, '.gone-bar,$1') }), /R9: \.playlist-bar can be/],
+    ['R9 a new fixed service bar not covered', (s) => ({ ...s, appCss: s.appCss + '\n.service-new-strip { position: fixed; top: env(safe-area-inset-top, 0px); }\n' }), /R9: \.service-new-strip/],
+    ['R9 form field left unselectable', (s) => ({ ...s, appCss: s.appCss.replace('.setlist-end-screen textarea', '.gone textarea') }), /R9: \.setlist-end-screen textarea/],
+    ['R9 selection off for the whole page', (s) => ({ ...s, appCss: s.appCss + '\nbody { user-select: none; }\n' }), /R9: body turns/],
+    ['R9 iOS touch listener removed (site)', (s) => ({ ...s, appJs: s.appJs.replace("addEventListener('touchstart', () => {}", "addEventListener('touchend', () => {}") }), /R9: js\/app\.js/],
+    ['R9 iOS touch listener removed (admin)', (s) => ({ ...s, adminFooter: s.adminFooter.replace("addEventListener('touchstart', () => {}", "addEventListener('touchend', () => {}") }), /R9: manage/],
     ['R10 reduce-motion block removed', (s) => ({ ...s, appCss: s.appCss.replaceAll('prefers-reduced-motion: reduce', 'prefers-reduced-motion: no-preference') }), /R10/],
     ['R11 focus ring removed', (s) => ({ ...s, appCss: s.appCss.replaceAll(':focus-visible', '.never-focus-visible') }), /R11/],
 ];

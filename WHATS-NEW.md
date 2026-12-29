@@ -12,6 +12,7 @@ with none of the behind-the-scenes technical detail.
 
 ## 1.4.0 — 28 September 2026
 
+- Tapping now feels more like an app: buttons dim as you press them, and pressing and holding a bar no longer highlights its text.
 - Downloading songbooks for offline use shows truer counts and progress, and the Download All button no longer gets stuck when you are on mobile data with "Wi-Fi only" chosen.
 - Tapping a button twice in a row no longer zooms the page on iPhone and iPad.
 - On phones, tall menus and boxes no longer run underneath the browser's toolbar.

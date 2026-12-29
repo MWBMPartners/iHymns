@@ -566,6 +566,63 @@ summary {
     touch-action: manipulation;
 }
 
+/* Feels like an app (native-feel R9, #2312). No grey box on tap; the :active rule below is
+   what answers a tap instead. :where() keeps it weak, so a control's own style still wins. */
+a,
+button,
+.btn {
+    -webkit-tap-highlight-color: transparent;
+}
+
+:where(a):active,
+:where(button):active,
+:where(summary):active,
+:where(.btn):active {
+    opacity: 0.7;
+}
+
+/* The app's own bars are not text to copy: no selecting, no long-press menu.
+   Words people read (lyrics have their own rule, song pages, lists) are not touched. */
+.app-header,
+.app-footer,
+.playlist-bar,
+.service-strip,
+.service-cue,
+.setlist-end-screen,
+.service-edge-prompt,
+#service-follow-banner,
+#live-follow-banner {
+    -webkit-user-select: none;
+    -moz-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
+
+/* ...but anything typed into inside those bars behaves as normal. */
+.app-header input,
+.app-header textarea,
+.app-footer input,
+.app-footer textarea,
+.playlist-bar input,
+.playlist-bar textarea,
+.service-strip input,
+.service-strip textarea,
+.service-cue input,
+.service-cue textarea,
+.setlist-end-screen input,
+.setlist-end-screen textarea,
+.service-edge-prompt input,
+.service-edge-prompt textarea,
+#service-follow-banner input,
+#service-follow-banner textarea,
+#live-follow-banner input,
+#live-follow-banner textarea {
+    -webkit-user-select: text;
+    -moz-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: default;
+}
+
 /* Selection colour */
 ::selection {
     background-color: rgba(var(--accent-solid-rgb), 0.25);
