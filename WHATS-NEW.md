@@ -12,6 +12,7 @@ with none of the behind-the-scenes technical detail.
 
 ## 1.4.0 — 28 September 2026
 
+- ProPresenter playlists from a set list now follow your own running order for each song, even when you sing one twice, and you can choose how many lines go on a slide.
 - Importing from ProPresenter now puts a numbered song into the matching songbook when you already have it, and no longer creates odd songbooks from words in a file name.
 - ProPresenter downloads now keep your song's own running order, including a chorus that repeats.
 - **More ways to get songs out of the Song Editor** — Editors can now download one song, or a whole songbook, as an iHymns file that can be imported again, and can export a whole songbook in one go with the new **Export songbook** button. Proclaim and EasyWorship exports are marked **Experimental**: please check them in that program before relying on them.

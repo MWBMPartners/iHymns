@@ -1578,10 +1578,12 @@ function listZipEntryNames(bytes) {
         assert.deepEqual(reify(entries), [{ kind: 'header', sectionName: 'Section' }]);
     });
 
-    await test('buildPlaylistPresentationUrl: percent-encodes the basename and sets a CURRENT_RESOURCE-relative local pointer', () => {
+    await test('buildPlaylistPresentationUrl: the real shape, a library file under the show folder (#2296 E7)', () => {
         const url = exporter._internal.buildPlaylistPresentationUrl('1 (CP) - A Song.pro');
-        assert.equal(url.absolute_string, 'file:///1%20(CP)%20-%20A%20Song.pro');
-        assert.deepEqual(reify(url.local), { root: 12, path: '1 (CP) - A Song.pro' });
+        assert.equal(url.platform, 1);
+        assert.equal(url.absolute_string,
+            'file:///Users/Shared/ProPresenter/Libraries/Default/1%20(CP)%20-%20A%20Song.pro');
+        assert.deepEqual(reify(url.local), { root: 10, path: 'Libraries/Default/1 (CP) - A Song.pro' });
     });
 
     await test('makePlaylistPresentationItem: omits arrangement/arrangement_name when not supplied', () => {

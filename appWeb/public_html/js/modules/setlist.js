@@ -2173,10 +2173,26 @@ export class SetList {
                             aria-label="Export set list as text" title="Export">
                         <i class="fa-solid fa-file-export" aria-hidden="true"></i>
                     </button>
-                    <button type="button" class="btn btn-outline-secondary" id="setlist-export-proplaylist-btn"
-                            aria-label="Export set list as a ProPresenter playlist" title="Export as ProPresenter playlist (.proplaylist)">
-                        <i class="fa-solid fa-clapperboard" aria-hidden="true"></i>
-                    </button>
+                    <div class="btn-group btn-group-sm" role="group">
+                        <button type="button" class="btn btn-outline-secondary dropdown-toggle"
+                                data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false"
+                                aria-label="ProPresenter playlist options" title="ProPresenter playlist">
+                            <i class="fa-solid fa-clapperboard" aria-hidden="true"></i>
+                        </button>
+                        <div class="dropdown-menu dropdown-menu-end p-2">
+                            <label class="form-label small mb-1" for="setlist-pp7-lines">Lines per slide</label>
+                            <select class="form-select form-select-sm mb-2" id="setlist-pp7-lines">
+                                <option value="0">All on one slide</option>
+                                <option value="2">2</option>
+                                <option value="4">4</option>
+                                <option value="6">6</option>
+                                <option value="8">8</option>
+                            </select>
+                            <button type="button" class="dropdown-item" id="setlist-export-proplaylist-btn">
+                                Download ProPresenter playlist
+                            </button>
+                        </div>
+                    </div>
                     <button type="button" class="btn btn-outline-secondary" id="setlist-copy-btn"
                             aria-label="Copy set list to clipboard" title="Copy">
                         <i class="fa-solid fa-copy" aria-hidden="true"></i>
@@ -2273,7 +2289,8 @@ export class SetList {
 
         /* Export as ProPresenter .proplaylist (#1968 P3) */
         container.querySelector('#setlist-export-proplaylist-btn')?.addEventListener('click', () => {
-            this.exportAsProplaylist(list);
+            const lines = parseInt(container.querySelector('#setlist-pp7-lines')?.value || '0', 10);
+            this.exportAsProplaylist(list, lines > 0 ? lines : 0);
         });
 
         /* Copy to clipboard */
@@ -5629,19 +5646,15 @@ export class SetList {
      * in the returned `skipped` array) rather than failing the whole export
      * -- surfaced here as a warning toast naming the count, not silently.
      *
-     * MINIMAL HOOK, NOT THE FULL UI: this is a single toolbar button
-     * (`#setlist-export-proplaylist-btn`) beside the existing plain-text
-     * Export button, with no options dialog -- unlike the song/songbook
-     * "Export ▾" dropdown (`includes/partials/export-menu.php`), which
-     * offers 8 formats plus a "Lines per slide" picker. A fuller set-list
-     * export surface (format choice, the same lines-per-slide control, a
-     * confirm on a large set list mirroring #1571's songbook threshold)
-     * belongs there if/when this becomes a multi-format menu rather than a
-     * single dedicated action -- tracked as follow-up scope, not built here.
+     * UI: the clapperboard button in the set-list toolbar opens a small menu
+     * with a "Lines per slide" choice and the download itself. A fuller set
+     * list export menu (format choice, a confirm on a large set list) is
+     * follow-up scope.
      *
      * @param {object} list Set list object
+     * @param {number} [linesPerSlide] 0 keeps each section on one slide
      */
-    async exportAsProplaylist(list) {
+    async exportAsProplaylist(list, linesPerSlide = 0) {
         if (!list || !Array.isArray(list.songs) || list.songs.length === 0) {
             this.app.showToast('This set list has no songs to export', 'warning', 2500);
             return;
@@ -5652,7 +5665,7 @@ export class SetList {
             const songs = (await Promise.all(
                 list.songs.map((s) => fetchSong(this.app, s.id))
             )).filter(Boolean);
-            const result = await window.iHymnsProPresenter.exportSetlistAsProplaylist(list, songs, {});
+            const result = await window.iHymnsProPresenter.exportSetlistAsProplaylist(list, songs, { linesPerSlide });
             if (result && Array.isArray(result.skipped) && result.skipped.length) {
                 this.app.showToast(
                     `ProPresenter playlist exported with ${result.skipped.length} song(s) skipped `

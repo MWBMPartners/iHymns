@@ -1212,7 +1212,7 @@
         return out;
     }
 
-    function arrangementPlan(song, count) {
+    function arrangementPlan(song, count, extras) {
         var all = [];
         for (var i = 0; i < count; i++) all.push(i);
 
@@ -1231,6 +1231,20 @@
         var plan = [{ name: 'Default', indexes: chosen }].concat(named);
         if (chosen.join(',') !== all.join(',')) plan.push({ name: 'All sections', indexes: all });
 
+        /* Set-list orders (#2296 step 5): a set list may sing this song in its
+           own order. Reuse an arrangement that already says the same thing,
+           otherwise add one. `plan.extraAt[i]` says which arrangement answers
+           the i-th requested order. */
+        plan.extraAt = (Array.isArray(extras) ? extras : []).map(function (x) {
+            var indexes = sectionIndexes(x && x.componentOrder, count);
+            if (!indexes.length) return 0;
+            for (var k = 0; k < plan.length; k++) {
+                if (plan[k].indexes.join(',') === indexes.join(',')) return k;
+            }
+            plan.push({ name: String(x.name || 'Set list order'), indexes: indexes });
+            return plan.length - 1;
+        });
+
         /* Names must differ, or ProPresenter's menu shows two the same. */
         var seen = Object.create(null);
         plan.forEach(function (a) {
@@ -1242,7 +1256,9 @@
         return plan;
     }
 
-    function buildPresentationPayload(song, options) {
+    /* `report` (optional) receives which arrangement answers each of
+       `extraOrders`, as `report.extra = [{uuid, name}, …]`. */
+    function buildPresentationPayload(song, options, extraOrders, report) {
         if (!song || typeof song !== 'object') {
             throw new Error('buildPresentation: song must be an object');
         }
@@ -1339,7 +1355,8 @@
         /* ---- Arrangements (see arrangementPlan() above) -------------
            Every arrangement starts with the Title / Blank pre-slides, if
            any, then lists the sections' groups in its own order. */
-        var arrangements = arrangementPlan(song, sectionGroupIds.length).map(function (a) {
+        var plan = arrangementPlan(song, sectionGroupIds.length, extraOrders);
+        var arrangements = plan.map(function (a) {
             return {
                 uuid: uuidMsg(),
                 name: a.name,
@@ -1347,6 +1364,11 @@
             };
         });
         var arrangementUuid = arrangements[0].uuid;
+        if (report) {
+            report.extra = plan.extraAt.map(function (k) {
+                return { uuid: arrangements[k].uuid, name: arrangements[k].name };
+            });
+        }
 
         /* ---- #1979 — background media -------------------------------
            When a background video/image is provided, PREPEND a "Lyrics
@@ -1989,23 +2011,6 @@
        only value this exporter ever emits. */
     var PLAYLIST_DOCUMENT_TYPE_PRESENTATION = 1;
 
-    /* rv.data.Playlist.Type (playlist.proto:18-22): UNKNOWN=0, PLAYLIST=1,
-       GROUP=2, SMART=3, ROOT=4.
-       ⚠️ The plan's own prose (§5.2) describes the ROOT node's type as
-       TYPE_ROOT (4) — but includes/propresenter7_playlist.php's doc-block
-       ("UNCONFIRMED corner #5"), written against the SAME three real
-       committed .proplaylist fixtures this exporter's own round-trip test
-       proves against, records that NONE of them actually use TYPE_ROOT for
-       their root node: every one uses TYPE_PLAYLIST (this constant) or
-       leaves the field at its proto3 zero value. Per this epic's own
-       closing rule — "if a claim in the plan ever disagrees with a
-       committed fixture, the fixture wins" — this exporter follows the
-       FIXTURE-VERIFIED shape, not the plan's prose, for BOTH the root node
-       and its one child playlist. A real ProPresenter is not known to care
-       (nothing in either decoder branches on this value), but matching the
-       bytes an actual PP7 install has been observed to write is strictly
-       safer than matching a sentence nobody has verified against one. */
-    var PLAYLIST_TYPE_PLAYLIST = 1;
 
     /* rv.data.URL.LocalRelativePath.Root (url.proto — the
        ROOT_CURRENT_RESOURCE = 12 enum entry): "resolve relative to
@@ -2019,47 +2024,42 @@
        byte-mirror of the committed TestPlaylist.proplaylist fixture. */
     var URL_LOCAL_ROOT_CURRENT_RESOURCE = 12;
 
+    /* Real ProPresenter playlists point at a song in the person's library,
+       relative to ProPresenter's show folder (local root SHOW = 10), and name
+       the platform (macOS = 1) — docs/plans/propresenter7-fix-2296.md, E7.
+       The absolute form cannot know the other person's account name, so it
+       uses the shared folder every Mac has. */
+    var URL_LOCAL_ROOT_SHOW = 10;
+    var PLATFORM_MACOS = 1;
+    var APPLICATION_PROPRESENTER = 1;
+    var PLAYLIST_LIBRARY_PATH = 'Libraries/Default/';
+    var PLAYLIST_LIBRARY_ROOT = '/Users/Shared/ProPresenter/' + PLAYLIST_LIBRARY_PATH;
+    /* The key every real playlist item carries (music key "C"). */
+    var PLAYLIST_MUSIC_KEY = 7;
+
     /**
-     * Build the `rv.data.URL` a PlaylistItem.Presentation.document_path
-     * carries for one bundled `.pro` FILENAME (already made unique within
-     * this export — see ensureUniqueNames(), already applied by
-     * buildSetlistProFiles() below before this is ever called).
+     * The `rv.data.URL` a playlist item uses to point at a song's `.pro`.
      *
-     * ⚠️ DELIBERATE DIVERGENCE FROM A LITERAL FIXTURE BYTE-MIRROR (plan
-     * §5.2 asks for one; recorded here per the owner's "flag deviations"
-     * convention): the committed TestPlaylist.proplaylist fixture's own
-     * `document_path.absoluteString` is a real, ABSOLUTE macOS path —
-     * `file:///Library/Application%20Support/RenewedVision/ProPresenter/
-     * Songs/Embedded%20Song%20One.pro` (see
-     * tests/fixtures/propresenter/expected/bussnet-testplaylist.playlist.json)
-     * — that could only ever resolve on the ONE machine it was captured
-     * from. Fabricating a fake copy of that same absolute path for every
-     * iHymns export would be a false claim about where the file lives on
-     * whichever machine eventually imports it. What actually matters for
-     * OUR OWN import path is the URL's BASENAME, never its directory:
-     * `_bulkImport_proplaylistMatchEntry()` (song_importers.php)
-     * URL-decodes `absoluteString` and matches purely by `basename()`
-     * against the ZIP's own `.pro` entry names — so this function mirrors
-     * the fixture's ENCODING STYLE (a percent-encoded `file://` URL) while
-     * choosing a root-relative path rather than inventing a directory tree
-     * nobody's machine actually has. Alongside it, `local` carries the
-     * PORTABLE `ROOT_CURRENT_RESOURCE`-relative form the plan's own P4
-     * media-export note already establishes as the correct pattern for
-     * "this file travels inside the same ZIP as the document referencing
-     * it" (§6.2) — which our `.pro` files genuinely do, since they sit at
-     * the `.proplaylist`'s ZIP ROOT (mirroring the #1968 P2 `.probundle`
-     * layout fix, `exportAllAsBundle()` above). Both are legal
-     * simultaneously: `absolute_string` and `local` live in TWO SEPARATE
-     * `oneof` groups on `rv.data.URL` (Storage vs. RelativeFilePath —
-     * proto-7.16/url.proto), so setting both is normal, not a conflict.
+     * ELI5: "the file of this name in the ProPresenter library".
+     *
+     * Detail (#2296): real playlists use a platform, a percent-encoded
+     * `file://` URL and a `local` path relative to ProPresenter's show folder
+     * (`Libraries/<library>/<file>`). Our `.pro` files travel inside the same
+     * ZIP, and iHymns' own importer (and the PHP playlist reader) match them
+     * by the decoded FILE NAME only, never by folder, so either root resolves
+     * for our own import. Which root ProPresenter itself prefers is for the
+     * hand tests T7/T8 to show; this is the real shape.
      *
      * @param {string} filename e.g. "1 (CP) - A baby was born in Bethlehem.pro"
      * @returns {object} an `rv.data.URL`-shaped plain object
      */
     function buildPlaylistPresentationUrl(filename) {
+        var path = PLAYLIST_LIBRARY_PATH + filename;
         return {
-            absolute_string: 'file:///' + encodeURIComponent(filename),
-            local: { root: URL_LOCAL_ROOT_CURRENT_RESOURCE, path: filename }
+            platform: PLATFORM_MACOS,
+            absolute_string: 'file://' + PLAYLIST_LIBRARY_ROOT
+                + encodeURIComponent(filename),
+            local: { root: URL_LOCAL_ROOT_SHOW, path: path }
         };
     }
 
@@ -2077,7 +2077,10 @@
      *  matching the rest of this file's style (see e.g. buildCCLIPayload()'s
      *  `if (author) ccli.author = author;` idiom). */
     function makePlaylistPresentationItem(displayName, filename, arrangementUuidMsg, arrangementName) {
-        var presentation = { document_path: buildPlaylistPresentationUrl(filename) };
+        var presentation = {
+            document_path: buildPlaylistPresentationUrl(filename),
+            user_music_key: { music_key: PLAYLIST_MUSIC_KEY }
+        };
         if (arrangementUuidMsg) { presentation.arrangement = arrangementUuidMsg; }
         if (arrangementName) { presentation.arrangement_name = arrangementName; }
         return { uuid: uuidMsg(), name: displayName, presentation: presentation };
@@ -2149,10 +2152,24 @@
         var slots = (setlist && setlist.plan && Array.isArray(setlist.plan.slots))
             ? setlist.plan.slots
             : null;
+        var flat = (setlist && Array.isArray(setlist.songs)) ? setlist.songs : [];
+        /* A song entry's own custom order (`arrangement`, a list of section
+           positions) travels with that occurrence; a plan slot without one
+           uses the order set on the song in the set list. */
+        function songEntry(songId, own) {
+            var entry = { kind: 'song', songId: String(songId) };
+            var source = own && Array.isArray(own.arrangement) && own.arrangement.length ? own
+                : flat.filter(function (s) { return s && String(s.id) === String(songId); })[0];
+            if (source && Array.isArray(source.arrangement) && source.arrangement.length) {
+                entry.componentOrder = source.arrangement.slice();
+                entry.orderName = source.arrangementLabel ? String(source.arrangementLabel) : 'Set list order';
+            }
+            return entry;
+        }
         if (slots && slots.length) {
             return slots.map(function (slot) {
                 if (slot && slot.songId != null && slot.songId !== '') {
-                    return { kind: 'song', songId: String(slot.songId) };
+                    return songEntry(slot.songId, slot);
                 }
                 /* Bracket notation reads the plan slot's own `label` field
                    without writing the literal substring `.label` into this
@@ -2161,8 +2178,7 @@
                 return { kind: 'header', sectionName: slotText };
             });
         }
-        var songs = (setlist && Array.isArray(setlist.songs)) ? setlist.songs : [];
-        return songs.map(function (s) { return { kind: 'song', songId: String(s.id) }; });
+        return flat.map(function (s) { return songEntry(s.id, s); });
     }
 
     /**
@@ -2190,7 +2206,7 @@
      * @returns {Promise<Array<{name:string, bytes:Uint8Array, songId:string,
      *   arrangementUuid:?object, arrangementName:?string}>>}
      */
-    async function buildSetlistProFiles(songs, options) {
+    async function buildSetlistProFiles(songs, options, ordersById) {
         if (!protoRoot) await init();
         options = options || {};
         var onProgress = typeof options.onProgress === 'function' ? options.onProgress : null;
@@ -2198,7 +2214,10 @@
         var files = [];
         for (var i = 0; i < songs.length; i++) {
             var song = songs[i];
-            var payload = buildPresentationPayload(song, options);
+            var songId = song && song.id != null ? String(song.id) : '';
+            var report = {};
+            var payload = buildPresentationPayload(song, options,
+                ordersById ? ordersById[songId] : null, report);
             var bytes = encodePresentationPayload(payload);
             var firstArrangement = (Array.isArray(payload.arrangements) && payload.arrangements.length)
                 ? payload.arrangements[0]
@@ -2207,7 +2226,8 @@
             files.push({
                 name: buildFilename(song, { extension: '.pro', padNumber: options.padNumber }),
                 bytes: bytes,
-                songId: song && song.id != null ? String(song.id) : '',
+                songId: songId,
+                extraArrangements: report.extra || [],
                 arrangementUuid: payload.selected_arrangement || null,
                 arrangementName: firstArrangement ? firstArrangement.name : null
             });
@@ -2233,16 +2253,11 @@
      * `.pro` riding along inside the same ZIP so nothing needs a separate
      * import step afterwards.
      *
-     * Detail: builds `rv.data.PlaylistDocument{type: PRESENTATION,
-     * root_node: Playlist{name:"PLAYLIST", type: PLAYLIST,
-     * playlists:{playlists:[Playlist{name:<setlist name>, type: PLAYLIST,
-     * items:{items:[…]}}]}}}` — see PLAYLIST_TYPE_PLAYLIST's own doc-block
-     * for why `type` is PLAYLIST rather than the plan prose's ROOT, and
-     * buildPlaylistPresentationUrl()'s for the one deliberate divergence
-     * from a literal fixture byte-mirror. `application_info` is left unset,
-     * mirroring buildPresentationPayload()'s own established precedent
-     * (SECTION 6) of never fabricating an ApplicationInfo this
-     * browser-side exporter has no truthful source for.
+     * Detail: builds `rv.data.PlaylistDocument{application_info, type:
+     * PRESENTATION, root_node: Playlist{name:"PLAYLIST", expanded,
+     * playlists:[Playlist{name:<setlist name>, items}]}}` — the shape real
+     * ProPresenter playlists have (no `type` on the playlist nodes). The `.pro`
+     * files come first in the ZIP and `data` last.
      *
      * @param {object} setlist  {id, name, songs:[{id,title,songbook,number}],
      *   plan?:{slots:[{id,label,type,songId?}]}} — the iHymns set-list
@@ -2278,15 +2293,23 @@
             if (s && s.id != null) { byId[String(s.id)] = s; }
         });
 
+        /* One `.pro` per different song, however often it is sung; each
+           different custom order asked of it becomes an arrangement inside
+           that one file. */
         var skipped = [];
         var songsToEncode = [];
+        var ordersById = Object.create(null);
         entries.forEach(function (e) {
             if (e.kind !== 'song') { return; }
             var song = byId[e.songId];
-            if (song) {
-                songsToEncode.push(song);
-            } else {
+            if (!song) {
                 skipped.push(e.songId);
+                return;
+            }
+            if (songsToEncode.indexOf(song) === -1) { songsToEncode.push(song); }
+            if (e.componentOrder) {
+                var list = ordersById[e.songId] || (ordersById[e.songId] = []);
+                e.orderIndex = list.push({ componentOrder: e.componentOrder, name: e.orderName }) - 1;
             }
         });
 
@@ -2294,7 +2317,7 @@
             throw new Error('exportSetlistAsProplaylist: no resolvable songs in this set list');
         }
 
-        var proFiles = await buildSetlistProFiles(songsToEncode, options);
+        var proFiles = await buildSetlistProFiles(songsToEncode, options, ordersById);
         var proById = Object.create(null);
         proFiles.forEach(function (f) { proById[f.songId] = f; });
 
@@ -2307,27 +2330,33 @@
             var f = proById[e.songId];
             if (!f) { return; } // unresolved — already recorded in `skipped` above
             var song = byId[e.songId];
+            var own = e.orderIndex != null ? f.extraArrangements[e.orderIndex] : null;
             items.push(makePlaylistPresentationItem(
                 (song && song.title) || f.name,
                 f.name,
-                f.arrangementUuid,
-                f.arrangementName
+                own ? own.uuid : f.arrangementUuid,
+                own ? own.name : f.arrangementName
             ));
         });
 
+        /* The shape of real ProPresenter playlists: no `type` on the nodes,
+           the root `expanded`, and `application_info` saying what wrote it. */
         var childPlaylist = {
             uuid: uuidMsg(),
             name: setlist.name || 'Set List',
-            type: PLAYLIST_TYPE_PLAYLIST,
             items: { items: items }
         };
         var rootNode = {
             uuid: uuidMsg(),
             name: 'PLAYLIST',
-            type: PLAYLIST_TYPE_PLAYLIST,
+            expanded: true,
             playlists: { playlists: [childPlaylist] }
         };
+        var info = applicationInfo();
+        info.platform = PLATFORM_MACOS;
+        info.application = APPLICATION_PROPRESENTER;
         var documentPayload = {
+            application_info: info,
             type: PLAYLIST_DOCUMENT_TYPE_PRESENTATION,
             root_node: rootNode
         };
@@ -2344,9 +2373,9 @@
            by every referenced song's `.pro`, at the ZIP ROOT — the SAME
            root-level, no-manifest layout #1968 P2 established for
            `.probundle` (exportAllAsBundle() above). */
-        var zipEntries = [{ name: 'data', bytes: docBytes }].concat(
-            proFiles.map(function (f) { return { name: f.name, bytes: f.bytes }; })
-        );
+        var zipEntries = proFiles
+            .map(function (f) { return { name: f.name, bytes: f.bytes }; })
+            .concat([{ name: 'data', bytes: docBytes }]);
         var zipBytes = buildZip(zipEntries);
         var filename = sanitizeFilename(setlist.name || 'Set List') + '.proplaylist';
 
