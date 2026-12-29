@@ -1,0 +1,65 @@
+# What's New in iHymns for Apple devices
+
+Plain-language notes for the iPhone, iPad, Mac, Apple TV, Apple Watch and Apple Vision Pro apps.
+
+> **No public release has happened yet**, and nothing has been sent to testers. Everything below is what
+> the first release is being built to include. Write for ordinary people: no file names, code, issue
+> numbers or internal words. Any change a person can notice in the apps is added here in the same commit.
+> The App Store text for the next release is in the box under "Store text" below; copy it from here into
+> the store listing files.
+
+## Next release — 1.0.0 (not yet released)
+
+### Songs
+
+- Browse songbooks, search by title, number or songbook, and narrow results by language. See a Song of the Day.
+- Only hymns confirmed as public domain are shown.
+- Songs open with the words first, with the title, number and songbook at the top.
+- One **Aa** button changes the text size, letter style (including a dyslexia-friendly one), line spacing and chords. You can also pinch to resize.
+- The screen stays on while a song is open, and buttons slide away while you read (both can be switched off).
+- Compare two songs, look up writers, play audio or open sheet music where a song has them, and save songs for offline reading.
+- Ask Siri to find a hymn by some of its words.
+- On Mac, the View menu has Bigger Text, Smaller Text and Actual Size.
+
+### Favourites, set lists and leading a service
+
+- Favourites and set lists, with Undo, Recently deleted, Duplicate and earlier versions.
+- Page through a set list during a service, with what comes next shown, and continue on another of your devices.
+- Drive a set list from Apple Watch, Siri, the keyboard or the Lock Screen card.
+- Join a live service with the code on the screen. No account needed to follow along.
+- A short note tells you whether your changes have reached your account, and signing out asks first if something has not.
+
+### Screens, windows and folding phones
+
+- On iPhone and iPad, put the words on a projector, TV or AirPlay screen while your phone is the remote.
+- On iPad and iPhone Duo, open a second window to read another song or a set list.
+- On iPhone Duo, the song you tapped stays on screen when you open or close the phone.
+
+### Apple TV
+
+- A home screen with large tiles for the last song shown, today's song, your songbooks and what was shown lately.
+- Use your iPhone or Apple Watch as the remote: sections, word previews, song numbers, search by words and set lists.
+- Sign in the TV with a code, a QR picture, or one tap on your paired iPhone.
+- VoiceOver, larger text, high contrast, background choices and a quiet resting screen.
+
+### Accounts (optional)
+
+- Create an account or reset a forgotten password, edit your name and email, change your password and picture.
+- Download your data, follow your song requests, manage signed-in devices and your viewing history, and delete your account.
+
+## Store text
+
+Used for the App Store "What's New" box. Keep it under 4,000 characters, name no other platforms and
+promise nothing unfinished. The store listing files must say exactly this (American spelling in the
+American listing).
+
+```text
+Welcome to iHymns, a reader for public-domain hymns.
+
+• Browse songbooks and search by title, number or songbook
+• Read the words clearly, with your own text size and letter style
+• Mark favourites, build set lists and save songs for offline reading
+• Lead or join a live service
+• Show songs on Apple TV, with your iPhone or Apple Watch as the remote
+• Optional account to keep your favourites and set lists with you
+```

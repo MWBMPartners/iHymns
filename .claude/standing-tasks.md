@@ -159,6 +159,10 @@ and one agent asked to "find bugs" defaults to whichever lens it thought of firs
   `CHANGELOG.md`. Purely internal/dormant/refactor work collapses to nothing
   here. This is the ONE user-facing doc that goes stale silently, so treat it as
   part of shipping, not an afterthought.
+- **Every product has its own What's New log (D-180):** `WHATS-NEW.md` (website), `appApple/WHATS-NEW.md`,
+  `appAndroid/WHATS-NEW.md`. Any change a person can notice updates the log of every product it affects,
+  **in the same commit**, and app store texts are copied from the app's log. Checked (shape only) by
+  `tests/test-whats-new-logs.js`.
 - `SECURITY.md` (disclosure policy + security model) and `LICENSING.md`
   (proprietary licence + third-party dependency licences) when security posture
   or dependencies change.

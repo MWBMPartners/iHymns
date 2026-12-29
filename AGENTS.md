@@ -64,6 +64,10 @@ every AI tool working here, not only Claude. The parts you need most:
 - **Polish check.** Before calling user-facing web work done, and as a full pass at least monthly,
   work through `.claude/polish-checklist.md` and say which items you did not check.
   `tests/test-polish-guard.js` checks the mechanical items on every pull request.
+- **What's New logs (D-180).** Any change a person can notice updates the log of every product it affects,
+  in the same commit: `WHATS-NEW.md` (website), `appApple/WHATS-NEW.md`, `appAndroid/WHATS-NEW.md`. Plain
+  words only; leave out what is switched off or for administrators only, or say so plainly. App store
+  texts are copied from the app's log. `tests/test-whats-new-logs.js` checks their shape.
 - **Only stop to ask** when the owner has to make the decision. Ask everything you can foresee at
   the start, in one go, and carry on with the rest of the work meanwhile (§5, §10).
 

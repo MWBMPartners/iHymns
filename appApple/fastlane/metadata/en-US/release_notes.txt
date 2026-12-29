@@ -1,1 +1,8 @@
-First release of iHymns for Apple devices: songbooks, search, lyrics, favorites, setlists, offline saving, live sessions and Apple TV.
+Welcome to iHymns, a reader for public-domain hymns.
+
+• Browse songbooks and search by title, number or songbook
+• Read the words clearly, with your own text size and letter style
+• Mark favorites, build set lists and save songs for offline reading
+• Lead or join a live service
+• Show songs on Apple TV, with your iPhone or Apple Watch as the remote
+• Optional account to keep your favorites and set lists with you
