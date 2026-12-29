@@ -220,5 +220,21 @@ await test('the set-list screen offers lines per slide and passes it on', async 
     assert.match(js, /exportSetlistAsProplaylist\(list, songs, \{ linesPerSlide \}\)/);
 });
 
+await test('the message still says how to open the file when songs were skipped', async () => {
+    const js = fs.readFileSync(path.join(ROOT, 'appWeb', 'public_html', 'js', 'modules', 'setlist.js'), 'utf8');
+    const from = js.indexOf('async exportAsProplaylist(');
+    const method = js.slice(from, js.indexOf('\n    /**', from)).trim().replace(/^async /, 'async function ');
+    const toasts = [];
+    const win = { iHymnsProPresenter: {
+        howToOpen: 'OPEN IT LIKE THIS',
+        exportSetlistAsProplaylist: async () => ({ skipped: ['x'] }),
+    } };
+    const fn = new Function('window', 'loadPP7', 'fetchSong', `return (${method});`)(win, async () => {}, async () => ({}));
+    await fn.call({ app: { showToast: (m) => toasts.push(m) } }, { songs: [{ id: 'A' }] });
+    const last = toasts[toasts.length - 1];
+    assert.match(last, /1 song\(s\) skipped/);
+    assert.match(last, /OPEN IT LIKE THIS/);
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail === 0 ? 0 : 1);

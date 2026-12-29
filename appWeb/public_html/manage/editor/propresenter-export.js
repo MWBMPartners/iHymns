@@ -2367,10 +2367,10 @@
         var docBuffer = PlaylistDocument.encode(docMessage).finish();
         var docBytes = new Uint8Array(docBuffer.buffer, docBuffer.byteOffset, docBuffer.byteLength);
 
-        /* `data` (the PlaylistDocument protobuf, exact entry NAME every real
-           fixture uses — includes/propresenter7_playlist.php's
-           pp7ReadPlaylistBundle() matches on it case-sensitively) followed
-           by every referenced song's `.pro`, at the ZIP ROOT — the SAME
+        /* Every referenced song's `.pro`, then `data` (the PlaylistDocument
+           protobuf, the exact entry NAME every real fixture uses —
+           includes/propresenter7_playlist.php's pp7ReadPlaylistBundle()
+           matches on it case-sensitively) LAST, all at the ZIP ROOT — the SAME
            root-level, no-manifest layout #1968 P2 established for
            `.probundle` (exportAllAsBundle() above). */
         var zipEntries = proFiles

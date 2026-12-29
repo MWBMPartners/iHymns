@@ -178,6 +178,30 @@ try {
     $text = (string)json_encode($r, JSON_UNESCAPED_SLASHES);
     $check('playlist report names media files only, not their folders',
         ($r['ok'] ?? false) === true && !str_contains($text, 'Secret Folder') && in_array('picture.png', $r['media_files'] ?? [], true), $text);
+
+    /* -- "skip existing by title" on: the same file again and again stays ONE song -- */
+    _bulkImport_dedupeMode('skip-title');
+    $total = static fn(): int => (int)$db->query('SELECT COUNT(*) FROM `tblSongs`')->fetch_row()[0];
+    $run = static function (string $bytes, string $file) use ($total): string {
+        $r = _bulkImport_processPro7($bytes, $file);
+        return ($r['songbook_abbr'] ?? '?') . ':' . ($r['songs_created'] ?? '?') . ':' . ($r['songs_skipped_existing'] ?? '?') . ':' . $total();
+    };
+    $three = static fn(string $bytes, string $file): string => $run($bytes, $file) . ' ' . $run($bytes, $file) . ' ' . $run($bytes, $file);
+
+    $db->query('DELETE FROM `tblSongs`');
+    $got = $three($pro, '002 (SDAH) - A Title.pro');
+    $check('skip by title, number free at first: three runs make one song', $got === 'SDAH:1:0:1 SDAH:0:1:1 SDAH:0:1:1', $got);
+
+    $db->query('DELETE FROM `tblSongs`');
+    _bulkImport_processPro7($pro2, '002 (SDAH) - Another Title.pro');   /* somebody else holds number 2 */
+    $got = $three($pro, '002 (SDAH) - A Title.pro');
+    $check('skip by title, number held by another song: three runs add one song', $got === 'PP7:1:0:2 PP7:0:1:2 PP7:0:1:2', $got);
+
+    $db->query("DELETE FROM `tblSongs` WHERE `SongbookAbbr` = 'SDAH'");   /* number 2 is free again */
+    $got = $run($pro, '002 (SDAH) - A Title.pro');
+    $check('…and once that number is free, the song already in the import book is still skipped', $got === 'PP7:0:1:1', $got);
+    _bulkImport_dedupeMode('off');
+
 } catch (\Throwable $e) {
     $check('no unexpected error', false, $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine());
 } finally {

@@ -6225,12 +6225,17 @@ function _bulkImport_parsePro7(string $body): array
  * same song again is a separate question (re-import matching, not built), so
  * the song is kept in the import book and the report says so.
  *
+ * With "skip existing by title" on, the book that already holds this title wins
+ * (the named one first, then the import book), so that the save step skips it
+ * and importing the same file again never makes a second copy.
+ *
  * @param \mysqli     $db
  * @param string|null $filenameHint the uploaded or in-archive file name
+ * @param string      $title        the song's title, for the title check
  * @return array{abbr:string,name:string,number:?int,warnings:list<string>}
  *         `number` is null when the caller should take the next free number.
  */
-function _bulkImport_pp7ChooseBook(\mysqli $db, ?string $filenameHint): array
+function _bulkImport_pp7ChooseBook(\mysqli $db, ?string $filenameHint, string $title = ''): array
 {
     $default = ['abbr' => 'PP7', 'name' => 'ProPresenter 7 Import', 'number' => null, 'warnings' => []];
     $leaf = _bulkImport_pp7Basename((string)$filenameHint);
@@ -6256,6 +6261,14 @@ function _bulkImport_pp7ChooseBook(\mysqli $db, ?string $filenameHint): array
     }
     $abbr   = (string)$book['Abbreviation'];
     $chosen = ['abbr' => $abbr, 'name' => (string)$book['Name'], 'number' => null, 'warnings' => []];
+    if (_bulkImport_dedupeMode() === 'skip-title') {
+        if (_bulkImport_findDuplicateCandidates($db, $abbr, $title) !== []) {
+            return $chosen;
+        }
+        if (_bulkImport_findDuplicateCandidates($db, $default['abbr'], $title) !== []) {
+            return $default;
+        }
+    }
     if ($number === null || $number <= 0) {
         return $chosen;
     }
@@ -6282,10 +6295,9 @@ function _bulkImport_pp7ChooseBook(\mysqli $db, ?string $filenameHint): array
  * `_bulkImport_processPro6()`'s shape exactly (dedupe wiring lives inside
  * `_bulkImport_saveSong()` itself, per rule #22 — nothing bespoke needed
  * here). `.pro` carries no songbook, so — same convention as Pro6's "PP6" —
- * every import files under a fixed catch-all "ProPresenter 7 Import" (abbr
- * "PP7") songbook, unless the upload filename carries a bracketed override
- * token (`_bulkImport_videopsalmAbbrevFromHint()`, the same helper PP6
- * uses).
+ * a song files under the catch-all "ProPresenter 7 Import" (abbr "PP7")
+ * songbook, unless the file name points at a songbook that already exists
+ * (see `_bulkImport_pp7ChooseBook()`).
  *
  * @param string      $body         raw bytes of one `.pro` file
  * @param string|null $filenameHint original upload filename — used for the
@@ -6349,7 +6361,7 @@ function _bulkImport_processPro7(string $body, ?string $filenameHint = null, boo
     /* .pro carries no songbook: the file name may point at one we already
        have, otherwise it goes into "ProPresenter 7 Import" (PP7). */
     $db       = getDbMysqli();
-    $choice   = _bulkImport_pp7ChooseBook($db, $filenameHint);
+    $choice   = _bulkImport_pp7ChooseBook($db, $filenameHint, (string)$parsed['title']);
     $bookName = $choice['name'];
     $abbr     = $choice['abbr'];
 

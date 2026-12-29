@@ -5669,7 +5669,7 @@ export class SetList {
             if (result && Array.isArray(result.skipped) && result.skipped.length) {
                 this.app.showToast(
                     `ProPresenter playlist exported with ${result.skipped.length} song(s) skipped `
-                    + '(couldn\'t be loaded)', 'warning', 3500
+                    + '(couldn\'t be loaded). ' + (window.iHymnsProPresenter.howToOpen || ''), 'warning', 8000
                 );
             } else {
                 this.app.showToast('ProPresenter playlist exported. '
