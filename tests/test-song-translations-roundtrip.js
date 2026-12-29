@@ -37,7 +37,7 @@ import { dirname, join } from 'node:path';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const WEB = join(__dirname, '..', 'appWeb', 'public_html');
 const SAVE_CORE = join(WEB, 'manage', 'editor', 'save_song_core.php');
-const EDITOR_JS = join(WEB, 'manage', 'editor', 'editor.js');
+const PANEL_JS = join(WEB, 'manage', 'editor', 'v2', 'translations-panel.js');
 const SONG_DATA = join(WEB, 'includes', 'SongData.php');
 const SCHEMA_SQL = join(__dirname, '..', 'appWeb', '.sql', 'schema.sql');
 /* #2137 review — steps 1–4 of the save moved into songTranslationsSaveLinks()
@@ -46,7 +46,7 @@ const SCHEMA_SQL = join(__dirname, '..', 'appWeb', '.sql', 'schema.sql');
 const SYNC_PHP = join(WEB, 'includes', 'song_translations_sync.php');
 
 const saveSrc = readFileSync(SAVE_CORE, 'utf8');
-const editorSrc = readFileSync(EDITOR_JS, 'utf8');
+const panelJs = readFileSync(PANEL_JS, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 const songDataSrc = readFileSync(SONG_DATA, 'utf8');
 const schemaSrc = readFileSync(SCHEMA_SQL, 'utf8');
 const syncSrc = readFileSync(SYNC_PHP, 'utf8');
@@ -92,11 +92,9 @@ check('the loaded shape is {songId, language} — what the editor panel renders'
 /* 2. WIRE — the key survives the trip back to the server                  */
 /* ---------------------------------------------------------------------- */
 
-check('the editor merges the full loaded record into the in-memory song',
-    /Object\.assign\(song, full\)/.test(editorSrc));
-
-check('serialiseSongForSave forwards every song key (translations included)',
-    /Object\.keys\(song \|\| \{\}\)\.forEach\(function \(k\) \{ out\[k\] = song\[k\]; \}\)/.test(editorSrc));
+check('the editor\'s panel loads the links and sends them with the list it started from',
+    /api\.listTranslations\(songId\)/.test(panelJs)
+    && /api\.saveTranslations\(songId, toWire\(sent\), toWire\(sentBase\)\)/.test(panelJs));
 
 /* ---------------------------------------------------------------------- */
 /* 3. SAVE — the write that was missing, and the shape it must have        */
@@ -286,7 +284,8 @@ check('a translation failure cannot roll back the curator\'s song edit',
 
 check('skipped links are reported to the client, never dropped silently',
     /\$respBody\['translationWarnings'\]/.test(saveSrc)
-    && /translationWarnings/.test(editorSrc));
+    && /toast\(res\.warnings\.join\(' '\), 'warning'\)/.test(panelJs)
+    && /Some translation links could not be saved/.test(panelJs));
 
 check('translationWarnings is omitted on the happy path (wire shape unchanged)',
     /if \(\$translationWarnings !== \[\]\) \{/.test(saveSrc));
@@ -295,19 +294,13 @@ check('translationWarnings is omitted on the happy path (wire shape unchanged)',
 /* 4. HONESTY — staged vs saved                                            */
 /* ---------------------------------------------------------------------- */
 
-check('the add toast no longer claims a completed write',
-    !/showToast\('Translation link added\.'/.test(editorSrc),
-    'that wording is what let the missing persistence go unnoticed');
-
-check('the add toast says the link is staged until Save',
-    /Translation link staged\. Click Save to persist\./.test(editorSrc));
-
-check('the remove toast is equally explicit about staging',
-    /Translation link removed\. Click Save to persist\./.test(editorSrc));
+check('a link waiting to be saved says so, and the panel says changes are held until Save',
+    /bits\.push\('waiting for Save'\)/.test(panelJs)
+    && /Changes are held until you press Save/.test(panelJs));
 
 check('the UI mirrors the (SourceSongId, TargetLanguage) UNIQUE key',
     /uq_Translation \(SourceSongId, TargetLanguage\)/.test(schemaSrc)
-    && /sameLangIdx/.test(editorSrc),
+    && /sameLanguage/.test(panelJs) && /one link per language/.test(panelJs),
     'without this a curator can stage two links the DB can only store one of');
 
 /* ---------------------------------------------------------------------- */

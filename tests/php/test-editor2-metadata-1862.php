@@ -355,13 +355,6 @@ foreach (['media_upload' => 'media_upload', 'media_delete' => 'media_delete'] as
     $body = $api2Code !== '' ? ed1862CaseBody($api2Code, $caseName) : '';
     check("api2.php's case '{$caseName}' contains a songMediaRecomputeFlags() call (per-site, not just per-file)", $body !== '' && strpos($body, 'songMediaRecomputeFlags(') !== false);
 }
-$apiLegacySrc  = is_file($pub . '/manage/editor/api.php') ? (string)file_get_contents($pub . '/manage/editor/api.php') : '';
-$apiLegacyCode = ed1862PhpCode($apiLegacySrc);
-foreach (['song_media_upload', 'song_media_delete'] as $caseName) {
-    $body = $apiLegacyCode !== '' ? ed1862CaseBody($apiLegacyCode, $caseName) : '';
-    check("api.php's case '{$caseName}' contains a songMediaRecomputeFlags() call (per-site, not just per-file)", $body !== '' && strpos($body, 'songMediaRecomputeFlags(') !== false);
-}
-
 /* Credits: each case/function that writes a credit table, scoped, must
    contain its own PD-recompute call. */
 foreach (['credit_upsert', 'credit_delete', 'duplicate_song'] as $caseName) {

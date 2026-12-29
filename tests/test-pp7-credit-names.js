@@ -1,9 +1,9 @@
 /**
  * Credit names are plain text in every exported file (#2296).
  *
- * The old editor turns each credit into {first, surname, suffix} when it draws
- * its form; joined as they were, the files said "[object Object]". This runs the
- * editor's OWN functions (lifted from editor.js) into every exporter.
+ * The editor holds each credit as an object; joined as they were, the files said
+ * "[object Object]". This runs the editor's OWN export step (lifted from
+ * v2/export.js) into every exporter.
  *
  * Run: node tests/test-pp7-credit-names.js
  */
@@ -31,30 +31,30 @@ const pp7 = sandbox.window.iHymnsProPresenter;
 const fmt = sandbox.window.iHymnsFormatExport || sandbox.iHymnsFormatExport;
 assert.ok(pp7 && fmt, 'exporters loaded');
 
-/* The editor's own functions, cut out of editor.js. */
-const editor = read('editor.js');
+/* The editor's own export step, run on a stand-in for its store: a credit is
+   held as {name, slug}, and only the name may reach a file. */
+const exportJs = read('v2/export.js');
 function lift(name) {
-    const at = editor.indexOf('function ' + name + '(');
-    assert.ok(at >= 0, name + ' is in editor.js');
-    return editor.slice(at, editor.indexOf('\n}\n', at) + 3);
+    const at = exportJs.indexOf('function ' + name + '(');
+    assert.ok(at >= 0, name + ' is in v2/export.js');
+    return exportJs.slice(at, exportJs.indexOf('\n}\n', at) + 3);
 }
-const suffix = editor.match(/var CREDIT_NAME_SUFFIX_PATTERN = .*;\n/);
-assert.ok(suffix);
-vm.runInContext(suffix[0] + ['composePersonNameJs', 'decomposePersonNameJs', 'normaliseCreditParts',
-    'creditEntryAsString', 'songWithTextCredits'].map(lift).join('\n'), sandbox);
+vm.runInContext(lift('buildExportSong') + 'function runningOrder() { return []; }', sandbox);
 
 const ROLES = ['writers', 'composers', 'arrangers', 'adaptors', 'translators', 'artists'];
-const song = { id: 'ZZ-0001', number: 1, title: 'Invented Title', songbook: 'ZZ', songbookName: 'Zed Book',
-    components: [{ type: 'verse', number: 1, lines: ['blorp fen'] }] };
-ROLES.forEach((r) => { song[r] = ['Zan ' + r.slice(0, 4) + 'son Jr.']; });
-/* What the form's drawing does to the in-memory song. */
-const drawn = Object.assign({}, song);
-ROLES.forEach((r) => { drawn[r] = sandbox.normaliseCreditParts ? song[r].map(sandbox.normaliseCreditParts) : []; });
-assert.equal(typeof drawn.writers[0], 'object');
-
-const ready = sandbox.songWithTextCredits(drawn);
-assert.equal(typeof drawn.writers[0], 'object', 'the editor\'s own copy is left alone');
+const credits = {};
+ROLES.forEach((r) => { credits[r] = [{ name: 'Zan ' + r.slice(0, 4) + 'son Jr.', slug: 'zan' }]; });
+const stored = {
+    song: { SongId: 'ZZ-0001', Number: 1, Title: 'Invented Title', SongbookAbbr: 'ZZ', SongbookName: 'Zed Book' },
+    credits,
+    components: [{ type: 'verse', number: 1, lines: ['blorp fen'] }],
+};
+const ready = sandbox.buildExportSong({ get: (k) => stored[k] });
+assert.equal(typeof stored.credits.writers[0], 'object', 'the editor\'s own copy is left alone');
 assert.equal(ready.writers[0], 'Zan writson Jr.');
+/* The same song still holding objects, as the exporter may be handed it. */
+const drawn = Object.assign({}, ready);
+ROLES.forEach((r) => { drawn[r] = [{ first: 'Zan', surname: r.slice(0, 4) + 'son', suffix: 'Jr.' }]; });
 
 const texts = [];
 let formats = 0;
@@ -75,11 +75,5 @@ const direct = await pp7.buildPresentation(drawn, { preSlideOrder: 'title' });
 assert.ok(!Buffer.from(direct).toString('utf8').includes('[object'), 'ProPresenter with object credits');
 assert.deepEqual([...pp7._internal.creditNames([{ name: ' Ann One ' }, 'ann one', { first: 'Bo', surname: 'Two' }, '', null])],
     ['Ann One', 'Bo Two']);
-
-/* Every place the old editor makes a file from its own copy converts it first. */
-const index = read('index.php');
-const asks = index.match(/allowedScreenSongs\(\[[^\]]*\]\)/g) || [];
-assert.ok(asks.length >= 2, 'the old editor export paths were found');
-for (const a of asks) assert.ok(a.includes('songWithTextCredits('), a + ' must convert the credits');
 
 console.log('  ✓ credit names are plain text in ' + texts.length + ' formats');

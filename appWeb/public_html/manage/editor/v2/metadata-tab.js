@@ -1846,7 +1846,10 @@ export function mountMetadataTab(container, opts) {
                canonicalised value, not one edit stale. */
             const onLanguageChangeEvent = function () {
                 const val = langTagOutput.value;
-                if (val === lastSavedTag) { return; }
+                /* `und` (undetermined) is shown as empty boxes, so a focus
+                   change on its own must not count as an edit. */
+                const shown = (tag) => (tag === 'und' ? '' : tag);
+                if (shown(val) === shown(lastSavedTag)) { return; }
                 lastSavedTag = val;
                 song.Language = val;
                 debouncedSave('language', val);   // matches every other text FIELDS row's save timing

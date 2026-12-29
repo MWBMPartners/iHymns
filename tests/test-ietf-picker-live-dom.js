@@ -43,7 +43,7 @@
  *
  * @see appWeb/public_html/js/modules/ietf-language-picker.js
  * @see appWeb/public_html/manage/editor/v2/enrichment-panel.js
- * @see appWeb/public_html/manage/editor/editor.js
+ * @see appWeb/public_html/manage/editor/v2/metadata-tab.js
  * @see appWeb/public_html/manage/editor/v2/metadata-tab.js
  * @see appWeb/public_html/manage/includes/partials/ietf-language-picker.php
  * @see .claude/bcp47-language-registry-plan.md §6.2.4
@@ -172,7 +172,7 @@ function main() {
     }
     console.log('  discovered ' + consumers.length + ' consumer file(s):');
     consumers.forEach((f) => console.log('    ' + path.relative(REPO_ROOT, f)));
-    assert(consumers.length >= 4, 'at least 4 consumer files discovered (found ' + consumers.length + ') — the plan names 4: the partial, editor.js, enrichment-panel.js, metadata-tab.js');
+    assert(consumers.length >= 3, 'at least 3 consumer files discovered (found ' + consumers.length + ') — the plan names: the partial, enrichment-panel.js, metadata-tab.js');
 
     const filesToCheck = [MODULE_PATH, ...consumers.map((f) => f)];
     let datalistHits = 0;

@@ -131,10 +131,8 @@ chk('every format picker in editor2.php uses the Experimental label',
     substr_count($shell, 'prettyFormatKey(k)') === substr_count($shell, 'experimentalLabel(prettyFormatKey(k), k)'));
 chk('the songbook export button and dialog are wired',
     str_contains($shell, 'id="v2-book-export"') && str_contains($shell, "byId('v2-book-export-go')") && str_contains($shell, 'exportWholeSongbook('));
-$v1 = (string)file_get_contents($web . '/manage/editor/api.php');
-chk('v1 and v2 use the one songbook bundle',
-    str_contains($v1, 'editorSongbookExportParts(') && str_contains($api2, 'editorSongbookExportParts(')
-    && str_contains($v1, 'editorSongbookExportProblem(') && substr_count($api2, 'editorSongbookExportProblem(') === 2);
+chk('the songbook export uses the one shared bundle',
+    str_contains($api2, 'editorSongbookExportParts(') && substr_count($api2, 'editorSongbookExportProblem(') === 2);
 
 /* ---- C: round trip through two real databases ---- */
 $dsn = getenv('IHYMNS_TEST_DSN') ?: '';

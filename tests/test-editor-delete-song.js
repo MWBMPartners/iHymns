@@ -1,9 +1,9 @@
 /**
- * The old editor's delete (editor.js): a delete the server accepts says so.
+ * The song editor's delete (editor2.php): a delete the server accepts is not
+ * reported as failed, and one it refuses keeps the song on screen.
  *
- * It used to read a variable that did not exist inside deleteSongConfirmed(),
- * so a song that HAD been deleted was reported as "Delete failed … The song was
- * NOT removed". Runs the real function with the server answering yes, and no.
+ * Runs the REAL Delete button handler, cut out of the page, with the server
+ * answering yes, and no.
  *
  *     node tests/test-editor-delete-song.js
  */
@@ -14,42 +14,37 @@ import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const page = fs.readFileSync(path.join(__dirname, '..', 'appWeb', 'public_html', 'manage', 'editor', 'editor2.php'), 'utf8');
+const head = "byId('v2-delete-btn').addEventListener('click', async () => {";
+const at = page.indexOf(head);
+assert.ok(at >= 0, 'the delete handler is in editor2.php');
+const source = 'run = async () => {' + page.slice(at + head.length, page.indexOf('\n        });', at)) + '\n};';
 
-const editor = fs.readFileSync(path.join(__dirname, '..', 'appWeb', 'public_html', 'manage', 'editor', 'editor.js'), 'utf8');
-const at = editor.indexOf('function deleteSongConfirmed(');
-assert.ok(at >= 0, 'deleteSongConfirmed is in editor.js');
-const source = editor.slice(at, editor.indexOf('\n}\n', at) + 3);
-
-async function run(answer) {
-    const toasts = [];
+async function run(deleteSong) {
+    const seen = { toasts: [], removed: [], loaded: [] };
     const box = {
-        toasts,
-        songData: { songs: [{ id: 'ZZ-0001', title: 'Invented Title' }, { id: 'ZZ-0002', title: 'Other' }] },
-        currentSongId: 'ZZ-0001',
-        modifiedSongIds: new Set(),
-        document: { getElementById: () => null },
-        ed2EnrichApi: () => answer,
-        showToast: (text, kind) => toasts.push({ text, kind }),
-        rebuildSongIndex() {}, clearEditForm() {}, renderSongList() {}, updateStatusBar() {},
+        currentSongId: 'ZZ-0001', currentDraft: null, loadSeq: 0,
+        store: { get: () => ({ Title: 'Invented Title' }) },
+        confirmDialog: async () => true,
+        editorApi: { deleteSong },
+        toast: (text, kind) => seen.toasts.push([text, kind]),
+        status() {}, dropDraft() {}, teardownTabs() {},
+        sidebar: { removeSong: (id) => seen.removed.push(id), getFirstId: () => 'ZZ-0002' },
+        loadSong: (id) => seen.loaded.push(id),
+        byId: () => null,
     };
-    box.findSongById = (id) => box.songData.songs.find((s) => s.id === id);
     vm.createContext(box);
-    vm.runInContext(source + '\ndeleteSongConfirmed("ZZ-0001");', box);
-    await new Promise((resolve) => setImmediate(resolve));
-    return box;
+    vm.runInContext(source, box);
+    await box.run();
+    return seen;
 }
 
-(async () => {
-    const ok = await run(Promise.resolve({ ok: true }));
-    assert.equal(ok.songData.songs.length, 1);
-    assert.equal(ok.toasts.length, 1, JSON.stringify(ok.toasts));
-    assert.equal(ok.toasts[0].kind, 'success', ok.toasts[0].text);
-    assert.ok(ok.toasts[0].text.includes('"Invented Title"'), ok.toasts[0].text);
-    assert.ok(!ok.toasts[0].text.includes('NOT removed'));
+const yes = await run(async () => ({ ok: true }));
+assert.deepEqual(yes.toasts, [], 'a delete the server accepted raises no warning');
+assert.deepEqual(yes.removed, ['ZZ-0001']);
+assert.deepEqual(yes.loaded, ['ZZ-0002']);
 
-    const no = await run(Promise.reject(new Error('refused')));
-    assert.equal(no.songData.songs.length, 2, 'nothing removed when the server says no');
-    assert.equal(no.toasts[0].kind, 'danger');
-    assert.ok(no.toasts[0].text.includes('refused') && no.toasts[0].text.includes('NOT removed'));
-    console.log('✓ editor delete: success says success, failure says failure');
-})().catch((e) => { console.error(e); process.exit(1); });
+const no = await run(async () => { throw new Error('refused'); });
+assert.deepEqual(no.toasts, [['Delete failed: refused', 'danger']]);
+assert.deepEqual(no.removed, [], 'the song stays in the list');
+console.log('✓ delete says what happened');

@@ -1111,6 +1111,13 @@ check(
     $loadSongBody !== '' && (bool)preg_match("/'vocalParts'\s*=>\s*\\\$vocalParts/", $loadSongBody)
 );
 
+echo "\n#2073 — load_song carries the voice parts\n\n";
+$loadSongAt = strpos($api2Src = (string)file_get_contents(dirname(__DIR__, 2) . '/appWeb/public_html/manage/editor/api2.php'), "case 'load_song':");
+$loadSongBody = $loadSongAt === false ? '' : substr($api2Src, $loadSongAt, (strpos($api2Src, "\n    case '", $loadSongAt + 20) ?: strlen($api2Src)) - $loadSongAt);
+$loadSongBody = preg_replace('#/\*[\s\S]*?\*/#', '', $loadSongBody) ?? $loadSongBody;
+check('load_song reads vocalPartsForSong() and answers it under vocalParts',
+    str_contains($loadSongBody, 'vocalPartsForSong($db, $songId)') && (bool)preg_match('/\'vocalParts\'\s*=>\s*\$vocalParts\b/', $loadSongBody));
+
 echo "\n{$passed} passed, {$failed} failed\n";
 if ($failed > 0) {
     echo "\nFailures:\n";

@@ -40,7 +40,6 @@ foreach (['1', '0'] as $released) {
         }
 
         $api2 = static fn(string $who, string $q): array => lh_page($ctx, 'production', '/manage/editor/api2.php', ['cookie' => $who, 'query' => $q]);
-        $old  = static fn(string $who, string $q): array => lh_page($ctx, 'production', '/manage/editor/api.php', ['cookie' => $who, 'query' => $q]);
         $full = static fn(string $who, string $f): array => lh_call($ctx, 'production', 'admin_export', ['bearer' => $who, 'query' => '&format=' . $f]);
         /* The file's text, whatever it is wrapped in (the zip is opened; the database file is read as bytes). */
         $words = static function (string $raw): string {
@@ -56,10 +55,8 @@ foreach (['1', '0'] as $released) {
 
         $routes = [
             'songbook (editor)'     => static fn(string $w): array => $api2($w, '?action=songbook_export&abbr=CP'),
-            'songbook (old editor)' => static fn(string $w): array => $old($w, '?action=songbook_export&abbr=CP'),
             'iHymns file'           => static fn(string $w): array => $api2($w, '?action=ihymns_export&abbr=CP'),
             'EasyWorship'           => static fn(string $w): array => $api2($w, '?action=easyworship_export&abbr=CP'),
-            'EasyWorship (old)'     => static fn(string $w): array => $old($w, '?action=easyworship_export&abbr=CP'),
             'full export json'      => static fn(string $w): array => $full($w, 'json'),
             'full export csv'       => static fn(string $w): array => $full($w, 'csv'),
             'full export xml'       => static fn(string $w): array => $full($w, 'xml'),

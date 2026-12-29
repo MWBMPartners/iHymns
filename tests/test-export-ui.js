@@ -453,20 +453,11 @@ async function test(name, fn) {
         assert.match(src, /data-songbook-songs="/);
     });
 
-    await test('the two LARGE_EXPORT_SONG_THRESHOLD literals (export-ui.js + the editor\'s separate inline script world) agree', () => {
-        /* #1571 §3.3b — the editor's PP7 export wiring is a plain inline
-           <script>, not an ES module, so it cannot import this constant; the
-           one-number duplication is deliberate (a cross-reference comment
-           beats loading a module into that script world for one constant).
-           This is the lockstep mechanism that keeps the two from silently
-           drifting apart (rule #35). */
-        const EDITOR_INDEX_PATH = path.join(PROJECT_ROOT, 'appWeb', 'public_html', 'manage', 'editor', 'index.php');
-        const editorSrc = fs.readFileSync(EDITOR_INDEX_PATH, 'utf8');
-        const modMatch = moduleSource.match(/LARGE_EXPORT_SONG_THRESHOLD\s*=\s*(\d+)/);
-        const editorMatch = editorSrc.match(/LARGE_EXPORT_SONG_THRESHOLD\s*=\s*(\d+)/);
-        assert.ok(modMatch, 'export-ui.js must define LARGE_EXPORT_SONG_THRESHOLD');
-        assert.ok(editorMatch, "manage/editor/index.php must define its own LARGE_EXPORT_SONG_THRESHOLD (the deliberate #1571 duplication)");
-        assert.equal(modMatch[1], editorMatch[1], 'the two thresholds have drifted apart — keep them in lockstep');
+    await test('the editor\'s whole-songbook export asks the same large-export question (#1571)', () => {
+        const src = fs.readFileSync(path.join(PROJECT_ROOT, 'appWeb', 'public_html', 'manage', 'editor', 'v2', 'book-export.js'), 'utf8')
+            .replace(/\/\*[\s\S]*?\*\//g, '');
+        assert.match(src, /import \{[^}]*confirmLargeExport[^}]*\} from '[^']*export-ui\.js'/);
+        assert.match(src, /if \(!\(await confirmLargeExport\(songCount\)\)\) \{ return false; \}/);
     });
 
     /* #1919 — every format that can export a songbook (the list comes from the module

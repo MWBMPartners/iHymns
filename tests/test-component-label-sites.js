@@ -224,11 +224,11 @@ const FLOOR = [
     path.join('js', 'modules', 'service-sections.js'),
     path.join('manage', 'editor', 'v2', 'arrangement-editor.js'),
     path.join('manage', 'editor', 'v2', 'structure-tab.js'),
-    path.join('manage', 'editor', 'editor.js'),
+    path.join('manage', 'editor', 'v2', 'preview-tab.js'),
 ];
 const derivedRels = new Set(DERIVED.map((d) => d.rel));
 const missingFloor = FLOOR.filter((f) => !derivedRels.has(f));
-check('fingerprint floor: all six known deriver sites are in the derived set',
+check('fingerprint floor: all the known deriver sites are in the derived set',
     missingFloor.length === 0,
     missingFloor.length
         ? 'MISSING from the derived set — the fingerprint regex is under-matching:\n      ' + missingFloor.join('\n      ')

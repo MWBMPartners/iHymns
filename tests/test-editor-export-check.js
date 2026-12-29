@@ -141,11 +141,11 @@ await test('before a server-built file: told what is left out; nothing left stop
 
 /* ---- every place the editors make a file of songs, found from the tree ---- */
 const editorDir = path.join(PUB, 'manage', 'editor');
-const files = ['editor.js', 'editor2.php', 'index.php']
+const files = ['editor2.php']
     .concat(fs.readdirSync(path.join(editorDir, 'v2')).filter((f) => f.endsWith('.js')).map((f) => 'v2/' + f));
 /* The serializers themselves, and the module that asks. */
 const notCallers = new Set(['v2/export-check.js']);
-const MAKES = /\.exportSong(book)?\(|\.exportAllAsBundle\(|easyworship_export|downloadBlob\(\s*JSON\.stringify\(\{\s*songs|buildSongbookExport\(|new Blob\(\[JSON\.stringify\(data\.document\)|(?<!function )writeCurrentSongExport\(/g;
+const MAKES = /\.exportSong(book)?\(|\.exportAllAsBundle\(|easyworship_export|downloadBlob\(\s*JSON\.stringify\(\{\s*songs|buildSongbookExport\(|new Blob\(\[JSON\.stringify\(data\.document\)/g;
 const ASKS = /allowedScreenSongs\(|await screenSong\(\)|askBeforeServerFile\(|exportSongsFor\(|songbook_export|songbookExport\(|accessLeftOut/;
 /* A named function or a listener: an unnamed callback inside one belongs to it. */
 const OWNER = /(\bfunction\s+[\w$]+\s*\([^()]*\)\s*$)|(addEventListener\(\s*['"]\w+['"],\s*(async\s+)?(function\s*\([^()]*\)|\([^()]*\)\s*=>)\s*$)/;
@@ -174,13 +174,11 @@ await test('each one asks first', () => {
         const src = code(rel);
         for (const m of src.matchAll(MAKES)) {
             const where = owner(src, m.index);
-            /* This one only saves what it is given; the call to it is checked instead. */
-            if (/function writeCurrentSongExport\b/.test(where.head)) { continue; }
             found++;
             if (!ASKS.test(where.body)) { bare.push(rel + ': ' + src.slice(Math.max(0, m.index - 60), m.index + 40).replace(/\s+/g, ' ')); }
         }
     }
-    assert.ok(found >= 10, 'found only ' + found + ' places');
+    assert.ok(found >= 7, 'found only ' + found + ' places');
     assert.deepEqual(bare, []);
     /* The shared "song on screen" step of the new editor's menu really asks. */
     assert.match(code('v2/export.js'), /async function screenSong\(\) \{\s*const allowed = await allowedScreenSongs\(/);

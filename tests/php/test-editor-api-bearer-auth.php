@@ -143,17 +143,11 @@ function ebaApi2CsrfBlocks(bool $bearerAuthed, bool $hasXRequestedWith): bool
     return !$bearerAuthed && !$hasXRequestedWith;
 }
 
-/** Mirrors the legacy api.php's exact expression:
- *    !$edLegacyBearerAuthed && !validateCsrfRequest(...)
- *  validateCsrfRequest() itself accepts a valid session token OR the
- *  X-Requested-With same-origin signal (auth.php); for the purposes of this
- *  DB-free/session-free simulation, a request with no baked session token
- *  passes validateCsrfRequest() iff X-Requested-With is present — that is
- *  exactly the scenario this test exercises (a fresh, un-authenticated-by-
- *  cookie-history native/browser client), and is the SAME assumption
- *  test-editor-api-write-method.php's sibling guard makes about this gate.
- *  Returns true when the request would be BLOCKED (403). */
-function ebaLegacyCsrfBlocks(bool $bearerAuthed, bool $hasXRequestedWith): bool
+/** Mirrors places-api.php's expression:
+ *    !$placesBearerAuthed && !validateCsrfRequest(...)
+ *  A request with no baked session token passes validateCsrfRequest() iff
+ *  X-Requested-With is present. Returns true when BLOCKED (403). */
+function ebaPlacesCsrfBlocks(bool $bearerAuthed, bool $hasXRequestedWith): bool
 {
     $validateCsrfRequestSimulated = $hasXRequestedWith; // no session token in this simulation
     return !$bearerAuthed && !$validateCsrfRequestSimulated;
@@ -350,65 +344,6 @@ if ($api2['found']) {
 }
 
 /* =============================================================================
- * api.php (legacy)
- * ============================================================================= */
-echo "\n-- api.php (legacy) --\n";
-$apiLegacy = ebaCheckEndpoint(
-    'manage/editor/api.php (legacy)',
-    $editor . '/api.php',
-    '$edLegacyBearerAuthed',
-    'apiTokenResolveBearerUser(getDbMysqli())',
-    'IHYMNS_EDITOR_API_GET_SAFE_ACTIONS',
-    'delete_song'
-);
-if ($apiLegacy['found']) {
-    $code = $apiLegacy['code'];
-
-    /* --- (a)/(b)/(c): the production CSRF-gate expression, verified verbatim --- */
-    $csrfExprFound = (bool)preg_match(
-        "/if\\s*\\(\\s*\\(\\\$_SERVER\\['REQUEST_METHOD'\\]\\s*\\?\\?\\s*'GET'\\)\\s*===\\s*'POST'\\s*&&\\s*!\\\$edLegacyBearerAuthed\\s*&&\\s*!validateCsrfRequest\\(/",
-        $code
-    );
-    check('api.php\'s CSRF gate is EXACTLY `... === \'POST\' && !$edLegacyBearerAuthed && !validateCsrfRequest(...)` (the source this test simulates)', $csrfExprFound);
-    check('SECURITY (b): cookie POST WITHOUT X-Requested-With is BLOCKED (unchanged)', ebaLegacyCsrfBlocks(false, false) === true);
-    check('(a): cookie POST WITH X-Requested-With is ACCEPTED (unchanged)', ebaLegacyCsrfBlocks(false, true) === false);
-    check('FEATURE (c): Bearer POST WITHOUT X-Requested-With is now ACCEPTED', ebaLegacyCsrfBlocks(true, false) === false);
-
-    /* --- (d): unauthenticated -> 401 --- */
-    check(
-        'api.php responds 401 "Authentication required." inside the Bearer-miss / cookie-miss branch (unauthenticated -> 401, unchanged)',
-        (bool)preg_match(
-            "/if\\s*\\(\\\$edLegacyBearerAuthed\\)\\s*\\{[^}]*\\}\\s*else\\s*\\{\\s*if\\s*\\(!isAuthenticated\\(\\)\\)\\s*\\{[^}]*http_response_code\\(401\\)/",
-            $code
-        )
-    );
-    check('(d): simulated outcome for no-bearer + no-cookie is "401"', ebaAuthOutcome(false, false) === '401');
-
-    /* --- (e): a representative write action still refused on GET --- */
-    $allowListPos = strpos($code, 'const IHYMNS_EDITOR_API_GET_SAFE_ACTIONS = [');
-    if ($allowListPos !== false) {
-        $bracketStart = strpos($code, '[', $allowListPos);
-        $depth = 0; $endPos = null;
-        for ($i = $bracketStart, $len = strlen($code); $i < $len; $i++) {
-            if ($code[$i] === '[') { $depth++; }
-            elseif ($code[$i] === ']') { $depth--; if ($depth === 0) { $endPos = $i; break; } }
-        }
-        $allowList = null;
-        if ($endPos !== null) {
-            $literal = substr($code, $bracketStart, $endPos - $bracketStart + 1);
-            try { eval('$allowList = ' . $literal . ';'); } catch (\Throwable $e) { $allowList = null; }
-        }
-        check('extracted IHYMNS_EDITOR_API_GET_SAFE_ACTIONS as a real PHP array', is_array($allowList));
-        if (is_array($allowList)) {
-            check("(e): 'delete_song' is NOT in the GET-safe allow-list (still POST-only, auth-method-independent)", !in_array('delete_song', $allowList, true));
-            check("(e): 'load_song' IS in the GET-safe allow-list (reads unaffected)", in_array('load_song', $allowList, true));
-        }
-    } else {
-        check('IHYMNS_EDITOR_API_GET_SAFE_ACTIONS array literal located', false);
-    }
-}
-
-/* =============================================================================
  * manage/places-api.php — same shared core, same Bearer-exempts-CSRF wiring
  * on its one write action (upsert). No L-1 allow-list exists on this file
  * (it has exactly one write action, gated inline), so (e) is N/A here.
@@ -431,8 +366,8 @@ if ($placesCode !== '') {
         'places-api.php\'s upsert CSRF gate is EXACTLY `!$placesBearerAuthed && !validateCsrfRequest(...)` (Bearer exempts CSRF here too)',
         (bool)preg_match("/if\\s*\\(\\s*!\\\$placesBearerAuthed\\s*&&\\s*!validateCsrfRequest\\(/", $placesCode)
     );
-    check('SECURITY (b): cookie POST WITHOUT X-Requested-With is BLOCKED (unchanged)', ebaLegacyCsrfBlocks(false, false) === true);
-    check('FEATURE (c): Bearer POST WITHOUT X-Requested-With is now ACCEPTED', ebaLegacyCsrfBlocks(true, false) === false);
+    check('SECURITY (b): cookie POST WITHOUT X-Requested-With is BLOCKED (unchanged)', ebaPlacesCsrfBlocks(false, false) === true);
+    check('FEATURE (c): Bearer POST WITHOUT X-Requested-With is now ACCEPTED', ebaPlacesCsrfBlocks(true, false) === false);
     check(
         'places-api.php responds 401 inside the Bearer-miss / cookie-miss branch (unauthenticated -> 401, unchanged)',
         (bool)preg_match(
@@ -443,14 +378,13 @@ if ($placesCode !== '') {
 }
 
 /* =============================================================================
- * PHP syntax check on all four touched files — cheap, catches a stray
+ * PHP syntax check on all three touched files — cheap, catches a stray
  * bracket the regex checks above wouldn't (they only pattern-match text).
  * ============================================================================= */
 echo "\n-- php -l on every touched file --\n";
 foreach ([
     'includes/api_tokens.php'        => $tokensFile,
     'manage/editor/api2.php'         => $editor . '/api2.php',
-    'manage/editor/api.php (legacy)' => $editor . '/api.php',
     'manage/places-api.php'          => $placesFile,
 ] as $label => $path) {
     if (!is_file($path)) { check("{$label} exists for lint", false); continue; }

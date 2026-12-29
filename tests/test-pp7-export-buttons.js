@@ -130,54 +130,12 @@ await test('the song editor (v2) passes lines per slide to ProPresenter', () => 
     assert.match(src, /const song = await screenSong\(\);[\s\S]{0,80}pp7\.exportSong\(song, \{ linesPerSlide: linesPerSlide\(\) \}\)/);
 });
 
-await test('the old editor passes lines per slide for a song and a songbook', async () => {
-    const php = read('manage', 'editor', 'index.php');
-    const script = [...php.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])
-        .find((s) => s.includes('function exportCurrentSongbook'));
-    assert.ok(script, 'the ProPresenter script block was found');
-    const calls = {};
-    const clicks = {};
-    const ready = [];
-    const said = [];
-    const song = { id: 'T-1', songbook: 'T', _full: true };
-    const sb = {
-        window: {
-            iHymnsProPresenter: {
-                howToOpen: HOW,
-                init: async () => {},
-                exportSong: async (s, o) => { calls.song = o; return { filename: 'a.pro' }; },
-                exportAllAsBundle: async (s, o) => { calls.book = o; return { count: 1, filename: 'T.probundle' }; },
-                paddingFor: () => 0,
-            },
-        },
-        document: {
-            getElementById: (id) => {
-                if (id === 'export-lines-per-slide') return { value: '6' };
-                return { addEventListener: (_e, f) => { clicks[id] = f; } };
-            },
-            addEventListener: (_e, f) => ready.push(f),
-        },
-        songData: { songs: [song], songbooks: [{ id: 'T', songCount: 1 }] },
-        currentSongId: 'T-1',
-        getSelectedSongbookFilter: () => 'T',
-        iHymnsConfirmLargeExport: async () => true,
-        LARGE_EXPORT_SONG_THRESHOLD: 500,
-        EDITOR_API_URL: '/x',
-        fetch: async () => ({ ok: true, json: async () => ({ songs: [song], songbook: {} }) }),
-        showToast: (m) => said.push(m),
-        console, encodeURIComponent, Number, Math, parseInt, Promise,
-        songWithTextCredits: (s) => s,   /* editor.js's; test-pp7-credit-names.js runs the real one */
-    };
-    /* The sandbox cannot import(); this stands in for the export check (#2439), answering "all allowed". */
-    sb.__import = async () => ({ allowedScreenSongs: async (songs) => songs });
-    vm.createContext(sb);
-    vm.runInContext(script.replace(/\bimport\(/g, '__import('), sb);
-    ready.forEach((f) => f());
-    for (const id of ['pp-export-song', 'pp-export-songbook']) clicks[id]({ preventDefault() {} });
-    await new Promise((r) => setTimeout(r, 20));
-    assert.equal(calls.song?.linesPerSlide, 6);
-    assert.equal(calls.book?.linesPerSlide, 6);
-    assert.equal(said.filter((m) => m.endsWith(HOW)).length, 2, said.join(' | '));
+await test('the song editor (v2) passes lines per slide for a whole songbook', () => {
+    const src = read('manage', 'editor', 'v2', 'book-export.js');
+    assert.match(src, /const lines = linesPerSlide\(\);/);
+    assert.match(src, /buildSongbookExport\(data, abbr, key, lines,/);
+    const shared = read('js', 'modules', 'export-ui.js');
+    assert.match(shared, /exportAllAsBundle\([\s\S]{0,300}?linesPerSlide/);
 });
 
 await test('songbook bundles say Experimental; one song does not', () => {
@@ -190,7 +148,6 @@ await test('songbook bundles say Experimental; one song does not', () => {
     assert.equal(label('song'), 'ProPresenter 7+');
     assert.equal(label('songbook'), 'ProPresenter 7+ (Experimental)');
     assert.equal(label('songbook-list'), 'ProPresenter 7+ (Experimental)');
-    assert.match(read('manage', 'editor', 'index.php'), /id="pp-export-songbook">.*\(Experimental\)/);
     assert.match(read('js', 'modules', 'setlist.js'), /Download ProPresenter playlist \(Experimental\)/);
 });
 

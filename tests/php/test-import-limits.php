@@ -96,7 +96,6 @@ chk('api2 checks again once a .pro file is known to be ChordPro', preg_match('/_
 
 echo "3. every import handler in the tree uses them\n";
 $apis = [
-    'api.php'  => getenv('IHYMNS_TEST_API1') ?: ($web . '/manage/editor/api.php'),
     'api2.php' => getenv('IHYMNS_TEST_API2') ?: ($web . '/manage/editor/api2.php'),
 ];
 $handlers = 0;
@@ -118,7 +117,7 @@ foreach ($apis as $name => $path) {
         chk("$name $action checks before it reads the file", $read === false || ($check !== false && $check < $read));
     }
 }
-chk('the scan found the handlers (13 or more)', $handlers >= 13, (string)$handlers);
+chk('the scan found the handlers (a single file and a zip)', $handlers >= 2, (string)$handlers);
 
 echo "4. Proclaim .rtf in Song Editor v2\n";
 $api2 = code((string)file_get_contents($apis['api2.php']));

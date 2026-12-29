@@ -140,10 +140,9 @@ function extractCaseBody(string $src, string $caseName): string
         : substr($src, $bodyStart, $next - $bodyStart);
 }
 
-echo "\n#1743 — v2 revision PreviousData chain (api2.php write, api.php restore)\n\n";
+echo "\n#1743 — v2 revision PreviousData chain (api2.php write and restore)\n\n";
 
 $api2Src = (string)file_get_contents($editor . '/api2.php');
-$api1Src = (string)file_get_contents($editor . '/api.php');
 $coreSrc = (string)file_get_contents($editor . '/save_song_core.php');
 
 /* Strip /* ... *\/ block comments before matching so a doc-block that
@@ -220,55 +219,21 @@ check(
    guard on the INSERT specifically. */
 
 /* =============================================================================
- * 2. api.php — restore_revision unwraps + honestly 409s on an unhandled shape
+ * 2. api2.php — revision_restore reads either stored copy through the one
+ *    normaliser and refuses (422) a shape it cannot read, before any write
  * ============================================================================= */
 
-$restoreBodyRaw = extractCaseBody($api1Src, 'restore_revision');
-check('extracted restore_revision case body from api.php (vacuity check)', $restoreBodyRaw !== '');
-check('restore_revision case body is a plausible size (>= 300 chars — rule #34/#1671)', strlen($restoreBodyRaw) >= 300);
-
-$restoreBody = $stripBlockComments($restoreBodyRaw);
-
-$posDecode = strpos($restoreBody, "\$restorePayload = \$row['PreviousData']");
-$posUnwrap = strpos($restoreBody, "\$restorePayload['song']");
-$posGuard  = strpos($restoreBody, "!isset(\$restorePayload['Title'])");
-$posUpdate = strpos($restoreBody, 'UPDATE tblSongs SET Title=?');
-
-check("restore_revision decodes \$row['PreviousData'] into \$restorePayload", $posDecode !== false);
-check(
-    "restore_revision unwraps the v2 full-snapshot {song:{...}} shape (mirrors ed2_applySongSnapshot()'s \$snap['song'] ?? \$snap)",
-    $posUnwrap !== false
-);
-check(
-    "restore_revision 409s on any remaining shape that still lacks 'Title' (closes the pre-#1743 silent-success hole)",
-    $posGuard !== false
-);
-check('restore_revision still performs the scalar UPDATE tblSongs SET Title=... on the handled shape', $posUpdate !== false);
-
-check(
-    'the [\'song\'] unwrap runs AFTER the PreviousData JSON-decode and BEFORE the shape guard (positional)',
-    $posDecode !== false && $posUnwrap !== false && $posGuard !== false
-        && $posDecode < $posUnwrap && $posUnwrap < $posGuard
-);
-check(
-    'the !isset(...[\'Title\']) 409 guard sits BETWEEN the JSON-decode and the scalar UPDATE (positional — the #1743-C3 requirement verbatim)',
-    $posDecode !== false && $posGuard !== false && $posUpdate !== false
-        && $posDecode < $posGuard && $posGuard < $posUpdate
-);
-
-/* Confirm the guard actually short-circuits (never falls through into the
-   UPDATE for the un-handled shape) — it must answer via the same
-   status-code mechanism the pre-existing NULL-409 uses (rule #35: branch on
-   HTTP status, never prose), immediately followed by a `break;` out of the
-   switch case so the scalar UPDATE below is never reached for that request. */
-$guardWindowStart = $posGuard;
-$guardWindow = $posGuard !== false ? substr($restoreBody, $guardWindowStart, 400) : '';
-check(
-    'the shape-guard 409 sets http_response_code(409) and breaks out of the case (never falls through to the UPDATE)',
-    $guardWindow !== ''
-        && (bool)preg_match('/http_response_code\s*\(\s*409\s*\)/', $guardWindow)
-        && (bool)preg_match('/\bbreak\s*;/', $guardWindow)
-);
+$restoreBody = $stripBlockComments(extractCaseBody($api2Src, 'revision_restore'));
+check('extracted revision_restore case body from api2.php (vacuity check)', strlen($restoreBody) >= 300);
+$posStored  = strpos($restoreBody, "\$rev['PreviousData']");
+$posNorm    = strpos($restoreBody, 'songSnapshotNormalise(');
+$posRefuse  = strpos($restoreBody, "'snapshot_unrecognised'");
+$posBegin   = strpos($restoreBody, 'begin_transaction');
+check('revision_restore can read the "before" copy', $posStored !== false);
+check('the copy goes through the one normaliser, then an unreadable one is refused, then the transaction starts',
+    $posNorm !== false && $posRefuse !== false && $posBegin !== false && $posNorm < $posRefuse && $posRefuse < $posBegin);
+check('the refusal answers 422',
+    (bool)preg_match("/'snapshot_unrecognised'[^;]*?\\],\\s*422\\)/s", $restoreBody));
 
 /* =============================================================================
  * 3. save_song_core.php — regression guard: still a REAL $previousData, not a
@@ -312,9 +277,8 @@ if ($failed > 0) {
         echo "  - {$f}\n";
     }
     echo "\n#1743: ed2_touchRevision() must chain PreviousData from the prior revision's\n";
-    echo "NewData (never a hard-coded NULL), and the legacy restore_revision case must\n";
-    echo "unwrap the v2 snapshot shape AND honestly 409 on anything it still can't\n";
-    echo "restore — never silently skip the UPDATE and still answer ok:true.\n";
+    echo "NewData (never a hard-coded NULL), and revision_restore must refuse a copy it\n";
+    echo "cannot read before writing anything.\n";
     exit(1);
 }
 echo "\nAll #1743 revision-PreviousData assertions passed.\n";

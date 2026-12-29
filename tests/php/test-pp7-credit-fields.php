@@ -72,11 +72,6 @@ try {
     ok(($load['songbookMaxNumber'] ?? null) === 350, "editor load_song: the songbook's highest number");
     ok(($load['musicDetails'] ?? null) === ['songKey' => 'G', 'tuneMeter' => '87.87', 'tuneName' => 'ZED TUNE'], 'editor load_song: key and metre');
 
-    $ch = curl_init($ctx['servers']['production'] . '/manage/editor/api.php?action=load_song&id=CP-1');
-    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20,
-        CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $tokens['token']]]);
-    $old = json_decode((string)curl_exec($ch), true)['song'] ?? [];
-    ok(($old['songKey'] ?? null) === 'G' && ($old['tuneMeter'] ?? null) === '87.87', 'old editor load_song: key and metre');
 } finally {
     lh_stop($ctx);
 }

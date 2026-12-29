@@ -87,7 +87,7 @@
  * @see appWeb/public_html/js/modules/ietf-language-picker.js
  * @see appWeb/public_html/js/modules/place-search.js                  the real typeahead this test loads for real
  * @see appWeb/public_html/manage/editor/v2/enrichment-panel.js
- * @see appWeb/public_html/manage/editor/editor.js
+ * @see appWeb/public_html/manage/editor/v2/metadata-tab.js
  * @see appWeb/public_html/manage/editor/v2/metadata-tab.js (#1849 precedent)
  * @see tests/test-ietf-picker-live-dom.js                             the sibling STATIC-source-analysis guard (never duplicated — this file proves BEHAVIOUR at runtime)
  * @see https://developer.mozilla.org/en-US/docs/Web/API/Document/getElementById
@@ -252,7 +252,7 @@ async function main() {
     callSites.forEach((c) => console.log('  found: ' + c.file + ':' + c.line));
     assert(callSites.length > 0,
         'at least one real bootIetfLanguagePicker(...) call site exists in appWeb/public_html (grep-derived, not typed)');
-    const affectedBasenames = ['enrichment-panel.js', 'editor.js'];
+    const affectedBasenames = ['enrichment-panel.js', 'metadata-tab.js'];
     affectedBasenames.forEach((base) => {
         assert(callSites.some((c) => c.file.endsWith(base)),
             'the known detached-boot sibling site ' + base + ' is among the discovered callers');
@@ -327,12 +327,12 @@ async function main() {
     assert(tagOutputA.value === 'en',
         'picking the suggestion resolved the hidden composed tag to the canonical code "en" — this is the live-search the owner reported as missing');
 
-    /* ===== Scenario B — mirrors editor.js's buildInlineIetfPicker(): boot
+    /* ===== Scenario B — mirrors metadata-tab.js's title-row picker: boot
        detached with NO prefill, attach later, exercise the SCRIPT and
        REGION live-search inputs (independent request/response pairs from
        the preloaded-language path — both were equally broken pre-#1907,
        and both are now independent /api actions per the plan's §4.3). == */
-    console.log('\n--- Scenario B: boot detached (no prefill), attach later, exercise script + region (editor.js shape) ---');
+    console.log('\n--- Scenario B: boot detached (no prefill), attach later, exercise script + region (metadata-tab.js shape) ---');
     const wrapB = buildDetachedPickerMarkup(window.document, 'scenario-b');
     const ctlB = bootIetfLanguagePicker(wrapB);
     assert(!!ctlB, 'bootIetfLanguagePicker() returns a controller for a fresh (no-prefill) detached boot too');
@@ -377,9 +377,9 @@ async function main() {
         'the composed tag still includes the free-typed text — free text is never blocked, only flagged');
 
     /* ===== Contrast case — a picker booted on an ALREADY-attached node
-       (the songbooks.php / editor/index.php shape) must be completely
+       (the songbooks.php shape) must be completely
        unaffected by this fix: same behaviour, nothing regressed. ========= */
-    console.log('\n--- Contrast: already-attached boot (songbooks.php / editor/index.php shape) still works ---');
+    console.log('\n--- Contrast: already-attached boot (songbooks.php shape) still works ---');
     const wrapC = buildDetachedPickerMarkup(window.document, 'scenario-c');
     window.document.body.appendChild(wrapC); /* attach FIRST, matches document.querySelector(...) call sites */
     const ctlC = bootIetfLanguagePicker(wrapC);

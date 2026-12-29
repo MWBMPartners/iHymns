@@ -72,8 +72,8 @@ $r = replaceAll('TST-2', [sec('verse', 1, ['a1', 'a2']), sec('verse', 2, ['a3', 
 ok('re-flowing a song with chords saves', $r['status'] === 200, $r['raw']);
 ok('...and the chord stays with its line', (sections('TST-2')[2]['chords'] ?? null) === ['G', null], json_encode(sections('TST-2')));
 
-echo "\n2. a save from the old editor keeps the original\n";
-foreach (['api2' => 'TST-3', 'api' => 'TST-4'] as $file => $id) {
+echo "\n2. a whole-song save keeps the original\n";
+foreach (['api2' => 'TST-3'] as $file => $id) {
     mk($id);
     upsert($id, sec('verse', 1, ['original words']));
     $db->query("DELETE FROM tblSongRevisions WHERE SongId = '{$id}'");
@@ -84,15 +84,6 @@ foreach (['api2' => 'TST-3', 'api' => 'TST-4'] as $file => $id) {
         && str_contains((string)$h[0]['NewData'], 'original words') && !str_contains((string)$h[0]['NewData'], 'changed words'), $r['status'] . ' ' . implode(',', array_column($h, 'Action')));
     ok('...with its sections', isset(json_decode((string)($h[0]['NewData'] ?? ''), true)['components'][0]));
 }
-
-/* The website signs in with a cookie, and a same-site Origin header alone is enough for this API. */
-mk('TST-17');
-$ch = curl_init($ctx['servers']['alpha'] . '/manage/editor/api.php?action=save_song');
-curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_COOKIE => 'ihymns_auth=' . $token,
-    CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Origin: ' . $ctx['servers']['alpha']],
-    CURLOPT_POSTFIELDS => json_encode(['id' => 'TST-17', 'title' => 'From the browser', 'songbook' => 'TST', 'number' => 17, 'language' => 'en', 'components' => [sec('verse', 1, ['q'])]])]);
-$raw = (string)curl_exec($ch);
-ok('a browser sign-in with only an Origin header can still save', curl_getinfo($ch, CURLINFO_RESPONSE_CODE) === 200, $raw);
 
 echo "\n3. restoring a copy that holds only the song row\n";
 mk('TST-5');
