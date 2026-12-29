@@ -455,8 +455,11 @@ try {
                 $ogDescription .= '. Written by ' . implode(', ', $ogSong['writers']);
             }
             /* Add first verse snippet for richer previews (#123) */
-            if (!empty($ogSong['components'][0]['lines'])) {
-                $firstLines = array_slice($ogSong['components'][0]['lines'], 0, 2);
+            /* The head is public (crawlers, shared links), so the words are quoted only when a signed-out
+               visitor could read them; includes/public_preview.php asks the gating cores (fails closed). */
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'public_preview.php';
+            $firstLines = songPublicPreviewLines($ogSong, 2);
+            if ($firstLines !== []) {
                 $ogDescription .= '. "' . implode(' / ', $firstLines) . '..."';
             }
             $ogType = 'article';

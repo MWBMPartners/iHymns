@@ -536,20 +536,13 @@ if ($mode === 'song') {
     imagefilledrectangle($img, ($W / 2) - 100, $lineY, ($W / 2) + 100, $lineY + 2, $bookAccent);
 
     /* --- First verse lyrics (faded, below accent) --- */
+    /* Only the words a signed-out visitor may read (includes/public_preview.php; fails closed). */
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'public_preview.php';
     $lyricsY = $lineY + 30;
-    if (!empty($songInfo['components'])) {
-        $linesShown = 0;
-        foreach ($songInfo['components'] as $comp) {
-            if ($linesShown >= 4) break;
-            foreach ($comp['lines'] ?? [] as $line) {
-                if ($linesShown >= 4) break;
-                $lyricLine = truncateText($line, 12, $fontRegular, $maxTextW);
-                drawCentredText($img, 12, $fontRegular, $lyricLine, $lyricsY, $greyLight, $W);
-                $lyricsY += 22;
-                $linesShown++;
-            }
-            break; /* Only first component */
-        }
+    foreach (songPublicPreviewLines($songInfo, 4) as $line) {
+        $lyricLine = truncateText($line, 12, $fontRegular, $maxTextW);
+        drawCentredText($img, 12, $fontRegular, $lyricLine, $lyricsY, $greyLight, $W);
+        $lyricsY += 22;
     }
 
     /* --- App branding (bottom centre) --- */
