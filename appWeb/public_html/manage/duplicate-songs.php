@@ -52,7 +52,7 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_soft_delete.php';   /* #1694 */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_external_ids.php';   /* #1749 — merge must MOVE store rows, not let the FK cascade eat them (#1755) */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'duplicate_song_admin.php'; /* #1969 API-coverage Batch 5 — merge/rebuild/auto_link core, shared with api.php's admin_song_merge/_suggestions_rebuild/_auto_link */
-require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_link_admin.php';      /* #1969 API-coverage Batch 5 — per-song unlink core, shared with api.php's admin_song_unlink (mirrors, but does not re-point, api2.php's song_link_remove — that file was out of scope this batch) */
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_link_admin.php';      /* #2441 — the one link/unlink core, shared with api2.php and api.php */
 
 /* @disabled-visible: admin surface (#1765) — this ENTIRE page (detection,
    link/unlink, dismiss, rebuild, merge) is gated edit_songs / manage_duplicate_songs
@@ -143,91 +143,18 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             exit;
         }
         try {
-            $ph    = implode(',', array_fill(0, count($ids), '?'));
-            $types = str_repeat('s', count($ids));
-
-            /* All must exist AND be visible (#1694 — same stale-request
-               reasoning as the merge gate above). */
-            $chk = $db->prepare("SELECT SongId FROM tblSongs WHERE SongId IN ($ph) AND " . songVisibleSql($db, ''));
-            $chk->bind_param($types, ...$ids);
-            $chk->execute();
-            $exist = [];
-            $r = $chk->get_result();
-            while ($row = $r->fetch_assoc()) { $exist[(string)$row['SongId']] = true; }
-            $chk->close();
-            foreach ($ids as $id) {
-                if (!isset($exist[$id])) {
-                    http_response_code(404);
-                    echo json_encode(['error' => "Song not found: {$id}"]);
-                    exit;
-                }
-            }
-
-            /* Existing counterpart-group memberships among the picked songs. */
-            $lk = $db->prepare("SELECT SongId, GroupId FROM tblSongLinks WHERE SongId IN ($ph)");
-            $lk->bind_param($types, ...$ids);
-            $lk->execute();
-            $member = []; $groups = [];
-            $r = $lk->get_result();
-            while ($row = $r->fetch_assoc()) {
-                $member[(string)$row['SongId']] = (int)$row['GroupId'];
-                $groups[(int)$row['GroupId']]   = true;
-            }
-            $lk->close();
-
-            /* Mirror the editor add_song_link invariant: 0 groups → mint; 1 → join;
-               ≥2 distinct → refuse (the curator must unlink one first).
-
-               #1629: this used to say "Unlink one in the editor first" —
-               the editor's own link CRUD (v1 api.php:475/552/689,
-               editor.js:3176-3459) is retiring with the rest of v1, which
-               would have turned this into a dead end pointing at a page
-               that won't exist. The `unlink` action below (this same
-               dispatcher, same page) is that home now, so the message
-               points at the button next to each linked row instead. */
-            if (count($groups) >= 2) {
-                http_response_code(409);
-                echo json_encode(['error' => 'These songs are already in different counterpart groups. Click "Unlink" next to one of them below, then Link again.']);
+            /* Checks, writes and suggestion clean-up are the one core (#2441). */
+            $createdBy = (int)($currentUser['id'] ?? 0) ?: null;
+            $verdict = songLinkSet($db, $ids, $createdBy);
+            if (!$verdict['ok']) {
+                http_response_code($verdict['status']);
+                /* This page's own wording: its Unlink buttons are how to fix it (#1629). */
+                echo json_encode(['error' => $verdict['status'] === 409
+                    ? 'These songs are already in different counterpart groups. Click "Unlink" next to one of them below, then Link again.'
+                    : $verdict['error']]);
                 exit;
             }
-            $createdBy = (int)($currentUser['id'] ?? 0) ?: null;
-            if (count($groups) === 1) {
-                $groupId = (int)array_key_first($groups);
-            } else {
-                $rr = $db->query('SELECT COALESCE(MAX(GroupId), 0) + 1 AS NextId FROM tblSongLinks');
-                $groupId = $rr ? (int)$rr->fetch_assoc()['NextId'] : 1;
-                if ($rr) { $rr->close(); }
-            }
-
-            $db->begin_transaction();
-            $ins = $db->prepare('INSERT INTO tblSongLinks (GroupId, SongId, Note, CreatedBy) VALUES (?, ?, ?, ?)');
-            $emptyNote = '';
-            $added = 0;
-            foreach ($ids as $id) {
-                if (isset($member[$id])) { continue; } /* already in the group */
-                $ins->bind_param('issi', $groupId, $id, $emptyNote, $createdBy);
-                $ins->execute();
-                $added++;
-            }
-            $ins->close();
-            $db->commit();
-
-            /* Best-effort: drop any now-resolved fuzzy suggestion rows for the
-               linked pairs (outside the transaction — a missing table or stray
-               row must not undo the link itself). */
-            try {
-                $delS = $db->prepare('DELETE FROM tblSongLinkSuggestions WHERE SongIdA = ? AND SongIdB = ?');
-                $m = count($ids);
-                for ($i = 0; $i < $m; $i++) {
-                    for ($j = $i + 1; $j < $m; $j++) {
-                        $a = $ids[$i]; $b = $ids[$j];
-                        if ($a > $b) { [$a, $b] = [$b, $a]; }
-                        $delS->bind_param('ss', $a, $b);
-                        $delS->execute();
-                    }
-                }
-                $delS->close();
-            } catch (\Throwable $_e) { /* cleanup best-effort */ }
+            ['groupId' => $groupId, 'added' => $added] = $verdict;
 
             if (function_exists('logActivity')) {
                 try { logActivity('song.link', 'song', (string)$ids[0], ['group' => $groupId, 'members' => $ids, 'added' => $added]); }

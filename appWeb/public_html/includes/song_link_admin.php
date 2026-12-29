@@ -12,53 +12,26 @@ declare(strict_types=1);
  *
  * ELI5
  * ----
- * Two functions: "link song A to song B as the same hymn" and "take one
- * song out of its counterpart group". `manage/editor/api2.php`'s
- * `song_link_add`/`song_link_remove` cases already do exactly this, one
- * pair at a time — this file gives `api.php`'s new native-capable
- * `admin_song_link`/`admin_song_unlink` actions the SAME behaviour as ONE
- * shared, callable core, so a THIRD copy of this write logic is never
- * typed by hand for the API surface.
+ * The one place songs are linked as "the same hymn": add a pair, link a
+ * ticked set, join two groups, or take a song out of its group.
  *
- * DETAILED — WHY THIS IS A MIRROR, NOT AN EXTRACTION (read before touching)
+ * DETAILED — ONE CORE (#2441 step 3, rule #22)
  * ---------------------------------------------------------------------------
- * `manage/editor/api2.php` was explicitly OUT OF SCOPE for this batch (the
- * task's own constraint list: "Do NOT touch api2.php") — so unlike the
- * rest of Batch 5, this core was NOT produced by lifting api2.php's case
- * bodies out and re-pointing them here. `songLinkAdd()`/`songLinkRemove()`
- * are instead a faithful, independently-written MIRROR of api2.php's
- * `song_link_add`/`song_link_remove` behaviour as it stands today — same
- * group-merge semantics (neither grouped -> mint; one grouped -> extend;
- * same group -> no-op/note-refresh; different groups -> 409), same
- * existence+visibility probe, same transaction shape, same `'issiissi'`
- * bind-type-string fix api2.php's own comment documents (v1's
- * `'issiisis'` silently coerced a curator-typed note to `"0"`). api2.php
- * therefore still carries its OWN, textually-duplicate implementation of
- * this SQL — a KNOWN, deliberate exception to rule #22 forced by the
- * explicit scope constraint, not an oversight. A FUTURE batch that is
- * allowed to touch api2.php can re-point its two cases onto this file
- * with NO behaviour change (the shapes already match byte-for-byte at the
- * time this was written) — that re-pointing is the natural follow-up,
- * deliberately deferred here.
+ * Every person-driven write to `tblSongLinks` is here: the editor API
+ * (`manage/editor/api2.php` `song_link_add` / `song_link_remove`), the
+ * duplicate-songs page (link a ticked set, unlink one) and `api.php`'s
+ * `admin_song_link` / `admin_song_unlink`. The callers keep their own
+ * permission checks and activity-log lines. The automatic hard-id linker
+ * (`includes/tools/auto-link-hard-id-counterparts.php`) writes its own rows.
  *
- * `songLinkRemove()` is ALSO the exact algorithm
- * `manage/duplicate-songs.php`'s own `unlink` action always used (single
- * song, singleton-group cleanup) — that page IS in scope for this batch,
- * so its `unlink` case was re-pointed onto this function (never a fork),
- * and `api.php`'s new `admin_song_unlink` action calls the SAME function.
- *
- * NOT written here: api2.php's `song_link_suggestions` (read) and
- * `song_link_suggestion_dismiss` — neither is consumed by a new Batch-5
- * action (the plan deliberately left "dismiss" uncovered by a new
- * cluster-batch endpoint, since api2's existing per-pair dismiss already
- * serves a native caller one pair at a time), so a mirror here would add
- * surface area with no caller.
+ * Not here: api2.php's `song_link_suggestions` (read) and
+ * `song_link_suggestion_dismiss`.
  *
  * Direct access is blocked (the same guard every other includes/*.php
  * helper carries).
  *
- * @see appWeb/public_html/manage/editor/api2.php        song_link_add / song_link_remove — the behaviour mirrored here (NOT touched/re-pointed this batch, see above)
- * @see appWeb/public_html/manage/duplicate-songs.php    unlink (re-pointed onto songLinkRemove() — this page IS in scope)
+ * @see appWeb/public_html/manage/editor/api2.php        song_link_add / song_link_remove
+ * @see appWeb/public_html/manage/duplicate-songs.php    link and unlink
  * @see appWeb/public_html/api.php                        admin_song_link / admin_song_unlink
  * @see .claude/api-coverage-2026-08-28.md §4.3/§9 A10     the plan this implements
  */
@@ -71,11 +44,8 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_soft_delete.php'; /* songVisibleSql() */
 
 /**
- * iHymns — link two songs as cross-book counterparts. A faithful MIRROR of
- * `manage/editor/api2.php`'s `case 'song_link_add'` behaviour (itself a
- * port of v1 api.php's add_song_link, api.php:459) — NOT an extraction:
- * api2.php was out of scope for this batch and keeps its own copy of this
- * logic (see this file's doc-block for why).
+ * iHymns — link two songs as cross-book counterparts (first ported from v1
+ * api.php's add_song_link).
  *
  * Group-merge semantics:
  *   - neither song grouped   -> mint a new GroupId, add both
@@ -86,15 +56,13 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_soft_delete.php'; /* songVisi
  *
  * @return array{ok:bool,status?:int,error?:string,groupId?:int,noop?:bool,created?:bool,extended?:bool}
  *   On success the shape is exactly what a caller should echo back
- *   verbatim as the response body (mirrors api2's original ed2_respond()
- *   payload one-for-one).
+ *   verbatim as the response body (api2.php sends it as it is).
  */
 function songLinkAdd(\mysqli $db, string $srcId, string $tgtId, string $note, ?int $createdBy): array
 {
     /* @disabled-visible: admin editor API (#1765) — cross-book link write;
        either song may live in a disabled songbook and still be fully
-       linkable, mirroring api2.php's own case-site marker for the same
-       behaviour. */
+       linkable. */
     $srcId = trim($srcId);
     $tgtId = trim($tgtId);
     $note  = trim($note);
@@ -207,13 +175,7 @@ function songLinkAdd(\mysqli $db, string $srcId, string $tgtId, string $note, ?i
 }
 
 /**
- * iHymns — drop ONE song from its counterpart group. A faithful MIRROR of
- * `manage/editor/api2.php`'s `case 'song_link_remove'` behaviour (port of
- * v1's remove_song_link, api.php:599) — api2.php was out of scope for
- * this batch and keeps its own copy (see this file's doc-block). It IS,
- * however, an EXTRACTION of `manage/duplicate-songs.php`'s own `unlink`
- * action, which used the exact same algorithm and is in scope — that page
- * now calls this function rather than carrying its own copy.
+ * iHymns — drop ONE song from its counterpart group.
  *
  * A resulting group of <2 members is meaningless, so it's cleaned up too.
  * Already-gone -> {ok:true, deleted:0} (a double-click on Unlink must not
@@ -282,4 +244,174 @@ function songLinkRemove(\mysqli $db, ?int $id, ?string $songId): array
     }
 
     return ['ok' => true, 'deleted' => (int)$deleted, 'groupId' => $groupId];
+}
+
+/**
+ * The chosen songs' current groups. Answers 404 for a song that does not exist
+ * or has been removed, so nothing is linked to it (#1694).
+ *
+ * @return array{ok:bool,status?:int,error?:string,member?:array<string,int>}
+ */
+function songLinkMembership(\mysqli $db, array $ids): array
+{
+    $ph    = implode(',', array_fill(0, count($ids), '?'));
+    $types = str_repeat('s', count($ids));
+
+    $chk = $db->prepare("SELECT SongId FROM tblSongs WHERE SongId IN ($ph) AND " . songVisibleSql($db, ''));
+    $chk->bind_param($types, ...$ids);
+    $chk->execute();
+    $exist = [];
+    $r = $chk->get_result();
+    while ($row = $r->fetch_assoc()) { $exist[(string)$row['SongId']] = true; }
+    $chk->close();
+    foreach ($ids as $id) {
+        if (!isset($exist[$id])) {
+            return ['ok' => false, 'status' => 404, 'error' => "Song not found: {$id}"];
+        }
+    }
+
+    $lk = $db->prepare("SELECT SongId, GroupId FROM tblSongLinks WHERE SongId IN ($ph)");
+    $lk->bind_param($types, ...$ids);
+    $lk->execute();
+    $member = [];
+    $r = $lk->get_result();
+    while ($row = $r->fetch_assoc()) { $member[(string)$row['SongId']] = (int)$row['GroupId']; }
+    $lk->close();
+
+    return ['ok' => true, 'member' => $member];
+}
+
+/** Add songs that are in no group to $groupId. The caller owns the transaction. */
+function songLinkInsertRows(\mysqli $db, int $groupId, array $ids, ?int $createdBy): int
+{
+    $ins = $db->prepare('INSERT INTO tblSongLinks (GroupId, SongId, Note, CreatedBy) VALUES (?, ?, ?, ?)');
+    $emptyNote = '';
+    foreach ($ids as $id) {
+        $ins->bind_param('issi', $groupId, $id, $emptyNote, $createdBy);
+        $ins->execute();
+    }
+    $ins->close();
+    return count($ids);
+}
+
+/** Best effort: a suggestion for two songs that are now linked is finished with. */
+function songLinkForgetSuggestions(\mysqli $db, array $ids): void
+{
+    try {
+        $del = $db->prepare('DELETE FROM tblSongLinkSuggestions WHERE SongIdA = ? AND SongIdB = ?');
+        $n = count($ids);
+        for ($i = 0; $i < $n; $i++) {
+            for ($j = $i + 1; $j < $n; $j++) {
+                [$a, $b] = strcmp($ids[$i], $ids[$j]) > 0 ? [$ids[$j], $ids[$i]] : [$ids[$i], $ids[$j]];
+                $del->bind_param('ss', $a, $b);
+                $del->execute();
+            }
+        }
+        $del->close();
+    } catch (\Throwable $e) {
+        /* The link is made; a missing table or a stray row must not undo it. */
+        error_log('[songLinkForgetSuggestions] ' . $e->getMessage());
+    }
+}
+
+/**
+ * Link a set of songs (the duplicate-songs page). No group among them: a new
+ * one. One group: the others join it. Two or more: refused with 409 — see
+ * songLinkJoinGroups().
+ *
+ * @param list<string> $ids Two or more distinct song ids.
+ * @return array{ok:bool,status?:int,error?:string,groupId?:int,added?:int}
+ */
+function songLinkSet(\mysqli $db, array $ids, ?int $createdBy): array
+{
+    $found = songLinkMembership($db, $ids);
+    if (!$found['ok']) {
+        return $found;
+    }
+    $member = $found['member'];
+    $groups = array_values(array_unique($member));
+    if (count($groups) >= 2) {
+        return ['ok' => false, 'status' => 409, 'error' => 'These songs are already in different counterpart groups. Unlink one first, or join the two groups.'];
+    }
+
+    $db->begin_transaction();
+    try {
+        if ($groups !== []) {
+            $groupId = $groups[0];
+        } else {
+            $r = $db->query('SELECT COALESCE(MAX(GroupId), 0) + 1 AS NextId FROM tblSongLinks');
+            $groupId = (int)$r->fetch_assoc()['NextId'];
+            $r->close();
+        }
+        $added = songLinkInsertRows($db, $groupId, array_values(array_diff($ids, array_keys($member))), $createdBy);
+        $db->commit();
+    } catch (\Throwable $e) {
+        $db->rollback();
+        throw $e;
+    }
+    songLinkForgetSuggestions($db, $ids);
+
+    return ['ok' => true, 'groupId' => $groupId, 'added' => $added];
+}
+
+/**
+ * Join the groups the chosen songs are in into one (the lowest group number).
+ * A song can be in only one group, so the rows are moved, keeping their note,
+ * origin and checked mark. Ungrouped chosen songs are added.
+ *
+ * With $preview nothing is written: the answer lists every member of each
+ * group, so a person can see both lists before saying yes.
+ *
+ * @param list<string> $ids Chosen songs, from at least two groups.
+ * @return array{ok:bool,status?:int,error?:string,preview?:bool,groupId?:int,groups?:array<int,list<string>>,added?:list<string>}
+ */
+function songLinkJoinGroups(\mysqli $db, array $ids, ?int $createdBy, bool $preview): array
+{
+    $ids = array_values(array_unique(array_filter(array_map('trim', $ids))));
+    if (count($ids) < 2) {
+        return ['ok' => false, 'status' => 400, 'error' => 'Pick at least two songs.'];
+    }
+    $found = songLinkMembership($db, $ids);
+    if (!$found['ok']) {
+        return $found;
+    }
+    $groupIds = array_values(array_unique($found['member']));
+    sort($groupIds);
+    if (count($groupIds) < 2) {
+        return ['ok' => false, 'status' => 409, 'error' => 'These songs are not in two different groups. Link them instead.'];
+    }
+    $added  = array_values(array_diff($ids, array_keys($found['member'])));
+    $target = $groupIds[0];
+    $ph     = implode(',', array_fill(0, count($groupIds), '?'));
+    $types  = str_repeat('i', count($groupIds));
+
+    $db->begin_transaction();
+    try {
+        /* Locked when writing, so the lists cannot change between reading and moving. */
+        $sel = $db->prepare("SELECT SongId, GroupId FROM tblSongLinks WHERE GroupId IN ($ph) ORDER BY SongId"
+            . ($preview ? '' : ' FOR UPDATE'));
+        $sel->bind_param($types, ...$groupIds);
+        $sel->execute();
+        $groups = array_fill_keys($groupIds, []);
+        $r = $sel->get_result();
+        while ($row = $r->fetch_assoc()) { $groups[(int)$row['GroupId']][] = (string)$row['SongId']; }
+        $sel->close();
+
+        if (!$preview) {
+            $upd = $db->prepare("UPDATE tblSongLinks SET GroupId = ? WHERE GroupId IN ($ph)");
+            $upd->bind_param('i' . $types, $target, ...$groupIds);
+            $upd->execute();
+            $upd->close();
+            songLinkInsertRows($db, $target, $added, $createdBy);
+        }
+        $db->commit();
+    } catch (\Throwable $e) {
+        $db->rollback();
+        throw $e;
+    }
+    if (!$preview) {
+        songLinkForgetSuggestions($db, array_values(array_unique(array_merge($added, ...array_values($groups)))));
+    }
+
+    return ['ok' => true, 'preview' => $preview, 'groupId' => $target, 'groups' => $groups, 'added' => $added];
 }

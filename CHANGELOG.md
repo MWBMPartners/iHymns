@@ -1,4 +1,5 @@
 ## [unreleased] — alpha
+- refactor(links): counterpart links are written by one core (`includes/song_link_admin.php`) from the editor, the duplicate-songs page and the API; the core can also join two link groups, with a preview (no screen for that yet) (#2441 step 3).
 - refactor(editor): the writers for one song (credits, tune, copyright holder, history, restore) moved from the editor API into `includes/song_editor_core.php` so other pages can use them. No change in behaviour (#2441 step 2).
 - fix(lock): a failed licence, level or rule read no longer tells a device its reading rights shrank (`contentScope` is left out of `app_status` / `auth_me`), and a live-service follower's failed church-licence read answers `check_failed`, so saved songs are not cleared. The Apple service title list keeps the remembered scope when the value is missing (#2280, D-177).
 - fix(lock): after review — a failed read of the ability list or a church licence also hides the words and answers `check_failed` (never `unavailable`, so saved copies stay); the "could not check" song page is sent as 503 so it is never stored over a saved one (D-176).

@@ -3551,142 +3551,21 @@ try {
                one side first (rule #35: this is a STATUS code, 409, not a
                string the client pattern-matches). ---- */
     case 'song_link_add': {
-        /* @disabled-visible: admin editor API (#1765) — cross-book link write;
-           either endpoint may live in a disabled book, still fully editable. */
         ed2_requireEntitlement('edit_songs');
-        require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_soft_delete.php';
+        require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_link_admin.php';
+        /* The write and its checks are the one core shared with the
+           duplicate-songs page and api.php (#2441). The HTTP status is the
+           contract the client branches on (rule #35). */
         $srcId = trim((string)($body['sourceSongId'] ?? ''));
         $tgtId = trim((string)($body['targetSongId'] ?? ''));
-        $note  = trim((string)($body['note'] ?? ''));
-        if ($srcId === '' || $tgtId === '') {
-            ed2_respond(['ok' => false, 'error' => 'sourceSongId and targetSongId are required.'], 400);
+        $verdict = songLinkAdd($db, $srcId, $tgtId, (string)($body['note'] ?? ''), $ed2UserId);
+        if (!$verdict['ok']) {
+            ed2_respond(['ok' => false, 'error' => $verdict['error']], $verdict['status']);
         }
-        if ($srcId === $tgtId) {
-            ed2_respond(['ok' => false, 'error' => 'A song cannot be linked to itself.'], 400);
+        if (empty($verdict['noop'])) {
+            logActivity('song.link', 'song', $srcId, ['target' => $tgtId] + array_diff_key($verdict, ['ok' => 1]));
         }
-
-        /* Validate both songs exist AND are visible before mutating anything
-           — cheaper than an FK failure, and #1694-consistent: a hidden song
-           cannot be linked to (it's offered nowhere, so a stale request
-           naming one should read as not-found, not silently succeed). */
-        $probe = $db->prepare(
-            'SELECT SongId FROM tblSongs WHERE SongId IN (?, ?) AND ' . songVisibleSql($db, '')
-        );
-        $probe->bind_param('ss', $srcId, $tgtId);
-        $probe->execute();
-        $found = [];
-        $res = $probe->get_result();
-        while ($r = $res->fetch_assoc()) { $found[] = $r['SongId']; }
-        $probe->close();
-        if (count($found) < 2) {
-            ed2_respond(['ok' => false, 'error' => 'One or both songs were not found.'], 404);
-        }
-
-        $lookup = $db->prepare('SELECT SongId, GroupId FROM tblSongLinks WHERE SongId IN (?, ?)');
-        $lookup->bind_param('ss', $srcId, $tgtId);
-        $lookup->execute();
-        $existing = [];
-        $res = $lookup->get_result();
-        while ($r = $res->fetch_assoc()) { $existing[$r['SongId']] = (int)$r['GroupId']; }
-        $lookup->close();
-
-        $srcGroup  = $existing[$srcId] ?? 0;
-        $tgtGroup  = $existing[$tgtId] ?? 0;
-        $createdBy = $ed2UserId;
-
-        if ($srcGroup > 0 && $tgtGroup > 0 && $srcGroup === $tgtGroup) {
-            if ($note !== '') {
-                $db->begin_transaction();
-                try {
-                    $upd = $db->prepare('UPDATE tblSongLinks SET Note = ? WHERE SongId = ?');
-                    $upd->bind_param('ss', $note, $tgtId);
-                    $upd->execute();
-                    $upd->close();
-                    $db->commit();
-                } catch (\Throwable $e) {
-                    $db->rollback();
-                    throw $e;
-                }
-            }
-            ed2_respond(['ok' => true, 'groupId' => $srcGroup, 'noop' => true]);
-        }
-        if ($srcGroup > 0 && $tgtGroup > 0) {
-            /* Different groups. The 409 status IS the contract the client
-               branches on (rule #35) — the sentence is free to reword. */
-            ed2_respond([
-                'ok'    => false,
-                'error' => 'Both songs are already in different counterpart groups. Unlink one before linking, or use the merge tool.',
-            ], 409);
-        }
-
-        $db->begin_transaction();
-        try {
-            if ($srcGroup === 0 && $tgtGroup === 0) {
-                /* Neither grouped — mint a new GroupId. MAX(GroupId)+1 is fine:
-                   tblSongLinks is small + curator-edited, and an AUTO_INCREMENT
-                   GroupId would complicate a future merge-groups op (matches
-                   v1's reasoning verbatim, api.php:546-553). Wrapped in the
-                   transaction (v1 was not) so two concurrent first-links can't
-                   race onto the same minted id — a strict safety IMPROVEMENT
-                   over v1, not a behaviour change any caller can observe. */
-                $r = $db->query('SELECT COALESCE(MAX(GroupId), 0) + 1 AS NextId FROM tblSongLinks');
-                $newGroup = $r ? (int)$r->fetch_assoc()['NextId'] : 1;
-                if ($r) { $r->close(); }
-
-                $ins = $db->prepare(
-                    'INSERT INTO tblSongLinks (GroupId, SongId, Note, CreatedBy)
-                     VALUES (?, ?, ?, ?), (?, ?, ?, ?)'
-                );
-                $emptyNote = '';
-                /* CORRECTED type string, NOT a verbatim port of this one line:
-                   v1 (api.php:561) binds this same 8-value pair as
-                   'issiisis' — positions 7-8 swap $note's 's' and
-                   $createdBy's 'i', so mysqli coerces the non-numeric $note
-                   string to (int) 0 on every brand-new counterpart group,
-                   silently discarding whatever text the curator typed. Caught
-                   by this commit's own behavioural verification (a POSTed
-                   note came back as the literal string "0" on re-GET) — a
-                   type-string transposition bind_param()'s signature can't
-                   catch (rule #5 talks about placeholder/VALUE COUNT
-                   mismatches via bindParamSafe(); this is a same-count
-                   type mismatch, a different failure shape). Fixing a
-                   verbatim port would ship a KNOWN, freshly-discovered data-
-                   loss bug into new code, so this one line intentionally
-                   diverges from v1: 'issiissi' below is i,s,s,i,i,s,s,i —
-                   note stays 's', createdBy stays 'i'. Filed as its own v1
-                   bug report (does not block this port; v1 is scheduled for
-                   retirement under #1601). */
-                $ins->bind_param(
-                    'issiissi',
-                    $newGroup, $srcId, $emptyNote, $createdBy,
-                    $newGroup, $tgtId, $note,      $createdBy
-                );
-                $ins->execute();
-                $ins->close();
-                $groupId = $newGroup;
-                $extra   = ['created' => true];
-            } else {
-                /* Exactly one side already grouped — extend it. */
-                $joinGroup = $srcGroup > 0 ? $srcGroup : $tgtGroup;
-                $newSongId = $srcGroup > 0 ? $tgtId    : $srcId;
-                $ins = $db->prepare(
-                    'INSERT INTO tblSongLinks (GroupId, SongId, Note, CreatedBy)
-                     VALUES (?, ?, ?, ?)'
-                );
-                $ins->bind_param('issi', $joinGroup, $newSongId, $note, $createdBy);
-                $ins->execute();
-                $ins->close();
-                $groupId = $joinGroup;
-                $extra   = ['extended' => true];
-            }
-            $db->commit();
-        } catch (\Throwable $e) {
-            $db->rollback();
-            throw $e;
-        }
-
-        logActivity('song.link', 'song', $srcId, ['groupId' => $groupId, 'target' => $tgtId] + $extra);
-        ed2_respond(['ok' => true, 'groupId' => $groupId] + $extra);
+        ed2_respond($verdict);
         break;
     }
 
@@ -3700,59 +3579,18 @@ try {
            the Unlink button must not surface a spurious error. ---- */
     case 'song_link_remove': {
         ed2_requireEntitlement('edit_songs');
+        require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_link_admin.php';
         $removeId = (int)($body['id'] ?? 0);
         $songId   = trim((string)($body['songId'] ?? ''));
-        if ($removeId <= 0 && $songId === '') {
-            ed2_respond(['ok' => false, 'error' => 'id or songId is required.'], 400);
+        $verdict  = songLinkRemove($db, $removeId, $songId);
+        if (!$verdict['ok']) {
+            ed2_respond(['ok' => false, 'error' => $verdict['error']], $verdict['status']);
         }
-
-        if ($removeId > 0) {
-            $stmt = $db->prepare('SELECT Id, GroupId FROM tblSongLinks WHERE Id = ?');
-            $stmt->bind_param('i', $removeId);
-        } else {
-            $stmt = $db->prepare('SELECT Id, GroupId FROM tblSongLinks WHERE SongId = ?');
-            $stmt->bind_param('s', $songId);
+        /* No group id means there was no row: nothing happened, nothing to log. */
+        if (isset($verdict['groupId'])) {
+            logActivity('song.link.remove', 'song', $songId !== '' ? $songId : (string)$removeId, ['groupId' => $verdict['groupId'], 'deleted' => $verdict['deleted']]);
         }
-        $stmt->execute();
-        $row = $stmt->get_result()->fetch_assoc();
-        $stmt->close();
-        if (!$row) {
-            ed2_respond(['ok' => true, 'deleted' => 0]);
-        }
-
-        $groupId = (int)$row['GroupId'];
-        $rowId   = (int)$row['Id'];
-
-        $db->begin_transaction();
-        try {
-            $del = $db->prepare('DELETE FROM tblSongLinks WHERE Id = ?');
-            $del->bind_param('i', $rowId);
-            $del->execute();
-            $deleted = $del->affected_rows;
-            $del->close();
-
-            /* Fewer than two members left in the group? Drop the remainder
-               — a singleton group is meaningless and would otherwise occupy
-               a slot forever showing "no counterparts". */
-            $r = $db->prepare('SELECT COUNT(*) AS n FROM tblSongLinks WHERE GroupId = ?');
-            $r->bind_param('i', $groupId);
-            $r->execute();
-            $remaining = (int)$r->get_result()->fetch_assoc()['n'];
-            $r->close();
-            if ($remaining < 2) {
-                $cleanup = $db->prepare('DELETE FROM tblSongLinks WHERE GroupId = ?');
-                $cleanup->bind_param('i', $groupId);
-                $cleanup->execute();
-                $cleanup->close();
-            }
-            $db->commit();
-        } catch (\Throwable $e) {
-            $db->rollback();
-            throw $e;
-        }
-
-        logActivity('song.link.remove', 'song', $songId !== '' ? $songId : (string)$rowId, ['groupId' => $groupId, 'deleted' => (int)$deleted]);
-        ed2_respond(['ok' => true, 'deleted' => (int)$deleted]);
+        ed2_respond(['ok' => true, 'deleted' => $verdict['deleted']]);
         break;
     }
 

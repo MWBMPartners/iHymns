@@ -24,18 +24,12 @@ declare(strict_types=1);
  * their sibling page was ALSO re-pointed onto in this same batch (rule
  * #22) — never a forked validation/write path. It also proves the #1218
  * same-official-songbook merge guard survived the extraction unweakened,
- * and — since `manage/editor/api2.php` was EXPLICITLY out of scope for
- * this batch ("Do NOT touch api2.php") — that `admin_song_link`/
- * `admin_song_unlink` instead call an INDEPENDENT shared core
- * (`includes/song_link_admin.php`) that faithfully MIRRORS api2.php's
- * `song_link_add`/`song_link_remove` behaviour, while api2.php's own two
- * cases were genuinely left untouched (still carry their own original
- * SQL — proven, not assumed) rather than silently broken by a partial
- * edit.
+ * and that `admin_song_link`/`admin_song_unlink` use the one link core
+ * (`includes/song_link_admin.php`), which api2.php and the duplicate-songs
+ * page also call since #2441.
  *
  *   - A10 duplicate songs:  includes/duplicate_song_admin.php (merge/rebuild/auto_link)
- *                           includes/song_link_admin.php (link/unlink — a MIRROR of
- *                             api2.php's song_link_add/song_link_remove, which stays untouched)
+ *                           includes/song_link_admin.php (link/unlink, also used by api2.php)
  *                           <-> manage/duplicate-songs.php
  *   - A11 deleted songs:    includes/song_soft_delete.php (pre-existing core, reused not forked)
  *                           <-> manage/deleted-songs.php
@@ -85,7 +79,7 @@ declare(strict_types=1);
  * @link .claude/api-coverage-2026-08-28.md §4.3/§9   the plan this implements
  * @see appWeb/public_html/api.php                              the twelve new cases
  * @see appWeb/public_html/includes/duplicate_song_admin.php    merge/rebuild/auto_link core (A10)
- * @see appWeb/public_html/includes/song_link_admin.php         per-song link/unlink core (A10, mirrors api2.php's song_link_add/song_link_remove, which stays untouched)
+ * @see appWeb/public_html/includes/song_link_admin.php         per-song link/unlink core (A10, also used by api2.php)
  * @see appWeb/public_html/includes/song_soft_delete.php        pre-existing restore/purge core (A11, reused not forked)
  * @see appWeb/public_html/includes/musician_duplicates.php     dismiss/undismiss core (A13)
  * @see appWeb/public_html/includes/analytics_ingest.php        top songs/books read core (A14)
@@ -419,13 +413,13 @@ ok('admin_song_merge does NOT re-embed a raw "DELETE FROM tblSongs" (would be a 
     !caseBodyContains($mergeBody, 'DELETE FROM tblSongs'));
 
 $linkBody = caseBodyFor($api, '$action', 'admin_song_link');
-ok('admin_song_link delegates to songLinkAdd( (includes/song_link_admin.php, a mirror of api2.php\'s song_link_add — see section M)',
+ok('admin_song_link delegates to songLinkAdd( (includes/song_link_admin.php — see section M)',
     caseBodyContains($linkBody, 'songLinkAdd('));
 ok('admin_song_link does NOT re-embed a raw "INSERT INTO tblSongLinks" (would fork the write a THIRD time within this batch\'s own scope)',
     !caseBodyContains($linkBody, 'INSERT INTO tblSongLinks'));
 
 $unlinkBody = caseBodyFor($api, '$action', 'admin_song_unlink');
-ok('admin_song_unlink delegates to songLinkRemove( (includes/song_link_admin.php, the SAME core manage/duplicate-songs.php\'s own unlink action calls — see section M for the api2.php mirror story)',
+ok('admin_song_unlink delegates to songLinkRemove( (includes/song_link_admin.php, the SAME core manage/duplicate-songs.php\'s own unlink action calls)',
     caseBodyContains($unlinkBody, 'songLinkRemove('));
 ok('admin_song_unlink does NOT re-embed a raw "DELETE FROM tblSongLinks" (would fork the write a THIRD time within this batch\'s own scope)',
     !caseBodyContains($unlinkBody, 'DELETE FROM tblSongLinks'));
@@ -592,8 +586,8 @@ ok("manage/duplicate-songs.php's 'auto_link' block has NO leftover raw require o
    absences above are genuine re-pointing, not an accidental cross-block
    deletion that happened to also remove the deferred paths. */
 $pageLink = braceBlockAfter($dupPageSrc, "if (\$action === 'link')");
-ok("manage/duplicate-songs.php's 'link' block is UNCHANGED (still has its own raw \"INSERT INTO tblSongLinks\" — confirms it was deliberately left out of this batch, not silently broken)",
-    caseBodyContains($pageLink, 'INSERT INTO tblSongLinks'));
+ok("manage/duplicate-songs.php's 'link' block delegates to songLinkSet( with no raw INSERT of its own",
+    caseBodyContains($pageLink, 'songLinkSet(') && !caseBodyContains($pageLink, 'INSERT INTO tblSongLinks'));
 $pageDismiss = braceBlockAfter($dupPageSrc, "if (\$action === 'dismiss')");
 ok("manage/duplicate-songs.php's 'dismiss' block is UNCHANGED (still has its own raw \"INSERT INTO tblSongLinkSuggestionsDismissed\" — confirms it was deliberately left out of this batch)",
     caseBodyContains($pageDismiss, 'INSERT INTO tblSongLinkSuggestionsDismissed'));
@@ -640,32 +634,16 @@ ok("manage/activity-log.php's ?action=geo block has NO leftover raw ihymnsGeoLoo
     !caseBodyContains($pageGeo, 'ihymnsGeoLookup('));
 
 /* =========================================================================
- * M. api2.php CONSTRAINT COMPLIANCE — this batch's task explicitly listed
- * api2.php as OUT OF SCOPE ("Do NOT touch api2.php"), so
- * admin_song_link/admin_song_unlink could not literally be re-pointed onto
- * api2.php's existing song_link_add/song_link_remove cases the way
- * manage/duplicate-songs.php's 'unlink' block was. Instead
- * includes/song_link_admin.php's songLinkAdd()/songLinkRemove() are an
- * INDEPENDENT, behaviour-matching MIRROR that api.php's two new actions
- * call — so this section proves BOTH halves of that story: (1) api2.php's
- * own song_link_add/song_link_remove cases were genuinely left UNTOUCHED
- * (still carry their own original raw SQL, not silently broken by a
- * partial edit-then-revert), and (2) the mirror core's own bodies (opened
- * fresh, isolated by functionBodyFor()) genuinely contain the matching
- * tblSongLinks SQL — not a same-named decoy that merely LOOKS like a
- * shared core while doing nothing. api.php's own case bodies not
- * re-embedding this SQL is already covered by section D above. ---- */
+ * M. ONE LINK CORE (#2441 step 3). Batch 5 first had to leave api2.php and the
+ * page's 'link' block with their own copies; all of them now call
+ * includes/song_link_admin.php and none writes the table itself. ---- */
 $api2LinkAddBody = caseBodyFor($api2, '$action', 'song_link_add');
-ok("api2.php's song_link_add case is UNCHANGED (still has its own raw \"INSERT INTO tblSongLinks\" — confirms api2.php was genuinely left untouched per this batch's explicit constraint, not silently broken by a partial edit)",
-    caseBodyContains($api2LinkAddBody, 'INSERT INTO tblSongLinks'));
-ok("api2.php's song_link_add case does NOT call songLinkAdd( (api2.php keeps its OWN independent implementation this batch — it is a mirror source, not a caller of the new core)",
-    !caseBodyContains($api2LinkAddBody, 'songLinkAdd('));
+ok("api2.php's song_link_add case delegates to songLinkAdd( with no raw INSERT of its own",
+    caseBodyContains($api2LinkAddBody, 'songLinkAdd(') && !caseBodyContains($api2LinkAddBody, 'INSERT INTO tblSongLinks'));
 
 $api2LinkRemoveBody = caseBodyFor($api2, '$action', 'song_link_remove');
-ok("api2.php's song_link_remove case is UNCHANGED (still has its own raw \"DELETE FROM tblSongLinks\" — confirms api2.php was genuinely left untouched)",
-    caseBodyContains($api2LinkRemoveBody, 'DELETE FROM tblSongLinks'));
-ok("api2.php's song_link_remove case does NOT call songLinkRemove( (api2.php keeps its OWN independent implementation this batch)",
-    !caseBodyContains($api2LinkRemoveBody, 'songLinkRemove('));
+ok("api2.php's song_link_remove case delegates to songLinkRemove( with no raw DELETE of its own",
+    caseBodyContains($api2LinkRemoveBody, 'songLinkRemove(') && !caseBodyContains($api2LinkRemoveBody, 'DELETE FROM tblSongLinks'));
 
 $songLinkAddFnBody = functionBodyFor($linkCoreSrc, 'songLinkAdd');
 ok("songLinkAdd()'s OWN body genuinely contains \"INSERT INTO tblSongLinks\" — not just a same-named decoy",
@@ -674,26 +652,18 @@ $songLinkRemoveFnBody = functionBodyFor($linkCoreSrc, 'songLinkRemove');
 ok("songLinkRemove()'s OWN body genuinely contains \"DELETE FROM tblSongLinks\" — not just a same-named decoy",
     $songLinkRemoveFnBody !== null && strpos($songLinkRemoveFnBody, 'DELETE FROM tblSongLinks') !== false);
 
-/* Cross-check: exactly THREE files in the whole tree write "INSERT INTO
-   tblSongLinks (GroupId" — api2.php's own untouched song_link_add case
-   (the pairwise shape, left alone per this batch's constraint), the
-   mirror core (includes/song_link_admin.php's songLinkAdd(), the SAME
-   pairwise shape), and manage/duplicate-songs.php's own
-   deliberately-untouched 'link' block (a DIFFERENT, whole-SET shape) —
-   never a FOURTH copy (which api.php re-embedding its own would create;
-   already checked absent in section D above). */
-$insertGroupIdSites = 0;
+/* Cross-check: of the four places a person links songs from, only the core
+   writes "INSERT INTO tblSongLinks". */
+$insertSites = [];
 foreach ([
     $repo . '/appWeb/public_html/includes/song_link_admin.php',
     $repo . '/appWeb/public_html/manage/duplicate-songs.php',
     $repo . '/appWeb/public_html/manage/editor/api2.php',
     $api,
 ] as $f) {
-    $src = (string)file_get_contents($f);
-    if (strpos($src, 'INSERT INTO tblSongLinks (GroupId') !== false) { $insertGroupIdSites++; }
+    if (strpos((string)file_get_contents($f), 'INSERT INTO tblSongLinks (') !== false) { $insertSites[] = basename($f); }
 }
-ok('exactly three files write "INSERT INTO tblSongLinks (GroupId" (api2.php\'s own untouched copy + the mirror core + the deliberately-untouched page block) — api.php does NOT carry a fourth copy',
-    $insertGroupIdSites === 3);
+ok('only the core writes "INSERT INTO tblSongLinks"', $insertSites === ['song_link_admin.php']);
 
 /* =========================================================================
  * REPORT
@@ -711,5 +681,5 @@ if ($failed > 0 || $mutationFailures) {
     exit(1);
 }
 
-echo "\n{$passed} passed, 0 failed. All twelve API-coverage batch-5 endpoints are dispatchable, documented, gate on the same entitlement as their sibling page, delegate to their shared cores with no forked validation/write, the #1218 same-official-songbook merge guard survived the extraction unweakened, admin_song_link/admin_song_unlink call an independent shared core that faithfully mirrors api2.php's song_link_add/song_link_remove (api2.php itself proven genuinely untouched, per this batch's explicit constraint), and every sibling page was genuinely re-pointed at those SAME cores ('link'/'dismiss' on duplicate-songs.php deliberately left untouched).\n";
+echo "\n{$passed} passed, 0 failed. All twelve API-coverage batch-5 endpoints are dispatchable, documented, gate on the same entitlement as their sibling page, delegate to their shared cores with no forked validation/write, the #1218 same-official-songbook merge guard survived the extraction unweakened, the link core is the one writer for api2.php, the page and api.php, and every sibling page was re-pointed at those SAME cores ('dismiss' on duplicate-songs.php deliberately left as it was).\n";
 exit(0);

@@ -2552,7 +2552,7 @@ if ($action !== null) {
             require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'capture_protection.php';
             try {
                 captureSongFlagsPrime(getDbMysqli(), array_map('strval', array_column($bulkSongs, 'id')));
-            } catch (\Throwable $_capPrime) { /* the pages ask one by one if this fails: slower, never wrong */ }
+            } catch (\Throwable $_capPrime) { /* @lock-check-ignore: only loads capture notices early; each page asks again. */ /* the pages ask one by one if this fails: slower, never wrong */ }
             foreach ($bulkSongs as $bulkSong) {
                 $songId = $bulkSong['id'];
                 $song = $bulkSong;
@@ -2829,6 +2829,8 @@ if ($action !== null) {
                         $pdSt->close();
                     }
                 } catch (\Throwable $_pdE) {
+                    require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+                    accessCheckFailed($_pdE);   /* D-178 */
                     $pdAudioKept = [];
                 }
                 $manifest = array_values(array_filter($manifest, static fn($m) => isset($pdAudioKept[$m['songId']])));
@@ -2920,6 +2922,8 @@ if ($action !== null) {
                         unset($audioEntry);
                     }
                 } catch (\Throwable $_e) {
+                    require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+                    accessCheckFailed($_e);   /* D-178 */
                     error_log('[bulk_audio] gating failed: ' . $_e->getMessage());
                     $manifest = [];   /* D-176: what may be heard could not be checked */
                 }
@@ -9601,6 +9605,7 @@ if ($action !== null) {
                     $captureStatusPayload['captureProtectionPaused'] = true;
                 }
             } catch (\Throwable $capErr) {
+                /* @lock-check-ignore: capture permissions fail closed; no words or saved copies involved. */
                 $captureStatusPayload = [];   /* any error: nothing is allowed, nothing is paused */
             }
 
@@ -9655,7 +9660,7 @@ if ($action !== null) {
                 /* #2300 — whether "Delete in 30 days" is offered here. Clients show that choice only on true. */
                 'accountDeletion'     => (static function () use ($db): bool {
                     require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'account_deletion_gate.php';
-                    try { return accountDeletionActiveHere($db); } catch (\Throwable $e) { return false; }
+                    try { return accountDeletionActiveHere($db); } catch (\Throwable $e) { /* @lock-check-ignore: whether delayed account deletion is offered. */ return false; }
                 })(),
             ] + $intAppsStatusPayload + $captchaStatusPayload + $captureStatusPayload, 200, $captureStatusPrivate ? 'private, no-store' : null);
 
@@ -9691,6 +9696,7 @@ if ($action !== null) {
                     accountDeletionFallbackRun($db);
                 }
             } catch (\Throwable $e) {
+                /* @lock-check-ignore: account deletion upkeep after the answer is built. */
                 /* never let the fallback break the status answer */
             }
             break;
@@ -26171,11 +26177,8 @@ if ($action !== null) {
         /* POST body: { song_ids: [SongId, ...] (>= 2), note?: string }
            Cluster-batch: links every id to the FIRST id in the list,
            pairwise, via the shared per-song core includes/song_link_
-           admin.php's songLinkAdd() — a behavioural MIRROR of api2.php's
-           song_link_add (api2.php itself was out of scope for this batch
-           and keeps its own copy; see song_link_admin.php's doc-block) —
-           never a forked bulk algorithm within THIS batch's own scope
-           (rule #22). A pair that is already in two DIFFERENT counterpart
+           admin.php's songLinkAdd(), the same core api2.php's
+           song_link_add uses — never a forked bulk algorithm (rule #22). A pair that is already in two DIFFERENT counterpart
            groups stops the batch with that pair's own 409 (status is the
            contract, rule #35); every id linked before the failure stays
            linked — a partial batch is reported, not silently rolled back,
@@ -26241,10 +26244,8 @@ if ($action !== null) {
            is dropped from its OWN counterpart group independently via the
            SAME per-song core (includes/song_link_admin.php's
            songLinkRemove()) manage/duplicate-songs.php's own 'unlink'
-           action also calls — one remove implementation within this
-           batch's scope, and a behavioural MIRROR of api2.php's
-           song_link_remove (api2.php itself was out of scope this batch;
-           see song_link_admin.php's doc-block). */
+           action and api2.php's song_link_remove also call — one remove
+           implementation (rule #22). */
         case 'admin_song_unlink': {
             if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
                 sendJson(['error' => 'POST method required.'], 405);
@@ -30169,6 +30170,7 @@ function apiAvatarPhotoField(int $userId, ?string $avatarService): array
         $id = userAvatarPhotoPublicId(getDbMysqli(), $userId);
         return $id !== null ? ['avatar_photo_url' => userAvatarPhotoUrl($id)] : [];
     } catch (\Throwable $e) {
+        /* @lock-check-ignore: the profile picture only. */
         return [];
     }
 }
@@ -31094,6 +31096,7 @@ function slideAuthTokenExpiry(string $rawToken): void
             setAuthTokenCookie($rawToken, $newExpiresTs);
         }
     } catch (\Throwable $e) {
+        /* @lock-check-ignore: extends a sign-in that already resolved; nothing is decided here. */
         /* Non-fatal: sliding expiry is best-effort, and this runs only
            outside a transaction (see above), so every error is logged and
            walked past. Logged so admins notice if the UPDATE is failing
