@@ -206,6 +206,6 @@ machine-detectable:
 | [D-160](160-free-viewing-of-files-follows-the-account-level.md) | 2026-12-29 | Viewing and playing a song's files follows the account level | In force, not built |
 | [D-161](161-restore-fixes-go-to-alpha-and-beta-now.md) | 2026-12-29 | The restore-year fix goes to alpha and beta now | In force |
 | [D-162](162-fix-the-old-editor-ccli-wipe-everywhere.md) | 2026-12-29 | The old editor's CCLI wipe on restore is fixed on all three sites | In force |
-| [D-163](163-skip-existing-songs-needs-the-same-title.md) | 2026-12-29 | Skip songs already there needs the same title | In force, not built |
-| [D-164](164-a-personal-licence-lets-its-holder-view-the-words.md) | 2026-12-29 | A valid personal licence lets its holder view the words | In force, not built |
+| [D-163](163-skip-existing-songs-needs-the-same-title.md) | 2026-12-29 | Skip songs already there needs the same title | In force |
+| [D-164](164-a-personal-licence-lets-its-holder-view-the-words.md) | 2026-12-29 | A valid personal licence lets its holder view the words | In force |
 | [D-165](165-no-pull-request-before-the-local-check.md) | 2026-12-29 | No pull request until the independent check has finished locally | In force |
