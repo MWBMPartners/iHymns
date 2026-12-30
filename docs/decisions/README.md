@@ -206,7 +206,7 @@ machine-detectable:
 | [D-160](160-free-viewing-of-files-follows-the-account-level.md) | 2026-12-29 | Viewing and playing a song's files follows the account level | In force, not built |
 | [D-161](161-restore-fixes-go-to-alpha-and-beta-now.md) | 2026-12-29 | The restore-year fix goes to alpha and beta now | In force |
 | [D-162](162-fix-the-old-editor-ccli-wipe-everywhere.md) | 2026-12-29 | The old editor's CCLI wipe on restore is fixed on all three sites | In force |
-| [D-163](163-skip-existing-songs-needs-the-same-title.md) | 2026-12-29 | Skip songs already there needs the same title | In force |
+| [D-163](163-skip-existing-songs-needs-the-same-title.md) | 2026-12-29 | Skip songs already there needs the same title | Superseded by D-189 |
 | [D-164](164-a-personal-licence-lets-its-holder-view-the-words.md) | 2026-12-29 | A valid personal licence lets its holder view the words | In force |
 | [D-165](165-no-pull-request-before-the-local-check.md) | 2026-12-29 | No pull request until the independent check has finished locally | In force |
 | [D-166](166-import-work-website-first-then-mac-helper.md) | 2026-12-29 | Import work: website first, then the Mac helper | In force, not built |
@@ -232,3 +232,5 @@ machine-detectable:
 | [D-186](186-book-import-accepts-any-book.md) | 2026-12-30 | Book import accepts any book with the "I have checked" tick | In force, being built (#1766) |
 | [D-187](187-find-duplicates-ticks-nothing.md) | 2026-12-30 | Find Duplicates ticks no song; the curator picks | In force |
 | [D-188](188-same-title-is-not-same-song.md) | 2026-12-30 | The same title does not mean the same song; compare the words and people too | In force, not yet built (#2441) |
+| [D-189](189-skip-existing-songs-compares-words-too.md) | 2026-12-30 | Skip songs already there compares the words as well | In force, not yet built (#2441) |
+| [D-190](190-sent-lyrics-never-attach-on-title-when-words-differ.md) | 2026-12-30 | Sent-in lyrics never attach on a title match when the words differ | In force, not yet built (#2461) |

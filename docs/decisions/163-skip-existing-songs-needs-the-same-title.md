@@ -13,3 +13,5 @@
 **Supersedes:** Nothing.
 
 **Related:** #2296, D-029.
+
+**Superseded by:** D-189
