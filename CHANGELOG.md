@@ -1,5 +1,8 @@
 ## [unreleased] — alpha
 
+- fix(admin): merging duplicate songs no longer deletes people's private notes and highlights on the
+  removed song. All of them move to the kept song; a note on a line that goes becomes a note on the
+  whole song (#2507).
 - fix(editor): deleting, moving or pasting over sections no longer leaves ids on screen that point at
   other words, so a later save or delete no longer changes the wrong section. The main and named
   running orders now move with their sections; where a section cannot be matched, the orders that used
