@@ -199,7 +199,8 @@ $fingerprint = static function (bool $signedOut = false) use ($connect, $ignore)
         $rows = [];
         foreach ($c->query("SELECT * FROM `{$name}`")->fetch_all(MYSQLI_ASSOC) as $row) {
             /* Moving a waiting deletion also stamps that row's UpdatedAt. */
-            if ($name === 'tblUsers' && $row['DeletionDueAt'] !== null) { unset($row['UpdatedAt']); }
+            /* A site without the 30-day deletion feature has no such column. */
+            if ($name === 'tblUsers' && ($row['DeletionDueAt'] ?? null) !== null) { unset($row['UpdatedAt']); }
             foreach ($ignore[$name] ?? [] as $col) { unset($row[$col]); }
             /* After a restore everyone is signed out, so the stored sign-ins differ on purpose
                (checked on their own below; test-restore-signout.php has the detail). */
@@ -235,7 +236,9 @@ $want = $fingerprint(true);
 $signedOutNow = static function () use ($connect): bool {
     $c = $connect();
     return (int)$c->query('SELECT COUNT(*) FROM tblApiTokens WHERE ExpiresAt > UTC_TIMESTAMP()')->fetch_row()[0] === 0
-        && (int)$c->query('SELECT COUNT(*) FROM tblAccountEnrolKeys WHERE RevokedAt IS NULL')->fetch_row()[0] === 0
+        /* Not every site has automatic sign-in keys yet. */
+        && ($c->query("SHOW TABLES LIKE 'tblAccountEnrolKeys'")->num_rows === 0
+            || (int)$c->query('SELECT COUNT(*) FROM tblAccountEnrolKeys WHERE RevokedAt IS NULL')->fetch_row()[0] === 0)
         && (int)$c->query("SELECT COUNT(*) FROM tblAppSettings WHERE SettingKey = 'signed_out_by_restore'")->fetch_row()[0] === 1;
 };
 
@@ -345,8 +348,61 @@ chk('when the snapshot fails, nothing is changed', $code === 1 && $fingerprint()
 chk('pre-flight needs no snapshot', $code === 0 && $fingerprint() === $now);
 copy("{$repo}/appWeb/.sql/backup.php", "{$sqlDir}/backup.php");
 
+/* ---- the snapshot must be loadable too, or there is no way back ---- */
+echo "\na snapshot with an instruction over the server's limit\n";
+/* Quote marks are written twice over in a backup, so a value half the limit makes an instruction over it. */
+$c = $connect();
+$c->query('CREATE TABLE `zzBig` (`v` longtext) ENGINE=InnoDB');
+$c->query("INSERT INTO `zzBig` VALUES (REPEAT(CHAR(39), " . (intdiv($maxPacket, 2) + 4096) . "))");
+$c->close();
+$big = $fingerprint();
+[$code, $out] = $restore($oldName, ['--confirm'], ['-d', 'memory_limit=1024M']);
+chk('is refused before anything changes', $code === 1 && $fingerprint() === $big
+    && str_contains($out, 'max_allowed_packet') && str_contains($out, 'Nothing has been changed'), $code . ' ' . substr($out, -600));
+
+echo "\nbackup.php keeps each instruction to its batch size\n";
+$c = $connect();
+$c->query('DROP TABLE `zzBig`');
+$c->query('CREATE TABLE `zzBatch` (`v` longtext) ENGINE=InnoDB');
+$c->query("INSERT INTO `zzBatch` VALUES (REPEAT('a', 500000)), (REPEAT('b', 500000))");
+$c->close();
+require_once $repo . '/appWeb/.sql/lib/db-dump.php';
+$had = glob("{$backups}/*");
+[$code, $out] = $run('backup.php', [], ['-d', 'memory_limit=1024M']);
+$fresh = array_values(array_diff(glob("{$backups}/*"), $had));
+$sizes = [];
+foreach ($fresh === [] ? [] : ihymnsDumpPieces(ihymnsDumpChunks($fresh[0])) as [$type, $text]) {
+    if ($type === 'sql' && str_starts_with($text, 'INSERT INTO `zzBatch`')) { $sizes[] = strlen($text); }
+}
+chk('two rows that do not fit one batch go in two instructions', count($sizes) === 2 && max($sizes) < 768 * 1024, json_encode($sizes));
+$connect()->query('DROP TABLE `zzBatch`');
+
+/* ---- on the Setup page the words are HTML ---- */
+echo "\nnames and dates shown on the page\n";
+$c = $connect();
+$c->query('CREATE TABLE `zz<i>name` (`x` int)');
+$c->close();
+$marked = 'ihymns-backup-21000101-000008.sql';
+file_put_contents("{$backups}/{$marked}", preg_replace('/^-- Generated:.*$/m', '-- Generated: <b>then</b>', $oldSql, 1));
+file_put_contents("{$site}/page.php", "<?php define('IHYMNS_SETUP_DASHBOARD', true); require " . var_export("{$sqlDir}/restore.php", true) . ";\n");
+$port = 20000 + getmypid() % 20000;
+$server = proc_open([PHP_BINARY, '-S', "127.0.0.1:{$port}", "{$site}/page.php"], [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $unused);
+$page = false;
+for ($try = 0; $try < 50 && $page === false; $try++) {
+    usleep(100000);
+    $page = @file_get_contents("http://127.0.0.1:{$port}/?preflight=1&file={$marked}");
+}
+proc_terminate($server);
+proc_close($server);
+chk('the backup date and table names are shown as text', is_string($page)
+    && str_contains($page, '&lt;b&gt;then') && str_contains($page, 'zz&lt;i&gt;name')
+    && !str_contains($page, '<b>then') && !str_contains($page, '<i>name'), substr((string)$page, 0, 900));
+unlink("{$backups}/{$marked}");
+$connect()->query('DROP TABLE `zz<i>name`');
+
 /* ---- a failure part way through loading ---- */
 echo "\na failure part way through loading\n";
+$now = $fingerprint();
 /* The rows of tblSongs twice: the second copy breaks a unique key half way. */
 preg_match("/INSERT INTO `tblSongs` .*?;\n\n/s", $oldSql, $m);
 $twice = 'ihymns-backup-21000101-000007.sql';

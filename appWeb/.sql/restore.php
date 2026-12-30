@@ -49,6 +49,10 @@ if (!function_exists('output')) {
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'lib' . DIRECTORY_SEPARATOR . 'db-dump.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'lib' . DIRECTORY_SEPARATOR . 'restore-signout.php';
 
+/* Words from the backup file or the database, ready to print. On the Setup page the output is
+   HTML, so they are escaped there. A refusal's message is not: the page escapes that itself. */
+$_shown = static fn(string $text): string => $isCli ? $text : htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+
 /* Every refusal and failure ends here. Say nothing was changed only when that is so. */
 $_restoreFail = static function (string $message) use ($isCli): never {
     if ($isCli) {
@@ -148,7 +152,7 @@ $newer = array_values(array_diff(
 
 output('  [OK] the file is complete');
 if ($backup['takenAt'] !== '') {
-    output('  Backup taken ................... ' . $backup['takenAt']);
+    output('  Backup taken ................... ' . $_shown($backup['takenAt']));
 }
 output('  Tables ......................... ' . count($backup['tables']));
 output('  Views .......................... ' . count($backup['views']));
@@ -157,11 +161,11 @@ $top = $backup['tables'];
 arsort($top);
 output('  Most rows:');
 foreach (array_slice($top, 0, 8, true) as $tbl => $rows) {
-    output('    ' . str_pad((string)$tbl, 30) . number_format($rows));
+    output('    ' . $_shown(str_pad((string)$tbl, 30)) . number_format($rows));
 }
 if ($newer !== []) {
     output('  In the database now but NOT in this backup (a restore removes them):');
-    output('    ' . implode(', ', $newer));
+    output('    ' . $_shown(implode(', ', $newer)));
 }
 if ($backup['format'] < 2) {
     output('  This is an older kind of backup: a time inside the autumn clock-change hour may');
@@ -214,6 +218,13 @@ if ($skipSnapshot) {
     if ($snapshot === null) {
         $_restoreFail('No snapshot could be taken: ' . $why . ' Nothing has been changed.');
     }
+    /* The snapshot is the way back, so it has to be loadable too. */
+    if ($snapshotHolds['longest'] + 1024 > $maxPacket) {
+        $_restoreFail('The snapshot of the database as it is now (' . basename($snapshot) . ') has an instruction of '
+            . number_format($snapshotHolds['longest']) . ' bytes, more than the ' . number_format($maxPacket)
+            . ' bytes the database server accepts (server setting max_allowed_packet), so it could not be put back. '
+            . 'Nothing has been changed.');
+    }
     output('  [OK] pre-restore snapshot: ' . basename($snapshot));
 }
 output('');
@@ -243,7 +254,7 @@ try {
 
 /* ---- 5. Failed: put the snapshot back by the same code ---- */
 if ($problem !== null) {
-    output('  [FAIL] ' . $problem);
+    output('  [FAIL] ' . $_shown($problem));
     if ($snapshot === null) {
         $_restoreFail('The restore failed (' . $problem . '). The database is now incomplete, and no snapshot was taken.');
     }
@@ -261,14 +272,14 @@ if ($problem !== null) {
 output('  [OK] ' . number_format(array_sum($backup['tables'])) . ' rows in ' . count($backup['tables']) . ' tables');
 try {
     foreach (ihymnsDumpCountDifferences($mysql, $backup['tables']) as $tbl => $found) {
-        output('  [NOTE] ' . $tbl . ' now has ' . number_format($found) . ' rows, not the ' . number_format($backup['tables'][$tbl])
+        output('  [NOTE] ' . $_shown((string)$tbl) . ' now has ' . number_format($found) . ' rows, not the ' . number_format($backup['tables'][$tbl])
             . ' loaded: the site may have been in use.');
     }
     foreach (ihymnsDumpBrokenLinks($mysql) as $link => $rows) {
-        output('  [NOTE] ' . $link . ': ' . number_format($rows) . ' row(s) point at a row that is not there.');
+        output('  [NOTE] ' . $_shown((string)$link) . ': ' . number_format($rows) . ' row(s) point at a row that is not there.');
     }
 } catch (\Throwable $e) {
-    output('  [NOTE] the restored data could not be checked further: ' . $e->getMessage());
+    output('  [NOTE] the restored data could not be checked further: ' . $_shown($e->getMessage()));
 }
 $mysql->close();
 
@@ -295,7 +306,7 @@ try {
         output('  [NOTE] If the backup was older than today, press "Move all waiting deletions back by 30 days" on /manage/configuration.');
     }
 } catch (\Throwable $e) {
-    output('  [NOTE] waiting account deletions were not moved: ' . $e->getMessage());
+    output('  [NOTE] waiting account deletions were not moved: ' . $_shown($e->getMessage()));
 }
 
 /* #2375, D-201: the file holds the sign-ins of the day it was made, so a device signed out since then

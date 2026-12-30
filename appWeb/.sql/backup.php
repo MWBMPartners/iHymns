@@ -118,6 +118,9 @@ $closer = $useGz ? static function () use ($handle) { gzclose($handle); } : stat
 output("Backup file: " . $filename);
 output("");
 
+/* On the Setup page the output is HTML, so names read from the database are escaped there. */
+$shown = static fn(string $text): string => $isCli ? $text : htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+
 $totalRows   = 0;
 $tableCount  = 0;
 $backupOk    = false;
@@ -193,6 +196,11 @@ try {
                 return $val === null ? 'NULL' : "'" . $mysql->real_escape_string((string)$val) . "'";
             }, $row);
             $tuple = '(' . implode(', ', $values) . ')';
+            /* Write out what is waiting BEFORE a row that would take it over the limit, so two
+               large rows never join into one instruction the server would refuse (#2375). */
+            if ($batch && $batchBytes + strlen($tuple) + 2 > $BATCH_BYTES) {
+                $flush();
+            }
             $batch[]     = $tuple;
             $batchBytes += strlen($tuple) + 2;
             $rowCount++;
@@ -206,7 +214,7 @@ try {
 
         $totalRows += $rowCount;
         $tableCount++;
-        output("  {$table}: {$rowCount} rows");
+        output("  {$shown($table)}: {$rowCount} rows");
     }
 
     /* VIEWS last — DDL only (a view has no own data). SHOW CREATE TABLE returns
@@ -219,7 +227,7 @@ try {
         $writer("-- View: {$view}\n");
         $writer("DROP VIEW IF EXISTS `{$view}`;\n");
         if ($createSql !== '') { $writer($createSql . ";\n\n"); }
-        output("  {$view}: (view)");
+        output("  {$shown($view)}: (view)");
     }
 
     $writer("SET FOREIGN_KEY_CHECKS = 1;\n");

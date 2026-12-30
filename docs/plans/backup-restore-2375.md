@@ -1,17 +1,20 @@
 # Plan: backups that really restore (#2375)
 
-Written 2026-12-30 by an Opus planning agent, from the code and from tests on throwaway databases. Status: **design, not built.** Approved to be actioned: D-167. Related: #2370 (its step 1 is this plan), #2260.
+Written 2026-12-30 by an Opus planning agent, from the code and from tests on throwaway databases. Status: **steps 1 and 2 built (b04bd0fd, 607a8dd3, a42d35a8 and the review fixes); steps 3 to 7 not built.** Approved to be actioned: D-167. Related: #2370 (its step 1 is this plan), #2260.
 Tiers: Sonnet, medium effort, builds. Haiku does documents. Opus, high effort, reviews; Codex gives the second-tool review.
 
 **Words used.** *Old file*: a backup made by today's `backup.php` or earlier. *Database-filled column*: a column the database works out itself (today only `tblLiveFollowJoinCodes.ActiveCode`). *Link*: a rule that a row must point at a row that exists in another table. *Snapshot*: the backup that a restore takes first.
 
 ## 1. The short answer
-- **Today a restore fails and leaves every table empty.** The database-filled column is only the third fault it would meet. The first two stop it earlier.
+- **Correction, 2026-12-30: on main, alpha and beta, Restore does not empty the database by default.** It stops with "Cannot redeclare function output()" while taking the snapshot, before it changes anything. **It does lose data if `&skip_snapshot=1` is added to the address:** the load then fails and leaves the tables empty. Both were reproduced with main's `restore.php` and `backup.php` through a web request on a small throwaway database.
+- The restore itself (the part after the snapshot) also fails and leaves every table empty. The database-filled column is only the third fault it would meet. The first two stop it earlier.
 - **The old files are good.** The faults that stop a restore are in `restore.php`. A trial version of the new restore put two old-format files back with every row identical, on MariaDB 11.4 and MySQL 8.4.
-- **Until this is built: do not press Restore on any site that matters.** Keep taking and downloading backups. Section 7 has the emergency route.
+- **Until the repair is on a site: do not press Restore there.** Keep taking and downloading backups. Section 7 has the emergency route.
 
 ## 2. What was tested
 `schema.sql` was loaded (191 tables, 8 views, 321 links), three made-up rows were put in each table with every link valid, and the real `backup.php` and `restore.php` were run. All results below were the same on MariaDB 11.4 and MySQL 8.4 unless noted.
+
+The results below are for the loading step, reached by skipping the snapshot (see the correction in section 1).
 
 | # | Fault | Result |
 |---|---|---|
@@ -118,12 +121,12 @@ Someone with server access loads the file with the database's own program, into 
 - Loading into a second set of tables and swapping was rejected: link names must be unique in a database and links follow a renamed table, so it is far more code to get wrong.
 
 ## 9. Questions for the owner (neither blocks steps 1 to 3)
-**1. Should the repair go to the live, beta and alpha sites as its own small change, without waiting for the working branch?** Any site with today's code empties its database if somebody presses Restore, and they share one database.
-- **A. Yes, once steps 1 and 2 are reviewed (recommended).** The same route as D-159 and D-161: one small pull request for each site.
+**1. Should the repair go to the live, beta and alpha sites as its own small change, without waiting for the working branch?** Restore does not work on any site with today's code, and adding `&skip_snapshot=1` to the address empties the database, which they share.
+- **A. Yes, once steps 1 and 2 are reviewed (recommended).** The same route as D-159 and D-161: one small pull request for each site. **Answered: yes (D-200).**
 - **B. Wait for the normal promotion.** Less work, but Restore stays dangerous until then.
 
 **2. After a restore, should everybody be signed out?** A restore brings back the passwords and sign-ins of that day, so a device somebody signed out since, perhaps a lost phone, would be signed in again.
-- **A. Yes, everybody signs in again once (recommended).** A lost device stays out. Built as an extra part of restore step 7, through the one function that ends sign-ins.
+- **A. Yes, everybody signs in again once (recommended; chosen, D-201).** A lost device stays out. Built as an extra part of restore step 7, through the one function that ends sign-ins.
 - **B. No, only show a note.** Nobody is disturbed, but a signed-out device may work again. This is what is built until there is an answer.
 
 ## 10. Needs its own issue

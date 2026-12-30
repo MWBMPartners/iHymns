@@ -35,6 +35,14 @@ function ihymnsRestoreSignEveryoneOut(\mysqli $db, string $includesDir): int
         require_once $includesDir . '/api_tokens.php';
     }
 
+    /* First, so that admin page sessions end even if ending the stored sign-ins goes wrong. */
+    $key = 'signed_out_by_restore';
+    $mark = bin2hex(random_bytes(8));
+    $stmt = $db->prepare('INSERT INTO `tblAppSettings` (`SettingKey`, `SettingValue`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `SettingValue` = VALUES(`SettingValue`)');
+    $stmt->bind_param('ss', $key, $mark);
+    $stmt->execute();
+    $stmt->close();
+
     $has = static function (string $table) use ($db): bool {
         $stmt = $db->prepare('SELECT 1 FROM `information_schema`.`TABLES` WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = ?');
         $stmt->bind_param('s', $table);
@@ -56,24 +64,25 @@ function ihymnsRestoreSignEveryoneOut(\mysqli $db, string $includesDir): int
         $result->free();
     }
 
+    $ended = false;
     if (function_exists('apiTokenRevokeAllForUser')) {
-        foreach ($people as $userId) {
-            apiTokenRevokeAllForUser($db, $userId, null, 'database_restore');
+        try {
+            foreach ($people as $userId) {
+                apiTokenRevokeAllForUser($db, $userId, null, 'database_restore');
+            }
+            $ended = true;
+        } catch (\Throwable $e) {
+            /* A restored (older) database can lack something it needs: remove the rows instead. */
+            error_log('[restore] sign-out fell back to removing the stored sign-ins: ' . $e->getMessage());
         }
-    } else {
-        /* A site that does not have that function yet: it has no automatic
-           sign-in keys either, so removing the stored sign-ins is all of it. */
-        foreach (array_intersect($tables, ['tblApiTokens', 'tblApnsTokens']) as $table) {
+    }
+    if (!$ended) {
+        /* The function is missing or failed. The database is shared between the sites, so every one
+           of these tables that exists is emptied, the automatic sign-in keys included. */
+        foreach ($tables as $table) {
             $db->query("DELETE FROM `{$table}`");
         }
     }
-
-    $key = 'signed_out_by_restore';
-    $mark = bin2hex(random_bytes(8));
-    $stmt = $db->prepare('INSERT INTO `tblAppSettings` (`SettingKey`, `SettingValue`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `SettingValue` = VALUES(`SettingValue`)');
-    $stmt->bind_param('ss', $key, $mark);
-    $stmt->execute();
-    $stmt->close();
 
     return count($people);
 }

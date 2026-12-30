@@ -532,6 +532,13 @@ function ihymnsDumpGeneratedColumns(\mysqli $db, string $table): array
  * order with link checking off throughout. The file's own "checking on" line is
  * skipped; the caller switches checking back on when it is ready.
  *
+ * The site is still in use while this runs, and a visitor's page view can write a
+ * row into a table as soon as it has been made. So just before a table's first
+ * rows go in it is emptied again, in the same open transaction: what a visitor
+ * wrote is removed, and the lock that removal holds makes later writes wait until
+ * the rows are saved. Without this, one such row could stop both the restore and
+ * the putting back of the snapshot with "duplicate key".
+ *
  * Use a new connection: this changes its settings, and so may the file. If it
  * fails, the open transaction is ended before the error is passed on: otherwise
  * its hold on the tables would leave the next load (putting the snapshot back)
@@ -544,6 +551,8 @@ function ihymnsDumpLoad(\mysqli $db, string $path): array
     $db->query('SET FOREIGN_KEY_CHECKS = 0');
     /* Fail, rather than wait all day, if something else is holding a table. */
     $db->query('SET SESSION lock_wait_timeout = 120');
+    /* The emptying below only makes other writers wait at this level. */
+    $db->query('SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ');
     /* Keeps a row numbered 0 as 0, and matches the settings backups are read with. */
     $db->query("SET sql_mode = 'NO_AUTO_VALUE_ON_ZERO'");
 
@@ -570,6 +579,7 @@ function ihymnsDumpLoad(\mysqli $db, string $path): array
 
     $inserted = [];
     $generated = [];
+    $emptied = [];
     $db->autocommit(false);
     try {
         foreach (ihymnsDumpPieces(ihymnsDumpChunks($path)) as [$type, $text]) {
@@ -588,6 +598,7 @@ function ihymnsDumpLoad(\mysqli $db, string $path): array
                     }
                     break;
                 case 'create_table':
+                    unset($emptied[$name]);
                     $inserted[$name] = 0;
                     break;
                 case 'create_view':
@@ -599,6 +610,10 @@ function ihymnsDumpLoad(\mysqli $db, string $path): array
                     break;
             }
             try {
+                if ($what['kind'] === 'insert' && !isset($emptied[$name])) {
+                    $db->query('DELETE FROM ' . ihymnsDumpName($name));
+                    $emptied[$name] = true;
+                }
                 $db->query($text);
             } catch (\mysqli_sql_exception $e) {
                 /* Name the table, never the values: a backup holds personal data. */
