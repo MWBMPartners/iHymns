@@ -191,6 +191,18 @@ try {
     };
     [$action, $report] = $taken('Morning Light', $hymn);
     $check('number taken, same words: left out quietly', $action === 'skipped' && $report === '', $action . ' ' . $report);
+    $pointed = static fn(string $title, int $n = 10): ?array
+        => _bulkImport_proplaylistResolveSkippedSong($db, 'TB', $title, sprintf('TB-%04d', $n));
+    $taken('Morning Light', $hymn);
+    $check('number taken, same words: the song is matched', ($pointed('Morning Light')['why'] ?? null) === 'match', json_encode($pointed('Morning Light')));
+    [$action, $report] = $taken('Morning Light', []);
+    $check('number taken, same title, words not comparable: said', str_contains($report, 'could not be compared, so please check: Morning Light (already there as TB-0010)'), $report);
+    $check('and the caller is told', ($pointed('Morning Light')['why'] ?? '') === 'unknown', json_encode($pointed('Morning Light')));
+    [$action, $report] = $taken('Morning Light', $near);
+    $check('number taken, same title, only some words match: please check', str_contains($report, 'only some of the words match, so please check: Morning Light (already there as TB-0010)'), $report);
+    $taken('Harbour Engines', $other);
+    $hit = $pointed('Harbour Engines');
+    $check('number taken by a different hymn: the caller is told it is the number', ($hit['songId'] ?? '') === 'TB-0010' && ($hit['why'] ?? '') === 'number', json_encode($hit));
     [$action, $report] = $taken('Morning Light Again', $hymn);
     $check('number taken, new title but same words: quiet', $action === 'skipped' && $report === '', $action . ' ' . $report);
     [$action, $report] = $taken('Morning Light', $other);
@@ -212,6 +224,16 @@ try {
     $db->query("UPDATE `tblSongs` SET `IsDeleted` = 1 WHERE `SongId` = 'TB-0020'");
     [$action, $report] = $taken('Harbour Engines', $other, 20);
     $check('number held by a removed song: said', str_contains($report, 'TB-0020 is already Evening Tide, a removed song'), $report);
+    $taken('Evening Tide', $hymn, 20);
+    $hit = $pointed('Evening Tide', 20);
+    $check('a matching but removed song: the caller is told it is removed', ($hit['removed'] ?? false) === true, json_encode($hit));
+
+    /* The next number skips one whose song ID is taken (a moved song has no number). */
+    $db->query("INSERT INTO `tblSongbooks` (`Abbreviation`, `Name`) VALUES ('XB', 'Moved Book')");
+    $db->query("INSERT INTO `tblSongs` (`SongId`, `Number`, `Title`, `SongbookAbbr`, `LyricsText`) VALUES ('XB-0001', NULL, 'Moved', 'XB', ''), ('XB-0002', NULL, 'Moved Too', 'XB', '')");
+    $next = _bulkImport_nextSongNumberFor($db, 'XB');
+    $check('the next number has a free song ID', $next === 3, (string)$next);
+
     _bulkImport_dedupeMode('skip-title');
     [$action] = _bulkImport_saveSong($db, $of(21, 'Evening Tide', $other));
     $report = implode(' ', _bulkImport_skipReport());

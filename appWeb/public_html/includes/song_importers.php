@@ -968,6 +968,7 @@ function _bulkImport_saveSong(\mysqli $db, array $song): array
     }
     $lyricsText = implode("\n", $lyricsLines);
 
+    _bulkImport_lastSkip(null, true);
     try {
         /* Pre-flight existence check — INSERT-ONLY semantics. A row
            with this SongId already in tblSongs means a curator (or a
@@ -989,8 +990,10 @@ function _bulkImport_saveSong(\mysqli $db, array $song): array
         if ($existing !== null) {
             /* #2441 — never overwritten, but a different hymn that wants a used
                number is named in the report. */
-            _bulkImport_noteNumberTaken($db, $songId, $title, $song['components'] ?? [], $songbookAbbr,
-                (string)$existing['Title'], !(bool)$existing['Visible']);
+            $removed = !(bool)$existing['Visible'];
+            $why = _bulkImport_noteNumberTaken($db, $songId, $title, $song['components'] ?? [], $songbookAbbr,
+                (string)$existing['Title'], $removed);
+            _bulkImport_lastSkip(['book' => $songbookAbbr, 'title' => $title, 'songId' => $songId, 'why' => $why, 'removed' => $removed]);
             return ['skipped', null];
         }
 
@@ -1006,6 +1009,7 @@ function _bulkImport_saveSong(\mysqli $db, array $song): array
             $same = _bulkImport_sameTitleSkip($db, $songbookAbbr, $title, $song['components'] ?? [], $songId);
             if ($same !== null) {
                 _bulkImport_skipNotes([$same['why'], $title, $songbookAbbr, $same['SongId'], '', $same['removed']]);
+                _bulkImport_lastSkip(['book' => $songbookAbbr, 'title' => $title, 'songId' => $same['SongId'], 'why' => $same['why'], 'removed' => $same['removed']]);
                 return ['skipped', null];
             }
         }
@@ -1521,24 +1525,68 @@ function _bulkImport_wordsAnswer(array $mine, string $textKey, array $stored): s
 }
 
 /**
- * Note a song left out because its song ID is used, when it may not be the same
- * song (#2441).
+ * Note a song left out because its song ID is used, and say how it compares
+ * with the song holding that ID (#2441).
  *
- * Detail: quiet when the words match, or when the title is the same and the
- * words are not plainly different. A removed song keeps its lyric lines, so it
- * is compared too, and is said to be removed.
+ * Detail: quiet only when the words match. The same title with words that are
+ * not plainly different is reported with that reason (D-189); anything else is
+ * a different song wanting a used number. A removed song keeps its lyric
+ * lines, so it is compared too, and is said to be removed.
+ *
+ * @return string match, altered, part, unknown or number
  */
-function _bulkImport_noteNumberTaken(\mysqli $db, string $songId, string $title, array $components, string $book, string $thereTitle, bool $removed): void
+function _bulkImport_noteNumberTaken(\mysqli $db, string $songId, string $title, array $components, string $book, string $thereTitle, bool $removed): string
 {
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'lyric_lines_read.php';
     [$mine, $textKey] = _bulkImport_comparable($title, $components);
     [$there] = _bulkImport_comparable($thereTitle, lyricLinesAssembleComponentsMap($db, [$songId])[$songId] ?? []);
-    $words = _bulkImport_wordsAnswer($mine, $textKey, $there);
-    $sameTitle = _bulkImport_normalizeTitle($title) === _bulkImport_normalizeTitle($thereTitle);
-    if ($words === 'match' || ($sameTitle && $words !== 'different')) {
-        return;
+    $why = _bulkImport_wordsAnswer($mine, $textKey, $there);
+    if ($why === 'match') {
+        return $why;
     }
-    _bulkImport_skipNotes(['number', $title, $book, $songId, $thereTitle, $removed]);
+    if ($why === 'different' || _bulkImport_normalizeTitle($title) !== _bulkImport_normalizeTitle($thereTitle)) {
+        $why = 'number';
+    }
+    _bulkImport_skipNotes([$why, $title, $book, $songId, $thereTitle, $removed]);
+    return $why;
+}
+
+/**
+ * What the last save left out, for an importer that must know which song that
+ * was (#2441). Cleared at the start of every save.
+ *
+ * @param array{book:string,title:string,songId:string,why:string,removed:bool}|null $set
+ * @return array{book:string,title:string,songId:string,why:string,removed:bool}|null
+ */
+function _bulkImport_lastSkip(?array $set = null, bool $reset = false): ?array
+{
+    static $last = null;
+    if ($reset) {
+        $last = null;
+    }
+    if ($set !== null) {
+        $last = $set;
+    }
+    return $last;
+}
+
+/**
+ * Why a left-out song must not be treated as the song it matched, or null when
+ * it is the same song (#2441, D-188). Media is held back for any reason; a set
+ * list still takes a song that only needs checking (`altered`, `part`).
+ */
+function _bulkImport_notSameReason(string $why, bool $removed, string $songId): ?string
+{
+    if ($removed) {
+        return "{$songId} is a removed song";
+    }
+    return match ($why) {
+        'unknown' => "the words could not be compared with {$songId}, which may be a different song",
+        'number'  => "{$songId} is a different song that already uses that song number",
+        'altered' => "only some of the words match {$songId}, so please check",
+        'part'    => "one copy holds only part of the other's words ({$songId}), so please check",
+        default   => null,
+    };
 }
 
 /**
@@ -1617,7 +1665,7 @@ function _bulkImport_skipReport(): array
 {
     $reasons = [
         'unknown' => 'same title, but the words could not be compared, so please check',
-        'part'    => 'same title, and one copy holds only part of the other\'s words',
+        'part'    => 'same title, and one copy holds only part of the other\'s words, so please check',
         'altered' => 'same title, and only some of the words match, so please check',
         'match'   => 'same title and matching words',
         'number'  => 'their song number is already used by another song, so please check',
@@ -1656,6 +1704,7 @@ function _bulkImport_dedupeMode(?string $set = null): string
     if ($set !== null) {
         $mode = in_array($set, ['off', 'skip-title'], true) ? $set : 'off';
         _bulkImport_skipNotes(null, true);
+        _bulkImport_lastSkip(null, true);
     }
     return $mode;
 }
@@ -3092,7 +3141,23 @@ function _bulkImport_nextSongNumberFor(\mysqli $db, string $abbr): int
         $stmt->execute();
         $row = $stmt->get_result()->fetch_row();
         $stmt->close();
-        return (int)($row[0] ?? 1);
+        $n = (int)($row[0] ?? 1);
+
+        /* A moved song keeps its song ID but has no number (#2441): step past
+           any number whose ID is already used. */
+        /* @deleted-visible: a hidden song still holds its song ID (#1694) */
+        /* @disabled-visible: importer number allocation (#1765) */
+        $stmt = $db->prepare('SELECT 1 FROM `tblSongs` WHERE `SongId` = ? LIMIT 1');
+        $songId = '';
+        $stmt->bind_param('s', $songId);
+        while (true) {
+            $songId = sprintf('%s-%04d', strtoupper($abbr), $n);
+            $stmt->execute();
+            if ($stmt->get_result()->fetch_row() === null) { break; }
+            $n++;
+        }
+        $stmt->close();
+        return $n;
     } catch (\Throwable $e) {
         if (songRelocateIsTransactionFatal($e)) { throw $e; }   /* #2137 review round 7: never swallow an error that has ended the transaction */
         error_log('[_bulkImport_nextSongNumberFor] ' . $e->getMessage());
@@ -7540,10 +7605,9 @@ function _bulkImport_pp7IngestMedia(
 }
 
 /** The report line for media kept off a song whose words could not be compared (D-188). */
-function _bulkImport_mediaNotAttached(string $file, string $songId): string
+function _bulkImport_mediaNotAttached(string $file, string $reason): string
 {
-    return ($file === '' ? '' : "'{$file}': ")
-        . "media not attached: the words could not be compared with {$songId}, which may be a different song";
+    return ($file === '' ? '' : "'{$file}': ") . "media not attached: {$reason}";
 }
 
 /**
@@ -7684,9 +7748,11 @@ function _bulkImport_processProbundle(string $bytes, ?string $filenameHint = nul
                     (string)($inner['song_id'] ?? '')
                 );
                 $targetSongId = $resolved !== null ? (string)$resolved['songId'] : null;
-                /* D-188 — a shared title alone does not make it the same song. */
-                if (($resolved['why'] ?? '') === 'unknown') {
-                    $agg['warnings'][] = _bulkImport_mediaNotAttached($name, $targetSongId);
+                /* D-188 — a shared title or song number does not make it the same song. */
+                $notSame = $resolved === null ? null
+                    : _bulkImport_notSameReason($resolved['why'] ?? '', $resolved['removed'] ?? false, $targetSongId);
+                if ($notSame !== null) {
+                    $agg['warnings'][] = _bulkImport_mediaNotAttached($name, $notSame);
                     continue;
                 }
             }
@@ -8155,27 +8221,14 @@ if (!function_exists('_bulkImport_proplaylistResolveSkippedSong')) {
      * point (2), for why this is needed at all: `_bulkImport_saveSong()`
      * reports only `'skipped'`, never WHICH row it matched.
      *
-     * Two-step, mirroring the two ways `_bulkImport_saveSong()` itself can
-     * decide to skip:
-     *   1. Literal SongId already exists (the pre-flight existence check —
-     *      in practice this almost never fires for a `.pro` import, since
-     *      `_bulkImport_nextSongNumberFor()` always allocates a FRESH
-     *      number, but it is the cheap, always-correct check to try first):
-     *      `$attemptedSongId` itself names the existing row.
-     *   2. Title-dedupe (`_bulkImport_dedupeMode() === 'skip-title'`) — the
-     *      realistic path for a `.proplaylist` re-import. Re-runs the
-     *      IDENTICAL matcher `_bulkImport_saveSong()` used
-     *      (`_bulkImport_findDuplicateCandidates()`, same `$db`/
-     *      `$songbookAbbr`/`$title`) and takes its first candidate — the
-     *      same "first non-self match" the saver's own loop would have
-     *      hit. Deterministic given the same inputs on the same connection.
+     * The save step records what it matched (`_bulkImport_lastSkip()`), and that
+     * is used when it is for this book and title. Without it: the attempted song
+     * ID if a song holds it, else the first song with the same title.
      *
-     * @return array{songId:string,title:string,songbookAbbr:string,number:int,why?:string}|null
-     *         `why` is the save step's reason when it matched by title.
-     *         null only on a genuine race (the matched row vanished between
-     *         `_bulkImport_saveSong()`'s check and this re-resolve) — the
-     *         caller falls back to the FRESH (unused) id + a warning rather
-     *         than crashing.
+     * @return array{songId:string,title:string,songbookAbbr:string,number:int,why?:string,removed?:bool}|null
+     *         `why` and `removed` are what the save step found; a caller must
+     *         ask `_bulkImport_notSameReason()` before treating it as the same
+     *         song. null when nothing is found (the row vanished since the save).
      */
     function _bulkImport_proplaylistResolveSkippedSong(
         \mysqli $db,
@@ -8183,6 +8236,14 @@ if (!function_exists('_bulkImport_proplaylistResolveSkippedSong')) {
         string $title,
         string $attemptedSongId
     ): ?array {
+        $last = _bulkImport_lastSkip();
+        if ($last !== null && ($last['book'] !== $songbookAbbr
+            || _bulkImport_normalizeTitle($last['title']) !== _bulkImport_normalizeTitle($title))) {
+            $last = null;
+        }
+        if ($last !== null) {
+            $attemptedSongId = $last['songId'];
+        }
         if ($attemptedSongId !== '') {
             /* @deleted-visible: this MUST see the same row _bulkImport_saveSong()'s
                own pre-flight existence check saw (#1694) — a hidden/soft-deleted
@@ -8203,6 +8264,8 @@ if (!function_exists('_bulkImport_proplaylistResolveSkippedSong')) {
                     'title'        => (string)$row['Title'],
                     'songbookAbbr' => (string)$row['SongbookAbbr'],
                     'number'       => $row['Number'] !== null ? (int)$row['Number'] : 0,
+                    'why'          => $last['why'] ?? '',
+                    'removed'      => $last['removed'] ?? false,
                 ];
             }
         }
@@ -8214,22 +8277,11 @@ if (!function_exists('_bulkImport_proplaylistResolveSkippedSong')) {
             return null;
         }
         $c = $cands[0];
-        $why = '';
-        /* #2441 — several songs may share the title: take the one the save step matched. */
-        foreach (_bulkImport_skipNotes() as [$w, $t, $book, $matched]) {
-            if ($book !== $songbookAbbr || _bulkImport_normalizeTitle($t) !== _bulkImport_normalizeTitle($title)) {
-                continue;
-            }
-            foreach ($cands as $cand) {
-                if ($cand['SongId'] === $matched) { $c = $cand; $why = $w; }
-            }
-        }
         return [
             'songId'       => (string)$c['SongId'],
             'title'        => (string)$c['Title'],
             'songbookAbbr' => $songbookAbbr,
             'number'       => $c['Number'] !== null ? (int)$c['Number'] : 0,
-            'why'          => $why,
         ];
     }
 }
@@ -8250,7 +8302,8 @@ if (!function_exists('_bulkImport_proplaylistResolveEmbedded')) {
      * @param array<string,array>      $zipEntriesByName  `pp7ZipListEntries()` results, keyed by `name`
      * @param string                   $entryName         the matched `.pro` entry name
      * @param array<string,array>      $cache             entry-name -> result, BY REFERENCE
-     * @return array{ok:bool,created:int,skipped:int,failed:int,songbooksCreated:array,songbooksExisting:array,warnings:array,error:?string,songRef:?array}
+     * @return array{ok:bool,created:int,skipped:int,failed:int,songbooksCreated:array,songbooksExisting:array,warnings:array,error:?string,songRef:?array,placeholder?:?string}
+     *         `placeholder` is the title for a set-list slot used instead of the song.
      */
     function _bulkImport_proplaylistResolveEmbedded(
         \mysqli $db,
@@ -8302,7 +8355,8 @@ if (!function_exists('_bulkImport_proplaylistResolveEmbedded')) {
         $number       = (int)($inner['number'] ?? 0);
 
         /* DE-DUPE point (2) — see this section's file-level doc-block. */
-        $uncompared = false;
+        $why     = '';
+        $removed = false;
         if ((int)($inner['songs_skipped_existing'] ?? 0) === 1) {
             $resolved = _bulkImport_proplaylistResolveSkippedSong($db, $songbookAbbr, $title, $songId);
             if ($resolved !== null) {
@@ -8310,7 +8364,8 @@ if (!function_exists('_bulkImport_proplaylistResolveEmbedded')) {
                 $title        = $resolved['title'];
                 $songbookAbbr = $resolved['songbookAbbr'];
                 $number       = $resolved['number'];
-                $uncompared   = ($resolved['why'] ?? '') === 'unknown';
+                $why          = $resolved['why'] ?? '';
+                $removed      = $resolved['removed'] ?? false;
             }
         }
 
@@ -8320,8 +8375,15 @@ if (!function_exists('_bulkImport_proplaylistResolveEmbedded')) {
            (admin-only, D1), ONCE per unique entry (this is the non-cached path).
            Additive + dormant behind the ingest core's own gate. */
         $mediaWarnings = [];
-        if ($ok && $uncompared && !empty($inner['media_refs']) && !empty($mediaEntriesByBasename)) {
-            $mediaWarnings[] = _bulkImport_mediaNotAttached('', $songId);   /* D-188 */
+        $notSame = $ok ? _bulkImport_notSameReason($why, $removed, $songId) : null;
+        /* A song that is only "to be checked" keeps its place in the set list. */
+        $placeholder = null;
+        if ($notSame !== null && ($removed || $why === 'unknown' || $why === 'number')) {
+            $placeholder = (string)($inner['title'] ?? '') ?: 'Missing song';
+            $mediaWarnings[] = "\"{$placeholder}\" is a placeholder in the set list: {$notSame}";
+        }
+        if ($notSame !== null && !empty($inner['media_refs']) && !empty($mediaEntriesByBasename)) {
+            $mediaWarnings[] = _bulkImport_mediaNotAttached('', $notSame);   /* D-188 */
         } elseif ($ok && !empty($inner['media_refs']) && !empty($mediaEntriesByBasename)) {
             $ic = _bulkImport_pp7IngestMedia(
                 $db, $songId, $inner['media_refs'], $bytes,
@@ -8341,9 +8403,10 @@ if (!function_exists('_bulkImport_proplaylistResolveEmbedded')) {
             'songbooksExisting' => (array)($inner['songbooks_existing'] ?? []),
             'warnings'          => array_merge((array)($inner['warnings'] ?? []), $mediaWarnings),
             'error'             => $ok ? null : 'song could not be resolved to a SongId',
-            'songRef'           => $ok
+            'songRef'           => $ok && $placeholder === null
                 ? ['id' => $songId, 'title' => $title, 'songbook' => $songbookAbbr, 'number' => $number]
                 : null,
+            'placeholder'       => $placeholder,
         ];
     }
 }
@@ -8537,7 +8600,10 @@ function _bulkImport_processProplaylist(int $userId, string $bytes, ?string $fil
                 foreach ($res['warnings'] as $w) {
                     $warnings[] = [_bulkImport_pp7Basename($entry['entryName']), (string)$w];
                 }
-                if ($res['ok']) {
+                if ($res['ok'] && $res['placeholder'] !== null) {
+                    $slots[] = ['id' => 'u' . (++$slotSeq), 'label' => $res['placeholder'], 'type' => 'song',
+                                'note' => 'the imported song was not added; see the import report'];
+                } elseif ($res['ok']) {
                     $songs[] = $res['songRef'];
                 } else {
                     $songsFailed += $res['failed'];

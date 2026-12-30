@@ -158,6 +158,109 @@ try {
     $check('the playlist song is left out', ($r['songs_skipped_existing'] ?? 0) >= 1, (string)json_encode($r));
     $check('playlist: nothing is attached to a song that could not be compared', $media() === 0, (string)$media());
     $check('playlist: and the report says so', str_contains((string)json_encode($r['warnings'] ?? []), 'media not attached'), (string)json_encode($r['warnings'] ?? []));
+    $linesOf = static fn(): array => array_column($db->query('SELECT `LineText` FROM `tblLyricLines` ORDER BY `LyricsId`, `SortOrder`')->fetch_all(MYSQLI_ASSOC), 'LineText');
+    $inSetlist = static function (string $id) use ($db): bool {
+        return str_contains((string)($db->query('SELECT `SongsJson` FROM `tblUserSetlists` ORDER BY `Id` DESC LIMIT 1')->fetch_row()[0] ?? ''), $id);
+    };
+
+    /* The fixture's words are too few to be compared as "only some": put longer
+       invented ones into a copy of its .pro, rewriting the protobuf lengths. */
+    $words = ['Quindle the morrow lamp beside the water', 'Brannel and thistle keep the silver door',
+        'Vellory morning over meadow gather', 'Sorrel the lanterns on the wooden floor', 'Tamber and willow call the drover homeward',
+        'Plover above the granite and the tide', 'Cobble the pathway where the elders wandered', 'Marrow of summer on the mountain side',
+        'Gossamer engines hum within the harbour', 'Copper the signal on a paper kite'];
+    $varint = static function (int $v): string {
+        $o = '';
+        do { $b = $v & 0x7f; $v >>= 7; $o .= chr($v ? $b | 0x80 : $b); } while ($v);
+        return $o;
+    };
+    $read = static function (string $b, int &$i): int {
+        $v = 0; $shift = 0;
+        do { $c = ord($b[$i++]); $v |= ($c & 0x7f) << $shift; $shift += 7; } while ($c & 0x80);
+        return $v;
+    };
+    $n = 0;
+    $rewrite = static function (string $b) use (&$rewrite, $read, $varint, $words, &$n): string {
+        $out = '';
+        for ($i = 0, $len = strlen($b); $i < $len;) {
+            $from = $i;
+            $tag = $read($b, $i);
+            if (($tag & 7) === 0) { $read($b, $i); $out .= substr($b, $from, $i - $from); continue; }
+            if (($tag & 7) !== 2) { $i += ($tag & 7) === 1 ? 8 : 4; $out .= substr($b, $from, $i - $from); continue; }
+            $size = $read($b, $i);
+            $part = substr($b, $i, $size);
+            $i += $size;
+            if (str_contains($part, 'Sanitised line ')) {
+                $part = str_starts_with($part, '{\rtf')
+                    ? (string)preg_replace_callback('/Sanitised line \d/', static function () use ($words, &$n): string { return $words[$n++ % count($words)]; }, $part)
+                    : $rewrite($part);
+            }
+            $out .= $varint($tag) . $varint(strlen($part)) . $part;
+        }
+        return $out;
+    };
+    $zip = static function (array $files) use (&$tmpZip): string {
+        $tmpZip = (string)tempnam(sys_get_temp_dir(), 'ihymns-t2441-zip-');
+        $z = new ZipArchive();
+        $z->open($tmpZip, ZipArchive::OVERWRITE);
+        foreach ($files as $n => $bytes) { $z->addFromString($n, $bytes); $z->setCompressionName($n, ZipArchive::CM_STORE); }
+        $z->close();
+        $out = (string)file_get_contents($tmpZip);
+        unlink($tmpZip);
+        return $out;
+    };
+    $longPro = $rewrite($entries[$songName]);
+    $longBundle = $zip([$songName => $longPro] + $entries);
+    $longList = $zip([$proNames[0] => $longPro] + $list);
+
+    /* A song holding only part, or only some, of the bundle's words. */
+    $db->query('DELETE FROM `tblSongs`');
+    _bulkImport_dedupeMode('off');
+    _bulkImport_processProbundle($longBundle, 'upload.probundle', $userId);
+    $full = $linesOf();
+    $partial = array_merge($full, array_map(static fn(int $i): string => "Fennel orchard ribbon cedar lattice {$i} ember juniper {$i}", range(1, 40)));
+    $some = $full;
+    foreach ($some as $i => $line) {
+        if (array_search($line, $words, true) % 3 === 0) { $some[$i] = 'Zephyr pennies in the quarry under nimble drums'; }
+    }
+    foreach (['part' => [$partial, 'only part'], 'altered' => [$some, 'only some of the words']] as $why => [$lines, $phrase]) {
+        foreach (['bundle' => 'SDAH', 'playlist' => 'PP7'] as $kind => $book) {
+            $db->query('DELETE FROM `tblSongs`');
+            _bulkImport_dedupeMode('off');
+            _bulkImport_saveSong($db, _bulkImport_assembleSong(['title' => $title, 'components' => [['type' => 'verse', 'number' => 1, 'lines' => $lines]]], $book, $book, 50));
+            _bulkImport_dedupeMode('skip-title');
+            $r = $kind === 'bundle' ? _bulkImport_processProbundle($longBundle, 'upload.probundle', $userId)
+                : _bulkImport_processProplaylist($userId, $longList, 'upload.proplaylist');
+            $said = (string)json_encode([_bulkImport_skipReport(), $r['warnings'] ?? []]);
+            $check("{$kind}, {$why}: left out as expected", ($r['songs_skipped_existing'] ?? 0) >= 1 && str_contains($said, $phrase), $said);
+            $check("{$kind}, {$why}: nothing is attached", $media() === 0, (string)$media());
+            if ($kind === 'playlist') {
+                $check("playlist, {$why}: the set list keeps the song, to be checked", $inSetlist(sprintf('%s-%04d', $book, 50)), $said);
+            }
+        }
+    }
+
+    /* The set list never points at a song that could not be compared, or a removed one. */
+    $reset('PP7');
+    _bulkImport_processProplaylist($userId, $playlist, 'upload.proplaylist');
+    $check('playlist: no set-list slot for a song that could not be compared', !$inSetlist('PP7-0050'));
+    $db->query('DELETE FROM `tblSongs`');
+    _bulkImport_dedupeMode('off');
+    _bulkImport_processProplaylist($userId, $playlist, 'upload.proplaylist');
+    $id = (string)$db->query('SELECT `SongId` FROM `tblSongs` LIMIT 1')->fetch_row()[0];
+    $db->query('UPDATE `tblSongs` SET `IsDeleted` = 1');
+    $db->query('DELETE FROM `tblSongMedia`');
+    _bulkImport_dedupeMode('skip-title');
+    $r = _bulkImport_processProplaylist($userId, $playlist, 'upload.proplaylist');
+    $check('playlist: no set-list slot for a removed song', !$inSetlist($id), $id . ' ' . json_encode($r['warnings'] ?? []));
+
+    /* A song moved into the book keeps its ID with no number: a different hymn there. */
+    $db->query('DELETE FROM `tblSongs`');
+    $db->query("INSERT INTO `tblSongs` (`SongId`, `Number`, `Title`, `SongbookAbbr`, `LyricsText`) VALUES ('PP7-0001', NULL, 'Harbour Engines', 'PP7', '')");
+    _bulkImport_dedupeMode('off');
+    _bulkImport_processProplaylist($userId, $playlist, 'upload.proplaylist');
+    $on = (int)$db->query("SELECT COUNT(*) FROM `tblSongMedia` WHERE `SongId` = 'PP7-0001'")->fetch_row()[0];
+    $check('a different hymn holding the song ID gets no media and no set-list slot', $on === 0 && !$inSetlist('PP7-0001'), (string)$on);
     _bulkImport_dedupeMode('off');
 
 } catch (\Throwable $e) {

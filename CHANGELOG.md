@@ -1,4 +1,5 @@
 ## [unreleased] — alpha
+- fix(import): a song whose number is taken is now reported when its words cannot be compared or only partly match; media is not attached to a different, doubtful or removed song, a playlist's set list keeps a placeholder for a different, unreadable or removed one, and the next import number skips a song ID already used (#2441, D-188, D-189)
 - fix(api): `admin_linked_details` with `song=` naming a removed or unknown song answers 404 (#2441)
 - fix(links): song ids written in small letters are accepted when linking, joining and answering about linked songs (#2441)
 - fix(api): copying only themes, alternative titles or the origin city onto a confirmed public-domain song no longer warns (#2441)
