@@ -11,3 +11,5 @@
 **Where:** #1766 (epic), #1803. Duplicate #2303 closed.
 
 **Supersedes:** Nothing.
+
+**Superseded in part by:** D-186 (only the out-of-copyright evidence, the 1930 year and the override; the rest stands).

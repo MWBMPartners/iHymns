@@ -2,9 +2,9 @@
 
 Written 2026-12-29 by an Opus planning agent from the real code. **Status: plan only.** Nothing was built or run.
 
-Decisions followed, not re-asked: D-034 (one inbox, evidence, corrections go to the review queue), D-163 ("already there" means the same title), D-166 (website first, then the Mac helper, then Windows; borrow-only books stay out), D-172 (System Admins and Global Admins only), D-184 (a second administrator approves every correction), D-017 to D-020 (only a person can confirm public domain).
+Decisions followed, not re-asked: D-034 (one inbox, evidence, corrections go to the review queue), D-163 ("already there" means the same title), D-166 (website first, then the Mac helper, then Windows; borrow-only books stay out), D-172 (System Admins and Global Admins only), D-185 (who approves a correction is a site setting), D-186 (any book, with the tick), D-017 to D-020 (only a person can confirm public domain).
 
-**In short:** one database change adds eight tables that hold a scanned book, the check that it may be used, its pages, the words read from them, and one waiting item per song. One shared set of functions is the only way out of the inbox. Accepting a new song saves the song and closes the item together, or does neither. A correction to a song we already have never touches that song: it goes to the lyrics review queue, and a second administrator (never the sender) approves it there. The same tables serve Internet Archive books, your own PDFs and images, and the helper apps, so later steps need no second database change.
+**In short:** one database change adds eight tables that hold a scanned book, the check that it may be used, its pages, the words read from them, and one waiting item per song. One shared set of functions is the only way out of the inbox. Accepting a new song saves the song and closes the item together, or does neither. A correction to a song we already have never touches that song: it goes to the lyrics review queue, and an administrator approves it there. The same tables serve Internet Archive books, your own PDFs and images, and the helper apps, so later steps need no second database change.
 
 **Words used here**
 - **Source:** one scanned book, PDF or set of images.
@@ -27,7 +27,7 @@ Decisions followed, not re-asked: D-034 (one inbox, evidence, corrections go to 
 
 | Rule | From |
 |---|---|
-| No words are stored in the inbox until the book passes its check: evidence plus the "I have checked" tick, or an override with a written reason | D-034; change nothing when unsure |
+| No words are stored in the inbox until a person has ticked "I have checked" for that book. Any book may be imported; whatever year and copyright information is known is kept for staff | D-034, D-186 |
 | Every check is a new record. Old ones are never edited or removed | D-034 ("logged") |
 | Machine words are never changed. Edits go in the draft | Never lose the only good copy |
 | Reading a book again adds a new set. It never replaces anything a person has edited or decided | Never lose the only good copy |
@@ -37,7 +37,7 @@ Decisions followed, not re-asked: D-034 (one inbox, evidence, corrections go to 
 | Number already used by another song: refuse, name that song, change nothing | Change nothing when unsure |
 | Same title already in that book, ignoring capitals and punctuation: stop and ask | D-163 |
 | Words already in the catalogue are changed only through the review queue, whether the book is live or hidden | D-034 |
-| A correction is approved by a second administrator, never by the person who sent it | D-184 |
+| Who may approve a correction is a site setting: by default one administrator, who may be the sender; sending and approving are both recorded | D-185 |
 | Language is `und` ("not known") until a person chooses one | Language policy, rule 21 |
 | Names of writers and tunes read by the computer are shown as hints. They are saved only when a person has confirmed them, so misread names do not fill the people and tune lists | Rule 43 |
 | A new book is hidden from the moment it is made, and cannot be switched on while any item is undecided | #1766 ("both review gates") |
@@ -93,13 +93,12 @@ CREATE TABLE IF NOT EXISTS tblImportSources (
 CREATE TABLE IF NOT EXISTS tblImportChecks (
     Id             INT UNSIGNED      AUTO_INCREMENT PRIMARY KEY,
     SourceId       INT UNSIGNED      NOT NULL,
-    Kind           VARCHAR(20)       NOT NULL COMMENT 'checked | override | withdrawn (app-validated). The newest row decides',
+    Kind           VARCHAR(20)       NOT NULL COMMENT 'checked | withdrawn (app-validated). The newest row decides',
     EvidenceType   VARCHAR(30)       NULL DEFAULT NULL COMMENT 'ia_copyright_field | publication_year (app-validated)',
-    EvidenceText   VARCHAR(1000)     NULL DEFAULT NULL COMMENT 'The words or date relied on, copied as they were that day',
+    EvidenceText   VARCHAR(1000)     NULL DEFAULT NULL COMMENT 'The year and copyright words known that day, copied as they were',
     PublishedYear  SMALLINT UNSIGNED NULL DEFAULT NULL,
-    CutoffYear     SMALLINT UNSIGNED NULL DEFAULT NULL COMMENT 'Latest year the rule allowed on that day',
     PersonTicked   TINYINT(1)        NOT NULL DEFAULT 0 COMMENT '1 = the person ticked: I have checked',
-    Reason         TEXT              NULL DEFAULT NULL COMMENT 'Required for override and withdrawn',
+    Reason         TEXT              NULL DEFAULT NULL COMMENT 'Required for withdrawn',
     MadeBy         INT UNSIGNED      NULL DEFAULT NULL,
     MadeAt         DATETIME          NOT NULL DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_Source (SourceId, Id),
@@ -282,10 +281,9 @@ New files only. The existing `ia_*` files must stay free of song writes; `test-i
 ### 4.1 `includes/import_inbox.php`: vocabularies, readiness, the book check
 - Constants for every word list above, each used by the code that writes that column. `importInboxReady($db)` is true only when all eight tables exist; otherwise callers answer 409 `not_migrated`.
 - **Answers** use the shape of `includes/device_signin.php`: status, body and a `reason` word. Pages and the API print the same thing, and callers never match on sentences.
-- `importCutoffYear(): int` is the **only** place the year rule lives. It returns 1930 today (see question 1).
-- `importEvidenceAssess(array $facts, int $cutoff)`: no database use. Passes on a four-digit year at or before the cutoff, or on an Archive copyright field that exactly matches a short list in the code (Public Domain Mark address; `NOT_IN_COPYRIGHT`). Everything else, such as a date range, "19--", "circa" or a reprint note, does **not** pass and says why. A range passes only if its **latest** year does.
-- `importCheckRecord($db, $sourceId, $kind, $data, $userId)`: `checked` needs passing evidence, worked out again on the server, **and** the tick. `override` needs a reason of at least 20 characters. `withdrawn` needs a reason.
-- `importSourceIsOpen($db, $sourceId)`: the newest check is `checked` or `override`. No row, or a read error, means no. **Every function that stores or accepts words calls this inside its own transaction.**
+- `importEvidenceDescribe(array $facts)`: no database use. Writes down whatever is known (a four-digit year, the Archive's copyright field or licence address, the date as listed). It **never refuses** a book (D-186).
+- `importCheckRecord($db, $sourceId, $kind, $data, $userId)`: `checked` needs the tick, and records what is known. `withdrawn` needs a reason.
+- `importSourceIsOpen($db, $sourceId)`: the newest check is `checked`. No row, or a read error, means no. **Every function that stores or accepts words calls this inside its own transaction.**
 - Withdrawing a check stops new uploads and accepts. Songs already accepted are not touched; the answer lists them so a person can decide.
 - `importSourceCreate()`: the same `Kind` and `SourceKey` returns the existing source, never a second one.
 - `importSourceSetTarget()`: sets the songbook, and sets `HoldsBookHidden = 1` when that book is hidden. The target cannot change once any item is accepted or sent (409 `book_in_use`).
@@ -347,9 +345,10 @@ In a **live** book the song appears as soon as it is accepted. The person's acce
 **Other decisions:** `importItemReject()` (note required), `importItemSetAside()`, `importItemAlreadyThere($songId)` (writes nothing to the song), `importItemReopen()` (for set aside, rejected and already there; a sent correction must first be answered in the queue), `importItemEdit()` (saves the draft and keeps the earlier one in the event), `importItemSplit()` and `importItemJoin()` (new items made; originals become `replaced` and are kept).
 
 ### 4.8 `includes/lyrics_review_queue.php`: the first code to use the queue
-- `lyricsQueueList()`, `lyricsQueueGet()` and `lyricsQueueDecide($queueId, $decision, $note, $userId, $opts)`. New permission `review_lyrics_queue`, for System Admins and Global Admins only (D-184).
-- **A second person, always (D-184).** `approve` by the user in `tblLyrics.SubmittedBy` answers 403 `own_correction` and writes nothing. No setting or option switches this off.
-- **Say why it is waiting.** `lyricsQueueList()` and `lyricsQueueGet()` return who sent each entry, whether the viewer may approve it, and if not the reason word (`own_correction`). They also return how many other active administrators could approve it, so that with only one administrator the page can say "waiting for a second administrator: there is nobody else who can approve this yet", and not just show a button that refuses.
+- `lyricsQueueList()`, `lyricsQueueGet()` and `lyricsQueueDecide($queueId, $decision, $note, $userId, $opts)`. New permission `review_lyrics_queue`, for System Admins and Global Admins only (D-172).
+- **Who may approve is a site setting (D-185).** A new setting on `/manage/configuration`, changeable by a Global Admin only, holds `one_admin` (the default, when never set: the sender may approve their own) or `second_admin`. It is read through one function, `importCorrectionApprovalRule($db)`, in `includes/lyrics_review_queue.php`. A read error or any other stored value gives `second_admin`. `lyricsQueueDecide()` applies it, so the page and the API cannot differ: under `second_admin`, `approve` by the user in `tblLyrics.SubmittedBy` answers 403 `own_correction` and writes nothing. Tests: both values, never set, an unknown value, a failed read, and that only a Global Admin can change it.
+- **Record both actions:** who sent the correction and who approved it, even when they are the same person.
+- **Say why it is waiting.** `lyricsQueueList()` and `lyricsQueueGet()` return who sent each entry, whether the viewer may approve it, and if not the reason word. Under `second_admin` they also return how many other active administrators could approve it, so that with only one the page can say why it waits.
 - **Approve:**
   1. `ed2_ensureBaselineRevision()` first. It opens its own transaction, so it must be before `begin`.
   2. Lock the import item (if any), the queue row, then the song. An already answered row returns the same answer.
@@ -378,30 +377,25 @@ Sonnet builds at medium effort. One commit each, in this order. Opus reviews at 
 | Step | Build | Tests |
 |---|---|---|
 | **3a Tables** | Migration, `schema.sql`, one entry in `migration-registry.php` whose check covers all eight tables. Add `fk_ImportItem_Match` and `fk_ImportItem_Song` to `SONG_RELOCATE_EXPECTED_SONGID_FKS`. Add all tables with a person column to `accountExportExcludedTables()` ("work done by site curators") and to `test-account-write-gate.php` as catalogue work. Teach the duplicate-song merge in `duplicate_song_admin.php` to move `SongId` and `MatchSongId` to the surviving song, with its own update that runs only when the table exists. **Do not** add the table to that file's existing lists: those also delete rows | New `test-import-inbox-schema-db.php`: runs twice safely; a half-finished run stays "pending" and completes; result equals a fresh install; renaming a song follows through; removing a song or person blanks the link and keeps the item; a source with contents cannot be deleted. Existing schema, registry, parity, install, deploy-path, relocate, export and erasure tests |
-| **3b Book check** | 4.1 | New `test-import-check.php`: table of years (at, before and after the cutoff), ranges, "circa", empty, unknown copyright wording; tick missing; short reason; newest row wins; withdrawn closes; read error closes; old rows never change |
+| **3b Book check** | 4.1 | New `test-import-check.php`: any year, ranges, "circa", empty and unknown copyright wording all accepted with the tick and recorded; tick missing; reason missing when withdrawing; newest row wins; withdrawn closes; read error closes; old rows never change |
 | **3c Splitter and draft** | 4.2, 4.3 | Extend `test-ia-reconcile-guards.php` and the layout tests: old output unchanged, all lines returned, dropped pieces counted, API answer holds no full words. New `test-import-draft.php`: verses, chorus, no numbers, "123a", every flag, public-domain keys removed, unconfirmed names removed |
 | **3d Storing** | 4.4, 4.5 | New `test-import-store-db.php`: nothing stored before the check; same page twice; different words refused; claim expiry; two identical pieces both kept; second reading keeps edited and decided items; failed reading changes nothing. New `test-import-files.php`: wrong type, SVG, too large, too many pixels, location data gone, disk failure leaves no row |
 | **3e Shared new-song save** | 4.6 | Existing `create_song_from_draft` tests pass **unchanged**. New cases: caller's rollback leaves nothing behind; numbered ID free and taken; a failed history copy undoes everything |
 | **3f Accept and other decisions** | 4.7 except corrections | New `test-import-accept-db.php`: song, history copy and item saved together; a failure forced at each stage leaves nothing; pressing twice makes one song; two people at once make one song; number taken, including by a deleted song; same title; no language gives `und`; **no public-domain flag or stamp even when the draft contains one**; withdrawn check refuses; split and join keep originals; reopen |
-| **3g Corrections and queue** | Correction part of 4.7, 4.8, the new permission in every entitlement list | New `test-lyrics-review-queue-db.php`: the song and its public page data are identical before and after sending; approve changes only the words; chords, notes and singing parts stay with their lines after an added or moved line; loss needs confirming; changed song refused; refuse returns the draft; sending again works; approving twice changes once; the sender cannot approve their own; with one administrator the entry says why it waits |
+| **3g Corrections and queue** | Correction part of 4.7, 4.8, the approval setting (D-185), the new permission in every entitlement list | New `test-lyrics-review-queue-db.php`: the song and its public page data are identical before and after sending; approve changes only the words; chords, notes and singing parts stay with their lines after an added or moved line; loss needs confirming; changed song refused; refuse returns the draft; sending again works; approving twice changes once; both values of the approval setting and an unreadable one; under `second_admin` with one administrator the entry says why it waits |
 | **3h New and hidden books** | 4.9 | New `test-import-book-open-db.php`: made hidden, no partner message; blocked with waiting, unchecked or sent items, or a running or missing run; allowed when all are decided or set aside; an ordinary book unaffected; read error refuses. Guard: `IsDisabled` is written only by `songbookSetDisabled()`, `songbookAdminCreate()` and the existing staging-book code |
 | **3i Guard and documents** | New `test-import-inbox-guard.php`, finding files from the tree: only the shared functions write songs, no inbox file names a public-domain column, only named files write the eight tables, every storing function calls `importSourceIsOpen()`, no inbox table is read outside staff code. Update `DEV_NOTES.md`, `CHANGELOG.md`, `docs/HANDOFF.md`, #1766 and the project rules. No What's New entry: nobody can see a difference yet | The guard, and the full test set |
 
 ## 6. Limits and risks
 - **The three website copies share one database.** The switch-on rule works only on a copy that has this code. Until it reaches beta and the main site, an admin there could switch on an unfinished book. Finish the first real book only after all three have it, or switch books on only from alpha until then.
 - **Page pictures are not in the database backup.** Reviewed Archive pages and helper pictures would be lost with the server's disk; the words would not. This needs its own issue, before large use.
-- A publication date shows a book is out of copyright in the United States. In the UK it depends on when the authors died. The person's tick covers this, so step 4 must say it plainly beside the tick.
+- Any book may be imported (D-186). While the content lock is off on a site, accepted words are visible to everyone there. The tick in step 4 must say what the person is confirming.
 - The splitter has been tried on two real books only, and not on alpha. Expect many "please look" flags.
 - The faults in `tblIaImportCandidates` (section 1) stay on the comparison page and need an issue. Its table comment still calls it the future import queue; this plan replaces that.
 
 ## 7. Questions for the owner
 
-One is still open. It does not block building: today's rule is kept until there is an answer.
-
-**1. Should the "published in or before" year stay a fixed limit?**
-D-034 fixed it at 1930. That matches the United States rule for 2026; on 1 January 2027 the rule there becomes 1931. The question is open with the owner, including whether the limit should become a warning instead. Until then `importCutoffYear()` returns 1930, and it is the only place the year lives.
-
-**Answered: who may approve a correction?** Always a second administrator; nobody approves their own (D-184). This differs from this plan's first recommendation (one administrator was enough).
+None open. Answered on 30 December 2026: any book may be imported with the tick (D-186), and who approves a correction is a setting, one administrator by default (D-185).
 
 ---
 *Closing line to add when built: "Shipped in <commit>, #1766 step 3."*

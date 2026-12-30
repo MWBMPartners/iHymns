@@ -77,7 +77,7 @@ machine-detectable:
 | [D-031](031-brand-from-scratch.md) | 2026-12-22 | New brand from scratch; shared tokens; brand + system fonts; Bootstrap Icons; new icon (replaces D-014 in part) | In force, not yet built (#2298) |
 | [D-032](032-data-cleanup-workflow.md) | 2026-12-22 | Data cleanup page with approved fixes and 30-day quarantine | In force, not yet built (#2295) |
 | [D-033](033-extra-polish-suggestions.md) | 2026-12-22 | Six extra polish suggestions approved | In force, not yet built (#2298, #2297, #2299) |
-| [D-034](034-import-and-ocr.md) | 2026-12-22 | Import/OCR: shared inbox, IA first, three OCR routes, evidence-plus-tick eligibility, Audiveris as a separate local tool | In force, not yet built (#1766) |
+| [D-034](034-import-and-ocr.md) | 2026-12-22 | Import/OCR: shared inbox, IA first, three OCR routes, evidence-plus-tick eligibility, Audiveris as a separate local tool | In force in part (see D-186), not yet built (#1766) |
 | [D-035](035-accounts-ux-batch-1.md) | 2026-12-22 | Accounts UX: sign-up, emailed reset, 30-day deletion grace, one-page settings, avatars with upload, public profile, paused banner; passkeys/2FA vs SIGNula.id still open | In force in part, not yet built (#2300) |
 | [D-036](036-accounts-ux-batch-2.md) | 2026-12-22 | Accounts UX: sync status, newest-wins with earlier versions, undo and Recently deleted, request notifications, Apple parity, VoiceOver check; passkeys wait for SIGNula.id | In force, not yet built (#2300) |
 | [D-037](037-setlist-service-mode.md) | 2026-12-22 | Set lists in a service: Service mode, two-level controls, Present carry-on, live changes, followers, cue cards, Apple paging and outside-app controls, native-feel standard, extras | In force, not yet built (#2305) |
@@ -227,4 +227,6 @@ machine-detectable:
 | [D-181](181-release-holding-current-work-is-1-9-0.md) | 2026-12-29 | The release holding the current work is 1.9.0 | In force |
 | [D-182](182-older-whats-new-entries-checked-and-every-release-shown.md) | 2026-12-29 | Older What's New entries checked, every release shown | In force |
 | [D-183](183-linked-song-screens-first-match-scores-tested-later.md) | 2026-12-29 | Linked-song screens first, match scores tested later | In force |
-| [D-184](184-correction-needs-a-second-admin.md) | 2026-12-30 | A song correction needs a second administrator to approve it | In force, not yet built (#1766) |
+| [D-184](184-correction-needs-a-second-admin.md) | 2026-12-30 | A song correction needs a second administrator to approve it | Superseded by D-185 |
+| [D-185](185-correction-approval-is-a-setting.md) | 2026-12-30 | Who may approve an imported correction is a setting; default one administrator | In force, not yet built (#1766) |
+| [D-186](186-book-import-accepts-any-book.md) | 2026-12-30 | Book import accepts any book with the "I have checked" tick | In force, being built (#1766) |
