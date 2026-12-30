@@ -224,7 +224,10 @@ $rawComp = [
     'lineIds' => [10, 11, 12],
 ];
 $forWrite = vocalPartReviewComponentForWrite($rawComp);
+/* `id` is kept on purpose (#2493): the writer matches sections by id, so a
+ * rewrite that dropped it would fall back to matching by position. */
 assertEq($forWrite, [
+    'id' => 1,
     'type' => 'verse', 'number' => 1, 'language' => null,
     'lines' => ['MEN', 'Line A', 'Line B'],
     'chords' => [null, ['0' => 'G'], null],
@@ -232,7 +235,7 @@ assertEq($forWrite, [
     'languages' => null,
     'label' => 'My label',
     'sourceWorkId' => 9,
-], 'strips a raw editable component down to EXACTLY the shape lyricLinesWriteComponents() wants — no lineIds/id/sortOrder leaking through');
+], 'strips a raw editable component down to EXACTLY the shape lyricLinesWriteComponents() wants — the section id kept, no lineIds/sortOrder leaking through');
 
 $removed = vocalPartReviewRemoveParallelIndex($forWrite, 0);
 assertEq($removed['lines'], ['Line A', 'Line B'], 'removing index 0 drops the marker line from `lines`');

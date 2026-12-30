@@ -761,7 +761,7 @@ return [
            INSERT...SELECT when copying a song's alt titles, so it is no longer
            reader-with-no-writer. Removing the entry keeps the count exact. */
         'tblPresentationSlideOverrides' => '#2073 read by lyricLinesSnapshotDeletedEnrichment() so a delete does not lose it silently; the writer is the not-yet-built slide-override editor',
-        'tblSongArrangements'      => '#1066 one-pass dormant — ?include=arrangements read side shipped, write side is future feature work',
+        /* 'tblSongArrangements' entry RETIRED #2489: includes/running_orders.php now updates it. */
         'tblSongRoyaltyIds'        => '#1066 one-pass dormant — ?include=royaltyIds read side shipped, write side is future feature work',
         'tblSongScriptureRefs'     => '#1066 one-pass dormant — ?include=scriptureRefs read side shipped, write side is future feature work',
         /* 'tblVocalParts' entry RETIRED #2073 commit 5: includes/vocal_parts.php

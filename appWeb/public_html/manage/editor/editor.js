@@ -5214,6 +5214,8 @@ function autoSaveSongsPerSong(ids) {
                            ONLY when there is something to say. Surface them: the bug
                            this restored was a link that vanished without a word, so a
                            link we knowingly drop must never be silent either. */
+                        /* #2489 — a named running order had to be emptied. */
+                        if (data.runningOrderNote) { showToast(String(data.runningOrderNote), 'warning'); }
                         if (Array.isArray(data.translationWarnings) && data.translationWarnings.length) {
                             data.translationWarnings.forEach(function (w) {
                                 showToast(String(w), 'warning');
