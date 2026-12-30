@@ -26,7 +26,7 @@ declare(strict_types=1);
 
 /** Musical markings printed in capitals that are not titles. */
 const IA_LAYOUT_NOT_TITLE_RE = '/^(?:(?:semi[- ]?)?chorus|refrain|duett?|solo|quartett?e?|trio|coda|fine|interlude|amen|unison|ending|response|for male voices)\b/iu';
-const IA_LAYOUT_CARRY_ON_RE  = '/\b(?:con[ce]lud\w*|continu\w*|cont[\'’]?d)\b/iu';
+const IA_LAYOUT_CARRY_ON_RE  = '/\b(?:con[ce]luded|concluding|continued|continuation|cont[\'’]?d)(?=[\s\p{P}\d]*$)/iu';
 const IA_LAYOUT_SKIP_PAGE_RE = '/\b(?:index|contents|preface)\b/iu';
 
 /* The file comes from outside, so every size in it is bounded. A scanned page
@@ -37,6 +37,20 @@ const IA_LAYOUT_MAX_CHOICES = 6; /* numbers weighed beside one title */
 
 /* A word the scan marks below this, out of 100, is doubtful (#1766 step 3). */
 const IA_LAYOUT_DOUBT_BELOW = 60;
+
+/**
+ * ELI5: is this a "…— Concluded" line of the page, not words to be sung?
+ * WHY (#1766): only when it is plainly a heading — capitals or title case, the
+ * marker on its own, or the hymn's own title with the marker. "kites continue
+ * to rise" and "it was concluded then" are sung.
+ */
+function _iaLayoutIsCarryOn(string $text, string $title): bool
+{
+    if (preg_match(IA_LAYOUT_CARRY_ON_RE, $text) !== 1) { return false; }
+    $letters = static fn(string $s): string => (string)preg_replace('/[^\p{L}]/u', '', mb_strtolower($s, 'UTF-8'));
+    $rest = $letters((string)preg_replace(IA_LAYOUT_CARRY_ON_RE, ' ', $text));
+    return $rest === '' || _iaRecIsAllCaps($text) || _iaRecIsTitleCase((string)preg_replace('/[,;:]/u', ' ', $text)) || ($title !== '' && $rest === $letters($title));
+}
 
 /** ELI5: "left,bottom,right,top" as four sensible numbers. @return list<int> */
 function _iaLayoutBox(string $coords): array
@@ -84,8 +98,9 @@ function iaLayoutSegment(string $xml, ?array &$dropped = null): array
  * ELI5: read the XML one page at a time and turn it into rows of real words,
  * in the order a person would read them.
  *
- * @return array{0:list<array{text:string,h:int,page:int}>,1:array<string,true>}
- *         the rows, and every unhyphenated word the book uses.
+ * @return array{0:list<array{text:string,h:int,page:int,raw:list<string>}>,1:array<string,true>}
+ *         the rows, and every unhyphenated word the book uses. `raw` holds
+ *         every word read, so that joining the rows' `raw` gives the whole book.
  */
 function _iaLayoutReadRows(string $xml): array
 {
@@ -101,9 +116,11 @@ function _iaLayoutReadRows(string $xml): array
     $vocab = [];
     $words = [];
     $page  = 0;
-    $flush = static function () use (&$rows, &$words, &$page, &$vocab): void {
+    $pending = []; /* raw lines read before the first row of real words */
+    $flush = static function () use (&$rows, &$words, &$page, &$vocab, &$pending): void {
         /* A piece beside a hyphen is a syllable, not a word of the book. */
         foreach ($words as $i => $w) {
+            if ($w['skip']) { continue; }
             $bare = mb_strtolower(trim($w['t'], " \t.,;:!?\"'()“”‘’"), 'UTF-8');
             $before = $words[$i - 1]['t'] ?? '';
             $after  = $words[$i + 1]['t'] ?? '';
@@ -112,6 +129,13 @@ function _iaLayoutReadRows(string $xml): array
             }
         }
         foreach (_iaLayoutPageRows($words) as $row) {
+            if (!isset($row['text'])) {
+                /* No real words here: it stays with the row it follows. */
+                if ($rows) { $rows[count($rows) - 1]['raw'][] = $row['junk']; } else { $pending[] = $row['junk']; }
+                continue;
+            }
+            $row['raw'] = array_merge($pending, [$row['raw']]);
+            $pending = [];
             $rows[] = $row + ['page' => $page];
         }
         $words = [];
@@ -141,9 +165,14 @@ function _iaLayoutReadRows(string $xml): array
             }
         } elseif ($box !== null && $type === \XMLReader::END_ELEMENT && $reader->name === 'WORD') {
             $text = trim($text);
-            if ($text !== '' && count($box) === 4 && mb_strlen($text, 'UTF-8') <= IA_LAYOUT_MAX_LETTERS) {
-                $words[] = ['x0' => $box[0], 'x1' => $box[2], 'y' => ($box[1] + $box[3]) / 2,
-                            'h' => abs($box[1] - $box[3]), 't' => $text, 'c' => $sure];
+            if ($text !== '') {
+                /* An enormous word or one with no box is kept in the raw words only. */
+                $odd = count($box) !== 4 || mb_strlen($text, 'UTF-8') > IA_LAYOUT_MAX_LETTERS;
+                $last = $words[count($words) - 1] ?? null;
+                $words[] = (count($box) === 4
+                    ? ['x0' => $box[0], 'x1' => $box[2], 'y' => ($box[1] + $box[3]) / 2, 'h' => abs($box[1] - $box[3])]
+                    : ['x0' => $last['x1'] ?? 0, 'x1' => $last['x1'] ?? 0, 'y' => $last['y'] ?? 0, 'h' => $last['h'] ?? 0])
+                    + ['t' => $text, 'c' => $sure, 'skip' => $odd];
             }
             $box = null;
         }
@@ -184,6 +213,29 @@ function _iaLayoutIsWord(string $token): bool
 }
 
 /**
+ * ELI5: which things on this row are words? A speck is not; a syllable beside a
+ * hyphen ("o - ver"), "&" and words joined by punctuation ("ring;and") are.
+ *
+ * @param list<array{t:string}> $line in reading order
+ * @return array<int,bool> one answer for each thing
+ */
+function _iaLayoutWordMask(array $line): array
+{
+    $mask = [];
+    foreach ($line as $i => $w) {
+        $t = $w['t'];
+        $before = $line[$i - 1]['t'] ?? '';
+        $after  = $line[$i + 1]['t'] ?? '';
+        $mask[$i] = _iaLayoutIsWord($t) || $t === '&'
+            || preg_match('/^\p{P}*\p{L}+(?:\p{P}+\p{L}+)+\p{P}*$/u', $t) === 1
+            || preg_match('/^\p{Ll}-$/u', $t) === 1 && preg_match('/^\p{L}/u', $after) === 1
+            || preg_match('/^-\p{Ll}$/u', $t) === 1 && preg_match('/\p{L}$/u', $before) === 1
+            || preg_match('/^\p{Ll}$/u', $t) === 1 && ($before === '-' || $after === '-');
+    }
+    return $mask;
+}
+
+/**
  * ELI5: is a whole row real writing? Staff lines and notes come out as short
  * symbol runs, so most of a real row must be words.
  */
@@ -191,8 +243,9 @@ function _iaLayoutIsText(array $words): bool
 {
     $good = 0;
     $solid = 0;
-    foreach ($words as $w) {
-        if (_iaLayoutIsWord($w['t'])) {
+    $mask = _iaLayoutWordMask($words);
+    foreach ($words as $i => $w) {
+        if ($mask[$i]) {
             $good++;
             if (preg_match('/\p{L}{2}|\d{1,4}/u', $w['t']) === 1) {
                 $solid++;
@@ -204,9 +257,10 @@ function _iaLayoutIsText(array $words): bool
 
 /**
  * ELI5: one page's words → rows, with specks removed and two columns read left
- * then right.
+ * then right. Every word also goes, untouched and in the same order, into a
+ * row's `raw` line; a row with nothing but specks comes out as `junk`.
  *
- * @return list<array{text:string,h:int,doubt:?list<string>}> `doubt` is null when the scan gives no figure
+ * @return list<array{text:string,h:int,doubt:?list<string>,raw:string}|array{junk:string}> `doubt` is null when the scan gives no figure
  */
 function _iaLayoutPageRows(array $words): array
 {
@@ -229,27 +283,45 @@ function _iaLayoutPageRows(array $words): array
     }
     $lines[] = $current;
 
+    /* Each line as all its words, and the real ones among them (same keys). */
+    $kept = [];
     foreach ($lines as $i => $line) {
         usort($line, static fn(array $a, array $b): int => $a['x0'] <=> $b['x0']);
-        if (!_iaLayoutIsText($line)) {
-            unset($lines[$i]);
-            continue;
+        $lines[$i] = $line;
+        $usable = array_filter($line, static fn(array $w): bool => !$w['skip']);
+        $kept[$i] = [];
+        if ($usable && _iaLayoutIsText(array_values($usable))) {
+            $mask = array_combine(array_keys($usable), _iaLayoutWordMask(array_values($usable)));
+            $kept[$i] = array_filter($usable, static fn(int $k): bool => $mask[$k], ARRAY_FILTER_USE_KEY);
         }
-        $lines[$i] = array_values(array_filter($line, static fn(array $w): bool => _iaLayoutIsWord($w['t'])));
     }
 
-    $gutter = _iaLayoutGutter($lines);
+    $gutter = _iaLayoutGutter(array_values(array_map('array_values', array_filter($kept))));
     $out = [];
     $left = [];
     $right = [];
-    $emit = static function (array $list) use (&$out): void {
-        if (!$list) {
+    $emit = static function (array $all, array $real) use (&$out): void {
+        if (!$all) {
             return;
         }
-        $heights = array_column($list, 'h');
+        $rawText = static fn(array $list): string => implode(' ', array_column($list, 't'));
+        if (!$real) {
+            $out[] = ['junk' => $rawText($all)];
+            return;
+        }
+        $heights = array_column($real, 'h');
         sort($heights);
-        $marked = array_filter($list, static fn(array $w): bool => isset($w['c']));
-        foreach (_iaLayoutSplitTitles(implode(' ', array_column($list, 't'))) as $text) {
+        $marked = array_filter($real, static fn(array $w): bool => isset($w['c']));
+        $parts = _iaLayoutSplitTitles($rawText($real));
+        /* Where the line was cut in two, cut the raw words at the same word. */
+        $keys = array_keys($real);
+        $cuts = [0];
+        $seen = 0;
+        for ($p = 0; $p < count($parts) - 1; $p++) {
+            $seen += count(preg_split('/\s+/u', $parts[$p], -1, PREG_SPLIT_NO_EMPTY) ?: []);
+            $cuts[] = $keys[min($seen, count($keys) - 1)];
+        }
+        foreach ($parts as $p => $text) {
             $doubt = null;
             if ($marked) {
                 $doubt = [];
@@ -257,27 +329,32 @@ function _iaLayoutPageRows(array $words): array
                     if ($w['c'] < IA_LAYOUT_DOUBT_BELOW && str_contains($text, $w['t'])) { $doubt[] = $w['t']; }
                 }
             }
-            $out[] = ['text' => $text, 'h' => $heights[intdiv(count($heights), 2)], 'doubt' => $doubt];
+            $from = $cuts[$p];
+            $to = $cuts[$p + 1] ?? null;
+            $own = array_filter($all, static fn(int $k): bool => $k >= $from && ($to === null || $k < $to), ARRAY_FILTER_USE_KEY);
+            $out[] = ['text' => $text, 'h' => $heights[intdiv(count($heights), 2)], 'doubt' => $doubt, 'raw' => $rawText($own)];
         }
     };
     $endBand = static function () use (&$left, &$right, $emit): void {
-        foreach (array_merge($left, $right) as $list) {
-            $emit($list);
+        foreach (array_merge($left, $right) as [$all, $real]) {
+            $emit($all, $real);
         }
         $left = [];
         $right = [];
     };
-    foreach ($lines as $line) {
+    foreach ($lines as $i => $line) {
         if ($gutter === null) {
-            $emit($line);
-        } elseif (_iaLayoutCrosses($line, $gutter)) {
+            $emit($line, $kept[$i]);
+        } elseif ($kept[$i] && _iaLayoutCrosses(array_values($kept[$i]), $gutter)) {
             $endBand();
-            $emit($line);
+            $emit($line, $kept[$i]);
         } else {
-            $l = array_values(array_filter($line, static fn(array $w): bool => $w['x0'] < $gutter));
-            $r = array_values(array_filter($line, static fn(array $w): bool => $w['x0'] >= $gutter));
-            if ($l) { $left[] = $l; }
-            if ($r) { $right[] = $r; }
+            foreach ([true, false] as $isLeft) {
+                $side = static fn(array $w): bool => ($w['x0'] < $gutter) === $isLeft;
+                $all = array_filter($line, $side);
+                if (!$all) { continue; }
+                if ($isLeft) { $left[] = [$all, array_filter($kept[$i], $side)]; } else { $right[] = [$all, array_filter($kept[$i], $side)]; }
+            }
         }
     }
     $endBand();
@@ -424,7 +501,7 @@ function _iaLayoutFindTitles(array $rows): array
     $seen = [];
     foreach ($rows as $i => $row) {
         if (isset($skip[$row['page']]) || $row['h'] < $usual * 0.9
-            || preg_match(IA_LAYOUT_CARRY_ON_RE, $row['text']) === 1) {
+            || _iaLayoutIsCarryOn($row['text'], '')) {
             continue;
         }
         $read = _iaLayoutReadTitle($row['text']);
@@ -612,7 +689,7 @@ function _iaLayoutAssemble(array $rows, array $heads, array $vocab, ?array &$dro
         $pageEnd = $rows[$start]['page'];
         $doubtful = null;
         for ($k = $start; $k < $end; $k++) {
-            if (!isset($skip[$rows[$k]['page']]) && preg_match(IA_LAYOUT_CARRY_ON_RE, $rows[$k]['text']) !== 1) {
+            if (!isset($skip[$rows[$k]['page']]) && !_iaLayoutIsCarryOn($rows[$k]['text'], $heads[$start]['title'])) {
                 $body[] = _iaLayoutJoinSyllables($rows[$k]['text'], $vocab);
                 $pageEnd = $rows[$k]['page'];
                 if (isset($rows[$k]['doubt'])) { $doubtful = array_merge($doubtful ?? [], $rows[$k]['doubt']); }
@@ -659,5 +736,6 @@ function _iaLayoutAssemble(array $rows, array $heads, array $vocab, ?array &$dro
             '_lineCount'     => count($body),
         ];
     }
-    return _iaRecApplySanityBounds($out, $dropped);
+    $pieces = _iaRecApplySanityBounds($out, $dropped);
+    return _iaRecGiveRawLines($pieces, array_column($rows, 'raw'), $dropped);
 }

@@ -243,7 +243,9 @@ function _iaRecKeepRepeatedLines(array $lines, array $blanked, array $pageGuess)
  *  permissive — the sequence filter (step 5), not this regex, is what
  *  separates a real hymn heading from an interleaved page number. */
 const IA_REC_NUMBERED_HEADING_RE =
-    '/^(?:hymn|no\.?|nr\.?|number)?\s*#?\s*(\d{1,4})\s*([a-z])?\s*[.):\x{2013}\x{2010}\-]?\s*(\S.*)?$/iu';
+    /* A letter belongs to the number only when it is stuck to it ("123a") or has
+       a stop after it: the "T" of "20 THE PAPER KITE" is the title's. */
+    '/^(?:hymn|no\.?|nr\.?|number)?\s*#?\s*(\d{1,4})(?:([a-z])(?![\p{L}\'’])|\s+([a-z])(?=\s*[.):]))?\s*[.):\x{2013}\x{2010}\-]?\s*(\S.*)?$/iu';
 
 /**
  * ELI5: find every line that COULD be a hymn-number heading (or a bare page
@@ -259,11 +261,12 @@ function _iaRecDetectNumberedCandidates(array $lines): array
         $t = trim($line);
         if ($t === '' || mb_strlen($t, 'UTF-8') > 80) { continue; }
         if (preg_match(IA_REC_NUMBERED_HEADING_RE, $t, $m) === 1) {
+            $letter = ($m[2] ?? '') . ($m[3] ?? '');
             $out[] = [
                 'lineIndex' => $i,
                 'number'    => (int)$m[1],
-                'letter'    => (isset($m[2]) && $m[2] !== '') ? strtolower($m[2]) : null,
-                'inline'    => (isset($m[3]) && trim($m[3]) !== '') ? trim($m[3]) : null,
+                'letter'    => $letter !== '' ? strtolower($letter) : null,
+                'inline'    => (isset($m[4]) && trim($m[4]) !== '') ? trim($m[4]) : null,
             ];
         }
     }
@@ -385,7 +388,7 @@ function _iaRecUnnumberedBoundaries(array $lines): array
 
 /** Index/TOC heading detector (§4.1 step 7). */
 const IA_REC_INDEX_HEADING_RE =
-    '/^(general\s+)?(index|contents|table of|first lines|alphabetical|metrical index|topical)/iu';
+    '/^(general\s+)?(index|contents|table of (contents|hymns|tunes|first lines|subjects|met(re|er)s)|first lines|alphabetical|metrical index|topical)\b/iu';
 
 /**
  * ELI5: find "Index of First Lines" / "Table of Contents" style sections
@@ -411,7 +414,8 @@ function _iaRecSuppressIndexRegions(array $lines, array $keptBoundaries): array
     for ($i = 0; $i < $n; $i++) {
         $t = trim($lines[$i]);
         if ($t === '') { continue; }
-        if (preg_match(IA_REC_INDEX_HEADING_RE, $t) === 1) {
+        /* A heading is printed like one: "Contents of my heart" is sung. */
+        if (preg_match(IA_REC_INDEX_HEADING_RE, $t) === 1 && (_iaRecIsAllCaps($t) || _iaRecIsTitleCase($t))) {
             $resumeAt = $n;
             foreach ($keptBoundaries as $bIdx => $_true) {
                 if ($bIdx > $i && $bIdx < $resumeAt) { $resumeAt = $bIdx; }
@@ -581,10 +585,46 @@ function _iaRecApplySanityBounds(array $candidates, ?array &$dropped = null): ar
     return $out;
 }
 
+/**
+ * ELI5: hand every line that was read to some piece, untouched.
+ *
+ * WHY (#1766): guessing which lines are not words keeps losing words, so nothing
+ * is guessed here. Each piece's `rawLines` run from its start to the next
+ * piece's start; the first piece also gets what came before it. A piece dropped
+ * as too short or too long therefore stays with its neighbour. With no piece at
+ * all, the words are handed back in `$dropped['leftover']`.
+ *
+ * @param list<array> $pieces  after the size limits, each with `lineStart`
+ * @param list<string|list<string>> $raw  what was read, one entry for each line number
+ * @return list<array>
+ */
+function _iaRecGiveRawLines(array $pieces, array $raw, ?array &$dropped): array
+{
+    $flat = static function (array $part): array {
+        $out = [];
+        foreach ($part as $lines) {
+            foreach ((array)$lines as $line) { $out[] = (string)$line; }
+        }
+        return $out;
+    };
+    if (!$pieces) {
+        $all = $flat($raw);
+        if (trim(implode('', $all)) !== '') { $dropped['leftover'] = $all; }
+        return [];
+    }
+    foreach ($pieces as $k => &$piece) {
+        $from = $k === 0 ? 0 : $piece['lineStart'];
+        $to = isset($pieces[$k + 1]) ? $pieces[$k + 1]['lineStart'] : count($raw);
+        $piece['rawLines'] = $flat(array_slice($raw, $from, $to - $from));
+    }
+    unset($piece);
+    return $pieces;
+}
+
 /* Which splitter cut a book, and which edition of it. Raise the number whenever
    a change would cut the same book differently. */
-const IA_REC_TEXT_SPLITTER = 'text-2';
-const IA_LAYOUT_SPLITTER   = 'layout-1';
+const IA_REC_TEXT_SPLITTER = 'text-3';
+const IA_LAYOUT_SPLITTER   = 'layout-2';
 
 /**
  * ELI5: the label saved with a run's rows. The two splitters cut differently, so
@@ -628,7 +668,7 @@ function iaRecSplitBook(string $identifier, array $metadata, string $text): arra
 function iaRecWithoutFullWords(array $candidates): array
 {
     return array_map(static function (array $c): array {
-        unset($c['bodyLines'], $c['pageEnd'], $c['doubtful'], $c['repeatedLines']);
+        unset($c['bodyLines'], $c['rawLines'], $c['pageEnd'], $c['doubtful'], $c['repeatedLines']);
         return $c;
     }, $candidates);
 }
@@ -651,6 +691,7 @@ function iaRecSegmentOcr(string $text, array $opts = [], ?array &$dropped = null
     $lines = $prepared['lines'];
     $pageGuess = $prepared['pageGuess'];
 
+    $asRead = $lines;
     $lines = _iaRecDehyphenate($lines);
     $whole = $lines;
     $lines = _iaRecStripRunningHeaders($lines); /* for finding where songs start */
@@ -679,11 +720,19 @@ function iaRecSegmentOcr(string $text, array $opts = [], ?array &$dropped = null
 
     $allBoundaries = $keptBoundaries + $unnumberedBoundaries; /* union of keys */
     if (!$allBoundaries) {
-        return [];
+        return _iaRecGiveRawLines([], $asRead, $dropped);
     }
 
     $raw = _iaRecAssembleCandidates($lines, $pageGuess, $allBoundaries, $numberedInfoByLine, $kept, $pointOut);
-    return _iaRecApplySanityBounds($raw, $dropped);
+    $pieces = _iaRecApplySanityBounds($raw, $dropped);
+    /* The draft is built from the words as printed, not the rejoined ones. */
+    foreach ($pieces as &$piece) {
+        foreach ($piece['bodyLines'] as $k => $line) {
+            if ($line !== '') { $piece['bodyLines'][$k] = $asRead[$piece['lineStart'] + $k]; }
+        }
+    }
+    unset($piece);
+    return _iaRecGiveRawLines($pieces, $asRead, $dropped);
 }
 
 /* =========================================================================

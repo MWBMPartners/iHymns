@@ -28,6 +28,9 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'import_draft.php'; /* also loads t
 const IMPORT_CLAIM_MINUTES     = 15;
 const IMPORT_PAGES_PER_CALL    = 20;
 const IMPORT_PIECES_PER_RUN    = 2000;
+/* A new piece that shares only a title or number with an older one must also
+   share this much of its words before it may retire it. */
+const IMPORT_SAME_WORDS_SHARE  = 0.5;
 const IMPORT_PAGE_TEXT_MAX     = 4000000; /* bytes, for the words and for the word positions */
 
 function _importNotChecked(): array
@@ -271,10 +274,19 @@ function importItemsStore(\mysqli $db, int $runId, array $pieces, array $options
         $doubtful = $piece['doubtful'] ?? [];
         if (!is_array($doubtful)) { return $bad; }
         $number = $piece['headingNumber'] ?? '';
-        $strings = [...array_values($piece['bodyLines']), ...array_values($doubtful), $piece['rawTitle'] ?? '', is_int($number) ? '' : $number];
+        $rawLines = $piece['rawLines'] ?? [];
+        if (!is_array($rawLines)) { return $bad; }
+        $strings = [...array_values($piece['bodyLines']), ...array_values($rawLines), ...array_values($doubtful),
+            $piece['rawTitle'] ?? '', is_int($number) ? '' : $number];
         if (count(array_filter($strings, $text)) !== count($strings)) { return $bad; }
     }
     $pieces = array_values($pieces);
+    /* No song was found, but words were read: keep them as one flagged item. */
+    $leftover = $options['dropped']['leftover'] ?? [];
+    if ($pieces === [] && is_array($leftover) && $leftover !== []) {
+        if (count(array_filter($leftover, $text)) !== count($leftover)) { return $bad; }
+        $pieces = [['rawTitle' => '', 'headingNumber' => null, 'bodyLines' => array_values($leftover), 'rawLines' => array_values($leftover)]];
+    }
 
     return _importWithRun($db, $runId, static function (array $run) use ($db, $runId, $pieces, $options): array {
         if ($run['Status'] === 'finished') {
@@ -286,7 +298,7 @@ function importItemsStore(\mysqli $db, int $runId, array $pieces, array $options
         $sourceId = (int)$run['SourceId'];
 
         /* What is already there, held so nobody edits it while we decide. */
-        $s = $db->prepare("SELECT `Id`, `PageStart`, `PageEnd`, `SongNumber`, `TitleKey`, `MachineTitle`, `MachineText`, `State`, `Version`, `CheckFlags`, `PrintedNumber`,
+        $s = $db->prepare("SELECT `Id`, `PageStart`, `PageEnd`, `SongNumber`, `TitleKey`, `MachineTitle`, `MachineJson`, `State`, `Version`, `CheckFlags`,
                 `DraftJson` IS NOT NULL AS `HasDraft` FROM `tblImportItems` WHERE `SourceId` = ? AND `State` <> 'replaced' FOR UPDATE");
         $s->bind_param('i', $sourceId);
         $s->execute();
@@ -303,8 +315,11 @@ function importItemsStore(\mysqli $db, int $runId, array $pieces, array $options
             $summaries[] = ['number' => $d['number'], 'titleKey' => ihymns_normalize_title($d['title']), 'textKey' => importDraftTextKey($d)];
         }
         /* The words of an older item, read the way they were first read. */
-        $oldTextKey = static fn(array $o): string => importDraftTextKey(importDraftFromMachine(['rawTitle' => $o['MachineTitle'],
-            'headingNumber' => $o['PrintedNumber'], 'bodyLines' => explode("\n", (string)$o['MachineText'])]));
+        $oldLines = static function (array $o): array {
+            $sections = json_decode((string)$o['MachineJson'], true)['sections'] ?? [];
+            return array_merge([], ...array_values(array_column((array)$sections, 'lines')));
+        };
+        $oldTextKey = static fn(array $o): string => importDraftTextKey(['components' => [['lines' => $oldLines($o)]]]);
         /* Work a person has done, so a second copy of the same song is pointed out. */
         $kept = [];
         foreach ($older as $o) {
@@ -335,8 +350,8 @@ function importItemsStore(\mysqli $db, int $runId, array $pieces, array $options
             $number = $d['number'];
             $title = mb_substr($d['title'], 0, 500);
             $firstLine = mb_substr((string)($d['components'][0]['lines'][0] ?? ''), 0, 500);
-            $text = implode("\n", $piece['bodyLines']);
-            $machine = json_encode(['sections' => $d['components'], 'hints' => $d['hints'], 'flags' => $d['flags'], 'doubtful' => $d['doubtful']], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+            $text = implode("\n", $piece['rawLines'] ?? $piece['bodyLines']);
+            $machine = json_encode(['sections' => $d['components'], 'hints' => $d['hints'], 'flags' => $d['flags'], 'doubtful' => $d['doubtful'], 'leftOut' => $d['leftOut']], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
             $titleKey = mb_substr($summaries[$i]['titleKey'], 0, 500);
             $flags = json_encode($check['flags'], JSON_THROW_ON_ERROR);
             ['action' => $action, 'songId' => $match, 'score' => $score] = $proposals[$i];
@@ -348,35 +363,58 @@ function importItemsStore(\mysqli $db, int $runId, array $pieces, array $options
                 $firstLine, $text, $machine, $titleKey, $check['result'], $flags, $action, $match, $score);
             $s->execute();
             $s->close();
-            $spans[] = [$pageStart, $pageEnd, $number, $titleKey, $summaries[$i]['textKey']];
+            $spans[] = [$pageStart, $pageEnd, $number, $titleKey, $summaries[$i]['textKey'],
+                ihymns_sim_words(array_merge([], ...array_column($d['components'], 'lines')))['phrases']];
         }
 
         /* Only now retire the older, untouched items this reading has read again. */
         $from = $run['PageFrom'] === null ? null : (int)$run['PageFrom'];
         $to = $run['PageTo'] === null ? null : (int)$run['PageTo'];
-        $replaced = 0;
-        $missed = 0;
-        foreach ($older as $o) {
+        /* Which new piece reads which older item again. One new piece retires at
+           most one older item, the likeliest pairs first. */
+        $inRun = [];
+        $pairs = [];
+        foreach ($older as $k => $o) {
             if (!$untouched($o)) { continue; }
             $start = $o['PageStart'] === null ? null : (int)$o['PageStart'];
             $end = $o['PageEnd'] === null ? $start : (int)$o['PageEnd'];
             /* Never one that reaches outside the pages this run read. */
             if (($from !== null && ($start === null || $start < $from)) || ($to !== null && ($end === null || $end > $to))) { continue; }
             $textKey = $oldTextKey($o);
-            $readAgain = false;
-            $samePages = false;
-            foreach ($spans as [$a, $b, $number, $titleKey, $words]) {
-                /* The same song is the same title, number or words; where both have
-                   pages they must overlap too. When unsure, keep both. */
+            $phrases = ihymns_sim_words($oldLines($o))['phrases'];
+            $inRun[$k] = false; /* were its pages read? */
+            foreach ($spans as $j => [$a, $b, $number, $titleKey, $words, $newPhrases]) {
+                /* Where both have pages they must overlap. When unsure, keep both. */
                 $paged = $start !== null && $a !== null;
                 $overlap = $paged && _importPagesOverlap($start, $end, $a, $b);
-                $samePages = $samePages || $overlap || !$paged;
-                $same = ($o['TitleKey'] !== '' && $o['TitleKey'] === $titleKey)
-                    || ($o['SongNumber'] !== null && $number !== null && (int)$o['SongNumber'] === $number)
-                    || ($textKey !== '' && $textKey === $words);
-                $readAgain = $same && (!$paged || $overlap);
-                if ($readAgain) { break; }
+                $inRun[$k] = $inRun[$k] || $overlap || !$paged;
+                if ($paged && !$overlap) { continue; }
+                $sameWords = $textKey !== '' && $textKey === $words;
+                $sameTitle = $o['TitleKey'] !== '' && $o['TitleKey'] === $titleKey;
+                $sameNumber = $o['SongNumber'] !== null && $number !== null && (int)$o['SongNumber'] === $number;
+                if (!$sameWords && !$sameTitle && !$sameNumber) { continue; }
+                /* A title or a number alone is not enough: the words must be alike. */
+                $shorter = min(count($phrases), count($newPhrases));
+                $share = $shorter > 0 ? count(array_intersect_key($phrases, $newPhrases)) / $shorter : 0.0;
+                if (!$sameWords && $share < IMPORT_SAME_WORDS_SHARE) { continue; }
+                $pairs[] = [($sameWords ? 2.0 : $share) + ($sameTitle ? 0.02 : 0.0) + ($sameNumber ? 0.01 : 0.0), $k, $j];
             }
+        }
+        usort($pairs, static fn(array $x, array $y): int => $y[0] <=> $x[0]);
+        $readAgainBy = [];
+        $used = [];
+        foreach ($pairs as [, $k, $j]) {
+            if (isset($readAgainBy[$k]) || isset($used[$j])) { continue; }
+            $readAgainBy[$k] = $j;
+            $used[$j] = true;
+        }
+
+        $replaced = 0;
+        $missed = 0;
+        foreach ($older as $k => $o) {
+            if (!isset($inRun[$k])) { continue; }
+            $samePages = $inRun[$k];
+            $readAgain = isset($readAgainBy[$k]);
             if (!$readAgain) {
                 /* Its pages were read and it was not found: keep it and ask a person.
                    No new Version, so a later reading that finds it can still retire it. */

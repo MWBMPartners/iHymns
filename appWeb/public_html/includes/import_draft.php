@@ -37,9 +37,9 @@ const IMPORT_CHECK_ODD_RE         = '/[\x{FFFD}|~^\\\\{}<>=*#@_]/u';
 
 const IMPORT_CHECK_FLAGS = ['no_title', 'no_words', 'very_short', 'very_long', 'number_missing', 'number_not_whole',
     'number_repeated', 'number_out_of_order', 'verse_gap', 'odd_characters', 'many_doubtful_words', 'sections_unsure',
-    'repeated_line', 'not_read_again', 'looks_repeated', 'matches_existing'];
+    'repeated_line', 'left_out', 'not_read_again', 'looks_repeated', 'matches_existing'];
 /* Flags raised while reading or storing, which the check passes on. */
-const IMPORT_CHECK_CARRIED_FLAGS = ['sections_unsure', 'repeated_line', 'not_read_again'];
+const IMPORT_CHECK_CARRIED_FLAGS = ['sections_unsure', 'repeated_line', 'left_out', 'not_read_again'];
 
 /* The credit lists a draft may carry: the keys of the editor's ED2_CREDIT_TABLES (a test keeps the two equal). */
 const IMPORT_DRAFT_CREDIT_ROLES = ['writers', 'composers', 'arrangers', 'adaptors', 'translators', 'artists'];
@@ -68,9 +68,15 @@ function _importDraftIsTune(string $line): bool
     return _iaRecIsTuneLine($line) && !_importDraftIsSung($line);
 }
 
-/** ELI5: is this a credit line, such as "A. B. Writer." or "Words by …"? */
+/**
+ * ELI5: is this a credit line, such as "A. B. Writer." or "Words by …"? A line
+ * with ordinary small-letter words is sung ("Music by the river calls",
+ * "O. Lord, we sing"), whatever it starts with.
+ */
 function _importDraftIsCredit(string $line): bool
 {
+    preg_match_all('/(?<![\p{L}\'’])\p{Ll}{2,}/u', $line, $small);
+    if (array_diff($small[0], ['by', 'and', 'of', 'the', 'from', 'von', 'van', 'de', 'der', 'du', 'la', 'born', 'died', 'circa', 'arr', 'alt', 'tr', 'harm']) !== []) { return false; }
     /* "Words by", "Tune:", "Arr." — never a bare "words …", which may be sung. */
     if (preg_match('/^(words|music|tune|arranged|translated|adapted)\b\s*(:|by\b|and music\b)|^(arr|tr|alt|harm)\.|\b(words|music) by\b/iu', $line) === 1) { return true; }
     if (preg_match('/^\p{Lu}\.\s?(\p{Lu}\.\s?)?\p{Lu}\p{Ll}+/u', $line) === 1) { return true; }
@@ -110,16 +116,72 @@ function _importDraftIsHeading(array $lines, int $i, ?string $printed): bool
         if (_importDraftMarker($lines[$k]) !== null || _importDraftIsTune($lines[$k]) || _importDraftIsCredit($lines[$k])) { return true; }
         break;
     }
-    return _iaRecIsTitleCase($text);
+    /* "O let us go up to the sea" has no long small word, but is not a title:
+       only the little joining words of a title may be small. */
+    return _iaRecIsTitleCase($text)
+        && preg_match('/(?<![\p{L}\'’])(?!(?:a|an|and|as|at|by|for|from|in|into|is|of|on|or|the|to|with)(?![\p{L}\'’]))\p{Ll}/u', $text) !== 1;
+}
+
+/**
+ * ELI5: which of the lines that were read are not in the draft's words, title or
+ * number? Spaces and hyphens are ignored, so a rejoined word is not "left out".
+ *
+ * @param list<string> $raw
+ * @param list<array{type:string,number:int,lines:list<string>}> $sections
+ * @return list<string>
+ */
+function _importDraftLeftOut(array $raw, string $title, ?string $printed, array $sections): array
+{
+    $exact = static fn(string $s): string => (string)preg_replace('/[\s\p{Pd}]+/u', '', mb_strtolower($s, 'UTF-8'));
+    $bare = static fn(string $s): string => (string)preg_replace('/[^\p{L}\p{N}]+/u', '', mb_strtolower($s, 'UTF-8'));
+    $have = [];
+    $marks = [];
+    foreach ($sections as $section) {
+        foreach ($section['lines'] as $line) { $k = $exact($line); $have[$k] = ($have[$k] ?? 0) + 1; }
+        $mark = $section['type'] === 'verse' ? 'verse' . $section['number'] : $section['type'];
+        $marks[$mark] = ($marks[$mark] ?? 0) + 1;
+    }
+    $t = $bare($title);
+    $n = $bare((string)$printed);
+    $titleFree = $t !== '';
+    $numberFree = $n !== '';
+
+    $out = [];
+    foreach ($raw as $line) {
+        $line = trim((string)$line);
+        $k = $exact($line);
+        if ($k === '') { continue; }
+        if (($have[$k] ?? 0) > 0) { $have[$k]--; continue; }
+        /* The heading, now held as the title and the number. */
+        $b = $bare($line);
+        $asNumber = (string)preg_replace('/^(hymn|no)(?=\d)/u', '', $b);
+        if ($numberFree && $asNumber === $n) { $numberFree = false; continue; }
+        if ($titleFree && $b === $t) { $titleFree = false; continue; }
+        if ($numberFree && $titleFree && ($b === $n . $t || $b === $t . $n)) { $numberFree = $titleFree = false; continue; }
+        /* A verse number or "Chorus", now held as the section. */
+        $marker = _importDraftMarker($line);
+        if ($marker !== null) {
+            $mark = $marker[1] === null ? $marker[0] : 'verse' . $marker[1];
+            $rest = $exact($marker[2]);
+            if (($marks[$mark] ?? 0) > 0 && ($rest === '' || ($have[$rest] ?? 0) > 0)) {
+                $marks[$mark]--;
+                if ($rest !== '') { $have[$rest]--; }
+                continue;
+            }
+        }
+        $out[] = $line;
+    }
+    return $out;
 }
 
 /**
  * ELI5: one piece in, one draft song out.
  *
- * @param array{rawTitle?:string,headingNumber?:?string,bodyLines?:list<string>,repeatedLines?:list<string>} $piece
+ * @param array{rawTitle?:string,headingNumber?:?string,bodyLines?:list<string>,rawLines?:list<string>,repeatedLines?:list<string>} $piece
+ *   `rawLines` is everything read for the piece; `bodyLines` may be tidied
  * @return array{title:string,number:?int,printedNumber:?string,language:string,
  *   components:list<array{type:string,number:int,lines:list<string>}>,
- *   hints:array{writers:list<string>,tunes:list<string>},flags:list<string>}
+ *   hints:array{writers:list<string>,tunes:list<string>},flags:list<string>,leftOut:list<string>}
  */
 function importDraftFromMachine(array $piece): array
 {
@@ -204,12 +266,24 @@ function importDraftFromMachine(array $piece): array
     if ($marked && $sections !== [] && $sections[0]['type'] === 'verse' && $sections[0]['number'] === 0) {
         if (($numbered[0] ?? 0) === 1) { $unsure = true; } else { $sections[0]['number'] = 1; }
     }
+    /* A heading was taken off and the words do not start at a printed "1": the
+       "heading" may have been the first line of the song. */
+    if ($headingSeen && $sections !== [] && $sections[0]['type'] === 'verse') {
+        $first = null;
+        foreach ($body as $line) {
+            if ($line !== '') { $first = _importDraftMarker($line); break; }
+        }
+        if (($first[1] ?? null) !== 1) { $unsure = true; }
+    }
+    $leftOut = _importDraftLeftOut(array_values((array)($piece['rawLines'] ?? $piece['bodyLines'] ?? [])), $title, $printed, $sections);
 
     return [
         'title' => $title, 'number' => $number, 'printedNumber' => $printed, 'language' => 'und',
         'components' => $sections,
         'hints' => ['writers' => $writers, 'tunes' => $tunes],
-        'flags' => array_merge($unsure ? ['sections_unsure'] : [], empty($piece['repeatedLines']) ? [] : ['repeated_line']),
+        'flags' => array_merge($unsure ? ['sections_unsure'] : [], empty($piece['repeatedLines']) ? [] : ['repeated_line'],
+            $leftOut === [] ? [] : ['left_out']),
+        'leftOut' => $leftOut,
     ];
 }
 

@@ -162,4 +162,33 @@ foreach (['doubtful' => [["\xff"], 'word', [['x']]], 'headingNumber' => ["1\xff"
     }
 }
 
+echo "\none new piece retires at most one older one, and a title or number needs like words\n";
+$s3 = (int)importSourceCreate($db, ['kind' => 'images', 'sourceKey' => 'invented-scan-3'], $uid)['body']['sourceId'];
+importCheckRecord($db, $s3, 'checked', ['ticked' => true], $uid);
+$go3 = static fn(int $n): int => (int)importRunStart($db, $s3, ['route' => 'archive', 'clientRef' => $ref($n)], $uid)['body']['runId'];
+$p3 = static fn(string $title, int $number, int $page, string $w): array => ['headingNumber' => (string)$number, 'rawTitle' => $title, 'pageGuess' => $page, 'pageEnd' => $page,
+    'bodyLines' => ["{$number} {$title}", "1. {$w} {$w}one {$w}two", "{$w}three {$w}four {$w}five", "{$w}six {$w}seven", "{$w}eight {$w}nine"],
+    'rawLines' => ["{$number} {$title}", "1. {$w} {$w}one {$w}two", "{$w}three {$w}four {$w}five", "{$w}six {$w}seven", "{$w}eight {$w}nine", "the foot line of {$w}"]];
+$states3 = static fn(int $r): array => array_column($db->query("SELECT State FROM tblImportItems WHERE RunId = {$r} ORDER BY Id")->fetch_all(MYSQLI_ASSOC), 'State');
+$a3 = $go3(30);
+importItemsStore($db, $a3, [$p3('The Evening', 12, 5, 'kite'), $p3('The Evening', 13, 5, 'boat')]);
+$r = importItemsStore($db, $go3(31), [$p3('The Evening', 12, 5, 'kite')]);
+chk('the same title retires only the one with its words', $states3($a3) === ['replaced', 'waiting'], json_encode([$states3($a3), $r]));
+$item = $db->query("SELECT MachineText, MachineJson, CheckResult, CheckFlags FROM tblImportItems WHERE RunId = {$a3} ORDER BY Id LIMIT 1")->fetch_assoc();
+chk('the item keeps every raw line, lists what the draft left out and is not clean', str_ends_with($item['MachineText'], "\nthe foot line of kite")
+    && json_decode($item['MachineJson'], true)['leftOut'] === ['the foot line of kite'] && $item['CheckResult'] === 'look' && str_contains($item['CheckFlags'], 'left_out'), json_encode($item));
+$a4 = $go3(32);
+importItemsStore($db, $a4, [$p3('The Copper Bell', 40, 9, 'bell')]);
+importItemsStore($db, $go3(33), [$p3('The Copper Bell', 40, 9, 'velvet')]);
+chk('the same title and number with other words retires nothing', $states3($a4) === ['waiting']
+    && $count('tblImportItems', "RunId = {$a4} AND CheckFlags LIKE '%not_read_again%'") === 1, json_encode($states3($a4)));
+$r = importItemsStore($db, $go3(34), [], ['dropped' => ['short' => 1, 'leftover' => ['only a few', 'words here']]]);
+chk('a reading with no song still keeps its words, flagged', ($r['body']['items'] ?? 0) === 1
+    && $count('tblImportItems', "SourceId = {$s3} AND MachineText = 'only a few\nwords here' AND CheckResult = 'look'") === 1, json_encode($r));
+
+$a5 = $go3(35);
+importItemsStore($db, $a5, [$p3('The Wooden Cart', 50, 20, 'cart'), $p3('The Wooden Cart', 50, 20, 'cart')]);
+importItemsStore($db, $go3(36), [$p3('The Wooden Cart', 50, 20, 'cart')]);
+chk('one new piece retires at most one of two identical older ones', $states3($a5) === ['replaced', 'waiting'], json_encode($states3($a5)));
+
 importTestDone();

@@ -123,7 +123,9 @@ chk('…in the excerpt too', substr_count($out[1]['bodyExcerpt'] ?? '', $refrain
 chk('…and a chorus is not called a page header', empty($out[1]['repeatedLines']));
 chk('a refrain at the foot of every page stays', $whole(iaRecSegmentOcr($book("\f", '', true))));
 $out = iaRecSegmentOcr($book("\f", 'THE INVENTED HYMNAL', false));
-chk('a header at the head of every page is removed', $whole($out) && !str_contains(json_encode($out), 'INVENTED HYMNAL'), json_encode($out[1] ?? null));
+chk('a header at the head of every page is taken out of the tidy words', $whole($out) && !str_contains(json_encode(array_column($out, 'bodyLines')), 'INVENTED HYMNAL'), json_encode($out[1] ?? null));
+chk('…but stays in the raw words, listed and flagged', str_contains(json_encode(array_column($out, 'rawLines')), 'INVENTED HYMNAL')
+    && in_array('left_out', importDraftFromMachine($out[0])['flags'], true));
 $out = iaRecSegmentOcr($book("\n", 'THE INVENTED HYMNAL', false));
 $p = $out[1] ?? [];
 chk('with no page breaks it is kept and pointed out', str_contains(implode("\n", $p['bodyLines'] ?? []), 'INVENTED HYMNAL')

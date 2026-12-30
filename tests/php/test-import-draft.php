@@ -30,14 +30,15 @@ chk('verse, chorus, verse', array_map(static fn($s) => $s['type'] . $s['number']
 chk('the words are whole and the markers gone', $d['components'][0]['lines'] === ['The paper kite goes up at noon', 'above the sleepy lane']
     && $d['components'][1]['lines'] === ['O pull the string', 'and let it sing']);
 chk('credits and tune are hints only', $d['hints']['writers'] === ['A. B. Writer.', 'Words by C. Invented, 1999'] && $d['hints']['tunes'] === ['MEADOW VALE. C. M.'], json_encode($d['hints']));
-chk('a clearly marked song is not flagged unsure', $d['flags'] === []);
+chk('a clearly marked song is not flagged unsure; its left-out credits are', $d['flags'] === ['left_out']
+    && $d['leftOut'] === ['A. B. Writer.', 'MEADOW VALE. C. M.', 'Words by C. Invented, 1999'], json_encode($d));
 
 $plain = importDraftFromMachine(['headingNumber' => null, 'rawTitle' => 'Invented Song',
     'bodyLines' => ['Invented Song', 'a first invented line of words', 'a second invented line', '', 'a third invented line of words']]);
 chk('no verse numbers: one verse, flagged', count($plain['components']) === 1 && count($plain['components'][0]['lines']) === 3
     && $plain['flags'] === ['sections_unsure'] && $plain['number'] === null, json_encode($plain));
 $first = importDraftFromMachine(['rawTitle' => 'X Song', 'bodyLines' => ['X Song', 'an invented opening with no number', '2. the second one starts here']]);
-chk('an unnumbered first verse becomes verse 1', array_column($first['components'], 'number') === [1, 2] && $first['flags'] === []);
+chk('an unnumbered first verse under a heading becomes verse 1, and is flagged', array_column($first['components'], 'number') === [1, 2] && $first['flags'] === ['sections_unsure']);
 $gap = importDraftFromMachine(['rawTitle' => 'Y', 'bodyLines' => ['1. words of one', 'Refrain', 'words of the refrain', '', 'words that lost a number']]);
 chk('words after a gap inside a refrain are flagged unsure', $gap['flags'] === ['sections_unsure'] && $gap['components'][1]['type'] === 'refrain');
 $a = importDraftFromMachine(['headingNumber' => '123a', 'rawTitle' => 'Z', 'bodyLines' => ['123a', '1. some words']]);
@@ -86,6 +87,7 @@ $cases = [
     'many_doubtful_words' => $run(['doubtful' => ['a', 'b', 'c']]),
     'sections_unsure'     => $run(['flags' => ['sections_unsure']]),
     'repeated_line'       => $run(['flags' => ['repeated_line']]),
+    'left_out'            => $run(['flags' => ['left_out']]),
     'not_read_again'      => $run(['flags' => ['not_read_again']]),
     'looks_repeated'      => $run([], ['others' => [$other]]),
     'matches_existing'    => $run([], [], ['songId' => 'TST-1']),
