@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+- fix(admin): Find Duplicates ticks no song; the curator picks what to Link or Merge. Both need at least
+  two ticked songs (the one kept in a Merge included), and the server refuses a link or merge that does
+  not name two (#2441).
 - fix(editor): exporting one song from the old editor (`?legacy=1`), as a ProPresenter or any other
   song file, no longer writes `[object Object]` in place of the names of writers, composers and artists (#2296).
 - fix(editor): restoring an older version of a song in the old editor (`?legacy=1`) no longer
