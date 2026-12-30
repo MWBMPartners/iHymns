@@ -1865,6 +1865,19 @@ paths:
         is canonicalised (uppercased, separators stripped) before comparison,
         and ties (two songs legitimately sharing one ISRC) resolve
         deterministically to the lowest `SongId`.
+
+        **A title alone never attaches.** A song found by title receives the
+        lyrics only when it has words and they are the same as the incoming
+        ones, ignoring capitals, punctuation, spacing and line breaks. Words are
+        compared in order, so a song whose stored text writes a chorus once does
+        not match lyrics that repeat it. In every other case a separate song is
+        created (`Verified=0`, public) and `notAttachedReason` says why. A match
+        by `songId` or `isrc` is not affected.
+
+        **`source`** must be at most 100 plain ASCII characters and may not be
+        `ihymns` (in any capitalisation, with or without surrounding spaces).
+        Otherwise the request is refused with `422` and
+        `reason: source_not_allowed`, and nothing is written.
       security:
         - ingestApiKey: []
         - ingestApiKeyHeader: []
@@ -1922,7 +1935,7 @@ paths:
                 source:
                   type: string
                   default: applemusic-ttml
-                  description: Provenance label; unique per song with the lyrics record.
+                  description: Provenance label; unique per song with the lyrics record. Plain ASCII, at most 100 characters, and not `ihymns`.
                 sourceUrl:
                   type: string
                 isPrimary:
@@ -1950,6 +1963,11 @@ paths:
                   songId: { type: string }
                   matched: { type: boolean, description: matched an existing song }
                   created: { type: boolean, description: a provisional song was created }
+                  notAttachedReason:
+                    type: string
+                    nullable: true
+                    enum: [words_differ, no_words, words_unreadable, several_songs]
+                    description: Why a song with the same title did not receive the lyrics. Null otherwise.
                   lyricsId: { type: integer }
                   lines: { type: integer }
                   words: { type: integer }
@@ -1994,7 +2012,9 @@ paths:
         "413":
           description: Payload exceeds the 4 MiB limit
         "422":
-          description: TTML parse / write failure (e.g. not a TTML document, unknown song)
+          description: >-
+            TTML parse / write failure (e.g. not a TTML document, unknown song),
+            or a `source` that is not allowed (`reason: source_not_allowed`).
         "429":
           description: >-
             This API key's own rate limit was exceeded. Carries `Retry-After`

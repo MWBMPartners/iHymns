@@ -2,6 +2,10 @@
 - fix(import): book import keeps a hymn's first line, refrains and "Chorus" headings, a second reading keeps (and flags) a song it did not find again, and borrow-only books are refused when a source is created (#1766).
 - feat(links): the match rebuild now compares songs within one songbook, and titles shared by up to 200 songs; the editor's suggestions stay cross-book only (#2441).
 - feat(links): the song scorer also says why two songs match and whether they belong together; songs with different words are kept apart unless they share a code. Scores are unchanged (#2441).
+- fix(api): lyrics sent in by another program are attached to a song found by title only when
+  the words are the same; otherwise a separate, unverified song is made and the answer says why.
+  A match by song id or ISRC is unchanged (#2461).
+- fix(api): a sent-in `source` label must be plain ASCII and may not be `ihymns` (#2461).
 - fix(admin): Find Duplicates ticks no song; the curator picks what to Link or Merge. Both need at least two ticked songs (the one kept in a Merge included), and the server refuses a link or merge that does not name two (#2441, D-187).
 - refactor(editor): the details that will be copied between songbooks (first published year, ISWC, CCLI number, copyright, copyright years, origin city) and a song's themes now each have one writer in `includes/song_editor_core.php`, used by the editor, restore and duplicate; no change in behaviour (#2441, plan step 9a). New guard: nothing else may write a song's themes.
 - feat(db): a person's answer to "same words?" and "same music?" is kept for each pair of linked songs, in the new table `tblSongLinkAnswers` (it replaces the two unreleased columns on `tblSongLinks`); `includes/linked_details.php` sets and reads it. An answer stops counting when the words or the tune change. Nothing uses it on screen yet (#2441, plan step 9b).
