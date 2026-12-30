@@ -1134,6 +1134,32 @@ register_shutdown_function(function () use (&$pageRenderedCleanly): void {
 });
 
 /* =========================================================================
+ * CSRF GUARD — Backup and Restore need the page's token
+ *
+ * Both are reached by a plain link or a GET form, so the page puts its own
+ * token on those (csrfToken()) and nothing runs without it. A same-origin
+ * script request (X-Requested-With) is also accepted: validateCsrfRequest().
+ * ========================================================================= */
+if ($action === 'backup' || $action === 'restore') {
+    $csrfSuppliedForAction = (string)($_GET['csrf_token'] ?? $_POST['csrf_token'] ?? '');
+    if (!validateCsrfRequest($csrfSuppliedForAction)) {
+        http_response_code(403);
+        if ((string)($_GET['format'] ?? '') === 'text') {
+            header('Content-Type: text/plain; charset=UTF-8');
+            header('X-Content-Type-Options: nosniff');
+            echo "STATUS: error\n";
+            echo "ACTION: {$action}\n";
+            echo "ERROR: CSRF check failed — reload the page and try again.\n";
+        } else {
+            header('Content-Type: text/html; charset=UTF-8');
+            echo '<!DOCTYPE html><html><body><h1>403 — CSRF check failed. Reload the page and try again.</h1></body></html>';
+        }
+        $pageRenderedCleanly = true;   /* suppress the shutdown chrome-closer */
+        exit;
+    }
+}
+
+/* =========================================================================
  * PER-ACTION ENTITLEMENTS (#1590, entitlement truth-up E1)
  *
  * ELI5: /manage/entitlements has three checkboxes — "Run database migrations",
@@ -2979,7 +3005,7 @@ if ($hasCredentials && defined('DB_HOST')) {
                             Create a compressed SQL dump of all tables and data.
                             Keeps the last 7 backups; older ones are auto-deleted.
                         </p>
-                        <a href="?action=backup" class="btn btn-outline-info btn-action <?= $hasCredentials ? '' : 'disabled' ?>">
+                        <a href="?action=backup&amp;csrf_token=<?= urlencode(csrfToken()) ?>" class="btn btn-outline-info btn-action <?= $hasCredentials ? '' : 'disabled' ?>">
                             Run Backup
                         </a>
                     </div>
@@ -3130,6 +3156,7 @@ if ($hasCredentials && defined('DB_HOST')) {
                             </label>
                             <form action="" method="get" class="d-flex gap-2 flex-wrap mb-2">
                                 <input type="hidden" name="action" value="restore">
+                                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrfToken()) ?>">
                                 <select name="file" class="form-select form-select-sm" style="flex:1 1 200px">
                                     <?php foreach ($backupFiles as $f): ?>
                                         <option value="<?= htmlspecialchars($f) ?>"><?= htmlspecialchars($f) ?></option>
@@ -3149,8 +3176,8 @@ if ($hasCredentials && defined('DB_HOST')) {
                             </form>
                             <p class="text-muted small mb-2">
                                 <i class="bi bi-info-circle me-1"></i>
-                                Restore always takes a pre-restore snapshot first. Data INSERTs
-                                are transactional — a failure rolls data back automatically.
+                                Restore checks the whole file first, then takes a snapshot of the
+                                database. If the restore fails, the snapshot is put back.
                             </p>
 
                             <!-- Manually delete ONE selected backup (#1509). Global-Admin
