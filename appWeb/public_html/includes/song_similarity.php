@@ -547,6 +547,25 @@ if (!function_exists('ihymns_sim_author_list')) {
     }
 }
 
+if (!function_exists('ihymns_sim_same_name')) {
+    /**
+     * Do these two credits name the same person?
+     *
+     * DETAILED: ihymns_sim_name_score() 0.85 or more, or made of the same words
+     * in any order ("Newton, John" is "John Newton", which the score alone puts
+     * at 0.67). A stand-in ("Traditional") names nobody.
+     */
+    function ihymns_sim_same_name(string $x, string $y): bool
+    {
+        if (ihymns_sim_is_placeholder_name($x) || ihymns_sim_is_placeholder_name($y)) { return false; }
+        $tx = ihymns_sim_name_tokens($x);
+        $ty = ihymns_sim_name_tokens($y);
+        sort($tx);
+        sort($ty);
+        return ($tx !== [] && $tx === $ty) || ihymns_sim_name_score($x, $y) >= 0.85;
+    }
+}
+
 if (!function_exists('ihymns_sim_shared_person')) {
     /**
      * The first name the two songs have in common, or null.
@@ -563,19 +582,41 @@ if (!function_exists('ihymns_sim_shared_person')) {
     {
         foreach (['writers' => 'writer', 'composers' => 'composer'] as $list => $role) {
             foreach ((array)($a[$list] ?? []) as $x) {
-                if (ihymns_sim_is_placeholder_name((string)$x)) { continue; }
-                $tx = ihymns_sim_name_tokens((string)$x);
-                sort($tx);
                 foreach (array_merge((array)($b['writers'] ?? []), (array)($b['composers'] ?? [])) as $y) {
-                    $ty = ihymns_sim_name_tokens((string)$y);
-                    sort($ty);
-                    if (($tx !== [] && $tx === $ty) || ihymns_sim_name_score((string)$x, (string)$y) >= 0.85) {
+                    if (ihymns_sim_same_name((string)$x, (string)$y)) {
                         return ['name' => (string)$x, 'role' => $role];
                     }
                 }
             }
         }
         return null;
+    }
+}
+
+if (!function_exists('ihymns_sim_kind')) {
+    /**
+     * agree | check | differ | none: where a pair of songs is shown (#2441).
+     *
+     * ELI5: a shared title is only a question. The words answer it; a person
+     * decides. Nothing is linked or merged because of this answer.
+     *
+     * DETAILED: the first rule that fits wins. Different words keep two songs
+     * apart unless they share a code, which makes it a question. A score is used
+     * only twice: SONG_SIM_WORDS_ONLY_SCORE marks "only some words agree, nothing
+     * else does", and 0.80 is today's threshold for a pair whose words cannot be
+     * compared.
+     *
+     * @param string $words      same | altered | different | unknown | translation
+     * @param bool   $identifier A shared ISWC, CCLI or ISRC.
+     * @param bool   $sameTitle  The two songs share a title.
+     */
+    function ihymns_sim_kind(string $words, bool $identifier, bool $sameTitle, float $score): string
+    {
+        if ($words === 'different') { return $identifier ? 'check' : 'differ'; }
+        if ($words === 'translation') { return 'check'; }
+        if ($identifier || $words === 'same') { return 'agree'; }
+        if ($words === 'altered') { return $score > SONG_SIM_WORDS_ONLY_SCORE ? 'agree' : 'none'; }
+        return ($sameTitle || $score >= 0.80) ? 'check' : 'none';
     }
 }
 
@@ -593,17 +634,25 @@ if (!function_exists('ihymns_sim_compare')) {
      * 'none': not a suggestion.
      *
      * @param array $a title, altTitles[], lines[], firstLine, chorusLine,
-     *                 writers[], composers[], tuneId, tuneName, iswc, ccli, isrc,
+     *                 writers[], composers[], arrangers[], adaptors[], translators[],
+     *                 tuneId, tuneName, iswc, ccli, isrc,
      *                 translation (true when tblSongTranslations joins the pair).
      *                 `writers` holds the words credits, `composers` the music ones.
+     *                 Arrangers, adaptors and translators only explain a match;
+     *                 they never change the score (#2441).
      * @param array $b Same shape.
-     * @return array{score:float, confidence:string, words:string, music:string, reasons:list<string>}
+     * @return array{score:float, confidence:string, words:string, music:string, reasons:list<string>,
+     *               sameTitle:bool, identifier:bool, wordsWhy:string, people:list<array{role:string,name:string}>}
+     *               `wordsWhy` says how far the words could be compared:
+     *               compared, partial (one holds only part of the other),
+     *               no_lyrics, too_short or unclear. `people` has one entry for
+     *               each role in which both songs name the same person.
      */
     function ihymns_sim_compare(array $a, array $b): array
     {
         /* A placeholder credit says nothing about who wrote a hymn, so it is left
            out before anything is compared (a shared one then needs a real name). */
-        foreach (['writers', 'composers'] as $list) {
+        foreach (['writers', 'composers', 'arrangers', 'adaptors', 'translators'] as $list) {
             $keep = static fn($n): bool => !ihymns_sim_is_placeholder_name((string)$n);
             $a[$list] = array_values(array_filter((array)($a[$list] ?? []), $keep));
             $b[$list] = array_values(array_filter((array)($b[$list] ?? []), $keep));
@@ -669,6 +718,23 @@ if (!function_exists('ihymns_sim_compare')) {
         $comparable = $people($a) && $people($b);
         $shared = $comparable ? ihymns_sim_shared_person($a, $b) : null;
         $oneHasNoLyrics = $fa['words']['count'] === 0 || $fb['words']['count'] === 0;
+        $wordsWhy = $oneHasNoLyrics ? 'no_lyrics' : ($part ? 'partial'
+            : ($answer !== 'unknown' ? 'compared'
+                : (min($fa['words']['count'], $fb['words']['count']) < 30 ? 'too_short' : 'unclear')));
+
+        /* One person for each role both songs name them in. A writer on one who
+           is the composer on the other is $shared, under the first song's role. */
+        $found = [];
+        foreach (['writers' => 'writer', 'composers' => 'composer', 'arrangers' => 'arranger', 'adaptors' => 'adaptor', 'translators' => 'translator'] as $list => $role) {
+            foreach ((array)($a[$list] ?? []) as $x) {
+                foreach ((array)($b[$list] ?? []) as $y) {
+                    if (ihymns_sim_same_name((string)$x, (string)$y)) { $found[$role] = (string)$x; break 2; }
+                }
+            }
+        }
+        if ($shared !== null && !isset($found['writer']) && !isset($found['composer'])) { $found = [$shared['role'] => $shared['name']] + $found; }
+        $foundPeople = [];
+        foreach ($found as $role => $name) { $foundPeople[] = ['role' => (string)$role, 'name' => $name]; }
 
         $score = max(
             $old['score'],
@@ -692,7 +758,7 @@ if (!function_exists('ihymns_sim_compare')) {
         if ($sameTitle) { $reasons[] = 'Same title'; }
         if ($sameFirst) { $reasons[] = 'Same first line'; }
         if ($titleIsLine) { $reasons[] = 'This title is that song\'s first line'; }
-        if ($shared !== null) { $reasons[] = 'Same ' . $shared['role'] . ' (' . $shared['name'] . ')'; }
+        foreach ($foundPeople as $p) { $reasons[] = 'Same ' . $p['role'] . ' (' . $p['name'] . ')'; }
         if ($music === 'same') {
             $name = trim((string)(($a['tuneName'] ?? '') ?: ($b['tuneName'] ?? '')));
             $reasons[] = 'Same tune' . ($name !== '' ? ' (' . $name . ')' : '');
@@ -710,6 +776,10 @@ if (!function_exists('ihymns_sim_compare')) {
             'words'      => $words,
             'music'      => $music,
             'reasons'    => $reasons,
+            'sameTitle'  => $sameTitle,
+            'identifier' => $identifier,
+            'wordsWhy'   => $wordsWhy,
+            'people'     => $foundPeople,
         ];
     }
 }

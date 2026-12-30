@@ -154,5 +154,47 @@ chk('confidence: high, medium, low', ihymns_sim_compare(song(['lines' => $full])
 $old = ihymns_sim_score(['normTitle' => 'faith', 'normFirstLine' => 'x y', 'authors' => 'John Newton'], ['normTitle' => 'faith', 'normFirstLine' => 'x y', 'authors' => 'Newton, John']);
 chk('the old scorer is unchanged', abs($old['score'] - 0.85) < 0.0005 && $old['authors'] === 0.0 && $old['signal'] === 'fuzzy');
 
+echo "Why, who and which answer (#2441)\n";
+$kinds = [
+    ['different', false, true, 0.6, 'differ'], ['different', false, false, 0.99, 'differ'], ['different', true, true, 1.0, 'check'],
+    ['translation', false, true, 0.95, 'check'], ['translation', true, false, 1.0, 'check'],
+    ['same', false, false, 0.95, 'agree'], ['unknown', true, false, 1.0, 'agree'], ['altered', true, false, 1.0, 'agree'],
+    ['altered', false, false, SONG_SIM_WORDS_ONLY_SCORE, 'none'], ['altered', false, false, SONG_SIM_WORDS_SUPPORTED_SCORE, 'agree'],
+    ['unknown', false, true, 0.6, 'check'], ['unknown', false, false, 0.80, 'check'], ['unknown', false, false, 0.79, 'none'],
+];
+foreach ($kinds as [$w, $i, $t, $sc, $want]) {
+    $got = ihymns_sim_kind($w, $i, $t, $sc);
+    chk("kind {$w}, code " . (int)$i . ", title " . (int)$t . ", {$sc} is {$want}", $got === $want, $got);
+}
+$kindOf = static function (array $a, array $b): string {
+    $r = ihymns_sim_compare($a, $b);
+    return ihymns_sim_kind($r['words'], $r['identifier'], $r['sameTitle'], $r['score']);
+};
+$x = song(['title' => 'Faith', 'lines' => $full, 'tuneId' => 7] + $john);
+$y = song(['title' => 'Faith', 'lines' => hymn('c'), 'tuneId' => 7] + $john);
+chk('same title, writer and tune, different words: differ', $kindOf($x, $y) === 'differ', $kindOf($x, $y));
+$r = ihymns_sim_compare($x, $y);
+chk('and it says the title is the same and the words were compared', $r['sameTitle'] === true && $r['identifier'] === false && $r['wordsWhy'] === 'compared');
+$r = ihymns_sim_compare($x, song(['title' => 'Faith'] + $john));
+chk('a copy without words: check, no_lyrics', $r['wordsWhy'] === 'no_lyrics' && ihymns_sim_kind($r['words'], $r['identifier'], $r['sameTitle'], $r['score']) === 'check', $r['wordsWhy']);
+$r = ihymns_sim_compare(song(['title' => 'Faith', 'lines' => hymn('d', 4)]), song(['title' => 'Faith', 'lines' => array_merge(hymn('e', 12), hymn('d', 4))]));
+chk('a chorus-only copy: partial', $r['wordsWhy'] === 'partial', $r['wordsWhy']);
+chk('few words: too_short', ihymns_sim_compare(song(['lines' => hymn('a', 2)]), song(['lines' => hymn('b', 2)]))['wordsWhy'] === 'too_short');
+$between = array_merge(array_slice($full, 0, 2), array_slice(hymn('g'), 0, 6));
+$r = ihymns_sim_compare(song(['lines' => $full]), song(['lines' => $between]));
+chk('a part overlap too small to call: unclear', $r['words'] === 'unknown' && $r['wordsWhy'] === 'unclear', $r['words'] . ' ' . $r['wordsWhy']);
+foreach (['arrangers' => 'arranger', 'translators' => 'translator', 'adaptors' => 'adaptor'] as $list => $role) {
+    $plain = ihymns_sim_compare(song(['title' => 'One', 'firstLine' => $amazing]), song(['title' => 'Two', 'firstLine' => $amazing]));
+    $r = ihymns_sim_compare(song(['title' => 'One', 'firstLine' => $amazing, $list => ['Ann Example']]), song(['title' => 'Two', 'firstLine' => $amazing, $list => ['Example, Ann']]));
+    chk("a shared {$role} adds a reason and no score", in_array("Same {$role} (Ann Example)", $r['reasons'], true)
+        && $r['score'] === $plain['score'] && $r['people'] === [['role' => $role, 'name' => 'Ann Example']], implode(' | ', $r['reasons']) . ' ' . $r['score']);
+    $r = ihymns_sim_compare(song([$list => ['Traditional']]), song([$list => ['Traditional']]));
+    chk("Traditional is never a shared {$role}", $r['people'] === []);
+}
+$r = ihymns_sim_compare(song(['writers' => ['Ann Example'], 'composers' => ['Ann Example']]), song(['writers' => ['Ann Example'], 'composers' => ['Ann Example']]));
+chk('one reason for each shared role', array_column($r['people'], 'role') === ['writer', 'composer'], json_encode($r['people']));
+$r = ihymns_sim_compare(song(['writers' => ['Ann Example']]), song(['composers' => ['Ann Example']]));
+chk('a writer here who is the composer there is still reported', $r['people'] === [['role' => 'writer', 'name' => 'Ann Example']], json_encode($r['people']));
+
 echo "\n{$pass} passed, {$fail} failed\n";
 exit($fail ? 1 : 0);
