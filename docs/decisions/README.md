@@ -246,3 +246,4 @@ machine-detectable:
 | [D-200](200-the-restore-repair-goes-to-the-live-sites-on-its-own.md) | 2026-12-30 | The restore repair goes to the live sites on its own, once built and checked | In force, not built (#2375) |
 | [D-201](201-after-a-restore-everybody-is-signed-out-once.md) | 2026-12-30 | After a database restore, everybody is signed out once | In force, built (#2375) |
 | [D-202](202-after-launch-one-long-lived-branch-per-platform.md) | 2026-12-30 | After launch, each platform gets one long-lived work branch | In force, not set up (after launch) |
+| [D-203](203-every-action-and-api-call-is-logged.md) | 2026-12-30 | Every action and API call is recorded in the activity log, success or failure | In force, not built |
