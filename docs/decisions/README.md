@@ -240,3 +240,4 @@ machine-detectable:
 | [D-194](194-copying-details-warns-on-confirmed-public-domain-songs.md) | 2026-12-30 | Copying details onto a confirmed public-domain song warns and keeps it confirmed | In force, not built (#2441) |
 | [D-195](195-joining-imported-songs-always-lists-the-title.md) | 2026-12-30 | Joining imported songs never guesses: the title is always listed | In force (#1766) |
 | [D-196](196-same-named-presentations-are-never-guessed.md) | 2026-12-30 | Same-named presentations in one upload are never guessed | In force (#2441) |
+| [D-197](197-propresenter-album-text-is-built-from-tags.md) | 2026-12-30 | ProPresenter's Album text is built from tags, with a church default, a personal choice and a one-off | In force, not built (#2486) |
