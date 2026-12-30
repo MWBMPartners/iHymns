@@ -143,8 +143,8 @@ importItemsStore($db, $one, [$piece('Alpha Kite', 1, 1), $piece('Beta Barrow', 2
 $of = static fn(string $t): array => $db->query("SELECT State, Version, CheckResult, CheckFlags FROM tblImportItems WHERE RunId = {$one} AND MachineTitle = '{$t}'")->fetch_assoc();
 $renamed = static fn(array $p, string $title, int $number): array => ['rawTitle' => $title, 'headingNumber' => (string)$number] + $p;
 /* Alpha by title, Gamma by number, Delta by its words; Beta is missed. */
-$r = importItemsStore($db, $go(21), [$renamed($piece('Alpha Kite', 1, 1), 'Alpha Kite', 11), $renamed($piece('Gamma Gate', 3, 1, 'other'), 'Gxmma', 3),
-    array_replace($renamed($piece('Delta Door', 4, 1, 'door'), 'Dxlta', 44), ['bodyLines' => ['44. Dxlta', ...array_slice($piece('Delta Door', 4, 1, 'door')['bodyLines'], 1)]])]);
+$r = importItemsStore($db, $go(21), [['headingNumber' => ''] + $piece('Alpha Kite', 1, 1), $renamed($piece('Gamma Gate', 3, 1, 'other'), 'Gxmma', 3),
+    array_replace($piece('Delta Door', 4, 1, 'door'), ['headingNumber' => '', 'rawTitle' => 'Dxlta', 'bodyLines' => ['Dxlta', ...array_slice($piece('Delta Door', 4, 1, 'door')['bodyLines'], 1)]])]);
 chk('a match by title, number or words retires the old one', ($r['body']['replaced'] ?? -1) === 3
     && $of('Alpha Kite')['State'] === 'replaced' && $of('Gamma Gate')['State'] === 'replaced' && $of('Delta Door')['State'] === 'replaced', json_encode($r));
 $beta = $of('Beta Barrow');
@@ -190,5 +190,34 @@ $a5 = $go3(35);
 importItemsStore($db, $a5, [$p3('The Wooden Cart', 50, 20, 'cart'), $p3('The Wooden Cart', 50, 20, 'cart')]);
 importItemsStore($db, $go3(36), [$p3('The Wooden Cart', 50, 20, 'cart')]);
 chk('one new piece retires at most one of two identical older ones', $states3($a5) === ['replaced', 'waiting'], json_encode($states3($a5)));
+
+
+echo "\nother numbers, or far fewer words, retire nothing\n";
+$item = static fn(int $r): array => $db->query("SELECT State, CheckResult, CheckFlags FROM tblImportItems WHERE RunId = {$r}")->fetch_assoc();
+$cut = static function (int $lines) use ($p3): array {
+    $p = $p3('The Silver Reed', 60, 30, 'reed');
+    $p['bodyLines'] = array_slice($p['bodyLines'], 0, $lines + 1);
+    return $p;
+};
+$a6 = $go3(37);
+importItemsStore($db, $a6, [$p3('The Silver Reed', 60, 30, 'reed')]);
+$b6 = $go3(38);
+$r = importItemsStore($db, $b6, [$p3('The Silver Reed', 61, 30, 'reed')]);
+chk('the same words under another number retire nothing', ($r['body']['replaced'] ?? -1) === 0 && $item($a6)['State'] === 'waiting', json_encode($r));
+chk('…and both are flagged', str_contains($item($a6)['CheckFlags'], 'not_read_again') && $item($b6)['CheckResult'] === 'look'
+    && str_contains($item($b6)['CheckFlags'], 'looks_repeated'), json_encode([$item($a6), $item($b6)]));
+
+$s4 = (int)importSourceCreate($db, ['kind' => 'images', 'sourceKey' => 'invented-scan-4'], $uid)['body']['sourceId'];
+importCheckRecord($db, $s4, 'checked', ['ticked' => true], $uid);
+$go4 = static fn(int $n): int => (int)importRunStart($db, $s4, ['route' => 'archive', 'clientRef' => $ref($n)], $uid)['body']['runId'];
+$a7 = $go4(40);
+importItemsStore($db, $a7, [$p3('The Silver Reed', 60, 30, 'reed')]);
+$b7 = $go4(41);
+$r = importItemsStore($db, $b7, [$cut(2)]); /* 6 of 10 words */
+chk('a much shorter reading retires nothing', ($r['body']['replaced'] ?? -1) === 0 && $item($a7)['State'] === 'waiting', json_encode($r));
+chk('…and both are flagged', str_contains($item($a7)['CheckFlags'], 'not_read_again') && $item($b7)['CheckResult'] === 'look'
+    && str_contains($item($b7)['CheckFlags'], 'looks_repeated'), json_encode([$item($a7), $item($b7)]));
+$r = importItemsStore($db, $go4(42), [$cut(3)]); /* 8 of 10 words */
+chk('a slightly shorter one still retires', ($r['body']['replaced'] ?? -1) >= 1 && $item($a7)['State'] === 'replaced', json_encode($r));
 
 importTestDone();

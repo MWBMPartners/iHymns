@@ -87,7 +87,8 @@ function _importDraftIsCredit(string $line): bool
 /** ELI5: does a verse or chorus start here? @return array{0:string,1:?int,2:string}|null type, number, rest */
 function _importDraftMarker(string $line): ?array
 {
-    if (preg_match('/^(\d{1,2})\s?[.,)]?(?:\s+(\p{L}.*|["“‘\'].*))?$/u', $line, $m) === 1) {
+    /* A verse number is 1 or more: "0 " is a misread "O" and stays in the words. */
+    if (preg_match('/^(?!0{1,2}(?!\d))(\d{1,2})\s?[.,)]?(?:\s+(\p{L}.*|["“‘\'].*))?$/u', $line, $m) === 1) {
         return ['verse', (int)$m[1], trim($m[2] ?? '')];
     }
     /* The word alone, or followed by punctuation. "Chorus of angels…" and "Refrain, my soul…" are sung. */

@@ -31,6 +31,9 @@ const IMPORT_PIECES_PER_RUN    = 2000;
 /* A new piece that shares only a title or number with an older one must also
    share this much of its words before it may retire it. */
 const IMPORT_SAME_WORDS_SHARE  = 0.5;
+/* A new piece with fewer words than this share of an older item's is much
+   shorter, and retires nothing. */
+const IMPORT_MUCH_SHORTER_SHARE = 0.75;
 const IMPORT_PAGE_TEXT_MAX     = 4000000; /* bytes, for the words and for the word positions */
 
 function _importNotChecked(): array
@@ -330,6 +333,7 @@ function importItemsStore(\mysqli $db, int $runId, array $pieces, array $options
         $proposals = _importPropose($db, $sourceId, $drafts);
         $perPage = [];
         $spans = [];
+        $added = []; /* per new piece: its item id and its check flags */
         foreach ($pieces as $i => $piece) {
             $d = $drafts[$i];
             $pageStart = isset($piece['pageGuess']) && (int)$piece['pageGuess'] > 0 ? (int)$piece['pageGuess'] : null;
@@ -362,6 +366,7 @@ function importItemsStore(\mysqli $db, int $runId, array $pieces, array $options
             $s->bind_param('iisisiiisssssssssd', $sourceId, $runId, $key, $sort, $printed, $number, $pageStart, $pageEnd, $title,
                 $firstLine, $text, $machine, $titleKey, $check['result'], $flags, $action, $match, $score);
             $s->execute();
+            $added[] = [(int)$db->insert_id, $check['flags']];
             $s->close();
             $spans[] = [$pageStart, $pageEnd, $number, $titleKey, $summaries[$i]['textKey'],
                 ihymns_sim_words(array_merge([], ...array_column($d['components'], 'lines')))['phrases']];
@@ -374,6 +379,8 @@ function importItemsStore(\mysqli $db, int $runId, array $pieces, array $options
            most one older item, the likeliest pairs first. */
         $inRun = [];
         $pairs = [];
+        $held = []; /* alike, but not safe to retire: [older, new] */
+        $wordCount = static fn(string $key): int => $key === '' ? 0 : count(explode(' ', $key));
         foreach ($older as $k => $o) {
             if (!$untouched($o)) { continue; }
             $start = $o['PageStart'] === null ? null : (int)$o['PageStart'];
@@ -397,6 +404,12 @@ function importItemsStore(\mysqli $db, int $runId, array $pieces, array $options
                 $shorter = min(count($phrases), count($newPhrases));
                 $share = $shorter > 0 ? count(array_intersect_key($phrases, $newPhrases)) / $shorter : 0.0;
                 if (!$sameWords && $share < IMPORT_SAME_WORDS_SHARE) { continue; }
+                /* Another number, or far fewer words: keep both and ask a person. */
+                if (($o['SongNumber'] !== null && $number !== null && (int)$o['SongNumber'] !== $number)
+                    || $wordCount($words) < $wordCount($textKey) * IMPORT_MUCH_SHORTER_SHARE) {
+                    $held[] = [$k, $j];
+                    continue;
+                }
                 $pairs[] = [($sameWords ? 2.0 : $share) + ($sameTitle ? 0.02 : 0.0) + ($sameNumber ? 0.01 : 0.0), $k, $j];
             }
         }
@@ -407,6 +420,17 @@ function importItemsStore(\mysqli $db, int $runId, array $pieces, array $options
             if (isset($readAgainBy[$k]) || isset($used[$j])) { continue; }
             $readAgainBy[$k] = $j;
             $used[$j] = true;
+        }
+
+        /* The new piece of a held pair is pointed out; the older one is flagged below. */
+        foreach ($held as [$k, $j]) {
+            if (isset($readAgainBy[$k])) { continue; }
+            [$id, $flags] = $added[$j];
+            $list = json_encode(array_values(array_unique([...$flags, 'looks_repeated'])), JSON_THROW_ON_ERROR);
+            $s = $db->prepare("UPDATE `tblImportItems` SET `CheckResult` = 'look', `CheckFlags` = CONVERT(? USING utf8mb4) WHERE `Id` = ?");
+            $s->bind_param('si', $list, $id);
+            $s->execute();
+            $s->close();
         }
 
         $replaced = 0;

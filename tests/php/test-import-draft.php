@@ -119,4 +119,11 @@ $d = $of('7', 'Kite', ['7. Kite', 'MEADOW VALE. 8.7.8.7.', '1. we count the kite
 chk('a sung line with numbers stays in the words', $words($d) === ['we count the kites', 'We count 1, 2, 3 together', 'we march 10 10 10', 'as in 1999 we did']
     && $d['hints'] === ['writers' => [], 'tunes' => ['MEADOW VALE. 8.7.8.7.']], json_encode($d));
 
+
+echo "\na verse number is 1 or more\n";
+foreach (['0 come and see the kite', '0, come and see the kite', '00 come and see the kite'] as $misread) {
+    $d = $of('7', 'Kite', ['7. Kite', "1. {$rise},", $misread, 'above the sleepy lane']);
+    chk("\"{$misread}\" stays whole as sung words", $words($d) === ["{$rise},", $misread, 'above the sleepy lane'] && $d['leftOut'] === [], json_encode($d));
+}
+
 importTestDone();
