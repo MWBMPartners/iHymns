@@ -240,6 +240,13 @@ $is('...and so does replace', ['John Newton', 'Amy'], $plan($song('BB-1', ['writ
 $r = $plan($song('BB-1', ['themes' => [['id' => 2, 'name' => 'Praise']]], $answers('same', 'same')), ['BB-1' => ['themes' => 'add']])['themes'];
 $is('themes are added to what is there', [2, 1], array_column($r['after'], 'id'));
 
+/* D-194: only details that bear on copyright warn about a confirmed copy. */
+$confirmed = ['BB-1' => ['publicDomain' => ['words' => ['confirmed' => true], 'music' => ['confirmed' => true]]]];
+$harmless = ['themes' => ['action' => 'add'], 'altTitles' => ['action' => 'add'], 'originCity' => ['action' => 'fill']];
+$is('themes, alternative titles and the origin city raise no warning', [], linkedDetailsPdWarnings($confirmed, ['BB-1' => $harmless]));
+$is('...and are not named beside one that does', ['tune'],
+    linkedDetailsPdWarnings($confirmed, ['BB-1' => $harmless + ['tune' => ['action' => 'replace']]])[0]['fields'] ?? null);
+
 echo "\n3. writes only answers, uses no score\n";
 $strip = static function (string $src): string {
     $code = '';

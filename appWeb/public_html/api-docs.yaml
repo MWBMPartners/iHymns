@@ -19115,7 +19115,8 @@ paths:
         `fingerprints` and `previewKey` from the answer to `admin_linked_details_apply` as they
         are: apply refuses anything else. `warnings` names every copy a person has
         confirmed out of copyright that would be changed; the confirmation is kept, and the
-        person is asked to check it is still true (D-194). Show it before applying.
+        person is asked to check it is still true (D-194). Themes, alternative titles and the
+        origin city raise no warning. Show it before applying.
       security:
         - bearerAuth: []
       parameters:

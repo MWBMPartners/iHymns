@@ -1575,7 +1575,8 @@ function linkedDetailsView(\mysqli $db, string $songId, ?string $sourceId, array
 /**
  * The warning for copies a person has confirmed as out of copyright, when
  * something is about to be copied onto them (D-194). The confirmation is kept;
- * the person is asked to check it still holds. Pure.
+ * the person is asked to check it still holds. Themes, alternative titles and
+ * the origin city have no bearing on copyright and raise no warning. Pure.
  *
  * @param array<string,array> $songs As linkedDetailsCompare() returns them.
  * @param array<string,array> $plan  As linkedDetailsPlan() returns it.
@@ -1588,6 +1589,7 @@ function linkedDetailsPdWarnings(array $songs, array $plan): array
         $words = (bool)($songs[$sid]['publicDomain']['words']['confirmed'] ?? false);
         $music = (bool)($songs[$sid]['publicDomain']['music']['confirmed'] ?? false);
         $fields = array_keys(array_filter($rows, static fn(array $r): bool => in_array($r['action'], ['fill', 'add', 'replace'], true)));
+        $fields = array_values(array_diff($fields, ['themes', 'altTitles', 'originCity']));
         if ((!$words && !$music) || $fields === []) { continue; }
         $what = $words && $music ? 'words and music' : ($words ? 'words' : 'music');
         $out[] = ['songId' => (string)$sid, 'code' => 'confirmed_public_domain', 'words' => $words, 'music' => $music, 'fields' => $fields,
