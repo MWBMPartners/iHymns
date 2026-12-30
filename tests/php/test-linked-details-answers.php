@@ -71,6 +71,12 @@ $is('more than 80% the same but not identical: unknown', $r('unknown', 'none'), 
 $is('a repeated chorus and another running order are still the same words', $r('same', 'identical'),
     $ask($a, $song('BB-1', array_merge(array_reverse($lines(40)), [$lines(40)[0]])))['words']);
 
+/* A shared title and writer are not evidence about the words (#2441, D-188). */
+$named = static fn(array $s): array => $s + ['title' => 'Morning Light', 'writers' => ['Ann Example']];
+$is('same title and writer, one copy without words: unknown', $r('unknown', 'none'),
+    $ask($named($a), $named($song('BB-1', [], 7)))['words']);
+$is('same title and writer, different words: never "same"', $r('unknown', 'none'), $ask($named($a), $named($c))['words']);
+
 $tr = [['SourceSongId' => 'AA-1', 'TranslatedSongId' => 'BB-1']];
 $is('a translation link', $r('translation', 'translation'), $ask($a, $b, [], $tr)['words']);
 $is('a translation link the other way round', $r('translation', 'translation'), $ask($b, $a, [], $tr)['words']);
@@ -253,7 +259,14 @@ foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($repo . '/
 }
 chk('only linked_details.php writes tblSongLinkAnswers', $writers === ['appWeb/public_html/includes/linked_details.php'], json_encode($writers));
 $src = $code($web . '/includes/linked_details.php');
-chk('linked_details.php uses no score', !preg_match('/ihymns_sim_(compare|words_answer|score)\b|tblSongLinkSuggestions/', $src));
+chk('linked_details.php uses no score', !preg_match('/ihymns_sim_(compare|words_answer|score|kind)\b|tblSongLinkSuggestions/', $src));
+/* The file reads titles to copy other titles across; the two functions that
+   answer "same words?" and "same music?" never do (#2441 step 9). */
+foreach (['linkedDetailsAnswerHash', 'linkedDetailsAnswer'] as $name) {
+    $f = new ReflectionFunction($name);
+    $body = implode('', array_slice(file((string)$f->getFileName()), $f->getStartLine() - 1, $f->getEndLine() - $f->getStartLine() + 1));
+    chk("{$name}() reads no title", $body !== '' && stripos($body, 'title') === false);
+}
 
 echo "\n{$pass} passed, {$fail} failed\n";
 exit($fail ? 1 : 0);
