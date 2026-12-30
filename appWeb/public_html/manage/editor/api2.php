@@ -420,6 +420,7 @@ require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_
    would reject; sharing the validator is what makes that structurally true
    rather than a thing two files happen to agree on today. */
 require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'arrangement.php';
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'running_orders.php';   /* #2489 — running orders move with their sections */
 /* #1679 — the songbook-move re-key helper, PLUS the two cross-cutting predicates
    this file needs OUTSIDE the move branch: songRelocateIdTaken() (the shared
    "is this id claimed by tblSongs OR a live redirect?" check ed2_allocateSongId
@@ -1005,6 +1006,25 @@ function ed2_songExternalIdRowShape(array $r): array {
         'label'   => $reg['label'] ?? $idType,
         'url'     => $url,
     ];
+}
+
+/**
+ * ELI5: after a change to the sections, what the editor needs to know about the running orders:
+ * the main order as now stored, and a note when something had to be cleared (#2489).
+ * Call after the commit; it also writes the old values to the activity log.
+ */
+function ed2_runningOrderAnswer(\mysqli $db, string $songId, array $plan, string $action): array
+{
+    $was = runningOrdersWas($plan);
+    if ($was !== []) { logActivity('song.running_order.changed', 'song', $songId, ['by' => $action, 'was' => $was]); }
+    $answer = [];
+    if (arrangementColumnExists($db)) {
+        $json = runningOrderMainJson($db, $songId);
+        $answer['arrangement'] = $json === null ? null : json_decode($json, true);
+    }
+    $note = runningOrdersClearedNote($plan);
+    if ($note !== null) { $answer['runningOrderNote'] = $note; }
+    return $answer;
 }
 
 /**
@@ -2576,11 +2596,13 @@ try {
             /* #1235 P4/C5 — read-modify-write the whole set (drop-safe): drop the target
                component, persist the remainder through the shared write path (which also
                cascade-removes its lines from tblLyricLines + the JSON shadow). */
-            $comps   = ed2_currentComponents($db, $songId);
-            $before  = count($comps);
-            $comps   = array_values(array_filter($comps, static fn($c) => (int)($c['id'] ?? 0) !== $compId));
-            $deleted = $before - count($comps);
+            $old     = ed2_currentComponents($db, $songId);
+            $comps   = array_values(array_filter($old, static fn($c) => (int)($c['id'] ?? 0) !== $compId));
+            $deleted = count($old) - count($comps);
+            /* #2489 — a deleted section leaves the running orders; the rest move up with it. */
+            $orders  = runningOrdersPlan($db, $songId, $old, $comps, 'remove');
             ed2_persistComponents($db, $songId, $comps);
+            runningOrdersWrite($db, $songId, $orders);
             ed2_touchRevision($db, $songId, $ed2UserId, 'component');
             $db->commit();
         } catch (\Throwable $e) {
@@ -2588,7 +2610,7 @@ try {
             throw $e;
         }
         logActivity('song.component.delete', 'song', $songId, ['componentId' => $compId]);
-        ed2_respond(['ok' => true, 'deleted' => (int)$deleted]);
+        ed2_respond(['ok' => true, 'deleted' => (int)$deleted] + ed2_runningOrderAnswer($db, $songId, $orders, 'component_delete'));
         break;
     }
 
@@ -2612,7 +2634,9 @@ try {
                 if ($cid > 0 && isset($byId[$cid])) { $reordered[] = $byId[$cid]; unset($byId[$cid]); }
             }
             foreach ($byId as $c) { $reordered[] = $c; }   // any not listed → appended (stable)
+            $orders = runningOrdersPlan($db, $songId, $comps, $reordered, 'remove');   /* #2489 */
             ed2_persistComponents($db, $songId, $reordered);
+            runningOrdersWrite($db, $songId, $orders);
             ed2_touchRevision($db, $songId, $ed2UserId, 'reorder');
             $db->commit();
         } catch (\Throwable $e) {
@@ -2620,7 +2644,7 @@ try {
             throw $e;
         }
         logActivity('song.component.reorder', 'song', $songId, ['count' => count($order)]);
-        ed2_respond(['ok' => true, 'count' => count($order)]);
+        ed2_respond(['ok' => true, 'count' => count($order)] + ed2_runningOrderAnswer($db, $songId, $orders, 'component_reorder'));
         break;
     }
 
@@ -4286,7 +4310,8 @@ try {
                 'number' => max(0, (int)($c['number'] ?? 0)),
                 'lines'  => is_array($c['lines'] ?? null) ? array_values(array_map('strval', $c['lines'])) : [],
             ], $rows);
-            $carry = $mode === 'replace' ? lyricLinesCarrySectionExtras($existing, $shape) : [];
+            $sameSection = [];
+            $carry = $mode === 'replace' ? lyricLinesCarrySectionExtras($existing, $shape, $sameSection) : [];
 
             /* Normalise the incoming components (editor shape), applying carry-forward. */
             $incoming = [];
@@ -4353,7 +4378,41 @@ try {
             /* replace = the incoming set; append = existing rows then incoming. The
                shared writer upserts the existing rows Id-stably + inserts the rest. */
             $finalComps = ($mode === 'append') ? array_merge($existing, $incoming) : $incoming;
+
+            /* #2489 — running orders follow their sections. Pasted rows have no ids, so say which old
+               section each one is: first one with exactly the same lines, then the "same section" rule
+               the names are carried by. Anything else is not guessed at: the order that used it is
+               cleared. The writer ignores `id`. */
+            $sameWords = [];
+            if ($mode === 'replace') {
+                $key = static fn(array $c): string => (string)json_encode(array_map(static fn($l): string => trim((string)$l), $c['lines'] ?? []));
+                $taken = [];
+                foreach ($finalComps as $i => $new) {
+                    foreach ($existing as $e => $old) {
+                        if (!isset($taken[$e]) && ($old['lines'] ?? []) !== [] && $key($old) === $key($new)) {
+                            $finalComps[$i]['id'] = (int)$old['id'];
+                            $taken[$e] = true;
+                            break;
+                        }
+                    }
+                }
+                foreach ($sameSection as $i => $e) {
+                    if (!isset($finalComps[$i]['id']) && !isset($taken[$e])) {
+                        $finalComps[$i]['id'] = (int)$existing[$e]['id'];
+                        $taken[$e] = true;
+                    }
+                }
+                /* A repeated section pasted once: the copy that is left plays the very same words. */
+                foreach ($existing as $e => $old) {
+                    if (isset($taken[$e]) || ($old['lines'] ?? []) === []) { continue; }
+                    foreach ($finalComps as $new) {
+                        if (isset($new['id']) && $key($old) === $key($new)) { $sameWords[(int)$old['id']] = (int)$new['id']; break; }
+                    }
+                }
+            }
+            $orders = runningOrdersPlan($db, $songId, $existing, $finalComps, 'clear', $sameWords);
             ed2_persistComponents($db, $songId, $finalComps);
+            runningOrdersWrite($db, $songId, $orders);
             ed2_touchRevision($db, $songId, $ed2UserId, 'components_replace');
             $db->commit();
         } catch (\Throwable $e) {
@@ -4364,7 +4423,7 @@ try {
 
         /* Re-read the persisted set (real ids) — same editor shape load_song emits. */
         $out = ed2_currentComponents($db, $songId);
-        ed2_respond(['ok' => true, 'count' => $count, 'components' => $out]);
+        ed2_respond(['ok' => true, 'count' => $count, 'components' => $out] + ed2_runningOrderAnswer($db, $songId, $orders, 'components_replace'));
         break;
     }
 

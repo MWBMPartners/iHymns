@@ -1345,10 +1345,13 @@ function lyricLinesMergePreserved(array $desired, ?array $existingRow): array
  *
  * @param list<array<string,mixed>> $existing ed2 editor shape (lines, lineIds, languages, label, sourceWorkId)
  * @param list<array<string,mixed>> $incoming sections with type, number, lines
+ * @param ?array<int,int> $sameSection set to incoming index => existing index for each section that is
+ *   "that same section" by the rule above (used to move running orders, #2489)
  * @return list<array{languages:?array,label:?string,sourceWorkId:?int}> one per incoming section
  */
-function lyricLinesCarrySectionExtras(array $existing, array $incoming): array
+function lyricLinesCarrySectionExtras(array $existing, array $incoming, ?array &$sameSection = null): array
 {
+    $sameSection = [];               // incoming index => the existing index it is the same section as
     $old = $new = [];
     $oldAt = $newAt = [];            // line index => [section, offset]
     foreach ($existing as $s => $c) {
@@ -1400,9 +1403,12 @@ function lyricLinesCarrySectionExtras(array $existing, array $incoming): array
         if (count($sources) === 1 && count($to[$sources[0]]) === 1) {
             $was = $existing[$sources[0]];
             $kept = 2 * ($same[$s][$sources[0]] ?? 0);     // identical lines, doubled, to compare with "half"
-            if ($kept > $words($was) && $kept > $words($c) && count($named[implode("\n", $was['lines'] ?? [])]) === 1) {
-                $row['label'] = $was['label'] ?? null;
-                $row['sourceWorkId'] = $was['sourceWorkId'] ?? null;
+            if ($kept > $words($was) && $kept > $words($c)) {
+                $sameSection[$s] = $sources[0];
+                if (count($named[implode("\n", $was['lines'] ?? [])]) === 1) {
+                    $row['label'] = $was['label'] ?? null;
+                    $row['sourceWorkId'] = $was['sourceWorkId'] ?? null;
+                }
             }
         }
         $out[] = $row;

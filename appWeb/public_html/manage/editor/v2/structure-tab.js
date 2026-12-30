@@ -102,6 +102,7 @@ function resolvePartTypes() {
 const PART_TYPES = resolvePartTypes();
 
 import { createPendingWrites } from './pending-writes.js';
+import { followSections, showServerRunningOrder } from './running-order.js';
 
 /**
  * chordCellText(c) — render ONE stored chord cell back into its editable
@@ -969,7 +970,7 @@ export function mountStructureTab(container, opts) {
         pwOps.cancel('reorder');
         pwOps.queue('reorder', { reorder: true }, async () => {
             const ids = (store.get('components') || []).filter((c) => c.id).map((c) => c.id);
-            try { await api.reorderComponents(songId, ids); return true; }
+            try { showServerRunningOrder(store, songId, await api.reorderComponents(songId, ids), toast); return true; }
             catch (e) { toast('Could not reorder: ' + e.message, 'danger'); return false; }
         });
     }
@@ -980,6 +981,7 @@ export function mountStructureTab(container, opts) {
         if (target < 0 || target >= comps.length) { return; }
         const tmp = comps[index]; comps[index] = comps[target]; comps[target] = tmp;
         comps.forEach((c, i) => { c.sortOrder = i; });
+        followSections(store, store.get('components'), comps);   // #2489
         store.set('components', comps);   // re-renders
         queueReorder();                   // #2287 P8: sent on Save
     }
@@ -995,11 +997,12 @@ export function mountStructureTab(container, opts) {
         pwVoices.cancel(comp._key);
         const comps = store.get('components').filter((c) => c !== comp);
         comps.forEach((c, i) => { c.sortOrder = i; });
+        followSections(store, store.get('components'), comps);   // #2489
         store.set('components', comps);   // re-renders immediately
         if (comp.id) {
             const id = comp.id;
             pwOps.queue('delete:' + id, { deleteId: id }, async () => {
-                try { await api.deleteComponent(songId, id); return true; }
+                try { showServerRunningOrder(store, songId, await api.deleteComponent(songId, id), toast); return true; }
                 catch (e) { toast('Could not delete section: ' + e.message, 'danger'); return false; }
             });
             if (pwOps.has('reorder')) { queueReorder(); }   // keep the reorder last

@@ -281,7 +281,8 @@ export function mountArrangementEditor(container, ctx) {
         const next = Array.isArray(arr) && arr.length ? arr.slice() : null;
         showStored(next);
         blockedReason = null;
-        queueWrite(q, 'arrangement', { arrangement: next }, () => sendArrangement(next));
+        /* Sends what is on screen at Save time: deleting or moving a section renumbers it (#2489). */
+        queueWrite(q, 'arrangement', { arrangement: next }, () => sendArrangement(readArrangement()));
         render();
         if (announceMsg) { announce(announceMsg); }
         return next;
@@ -554,10 +555,17 @@ export function mountArrangementEditor(container, ctx) {
        `components`, and may have resolved an `empty-sections` block, so the
        subscriber resets `blockedReason` before re-rendering. */
     const off = store.subscribe('components', () => { blockedReason = null; render(); });
+    /* The server may renumber the order after a section write (#2489). Only that field is watched. */
+    let shown = (store.get('song') || {}).ArrangementJson || null;
+    const offSong = store.subscribe('song', (song) => {
+        const json = (song || {}).ArrangementJson || null;
+        if (json !== shown) { shown = json; render(); }
+    });
     render();
 
     return function teardown() {
         off();
+        offSong();
         container.innerHTML = '';
     };
 }
