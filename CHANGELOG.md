@@ -5,6 +5,8 @@
   whole song (#2507).
 - fix(security): harden visitor address logging.
 - fix(security): show a general message after a crash.
+- fix(setup): decide first-install more carefully.
+- fix(security): debug output needs a signed-in administrator.
 - fix(editor): restoring a saved copy and the whole-song save now move the named running orders too; a section that gains or loses all its words re-plans them; a normal section delete no longer says the orders were cleared; Paste & Reflow sends section changes still waiting for Save before it applies (#2489, #2493).
 - fix(migrations): upgraded databases can run the setup cards again. The several-groups card no longer fails on the old group table's link names, and "Apply all" without JavaScript now reaches the end: the old Credit People cards and the identifier card skip once that table is a view, four cards no longer end the run with `exit`, and two pairs of cards no longer declare the same function (#2494 lists what still differs).
 - fix(restore): restoring a database backup works again. The whole file is checked before anything changes, a snapshot is required (and put back if the restore fails), and a failed restore shows as an error (#2375).

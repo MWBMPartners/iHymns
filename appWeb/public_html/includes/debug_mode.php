@@ -7,8 +7,9 @@ declare(strict_types=1);
  *
  * Lets a maintainer flip on full PHP error display from the browser
  * without redeploying, by visiting a page with BOTH `?_debug=1` AND
- * `?_dev=1` query parameters. One alone does nothing; mistyping does
- * nothing; bots crawling for `?debug=true` find nothing.
+ * `?_dev=1` query parameters while signed in as an administrator. One alone
+ * does nothing; mistyping does nothing; bots crawling for `?debug=true` find
+ * nothing.
  *
  * GUARDS:
  *   1. CHANNEL-LOCKED — only honoured on Alpha/Beta deployments. Production
@@ -20,7 +21,12 @@ declare(strict_types=1);
  *      simultaneously. Reduces accidental discovery by crawlers, link
  *      previewers, and copy-pasted URLs.
  *
- *   3. AUDIT-LOGGED — every fresh enable writes a line to the PHP error
+ *   3. SIGNED-IN ADMINISTRATOR ONLY — the request's `ihymns_auth` sign-in
+ *      cookie must belong to an active Admin or Global Admin, checked against
+ *      the database on every request. If that cannot be checked (database
+ *      away, or a crash before this point), nothing raw is shown.
+ *
+ *   4. AUDIT-LOGGED — every fresh enable writes a line to the PHP error
  *      log with the IP and User-Agent, so misuse leaves a paper trail.
  *
  * BEHAVIOUR:
@@ -98,6 +104,11 @@ function enableDebugModeIfRequested(): void
         return;
     }
 
+    /* The debug cookie only says debugging was asked for, never who asked. */
+    if (!_ihymnsDebugIsAdmin()) {
+        return;
+    }
+
     $GLOBALS['_ihymnsDebugModeOn'] = true;
     @ini_set('display_errors',         '1');
     @ini_set('display_startup_errors', '1');
@@ -125,6 +136,38 @@ function enableDebugModeIfRequested(): void
     }
 
     register_shutdown_function('_ihymnsDebugShutdownHandler');
+}
+
+/**
+ * Is this request from a signed-in, active administrator?
+ *
+ * This runs before the sign-in code is loaded, so it checks the `ihymns_auth`
+ * cookie itself (both the website's and the admin pages' sign-in set it). Any
+ * doubt, including any error, means no.
+ */
+function _ihymnsDebugIsAdmin(): bool
+{
+    $token = $_COOKIE['ihymns_auth'] ?? null;
+    if (!is_string($token) || preg_match('/^[a-f0-9]{64}$/i', $token) !== 1) {
+        return false;
+    }
+    try {
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'db_mysql.php';
+        $stmt = getDbMysqli()->prepare(
+            'SELECT 1 FROM `tblApiTokens` t JOIN `tblUsers` u ON u.`Id` = t.`UserId`
+              WHERE t.`Token` = ? AND t.`ExpiresAt` > ? AND u.`IsActive` = 1
+                AND u.`Role` IN (\'admin\', \'global_admin\')'
+        );
+        $hash = hash('sha256', $token);
+        $now  = gmdate('Y-m-d H:i:s');
+        $stmt->bind_param('ss', $hash, $now);
+        $stmt->execute();
+        $admin = $stmt->get_result()->fetch_row() !== null;
+        $stmt->close();
+        return $admin;
+    } catch (\Throwable $e) {
+        return false;
+    }
 }
 
 function _ihymnsDebugSetCookie(): void

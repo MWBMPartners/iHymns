@@ -230,6 +230,11 @@ const TCA_ALLOWED = [
         'Rolls back its OWN transaction and answers write_failed when it opened that transaction; when it is '
         . 'running inside the caller\'s transaction it re-throws everything.'],
 
+    /* Runs once, at the very start of a request (auth.php's top level calls it through debug_mode.php),
+       before any transaction can be open. */
+    ['appWeb/public_html/includes/debug_mode.php', '_ihymnsDebugIsAdmin', 1,
+        'Answers "not an administrator" on any error. It only reads, before the request has begun a transaction.'],
+
     /* Run by PHP after the request's own code has finished, or as it dies. They are written in code a
        transaction can reach (auth.php's top level installs them), but PHP calls them only at the end of the
        script (register_shutdown_function) or when an exception has escaped everything (set_exception_handler)
