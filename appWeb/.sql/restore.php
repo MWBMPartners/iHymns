@@ -17,7 +17,8 @@ declare(strict_types=1);
  *      nothing is changed (only the command line can skip it);
  *   3. remove every view and table, then load the file, with link checking off;
  *   4. check the row counts; report any row pointing at a missing row;
- *   5. if 3 or 4 failed, put the snapshot back the same way.
+ *   5. if 3 or 4 failed, put the snapshot back the same way;
+ *   6. after a successful restore, sign everyone out (D-201).
  * A refused or failed restore throws (the command line exits with 1), so the
  * Setup page shows an error and records one.
  * The reading and loading functions are in lib/db-dump.php.
@@ -46,6 +47,7 @@ if (!function_exists('output')) {
 }
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'lib' . DIRECTORY_SEPARATOR . 'db-dump.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'lib' . DIRECTORY_SEPARATOR . 'restore-signout.php';
 
 /* Every refusal and failure ends here. Say nothing was changed only when that is so. */
 $_restoreFail = static function (string $message) use ($isCli): never {
@@ -294,6 +296,16 @@ try {
     }
 } catch (\Throwable $e) {
     output('  [NOTE] waiting account deletions were not moved: ' . $e->getMessage());
+}
+
+/* #2375, D-201: the file holds the sign-ins of the day it was made, so a device signed out since then
+   would work again. Everybody is signed out once. Not best effort: if it cannot be done, say so. */
+try {
+    ihymnsRestoreSignEveryoneOut($mysql, defined('IHYMNS_INCLUDES_DIR') ? IHYMNS_INCLUDES_DIR : dirname(__DIR__) . '/public_html/includes');
+    output('  [OK] everyone has been signed out, including you: sign in again.');
+} catch (\Throwable $e) {
+    $_restoreFail('The database was restored, but not everybody could be signed out (' . $e->getMessage()
+        . '). Restore the same file again, or use "Sign out everywhere" for each account.');
 }
 
 output('');

@@ -326,7 +326,50 @@ function initSession(): void
         @ini_set('session.gc_maxlifetime', (string)SESSION_LIFETIME);
         session_name(SESSION_COOKIE);
         session_start();
+        adminSessionEndIfRestored();
     }
+}
+
+/**
+ * End an admin session that was signed in before the database was last restored. (#2375, D-201)
+ *
+ * ELI5: restoring a backup signs everybody out. Admin sessions live in PHP, not in the database, so
+ * the restore leaves a new mark in the settings and a signed-in session without that mark is ended.
+ *
+ * Detail: the mark is put on the session now and again as the request ends, because a request may
+ * empty and refill the session (a timed-out session brought back by its sign-in cookie does).
+ * With no mark in the database (never restored) nothing happens. A database error leaves the
+ * session alone and is tried again on the next request.
+ *
+ * @see appWeb/.sql/lib/restore-signout.php which writes the mark
+ */
+function adminSessionEndIfRestored(): void
+{
+    try {
+        $key  = 'signed_out_by_restore';
+        $stmt = getDbMysqli()->prepare('SELECT `SettingValue` FROM `tblAppSettings` WHERE `SettingKey` = ?');
+        $stmt->bind_param('s', $key);
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_row();
+        $stmt->close();
+        $mark = $row ? (string)$row[0] : '';
+    } catch (\Throwable $e) {
+        if (songRelocateIsTransactionFatal($e)) { throw $e; }
+        return;
+    }
+    if ($mark === '') {
+        return;
+    }
+    if (isset($_SESSION['user_id']) && ($_SESSION['restore_mark'] ?? '') !== $mark) {
+        $_SESSION = [];
+        session_regenerate_id(true);
+    }
+    $_SESSION['restore_mark'] = $mark;
+    register_shutdown_function(static function () use ($mark): void {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            $_SESSION['restore_mark'] = $mark;
+        }
+    });
 }
 
 /**

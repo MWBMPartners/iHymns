@@ -191,7 +191,7 @@ chk('every table holds rows (' . count($tables) . ' tables, ' . count($views) . 
 
 /* ---- fingerprints ---- */
 $ignore = ['tblUsers' => ['DeletionDueAt', 'DeletionReminderSentAt']];   /* a restore moves waiting deletions */
-$fingerprint = static function () use ($connect, $ignore): array {
+$fingerprint = static function (bool $signedOut = false) use ($connect, $ignore): array {
     $c = $connect();
     $c->query("SET time_zone = '+00:00'");
     $out = [];
@@ -201,6 +201,10 @@ $fingerprint = static function () use ($connect, $ignore): array {
             /* Moving a waiting deletion also stamps that row's UpdatedAt. */
             if ($name === 'tblUsers' && $row['DeletionDueAt'] !== null) { unset($row['UpdatedAt']); }
             foreach ($ignore[$name] ?? [] as $col) { unset($row[$col]); }
+            /* After a restore everyone is signed out, so the stored sign-ins differ on purpose
+               (checked on their own below; test-restore-signout.php has the detail). */
+            if ($signedOut && in_array($name, ['tblApiTokens', 'tblAccountEnrolKeys', 'tblApnsTokens'], true)) { continue; }
+            if ($signedOut && $name === 'tblAppSettings' && str_starts_with((string)$row['SettingKey'], 'signed_out')) { continue; }
             $rows[] = serialize($row);
         }
         sort($rows, SORT_STRING);
@@ -227,7 +231,13 @@ $differs = static function (array $a, array $b): string {
     }
     return implode(' ', array_slice($out, 0, 12));
 };
-$want = $fingerprint();
+$want = $fingerprint(true);
+$signedOutNow = static function () use ($connect): bool {
+    $c = $connect();
+    return (int)$c->query('SELECT COUNT(*) FROM tblApiTokens WHERE ExpiresAt > UTC_TIMESTAMP()')->fetch_row()[0] === 0
+        && (int)$c->query('SELECT COUNT(*) FROM tblAccountEnrolKeys WHERE RevokedAt IS NULL')->fetch_row()[0] === 0
+        && (int)$c->query("SELECT COUNT(*) FROM tblAppSettings WHERE SettingKey = 'signed_out_by_restore'")->fetch_row()[0] === 1;
+};
 
 $damage = static function () use ($connect): void {
     $c = $connect();
@@ -285,7 +295,8 @@ foreach (['an old file' => $oldName, "backup.php's file" => $newName] as $label 
     chk('without --confirm nothing changes', $code === 0 && $fingerprint() === $damaged, $out);
     [$code, $out] = $restore($file);
     chk('the restore succeeds', $code === 0, substr($out, -600));
-    $got = $fingerprint();
+    chk('everyone is signed out, and told so', $signedOutNow() && str_contains($out, 'everyone has been signed out'), substr($out, -600));
+    $got = $fingerprint(true);
     chk('every table and view is as it was (rows and definitions)', $got === $want, $differs($want, $got));
     chk('no row points at a missing row', !str_contains($out, 'point at a row that is not there'), $out);
     chk('the file restored is still there, with a snapshot', is_file("{$backups}/{$file}") && str_contains($out, 'pre-restore snapshot:'));
@@ -362,7 +373,7 @@ if ($code !== 0) {
     foreach ($views as $view) { $admin->query("DROP VIEW IF EXISTS `{$dbName}`.`{$view}`"); }
     [$code, $out] = $restore($oldName);
 }
-$got = $fingerprint();
+$got = $fingerprint(true);
 chk('restores views another account made', $code === 0 && $got === $want, $differs($want, $got) . ' ' . substr($out, -600));
 
 echo "\n{$pass} passed, {$fail} failed\n";
