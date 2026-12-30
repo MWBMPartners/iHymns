@@ -16,6 +16,10 @@
 - fix(admin): Find Duplicates ticks no song; the curator picks what to Link or Merge. Both need at least
   two ticked songs (the one kept in a Merge included), and the server refuses a link or merge that does
   not name two (#2441).
+- fix(admin): merging duplicate songs no longer deletes words without asking. A kept song with no
+  words takes the merged song's words, running orders and sections; words that would be deleted are
+  listed and need a second yes (`words_lost`, `confirmWordsLost`); empty sections are not carried
+  over; dismissed pairs stay honoured after a merge (#2441).
 - fix(editor): exporting one song from the old editor (`?legacy=1`), as a ProPresenter or any other
   song file, no longer writes `[object Object]` in place of the names of writers, composers and artists (#2296).
 - fix(editor): restoring an older version of a song, duplicating a song and saving a new draft no
@@ -30,10 +34,6 @@
 
 ## [1.8.0] — 2026-12-24
 
-- fix(admin): merging duplicate songs no longer deletes words without asking. A kept song with no
-  words takes the merged song's words, running orders and sections; words that would be deleted are
-  listed and need a second yes (`words_lost`, `confirmWordsLost`); empty sections are not carried
-  over; dismissed pairs stay honoured after a merge (#2441).
 - fix(webhooks): partner events were stored with the time bound as a whole number, so a strict
   database refused every one and nothing was sent.
 - change(account): changing your email address now asks you to confirm it is you (your current
