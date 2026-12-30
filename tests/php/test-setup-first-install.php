@@ -53,7 +53,7 @@ $copy = static function (string $from, string $to) use (&$copy): void {
     }
     copy($from, $to);
 };
-foreach (['public_html/manage', 'public_html/includes', 'public_html/css', '.sql'] as $part) {
+foreach (['public_html/manage', 'public_html/includes', 'public_html/css', 'public_html/api.php', '.sql'] as $part) {
     $copy("$repo/appWeb/$part", "$site/$part");
 }
 mkdir("$site/.auth", 0700);
@@ -186,6 +186,42 @@ $db = new mysqli($o['host'], $o['user'], $o['pass'], $name, (int)$o['port']);
 chk('Install Tables runs', $r['status'] === 200 && $db->query("SHOW TABLES LIKE 'tblUsers'")->num_rows === 1, $r['status'] . ' ' . substr(strip_tags($r['body']), -300));
 $setupOpen('empty users table');
 
+/* No sign-up or sign-in makes the first account. */
+$count = static fn(): int => (int)$db->query('SELECT COUNT(*) FROM tblUsers')->fetch_row()[0];
+$api = static function (string $action, array $body) use ($port, $read): array {
+    $json = json_encode($body);
+    $s = fsockopen('127.0.0.1', $port);
+    stream_set_timeout($s, 120);
+    fwrite($s, "POST /api.php?action=$action HTTP/1.0\r\nHost: 127.0.0.1:$port\r\nX-Requested-With: XMLHttpRequest\r\n"
+        . "Content-Type: application/json\r\nContent-Length: " . strlen($json) . "\r\n\r\n" . $json);
+    return $read($s);
+};
+$register = static fn(string $u): array => $api('auth_register', ['username' => $u, 'password' => 'password123']);
+$code = static function (string $email) use (&$db, $api): array {
+    $db->query("INSERT INTO tblEmailLoginTokens (Email, Token, Code, ExpiresAt)
+        VALUES ('$email', SHA2(UUID(), 256), '123456', DATE_ADD(NOW(), INTERVAL 10 MINUTE))");
+    return $api('auth_email_login_verify', ['email' => $email, 'code' => '123456']);
+};
+$refused = static fn(array $r): bool => $r['status'] === 503 && str_contains($r['body'], 'cannot be created right now');
+$r = $register('stranger');
+chk('sign-up with no accounts answers 503 and creates nothing', $refused($r) && $count() === 0, $r['status'] . ' ' . $r['body']);
+$r = $code('stranger@example.com');
+chk('an email code with no accounts answers 503 and creates nothing', $refused($r) && $count() === 0, $r['status'] . ' ' . $r['body']);
+/* Apple sign-in needs a signed token from Apple, so its account maker is run on its own. */
+preg_match('/^function _authAppleCreateAndLink\(.*?^\}/ms', (string)file_get_contents("$repo/appWeb/public_html/api.php"), $maker);
+eval($maker[0] ?? 'function _authAppleCreateAndLink() { return []; }');
+$db->begin_transaction();
+try {
+    $made = _authAppleCreateAndLink($db, 'sub-1', ['email' => 'apple@example.com'], null);
+} catch (\Throwable $e) {
+    $made = ['threw' => $e->getMessage()];
+}
+chk('an Apple sign-in with no accounts answers 503 and creates nothing',
+    ($made['status'] ?? 0) === 503 && $count() === 0, (string)json_encode($made));
+$db->rollback();
+$db->query('DELETE FROM tblLoginAttempts');
+$setupOpen('after refused sign-ups');
+
 echo "\na restore part way through\n";
 require $repo . '/appWeb/.sql/lib/restore-marker.php';
 $token = ihymnsRestoreMarkerSet($db);
@@ -233,6 +269,12 @@ $jar = [];
 
 echo "\nan installed site\n";
 $setupShut('one account');
+$r = $register('member');
+$r2 = $code('second@example.com');
+chk('once there is an administrator, sign-up and email codes make plain users',
+    $r['status'] === 201 && $r2['status'] === 200
+    && $db->query("SELECT COUNT(*) FROM tblUsers WHERE Role = 'user'")->fetch_row()[0] == 2, $r['status'] . ' ' . $r['body'] . ' ' . $r2['status'] . ' ' . $r2['body']);
+$jar = [];
 $token = ihymnsRestoreMarkerSet($db);
 $setupShut('one account and an old note');
 ihymnsRestoreMarkerClear($db, $token);
