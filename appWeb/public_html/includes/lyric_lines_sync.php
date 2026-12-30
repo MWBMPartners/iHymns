@@ -593,8 +593,8 @@ function lyricLinesShadowColumnsPresent(\mysqli $db): array
  * The #1235 P4/C5 cutover write path: persist a song's components from the
  * in-memory edit PAYLOAD, making `tblLyricLines` the source of truth.
  *
- * Steps: (1) Id-stably upsert the THIN tblSongComponents rows (match by position /
- * SortOrder — never blanket DELETE+reinsert, which mints fresh Ids and churns every
+ * Steps: (1) Id-stably upsert the THIN tblSongComponents rows (match by the section's
+ * own id when the caller knows ids, else by position — never blanket DELETE+reinsert, which mints fresh Ids and churns every
  * line's ComponentId), shadow-writing the JSON columns that still exist; (2) build
  * the desired line list from the payload + the upserted ComponentIds (NEVER reading
  * LinesJson); (3) apply it to tblLyricLines via the shared Id-preserving diff
@@ -615,6 +615,12 @@ function lyricLinesShadowColumnsPresent(\mysqli $db): array
  * component's own columns — and are PRESENCE-gated (omit the key to leave the
  * stored value alone; send it, even `null`, to set/clear it explicitly). Call only
  * when lyricLinesSyncReady() is true.
+ *
+ * `id` is the section's identity (rule #51). If ANY entry carries the key `id`, rows are
+ * matched by id only: an entry with no id of this song (absent, 0, unknown) is a NEW
+ * section and gets a new row, and a row no entry names is deleted. Give every entry you
+ * know its id. Only a payload with no `id` key at all (importers, whole-song save) is
+ * matched by position.
  *
  * @param list<array<string,mixed>> $components  in display order
  * @return int  number of lines now stored
@@ -651,6 +657,8 @@ function lyricLinesWriteComponents(\mysqli $db, string $songId, array $component
         $rawCompLang  = (isset($c['language']) && trim((string)$c['language']) !== '') ? trim((string)$c['language']) : null;
         $tidyCompLang = $rawCompLang !== null ? mediaLanguageTagForStorage($rawCompLang) : null;
         $norm[] = [
+            'id'            => max(0, (int)($c['id'] ?? 0)),
+            'idProvided'    => array_key_exists('id', $c),
             'type'          => $type,
             'number'        => max(0, (int)($c['number'] ?? 0)),
             'language'      => is_string($tidyCompLang) ? $tidyCompLang : $rawCompLang,
@@ -883,10 +891,12 @@ function lyricLinesShadowCellsToJson(array $cells): ?string
 
 /**
  * Id-stable upsert of a song's THIN tblSongComponents rows from the normalised
- * payload, shadow-writing whichever JSON columns still exist. Matches existing rows
- * to desired ones BY POSITION (SortOrder index): UPDATE matched rows in place
- * (Id-stable — the ComponentId every line carries does not churn), INSERT extras,
- * DELETE the surplus. Returns position → ComponentId.
+ * payload, shadow-writing whichever JSON columns still exist. A section keeps its
+ * identity: when the payload knows ids (any entry carries `id`), a row is reused only by
+ * the entry that names it — never by position, or the id on an editor's screen would now
+ * point at other words and the next save would overwrite them. A payload with no ids at
+ * all is matched by position (SortOrder index). UPDATE matched rows in place, INSERT the
+ * rest, DELETE the rows nothing claimed. Returns position → ComponentId.
  *
  * The INSERT/UPDATE column set is built once from lyricLinesShadowColumnsPresent()
  * so post-drop a thin row (Type/Number/SortOrder/Language only) is written and no
@@ -902,7 +912,7 @@ function lyricLinesShadowCellsToJson(array $cells): ?string
  * value already sitting in that row (`$existingExtras[$i]`, fetched alongside
  * `$existingIds` below) instead of the write silently NULLing it; a component that
  * DID carry the key (even as an explicit `null`, meaning "clear it") stays
- * authoritative. This is what protects a caller that never learned about
+ * authoritative. The preserved value is the MATCHED row's, so it follows the section. This is what protects a caller that never learned about
  * Label/SourceWorkId at all — a stale-cached v1 editor whole-song save, a
  * `lyrics_ingest` re-ingest over an existing song, an OLD pre-Label revision
  * restore (SD6) — from wiping a curator's set label/work-link it doesn't know
@@ -977,10 +987,10 @@ function lyricLinesUpsertComponents(\mysqli $db, string $songId, array $norm): a
         return $out;
     };
 
-    /* Existing thin rows in position order (the match anchor). #1860 Phase 5 §3.1
-       step 2 — Label/SourceWorkId are appended to the SELECT ONLY when each column
-       exists (gated, rule #19); $existingExtras carries the CURRENT stored value at
-       each position so the provided-else-preserve logic below can reclaim it. */
+    /* Existing thin rows in position order. #1860 Phase 5 §3.1 step 2 —
+       Label/SourceWorkId are appended to the SELECT ONLY when each column exists
+       (gated, rule #19); $existingExtras carries each row's CURRENT stored value so
+       the provided-else-preserve logic below can reclaim it. */
     $extraSelCols = ($extras['Label'] ? ', Label' : '') . ($extras['SourceWorkId'] ? ', SourceWorkId' : '');
     $exStmt = $db->prepare("SELECT Id{$extraSelCols} FROM tblSongComponents WHERE SongId = ? ORDER BY SortOrder, Id");
     $exStmt->bind_param('s', $songId);
@@ -1014,11 +1024,28 @@ function lyricLinesUpsertComponents(\mysqli $db, string $songId, array $norm): a
     $updTypes = 'siis' . str_repeat('s', count($shadowCols)) . $extraTypes . 'i';
     $upd = $db->prepare("UPDATE tblSongComponents SET {$updSet} WHERE Id = ?");
 
+    /* Which existing row (by index) each entry takes over. */
+    $byId = false;
+    foreach ($norm as $c) {
+        if (!empty($c['idProvided'])) { $byId = true; break; }
+    }
+    $rowFor = [];
+    if ($byId) {
+        $rowOfId = array_flip($existingIds);
+        foreach ($norm as $i => $c) {
+            $row = $rowOfId[(int)($c['id'] ?? 0)] ?? null;
+            if ($row !== null && !in_array($row, $rowFor, true)) { $rowFor[$i] = $row; }
+        }
+    } else {
+        for ($i = 0, $n = min(count($norm), count($existingIds)); $i < $n; $i++) { $rowFor[$i] = $i; }
+    }
+
     $cidMap = [];
     foreach ($norm as $i => $c) {
         $shadow = $shadowVals($c);
-        if ($i < count($existingIds)) {
-            $compId = $existingIds[$i];
+        if (isset($rowFor[$i])) {
+            $row    = $rowFor[$i];
+            $compId = $existingIds[$row];
             /* #1860 Phase 5 §3.1 step 4 — UPDATE: provided-else-preserve. A
                component whose payload carried the key (even as an explicit null)
                stays authoritative; an omitted key reclaims this exact row's
@@ -1026,10 +1053,10 @@ function lyricLinesUpsertComponents(\mysqli $db, string $songId, array $norm): a
                than letting the write silently NULL it. */
             $extraVals = [];
             if ($extras['Label']) {
-                $extraVals[] = !empty($c['labelProvided']) ? $c['label'] : ($existingExtras[$i]['Label'] ?? null);
+                $extraVals[] = !empty($c['labelProvided']) ? $c['label'] : ($existingExtras[$row]['Label'] ?? null);
             }
             if ($extras['SourceWorkId']) {
-                $swPreserve  = !empty($c['sourceWorkIdProvided']) ? $c['sourceWorkId'] : ($existingExtras[$i]['SourceWorkId'] ?? null);
+                $swPreserve  = !empty($c['sourceWorkIdProvided']) ? $c['sourceWorkId'] : ($existingExtras[$row]['SourceWorkId'] ?? null);
                 $extraVals[] = ($swPreserve !== null) ? (int)$swPreserve : null;
             }
             $vals   = array_merge([$c['type'], $c['number'], $i, $c['language']], $shadow, $extraVals, [$compId]);
@@ -1054,11 +1081,12 @@ function lyricLinesUpsertComponents(\mysqli $db, string $songId, array $norm): a
     $ins->close();
     $upd->close();
 
-    /* DELETE the surplus existing rows (desired set shrank). */
-    if (count($existingIds) > count($norm)) {
+    /* DELETE the existing rows no entry claimed. */
+    $unclaimed = array_diff_key($existingIds, array_flip($rowFor));
+    if ($unclaimed !== []) {
         $del = $db->prepare("DELETE FROM tblSongComponents WHERE Id = ?");
-        for ($j = count($norm); $j < count($existingIds); $j++) {
-            $del->bind_param('i', $existingIds[$j]);
+        foreach ($unclaimed as $goneId) {
+            $del->bind_param('i', $goneId);
             $del->execute();
         }
         $del->close();
@@ -1326,6 +1354,93 @@ function lyricLinesMergePreserved(array $desired, ?array $existingRow): array
 }
 
 /**
+ * PURE: which of a song's section-level extras belong to which incoming section of a re-flow, decided by
+ * the LINES, never by a section's place, number or size (rule #51, #1601).
+ *
+ * Old and new lines are paired by lyricLinesDiff(), the same identity the writer keeps a line's Id by.
+ *   - a line's own language override follows that line;
+ *   - a section's name and Work link go to a new section only when it is that same section: all its
+ *     paired lines come from one old section, all of that section's surviving lines are in it, AND the
+ *     lines with IDENTICAL text are most (over half) of the non-blank lines of both. A shared "Amen" or a
+ *     look-alike line is not enough: the diff pairs similar words to keep a typo's Id, which is not
+ *     evidence that a rewritten verse is still the Kyrie.
+ * A split or rewritten words therefore gets nothing: missing is visible, on the wrong words is not.
+ * When identical lines or sections carry different values, which is which cannot be told, so none is given.
+ *
+ * @param list<array<string,mixed>> $existing ed2 editor shape (lines, lineIds, languages, label, sourceWorkId)
+ * @param list<array<string,mixed>> $incoming sections with type, number, lines
+ * @param ?array<int,int> $sameSection set to incoming index => existing index for each section that is
+ *   "that same section" by the rule above (used to move running orders, #2489)
+ * @return list<array{languages:?array,label:?string,sourceWorkId:?int}> one per incoming section
+ */
+function lyricLinesCarrySectionExtras(array $existing, array $incoming, ?array &$sameSection = null): array
+{
+    $sameSection = [];               // incoming index => the existing index it is the same section as
+    $old = $new = [];
+    $oldAt = $newAt = [];            // line index => [section, offset]
+    foreach ($existing as $s => $c) {
+        foreach (array_values($c['lines'] ?? []) as $k => $text) {
+            $oldAt[] = [$s, $k];
+            $old[] = ['Id' => count($old) + 1, 'PartType' => (string)$c['type'], 'PartNumber' => (int)$c['number'], 'LineText' => (string)$text];
+        }
+    }
+    foreach ($incoming as $s => $c) {
+        foreach (array_values($c['lines'] ?? []) as $k => $text) {
+            $newAt[] = [$s, $k];
+            $new[] = ['PartType' => (string)$c['type'], 'PartNumber' => (int)$c['number'], 'LineText' => (string)$text];
+        }
+    }
+    $matched = lyricLinesDiff($old, $new)['matchedIds'];
+
+    $seen = [];                      // trimmed text => the different languages that text has had
+    foreach ($oldAt as $i => [$s, $k]) {
+        $seen[trim($old[$i]['LineText'])][(string)($existing[$s]['languages'][$k] ?? '')] = true;
+    }
+
+    $from = $to = $languages = $same = [];
+    foreach ($matched as $j => $id) {
+        if ($id === null) { continue; }
+        [$os, $ok] = $oldAt[$id - 1];
+        [$ns, $nk] = $newAt[$j];
+        if (trim($new[$j]['LineText']) === '') { continue; }   // a blank line says nothing about a section
+        $from[$ns][$os] = true;
+        $to[$os][$ns] = true;
+        if (trim($new[$j]['LineText']) === trim($old[$id - 1]['LineText'])) { $same[$ns][$os] = ($same[$ns][$os] ?? 0) + 1; }
+        $lang = $existing[$os]['languages'][$ok] ?? null;
+        if ($lang !== null && count($seen[trim($old[$id - 1]['LineText'])]) === 1) { $languages[$ns][$nk] = $lang; }
+    }
+
+    $named = [];                     // section lines => the different names/works sections with those lines have
+    foreach ($existing as $c) {
+        $named[implode("\n", $c['lines'] ?? [])][json_encode([$c['label'] ?? null, $c['sourceWorkId'] ?? null])] = true;
+    }
+
+    $words = static fn(array $c): int => count(array_filter($c['lines'] ?? [], static fn($t) => trim((string)$t) !== ''));
+
+    $out = [];
+    foreach (array_values($incoming) as $s => $c) {
+        $row = ['languages' => null, 'label' => null, 'sourceWorkId' => null];
+        if (isset($languages[$s])) {
+            foreach (array_keys(array_values($c['lines'] ?? [])) as $k) { $row['languages'][] = $languages[$s][$k] ?? null; }
+        }
+        $sources = array_keys($from[$s] ?? []);
+        if (count($sources) === 1 && count($to[$sources[0]]) === 1) {
+            $was = $existing[$sources[0]];
+            $kept = 2 * ($same[$s][$sources[0]] ?? 0);     // identical lines, doubled, to compare with "half"
+            if ($kept > $words($was) && $kept > $words($c)) {
+                $sameSection[$s] = $sources[0];
+                if (count($named[implode("\n", $was['lines'] ?? [])]) === 1) {
+                    $row['label'] = $was['label'] ?? null;
+                    $row['sourceWorkId'] = $was['sourceWorkId'] ?? null;
+                }
+            }
+        }
+        $out[] = $row;
+    }
+    return $out;
+}
+
+/**
  * Id-preserving alignment of a version's PRE-edit lines to its POST-edit lines
  * (#1235 P2b). **PURE** — no DB, no I/O — so it is unit-tested directly
  * (tests/php/test-lyric-lines-diff.php).
@@ -1334,9 +1449,12 @@ function lyricLinesMergePreserved(array $desired, ?array $existingRow): array
  * place, preserving the PK and every FK'd enrichment) or null (INSERT a new line),
  * plus the existing Ids that no desired line claimed (DELETE).
  *
- * Matching is by CONTENT, never `ComponentId`, in three passes of decreasing
- * confidence so the strongest evidence wins and each existing line is claimed at
- * most once:
+ * Matching is by CONTENT — the text must agree (or nearly), `ComponentId` alone never
+ * matches — in passes of decreasing confidence so the strongest evidence wins and each
+ * existing line is claimed at most once:
+ *   0. same section (ComponentId) + same part + identical trimmed text — so two
+ *      sections with the same words (a chorus stored twice) keep their OWN lines,
+ *      with their translations and voice marks, when one is moved or deleted.
  *   1. same part (PartType+PartNumber) + identical trimmed text — the common case
  *      (unchanged line, or a line reordered WITHIN its verse). Consumed in order,
  *      so repeated identical lines (e.g. a refrain) map 1:1.
@@ -1379,8 +1497,26 @@ function lyricLinesDiff(array $existing, array $desired): array
         return null;
     };
 
+    /* PASS 0 — same section, same part, identical text (skipped when either side does not say
+       which section). */
+    $bySection = [];
+    foreach ($existing as $ei => $e) {
+        if (empty($e['ComponentId'])) { continue; }
+        $bySection[(int)$e['ComponentId'] . "\x1f" . lyricLinesBucketKey($e) . "\x1f" . trim((string)$e['LineText'])][] = $ei;
+    }
+    foreach ($desired as $di => $d) {
+        if (empty($d['ComponentId'])) { continue; }
+        $key = (int)$d['ComponentId'] . "\x1f" . lyricLinesBucketKey($d) . "\x1f" . trim((string)$d['LineText']);
+        if (!empty($bySection[$key])) {
+            $ei = array_shift($bySection[$key]);
+            $matchedIds[$di] = (int)$existing[$ei]['Id'];
+            $usedEx[$ei] = true;
+        }
+    }
+
     /* PASS 1 — same part + identical text. */
     foreach ($desired as $di => $d) {
+        if ($matchedIds[$di] !== null) { continue; }
         $key = lyricLinesBucketKey($d) . "\x1f" . trim((string)$d['LineText']);
         if (!empty($byPartText[$key])) {
             $ei = $popUnused($byPartText[$key]);

@@ -512,6 +512,7 @@ function vocalPartReviewLocateLine(array $editableComponents, int $lineId): ?arr
 function vocalPartReviewComponentForWrite(array $c): array
 {
     return [
+        'id'           => (int)($c['id'] ?? 0),   /* the writer matches sections by id */
         'type'         => (string)($c['type'] ?? 'verse'),
         'number'       => (int)($c['number'] ?? 0),
         'language'     => $c['language'] ?? null,

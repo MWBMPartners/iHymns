@@ -12,6 +12,7 @@ with none of the behind-the-scenes technical detail.
 
 ## 1.8.0 — 24 December 2026
 
+- **Editing verses is safer** — In the song editor, deleting or moving a verse or chorus no longer makes your next change land on the wrong one, and a custom verse order now moves with the verses.
 - **Changing your email address** — We now ask you to confirm it is you, and your account keeps your current address until you open the link we send to the new one and confirm it.
 
 ## 1.4.0 — 28 September 2026
