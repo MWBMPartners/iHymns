@@ -213,7 +213,7 @@ function _importRecheck(\mysqli $db, array $item, array $draft): array
     return importItemCheck($draft + [
         'printedNumber' => $item['PrintedNumber'],
         'doubtful'      => $machine['doubtful'] ?? null,
-        'flags'         => array_merge($machine['flags'] ?? [], array_intersect($stored, ['not_read_again', 'number_differs'])),
+        'flags'         => array_merge($machine['flags'] ?? [], array_intersect($stored, ['not_read_again', 'number_differs', 'sections_unsure'])),
     ], [
         'previous' => $at === false ? null : $numberOf($rows[$at - 1] ?? null),
         'next'     => $at === false ? null : $numberOf($rows[$at + 1] ?? null),

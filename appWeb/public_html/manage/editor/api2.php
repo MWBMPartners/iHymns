@@ -1232,7 +1232,7 @@ try {
                                   was started); `existingSongId` says which.
              409 not_migrated   — a part of the draft needs a table this install
                                   has not got yet (alternative titles)
-             422 number_invalid / alt_titles_invalid / snapshot_invalid
+             422 number_invalid / alt_titles_invalid / snapshot_invalid / language_invalid
            Success: { ok, songId, title, songbook, number }. ---- */
     case 'create_song_from_draft': {
         ed2_requireEntitlement('edit_songs');

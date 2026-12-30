@@ -166,6 +166,104 @@ $new = (int)importItemJoin($db, $h1, 1, $h2, 1, $uid)['body']['itemId'];
 chk('a split undone by joining has the same words and machine text', $row($new)['MachineText'] === $row($h)['MachineText']
     && $words($draft($new)) === $words(['components' => json_decode((string)$row($h)['MachineJson'], true)['sections']]));
 
+echo "\nfrom the check of 63ce2b6f\n";
+$song = static fn(string $title, array $lines, ?string $number = null): array => [$title, $number, 1, $lines];
+/* Read the pieces as one new book, join the two, and give back [draft, item id]. */
+$joinPair = static function (string $key, array $early, array $late, ?callable $before = null) use (&$db, $source, $read, $draft, $uid, $row): array {
+    [$x, $y] = $read($source($key), [$early, $late]);
+    if ($before !== null) { $before($x, $y); }
+    $r = importItemJoin($db, $x, (int)$row($x)['Version'], $y, (int)$row($y)['Version'], $uid);
+    $id = (int)($r['body']['itemId'] ?? 0);
+    return [$id ? $draft($id) : ['components' => []], $id];
+};
+$leftOut = static fn(int $id): array => json_decode((string)$row($id)['MachineJson'], true)['leftOut'] ?? [];
+$wall = ['upon the garden wall', 'and every little puddle', 'was singing to us all'];
+$rain = 'and then the rain came down';
+
+[$got] = $joinPair('invented-same-title', $song($rain, $kite), $song($rain, $wall));
+chk('a sung title equal to the earlier title goes back into the words', in_array($rain, $words($got), true), json_encode($words($got)));
+[$got] = $joinPair('invented-starts', $song('The Paper Kite', $kite), $song($rain, ['upon the garden wall', "{$rain} again", 'was singing']));
+chk('a later line that only starts with the title does not count', in_array($rain, $words($got), true), json_encode($words($got)));
+[$got] = $joinPair('invented-repeats', $song('The Paper Kite', $kite), $song($rain, ['upon the garden wall', $rain, 'was singing']));
+chk('nor does a repeat of it further down', count(array_keys($words($got), $rain, true)) === 2, json_encode($words($got)));
+[$got] = $joinPair('invented-first-line', $song('The Paper Kite', $kite), $song($rain, ["{$rain},", 'upon the wall', 'was singing']));
+chk('a title that is the first line is not doubled', count(preg_grep('/rain came/', $words($got))) === 1, json_encode($words($got)));
+[$got, $id] = $joinPair('invented-head', $song('The Paper Kite', $kite), $song('The Paper Kite', $wall));
+chk('a repeated running head is listed as left out', in_array('The Paper Kite', $leftOut($id), true) && in_array('left_out', $flags($id), true), json_encode($leftOut($id)));
+
+[$got] = $joinPair('invented-chorus', $song('The Paper Kite', $kite), $song($rain, ['Chorus', 'upon the garden wall', 'and every puddle']));
+$put = array_values(array_filter($got['components'], static fn(array $c): bool => in_array($rain, $c['lines'], true)));
+chk('a line put back is its own section, never in a chorus', ($put[0]['type'] ?? '') === 'verse' && ($put[0]['lines'] ?? []) === [$rain]
+    && in_array('chorus', array_column($got['components'], 'type'), true), json_encode($got['components']));
+
+/* A heading taken by a split comes back on joining. */
+$hs = $source('invented-heading-back');
+[$h] = $read($hs, [$song('The Paper Kite', array_merge($kite, ['12 THE LANTERN HYMN', 'the lantern glows', 'upon the stair']))]);
+$comps = [['type' => 'verse', 'number' => 1, 'lines' => ['the invented kite is rising', 'above the lane']],
+    ['type' => 'verse', 'number' => 0, 'lines' => ['12 THE LANTERN HYMN', 'the lantern glows', 'upon the stair']]];
+importItemEdit($db, $h, 1, ['title' => 'The Paper Kite', 'components' => $comps], $uid);
+[$h1, $h2] = importItemSplit($db, $h, 2, 1, 0, $uid)['body']['newItemIds'];
+chk('a split that took a heading asks a person to look', in_array('sections_unsure', $flags($h2), true) && $row($h2)['CheckResult'] === 'look', json_encode($flags($h2)));
+importItemEdit($db, $h2, 1, $draft($h2), $uid);
+chk('and still does after an edit', in_array('sections_unsure', $flags($h2), true), json_encode($flags($h2)));
+$id = (int)importItemJoin($db, $h1, 1, $h2, 2, $uid)['body']['itemId'];
+chk('the heading goes back into the words on joining', in_array('12 THE LANTERN HYMN', $words($draft($id)), true)
+    && !in_array('THE LANTERN HYMN', $leftOut($id), true), json_encode([$words($draft($id)), $leftOut($id)]));
+[$h] = $read($source('invented-heading-verse'), [$song('The Paper Kite', $kite)]);
+importItemEdit($db, $h, 1, ['title' => 'The Paper Kite', 'components' => [$comps[0], ['type' => 'verse', 'number' => 12, 'lines' => ['THE LANTERN HYMN', 'the lantern glows', 'upon the stair']]]], $uid);
+[$h1, $h2] = importItemSplit($db, $h, 2, 1, 0, $uid)['body']['newItemIds'];
+[$h2a, $h2b] = importItemSplit($db, $h2, 1, 0, 1, $uid)['body']['newItemIds'] ?? [0, 0];
+$back = (int)($h2a ? importItemJoin($db, $h1, 1, $h2a, 1, $uid)['body']['itemId'] ?? 0 : 0);
+chk('also one read as a verse number, after a further split', $back > 0 && in_array('12 THE LANTERN HYMN', $words($draft($back)), true), $back ? json_encode($words($draft($back))) : 'not split');
+
+/* A heading too long to be a title stays words. */
+$long = str_repeat('LANTERN ', 80);
+[$h] = $read($source('invented-long'), [$song('The Paper Kite', array_merge($kite, [trim($long), 'the lantern glows', 'upon the stair']))]);
+importItemEdit($db, $h, 1, ['title' => 'The Paper Kite', 'components' => [$comps[0], ['type' => 'verse', 'lines' => [trim($long), 'the lantern glows']]]], $uid);
+try { $r = importItemSplit($db, $h, 2, 1, 0, $uid); } catch (\Throwable $e) { $r = ['status' => 500, 'body' => ['error' => $e->getMessage()]]; }
+$h2 = $r['body']['newItemIds'][1] ?? 0;
+chk('a very long capitals line is kept as words, not a database error', $r['status'] === 200 && $draft($h2)['title'] === '' && in_array(trim($long), $words($draft($h2)), true), json_encode($r));
+
+/* A later reading of one half is pointed out. */
+$rr = $source('invented-half-again');
+[$h] = $read($rr, [$song('The Paper Kite', array_merge($kite, $boat))]);
+importItemSplit($db, $h, 1, 1, 0, $uid);
+[$again] = $read($rr, [$song('A Different Name', $boat)]);
+chk('an identical re-read of one piece is pointed out', in_array('looks_repeated', $flags($again), true), json_encode($flags($again)));
+
+/* The computer's match and "not read again". */
+$db->query("INSERT INTO tblSongbooks (Abbreviation, Name) VALUES ('INV', 'Invented Book')");
+$db->query("INSERT INTO tblSongs (SongId, SongbookAbbr, Title) VALUES ('INV-1', 'INV', 'An Invented Match')");
+$mark = static fn(int $id) => $db->query("UPDATE tblImportItems SET MatchSongId = 'INV-1', MatchScore = 0.9, ProposedAction = 'already_there',
+    CheckFlags = '[\"not_read_again\",\"matches_existing\"]' WHERE Id = {$id}");
+[$h] = $read($source('invented-match'), [$song('The Paper Kite', array_merge($kite, $boat))]);
+$mark($h);
+[$h1, $h2] = importItemSplit($db, $h, 1, 1, 0, $uid)['body']['newItemIds'];
+chk('a split keeps the match on the first piece, for a person to judge', $row($h1)['MatchSongId'] === 'INV-1' && (float)$row($h1)['MatchScore'] === 0.9
+    && $row($h1)['ProposedAction'] === 'unsure' && in_array('matches_existing', $flags($h1), true) && $row($h2)['MatchSongId'] === null, json_encode($row($h1)));
+chk('and "not read again" on both', in_array('not_read_again', $flags($h1), true) && in_array('not_read_again', $flags($h2), true), json_encode([$flags($h1), $flags($h2)]));
+[, $id] = $joinPair('invented-match-join', $song('The Paper Kite', $kite), $song('The Kettle', $boat), static fn(int $x, int $y) => $mark($y));
+chk('a join keeps the match and "not read again"', $row($id)['MatchSongId'] === 'INV-1' && in_array('matches_existing', $flags($id), true)
+    && in_array('not_read_again', $flags($id), true), json_encode([$row($id)['MatchSongId'], $flags($id)]));
+
+[$got] = $joinPair('invented-null-language', $song('The Paper Kite', $kite), $song('The Kettle', $boat), static function (int $x, int $y) use ($db): void {
+    foreach ([[$x, 'cy', ''], [$y, 'en', ', "language": null']] as [$id, $lang, $extra]) {
+        $json = '{"title": "T' . $id . '", "language": "' . $lang . '", "components": [{"type": "verse", "lines": ["words ' . $lang . '"]' . $extra . '}]}';
+        $db->query("UPDATE tblImportItems SET DraftJson = '{$json}' WHERE Id = {$id}");
+    }
+});
+chk('a section with a blank language still gets the later language', ($got['components'][1]['language'] ?? null) === 'en', json_encode($got['components']));
+
+[, $id] = $joinPair('invented-letter-number', $song('The Paper Kite', $kite, '1'), $song('The Kettle', $boat, '12a'));
+chk('a later "12a" that is dropped is flagged', $row($id)['PrintedNumber'] === '1' && in_array('number_differs', $flags($id), true), json_encode($flags($id)));
+
+[$x, $m, $y] = $read($source('invented-between'), [$song('The Paper Kite', $kite), $song('An Advert', $wall), $song('The Kettle', $boat)]);
+$db->query("UPDATE tblImportItems SET State = 'accepted' WHERE Id = {$m}");
+chk('an accepted song between two still blocks joining', (importItemJoin($db, $x, 1, $y, 1, $uid)['body']['reason'] ?? '') === 'not_neighbours');
+$db->query("UPDATE tblImportItems SET State = 'rejected' WHERE Id = {$m}");
+$r = importItemJoin($db, $x, 1, $y, 1, $uid);
+chk('a turned-down one does not', $r['status'] === 200, json_encode($r));
+
 echo "\nbook order with no room\n";
 $t = $source('invented-tight');
 [$u, $v] = $read($t, [['The Paper Kite', '1', 1, array_merge($kite, $boat)], ['The Kettle', '20', 2, ['1. the kettle sings', 'a silver tune', 'beside the fire', 'all afternoon']]]);

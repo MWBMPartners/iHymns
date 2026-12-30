@@ -24610,7 +24610,7 @@ paths:
         nothing was created, and the editor keeps the draft and says so in words.
         **409 `not_migrated`**: part of the draft needs a table this install does
         not have yet (alternative titles). 422 `number_invalid` /
-        `alt_titles_invalid` / `snapshot_invalid`; 400 `songbook_required` /
+        `alt_titles_invalid` / `snapshot_invalid` / `language_invalid`; 400 `songbook_required` /
         `songbook_not_found`; 403 without the entitlement.
       requestBody:
         required: true
@@ -24656,7 +24656,7 @@ paths:
           description: "`reason` number_taken (with `existingSongId`) or not_migrated. Nothing was created."
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "422":
-          description: "`reason` number_invalid, alt_titles_invalid or snapshot_invalid"
+          description: "`reason` number_invalid, alt_titles_invalid, snapshot_invalid or language_invalid"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
   /manage/editor/api2.php?action=duplicate_song:

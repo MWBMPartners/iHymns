@@ -163,6 +163,13 @@ ok('the old create-at-once action is no longer called by any client file', (func
     return true;
 })());
 
+/* A refused language code is a 422 too, and both descriptions of this action must name it. */
+$yaml = (string)file_get_contents($pub . '/api-docs.yaml');
+$from = (int)strpos($yaml, 'operationId: editorCreateSongFromDraft');
+$block = substr($yaml, $from, (int)strpos($yaml, 'action=duplicate_song', $from) - $from);
+ok('api-docs names language_invalid in the summary and the 422 answer', $from > 0 && substr_count($block, 'language_invalid') === 2);
+ok('the api2 comment names it', str_contains((string)file_get_contents($pub . '/manage/editor/api2.php'), 'snapshot_invalid / language_invalid'));
+
 echo "\n4. real database\n";
 echo "  SKIP  NOT RUN here — the api2 case itself is read, not run; the shared save it calls runs for real in test-song-create-from-draft-db.php.\n";
 

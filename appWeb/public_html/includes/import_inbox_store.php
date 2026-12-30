@@ -302,7 +302,7 @@ function importItemsStore(\mysqli $db, int $runId, array $pieces, array $options
 
         /* What is already there, held so nobody edits it while we decide. */
         $s = $db->prepare("SELECT `Id`, `PageStart`, `PageEnd`, `SongNumber`, `TitleKey`, `MachineTitle`, `MachineJson`, `State`, `Version`, `CheckFlags`,
-                `DraftJson` IS NOT NULL AS `HasDraft`, `FromItemId` FROM `tblImportItems` WHERE `SourceId` = ? AND `State` <> 'replaced' FOR UPDATE");
+                `DraftJson`, `DraftJson` IS NOT NULL AS `HasDraft`, `FromItemId` FROM `tblImportItems` WHERE `SourceId` = ? AND `State` <> 'replaced' FOR UPDATE");
         $s->bind_param('i', $sourceId);
         $s->execute();
         $older = $s->get_result()->fetch_all(MYSQLI_ASSOC);
@@ -330,6 +330,11 @@ function importItemsStore(\mysqli $db, int $runId, array $pieces, array $options
         foreach ($older as $o) {
             if ($untouched($o)) { continue; }
             $kept[] = ['number' => $o['SongNumber'] === null ? null : (int)$o['SongNumber'], 'titleKey' => (string)$o['TitleKey'], 'textKey' => $oldTextKey($o)];
+            /* A split or joined piece keeps the whole machine text, so its own words are compared too. */
+            if ($o['FromItemId'] !== null && $o['DraftJson'] !== null) {
+                $mine = importDraftTextKey(json_decode((string)$o['DraftJson'], true) ?: []);
+                $kept[] = ['number' => null, 'titleKey' => '', 'textKey' => $mine];
+            }
         }
 
         $proposals = _importPropose($db, $sourceId, $drafts);
