@@ -289,7 +289,8 @@ function importItemSplit(\mysqli $db, int $itemId, int $version, int $section, i
  * number win; nothing the later one had is dropped without being listed.
  *
  * DETAILED: a join never guesses whether a title was a sung line; it lists it
- * and a person judges (D-195).
+ * and a person judges (D-195). The later title is listed even when it becomes the
+ * joined title, because a person may rename or clear that one afterwards.
  *
  * @param string     $earlyMachine the title the computer read for the earlier piece
  * @param string     $lateMachine  and for the later one
@@ -306,12 +307,12 @@ function _importJoinDrafts(array $early, array $late, string $earlyMachine, stri
     $lateMachine = trim($lateMachine);
     $sections = array_map(static fn(array $s): array => array_diff_key($s, ['id' => true]), array_values((array)($late['components'] ?? [])));
 
-    /* The later title is listed unless it becomes the joined title, or is exactly the
-       heading put back into the words below. */
+    /* The later title, and what the computer first read as it, are always listed, once
+       each. The only exception is exactly the heading put back into the words below. */
     $isHeading = static fn(string $t): bool => $heading !== null && ($t === $heading['title'] || $t === $heading['line']);
-    if ($earlyTitle !== '' && $lateTitle !== '' && !$isHeading($lateTitle)) { $leftOut[] = $lateTitle; }
-    /* What the computer read as a title may be nowhere else once a person changed it. */
-    if ($lateMachine !== '' && $lateMachine !== $lateTitle && !$isHeading($lateMachine)) { $leftOut[] = $lateMachine; }
+    foreach (array_unique([$lateTitle, $lateMachine]) as $t) {
+        if ($t !== '' && !$isHeading($t)) { $leftOut[] = $t; }
+    }
     /* With no earlier title the joined one is the later piece's: the same words read
        twice, so the earlier reading is still listed. */
     if ($earlyMachine !== '' && ($earlyTitle === '' || $earlyMachine !== $joinedTitle)) { $leftOut[] = $earlyMachine; }

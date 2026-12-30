@@ -111,11 +111,14 @@ chk('a cleared later title: the read one is listed', $leftOut($join($a, $b)) ===
 [, [$a, $b]] = $book([$kite, ['Ring the little bell', ['and lights us there']]]);
 importItemEdit($db, $a, 1, ['title' => ''] + _importItemDraft($row($a)), $uid);
 $new = $join($a, $b);
-chk('a later title that becomes the joined one is not listed', _importItemDraft($row($new))['title'] === 'Ring the little bell'
-    && $leftOut($new) === ['The Paper Kite'], json_encode($leftOut($new)));
+chk('a later title that becomes the joined one is listed too, once', _importItemDraft($row($new))['title'] === 'Ring the little bell'
+    && $leftOut($new) === ['Ring the little bell', 'The Paper Kite'], json_encode($leftOut($new)));
+importItemEdit($db, $new, (int)$row($new)['Version'], ['title' => 'A New Bell Name'] + _importItemDraft($row($new)), $uid);
+chk('renaming it afterwards loses nothing', in_array('Ring the little bell', $leftOut($new), true));
 [, [$a, $b]] = $book([$kite, ['The Paper Kite', ['and lights us there']]]);
 importItemEdit($db, $a, 1, ['title' => ''] + _importItemDraft($row($a)), $uid);
-chk('a cleared earlier title is listed even when the later one reads the same', $leftOut($join($a, $b)) === ['The Paper Kite']);
+/* Two readings, one for each piece: two entries. */
+chk('a cleared earlier title is listed even when the later one reads the same', $leftOut($join($a, $b)) === ['The Paper Kite', 'The Paper Kite']);
 [, [$h]] = $book([['The Paper Kite', [...$kite[1], 'HALLELUJAH!', 'and lights us there']]]);
 [$a, $b] = importItemSplit($db, $h, 1, 0, 2, $uid)['body']['newItemIds'];
 $new = $join($a, $b);
@@ -227,5 +230,70 @@ for ($t = 0; $t < $trials && count($bad) < 3; $t++) {
 ksort($edits);
 chk("no line is lost unlisted ({$trials} books, {$splits} splits, {$joins} joins, seed {$seed})", $bad === [] && $splits > 100 && $joins > 100, json_encode($bad[0] ?? []));
 chk('every kind of edit happened (' . json_encode($edits) . ')', count($edits) === 5 && min($edits) > 20);
+
+echo "\nevery line read, followed through later title changes\n";
+/* No line is written twice and a typed title is never a read one, so each line read
+   must still be found by itself: in some song's words, title, read title or split
+   heading, or in a left-out list. */
+$seed = 17662;
+mt_srand($seed);
+$made = 0;
+$fresh = static function (string $start) use (&$made): string {
+    return $start . ' ' . strtr((string)++$made, '0123456789', 'abcdefghij');
+};
+$anywhere = static function (int $src) use ($db, $words, $bare): array {
+    $have = [];
+    foreach ($db->query("SELECT * FROM tblImportItems WHERE SourceId = {$src} AND State <> 'replaced'")->fetch_all(MYSQLI_ASSOC) as $item) {
+        $d = _importItemDraft($item);
+        array_push($have, ...$words($d), ...[(string)$d['title'], (string)$item['MachineTitle'], _importSplitHeading($item)['line'] ?? ''],
+            ...(json_decode((string)$item['MachineJson'], true)['leftOut'] ?? []));
+    }
+    return array_flip(array_map($bare, $have));
+};
+$trials = 150;
+$renames = 0;
+$bad = [];
+for ($t = 0; $t < $trials && $bad === []; $t++) {
+    $pieces = [];
+    $read = [];
+    for ($p = mt_rand(2, 4); $p > 0; $p--) {
+        $lines = [];
+        for ($l = mt_rand(2, 5); $l > 0; $l--) {
+            $lines[] = $fresh(mt_rand(0, 3) === 0 ? 'RING THE BELL' : 'the invented kite');
+        }
+        /* Usually the reader takes the first line as the title. */
+        $title = mt_rand(0, 3) === 0 ? $fresh('A Read Name') : $lines[0];
+        $pieces[] = [$title, $lines];
+        array_push($read, $title, ...$lines);
+    }
+    [$src, $ids] = $book($pieces);
+    $log = [];
+    for ($op = 0; $op < 10; $op++) {
+        $order = array_map('intval', array_column($db->query("SELECT Id FROM tblImportItems WHERE SourceId = {$src}
+            AND State <> 'replaced' ORDER BY SortOrder, Id")->fetch_all(MYSQLI_ASSOC), 'Id'));
+        $id = $pick($order);
+        $d = _importItemDraft($row($id));
+        $what = mt_rand(0, 3);
+        if ($what === 0 && count($order) > 1) {
+            $at = mt_rand(0, count($order) - 2);
+            if ($join($order[$at], $order[$at + 1]) === 0) { continue; }
+            $log[] = "join {$order[$at]} {$order[$at + 1]}";
+        } elseif ($what === 1) {
+            $s = mt_rand(0, count($d['components']) - 1);
+            $l = mt_rand(0, count($d['components'][$s]['lines']) - 1);
+            if (importItemSplit($db, $id, (int)$row($id)['Version'], $s, $l, $uid)['status'] !== 200) { continue; }
+            $log[] = "split {$id} at {$s}/{$l}";
+        } else {
+            $d['title'] = $what === 2 ? $fresh('A Typed Name') : '';
+            if (importItemEdit($db, $id, (int)$row($id)['Version'], $d, $uid)['status'] !== 200) { continue; }
+            $renames++;
+            $log[] = ($what === 2 ? 'rename ' : 'clear ') . $id;
+        }
+        $have = $anywhere($src);
+        $lost = array_values(array_filter($read, static fn(string $line): bool => !isset($have[$bare($line)])));
+        if ($lost !== []) { $bad = ['trial' => $t, 'lost' => $lost, 'ops' => $log, 'pieces' => $pieces]; break; }
+    }
+}
+chk("no line read is ever lost ({$trials} books, {$renames} title changes, seed {$seed})", $bad === [] && $renames > 300, json_encode($bad));
 
 importTestDone();
