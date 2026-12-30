@@ -201,6 +201,20 @@ $db->query("INSERT INTO tblSongLinks (GroupId, SongId, Note) VALUES (2, 'AA-2', 
 $is('two songs of one songbook are not joined', [422, 'same_songbook'],
     $answer($post('admin_song_link_join', ['song_ids' => ['AA-1', 'AA-2'], 'preview' => false, 'groups' => ['1' => ['AA-1'], '2' => ['AA-2']]])));
 
+echo "\nwhen something breaks\n";
+$db->query('ALTER TABLE tblSongAlternativeTitles CHANGE SortOrder zz_sort INT NOT NULL DEFAULT 0');
+$r = $get('&song=BB-1');
+$is('a failed compare says why in one word', [500, 'server_error'], $answer($r));
+$is('...and the log names the song asked about', 'BB-1', $one("SELECT EntityId FROM tblActivityLog WHERE Action = 'api.admin_linked_details' AND Result = 'error' ORDER BY Id DESC LIMIT 1"));
+$db->query('ALTER TABLE tblSongAlternativeTitles CHANGE zz_sort SortOrder INT NOT NULL DEFAULT 0');
+$db->query("UPDATE tblSongLinks SET GroupId = IF(SongId IN ('AA-1', 'BB-1'), 1, 2) WHERE SongId IN ('AA-1', 'BB-1', 'CC-1', 'DD-1')");
+$db->query("DELETE FROM tblSongLinks WHERE SongId NOT IN ('AA-1', 'BB-1')");
+$db->query("INSERT INTO tblSongLinks (GroupId, SongId, Note) VALUES (2, 'CC-1', ''), (2, 'DD-1', '')");
+$db->query("CREATE TRIGGER zz_fail BEFORE UPDATE ON tblSongLinks FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'zz planted'");
+$is('so does a failed join', [500, 'server_error'],
+    $answer($post('admin_song_link_join', ['song_ids' => ['AA-1', 'CC-1'], 'preview' => false, 'groups' => ['1' => ['AA-1', 'BB-1'], '2' => ['CC-1', 'DD-1']]])));
+$db->query('DROP TRIGGER zz_fail');
+
 echo "\nbefore the database card is run\n";
 $db->query('RENAME TABLE tblSongDetailBatches TO zz_batches');
 $is('compare says so', [409, 'not_ready'], $answer($get('&song=AA-1')));

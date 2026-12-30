@@ -26750,7 +26750,7 @@ if ($action !== null) {
                 $ldSong = $ldMethod === 'GET' ? (is_string($_GET['song'] ?? null) ? $_GET['song'] : '') : $ldText('sourceId');
                 logActivityError('api.' . $action, 'song', $ldSong, $e);
                 error_log('[' . $action . '] ' . $e->getMessage());
-                sendJson(['error' => 'Failed.'], 500);
+                sendJson(['error' => 'Failed.', 'reason' => 'server_error'], 500);
             }
             break;
         }
@@ -26800,7 +26800,7 @@ if ($action !== null) {
             } catch (\Throwable $e) {
                 logActivityError('api.admin.song.link_join', 'song', (string)($ids[0] ?? ''), $e);
                 error_log('[admin_song_link_join] ' . $e->getMessage());
-                sendJson(['error' => 'Join failed.'], 500);
+                sendJson(['error' => 'Join failed.', 'reason' => 'server_error'], 500);
             }
             break;
         }
