@@ -50,8 +50,11 @@ async function press(selector, ticked, keep) {
     };
     const toast = { show: (m) => seen.toasts.push(m) };
     const confirmer = { confirm: () => { seen.asked++; return Promise.resolve(false); } };
+    /* Older copies of the page use the browser's own alert() and confirm(). */
     vm.runInNewContext(script, {
         window: { iHymnsToast: toast, iHymnsConfirm: confirmer },
+        alert: (m) => seen.toasts.push(m),
+        confirm: () => { seen.asked++; return false; },
         document: {
             querySelectorAll: (s) => (s === selector ? [button] : []),
             querySelector: () => null,
