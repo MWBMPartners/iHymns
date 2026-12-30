@@ -1,4 +1,5 @@
 ## [unreleased] — alpha
+- feat(links): the list of details that can be copied between linked songs, and a preview that says what differs and what each tick would change, without changing any song (#2441). Not on a screen yet.
 - feat(admin): Find Duplicates has three lists (words agree, cannot tell, same title with different words), says in words what matches, and no longer joins songs in chains (#2441).
 - fix(import): book import keeps a line starting "0 " (a misread "O") whole as sung words, and a new reading no longer retires an older item when their numbers differ or the new one has under three quarters of its words; both are kept and flagged (#1766).
 - fix(import): book import keeps every word the splitters read with its piece, lists and flags whatever the draft song leaves out, keeps single letters, joined words and sung lines that look like credits, headings or contents pages, reads "20 THE TITLE" as number 20, and a new reading retires at most one older item whose words are alike (#1766).
