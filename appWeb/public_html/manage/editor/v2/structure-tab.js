@@ -51,6 +51,7 @@
 import { buildEnrichmentPanel, componentLineId } from './enrichment-panel.js';
 import { buildVoicesPanel } from './voices-panel.js';
 import { iconBtn } from './ui-helpers.js';
+import { followSections, showServerRunningOrder } from './running-order.js';
 
 /* #1869 (epic #1863, CLAUDE.md rule #43's LAST picker item — registry
    SOURCING, not a typeahead). This was the whole section-type vocabulary
@@ -441,7 +442,9 @@ export function mountStructureTab(container, opts) {
                 languages: comp.languages || null,
             };
             const res = await api.upsertComponent(songId, payload);
-            if (!comp.id && res.componentId) { comp.id = res.componentId; }
+            /* Always take the id the server stored under: a section deleted elsewhere comes back with a new one. */
+            if (res.componentId) { comp.id = res.componentId; }
+            showServerRunningOrder(store, res, toast);   // #2489
             /* #1860 Phase 5 §4.1 — rule #35 read-back: adopt what the server
                actually stored, never assume the just-sent payload survived
                verbatim. component_upsert's D1 hide-when-equal fold (a typed
@@ -946,9 +949,10 @@ export function mountStructureTab(container, opts) {
         if (target < 0 || target >= comps.length) { return; }
         const tmp = comps[index]; comps[index] = comps[target]; comps[target] = tmp;
         comps.forEach((c, i) => { c.sortOrder = i; });
+        followSections(store, store.get('components'), comps);   // #2489
         store.set('components', comps);   // re-renders
         try {
-            await api.reorderComponents(songId, comps.filter((c) => c.id).map((c) => c.id));
+            showServerRunningOrder(store, await api.reorderComponents(songId, comps.filter((c) => c.id).map((c) => c.id)), toast);
         } catch (e) { toast('Could not reorder: ' + e.message, 'danger'); }
     }
 
@@ -967,9 +971,10 @@ export function mountStructureTab(container, opts) {
         pendingSaves.delete(key);
         const comps = store.get('components').filter((c) => c !== comp);
         comps.forEach((c, i) => { c.sortOrder = i; });
+        followSections(store, store.get('components'), comps);   // #2489
         store.set('components', comps);   // re-renders immediately
         if (comp.id) {
-            try { await api.deleteComponent(songId, comp.id); }
+            try { showServerRunningOrder(store, await api.deleteComponent(songId, comp.id), toast); }
             catch (e) { toast('Could not delete section: ' + e.message, 'danger'); }
         }
     }

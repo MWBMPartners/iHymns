@@ -131,9 +131,12 @@ export function mountRevisionsTab(container, opts) {
             return;
         }
         try {
-            await api.restoreRevision(rev.id, songId);
+            const res = await api.restoreRevision(rev.id, songId);
             toast('Restored — reloading…', 'success');
-            window.location.reload();   // re-hydrate every tab from the restored state
+            /* #2489 — leave the warning up long enough to be read before the page reloads. */
+            const note = res && res.runningOrderNote;
+            if (note) { toast(note, 'warning'); }
+            setTimeout(() => window.location.reload(), note ? 8000 : 0);   // re-hydrate every tab from the restored state
         } catch (e) {
             toast('Restore failed: ' + e.message, 'danger');
         }
