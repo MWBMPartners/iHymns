@@ -244,5 +244,5 @@ machine-detectable:
 | [D-198](198-approving-a-correction-keeps-a-public-domain-confirmation.md) | 2026-12-30 | Approving a correction on a confirmed public-domain song warns and keeps it confirmed | In force (#1766) |
 | [D-199](199-order-of-work-backend-web-apple-launch-android.md) | 2026-12-30 | Order of work: backend and web, then Apple, testing and launch, then Android | In force |
 | [D-200](200-the-restore-repair-goes-to-the-live-sites-on-its-own.md) | 2026-12-30 | The restore repair goes to the live sites on its own, once built and checked | In force, not built (#2375) |
-| [D-201](201-after-a-restore-everybody-is-signed-out-once.md) | 2026-12-30 | After a database restore, everybody is signed out once | In force, not built (#2375) |
+| [D-201](201-after-a-restore-everybody-is-signed-out-once.md) | 2026-12-30 | After a database restore, everybody is signed out once | In force, built (#2375) |
 | [D-202](202-after-launch-one-long-lived-branch-per-platform.md) | 2026-12-30 | After launch, each platform gets one long-lived work branch | In force, not set up (after launch) |
