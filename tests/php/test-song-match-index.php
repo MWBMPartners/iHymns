@@ -113,7 +113,15 @@ echo "\nfull rebuild\n";
 chk('the site is ready', songMatchReady($db));
 $report = songMatchRebuild($db);
 chk('the run finishes and reports', $report['ran'] && $report['songs'] === 8 && $report['refreshed'] === 8 && $report['removed'] === 1, json_encode($report));
-chk('different first letters are matched; same book, dismissed and stale pairs are not listed', $pairs() === ['AAA-1|BBB-1', 'AAA-2|BBB-2'], implode(',', $pairs()));
+chk('different first letters are matched; dismissed and stale pairs are not listed', $pairs() === ['AAA-1|BBB-1', 'AAA-2|BBB-2', 'AAA-3|AAA-4'], implode(',', $pairs()));
+chk('two songs with one title in one songbook are compared, words and all', ($all()[2]['p'] ?? '') === 'AAA-3|AAA-4' && $all()[2]['WordsMatch'] !== '', json_encode($all()[2] ?? null));
+$shared = songMatchLoad($db, ['AAA-1'])['AAA-1'];
+chk('arrangers, adaptors and translators are loaded', array_key_exists('arrangers', $shared) && array_key_exists('adaptors', $shared) && array_key_exists('translators', $shared));
+foreach (['tblSongArrangers' => 'arrangers', 'tblSongAdaptors' => 'adaptors', 'tblSongTranslators' => 'translators'] as $table => $key) {
+    $db->query("INSERT INTO {$table} (SongId, Name) VALUES ('AAA-1', 'Ann {$key}')");
+    chk("{$key} are read from {$table}", songMatchLoad($db, ['AAA-1'])['AAA-1'][$key] === ["Ann {$key}"]);
+    $db->query("DELETE FROM {$table}");
+}
 $row = $all()[0];
 chk('the pair carries words, reasons and a run id', $row['WordsMatch'] === 'same' && str_contains((string)$row['ReasonsJson'], 'Same words') && strlen((string)$row['RunId']) === 32);
 chk('a second run rebuilds no keys', songMatchRebuild($db)['refreshed'] === 0);
@@ -137,20 +145,31 @@ usleep(200000);
 chk('and runs again afterwards', songMatchRebuild($db)['ran']);
 
 echo "\ncommon keys\n";
+/* 61 songs sharing a title are compared; past 200 they are not, and are counted. */
 for ($i = 100; $i <= 160; $i++) { $song(($i % 2 ? 'AAA-' : 'BBB-') . $i, 'Alleluia', []); }
 $report = songMatchRebuild($db);
-chk('a key held by more than 60 songs is skipped and counted', $report['skippedKeys'] === 1 && count($pairs()) === 2, json_encode($report));
+$sixtyOne = 3 + 61 * 60 / 2;
+chk('a title shared by 61 songs is compared', $report['titlesTooCommon'] === 0 && count($pairs()) === $sixtyOne, json_encode($report) . ' ' . count($pairs()));
+for ($i = 161; $i <= 300; $i++) { $song(($i % 2 ? 'AAA-' : 'BBB-') . $i, 'Alleluia', []); }
+$report = songMatchRebuild($db);
+chk('a title shared by 201 songs is not compared, and is counted', $report['titlesTooCommon'] === 1 && $report['skippedKeys'] === 1 && count($pairs()) === 3, json_encode($report) . ' ' . count($pairs()));
+$db->query("DELETE FROM tblSongs WHERE Title = 'Alleluia'");
+songMatchRebuild($db);
 
 echo "\none song\n";
 $db->query("UPDATE tblSongs SET Title = 'Something else entirely' WHERE SongId = 'BBB-2'");
 $db->query("UPDATE tblSongWriters SET Name = 'Nobody' WHERE SongId = 'BBB-2'");
 songMatchRefreshSong($db, 'BBB-2');
-chk('a saved song loses a pair that no longer holds, and others stay', $pairs() === ['AAA-1|BBB-1'], implode(',', $pairs()));
+chk('a saved song loses a pair that no longer holds, and others stay', $pairs() === ['AAA-1|BBB-1', 'AAA-3|AAA-4'], implode(',', $pairs()));
 $db->query("UPDATE tblSongs SET Title = 'Morning light' WHERE SongId = 'BBB-2'");
 $db->query("UPDATE tblSongWriters SET Name = 'Ann One' WHERE SongId = 'BBB-2'");
 songMatchQueueRefresh('BBB-2');
 songMatchFlushQueue($db);
-chk('a queued song gets its pair back', $pairs() === ['AAA-1|BBB-1', 'AAA-2|BBB-2'], implode(',', $pairs()));
+chk('a queued song gets its pair back', $pairs() === ['AAA-1|BBB-1', 'AAA-2|BBB-2', 'AAA-3|AAA-4'], implode(',', $pairs()));
+$db->query("UPDATE tblSongs SET Title = 'Another title now' WHERE SongId = 'AAA-4'");
+lyricLinesWriteComponents($db, 'AAA-4', [['type' => 'verse', 'number' => 1, 'lines' => ['nothing alike at all here']]]);
+songMatchRefreshSong($db, 'AAA-4');
+chk('a refresh after a save updates a pair in one songbook', $pairs() === ['AAA-1|BBB-1', 'AAA-2|BBB-2'], implode(',', $pairs()));
 
 echo "\nafter the reply\n";
 $child = 'session_save_path(sys_get_temp_dir()); session_start(); require ' . var_export($web . '/includes/song_match_index.php', true) . ';'
@@ -171,6 +190,7 @@ chk('a refresh never commits a transaction somebody else left open',
 echo "\nthe Find Duplicates page\n";
 require_once $web . '/includes/duplicate_song_admin.php';
 $db->query('DELETE FROM tblSongLinkSuggestions');
+for ($i = 100; $i <= 104; $i++) { $song(($i % 2 ? 'AAA-' : 'BBB-') . $i, 'Alleluia', []); }
 $put = static function (string $a, string $b, float $score, string $words, string $signal = 'fuzzy') use ($db): void {
     $db->query("INSERT INTO tblSongLinkSuggestions (SongIdA, SongIdB, Score, Confidence, `Signal`, WordsMatch) VALUES ('{$a}', '{$b}', {$score}, 'medium', '{$signal}', '{$words}')");
 };

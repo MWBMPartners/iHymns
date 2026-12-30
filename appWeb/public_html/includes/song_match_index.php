@@ -35,9 +35,11 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'lyric_lines_read.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'transaction_fatal.php';   /* dbTransactionIsOpen() */
 
 /* Raise when the keys or the fingerprint are built differently: every song is then redone. */
-const SONG_MATCH_RULES_VERSION = 1;
-/* A key more songs than this share says nothing (a one-word title): it is skipped and counted. */
+const SONG_MATCH_RULES_VERSION = 2;
+/* A key more songs than this share says nothing (a one-word title): it is skipped and counted.
+   A whole title is allowed more (#2441): a shared title is a question the words answer. */
 const SONG_MATCH_KEY_LIMIT = 60;
+const SONG_MATCH_TITLE_LIMIT = 200;
 const SONG_MATCH_PHRASE_KEYS = 24;
 const SONG_MATCH_BATCH = 500;
 
@@ -54,6 +56,12 @@ function songMatchReady(\mysqli $db): bool
         $ready[$id] = (int)$r->fetch_row()[0] === 3 && lyricLinesMirrorPresent($db);
     }
     return $ready[$id];
+}
+
+/** How many songs may share a key of this type before it is left out. */
+function songMatchKeyLimit(string $type): int
+{
+    return $type === 'title' ? SONG_MATCH_TITLE_LIMIT : SONG_MATCH_KEY_LIMIT;
 }
 
 /**
@@ -137,11 +145,12 @@ function songMatchLoad(\mysqli $db, array $ids): array
             'title' => (string)$r['Title'], 'songbook' => (string)$r['SongbookAbbr'],
             'tuneId' => (int)$r['TuneId'], 'tuneName' => (string)$r['TuneName'],
             'iswc' => trim((string)$r['Iswc']), 'ccli' => trim((string)$r['Ccli']), 'isrc' => trim((string)$r['Isrc']),
-            'altTitles' => [], 'writers' => [], 'composers' => [], 'workIds' => [],
+            'altTitles' => [], 'writers' => [], 'composers' => [], 'arrangers' => [], 'adaptors' => [], 'translators' => [], 'workIds' => [],
             'lines' => [], 'firstLine' => '', 'chorusLine' => '',
         ];
     }
     foreach ([['tblSongWriters', 'Name', 'writers'], ['tblSongComposers', 'Name', 'composers'],
+              ['tblSongArrangers', 'Name', 'arrangers'], ['tblSongAdaptors', 'Name', 'adaptors'], ['tblSongTranslators', 'Name', 'translators'],
               ['tblSongAlternativeTitles', 'Title', 'altTitles'], ['tblWorkSongs', 'WorkId', 'workIds']] as [$table, $column, $key]) {
         if (!$has($table, $column)) { continue; }
         foreach ($rows("SELECT SongId, `{$column}` AS v FROM `{$table}` WHERE SongId IN ({$ph}) ORDER BY SongId, `{$column}`") as $r) {
@@ -213,8 +222,9 @@ function songMatchRefreshKeys(\mysqli $db, array $ids): int
 }
 
 /**
- * Score pairs and write those worth showing under this run id. Pairs in one
- * songbook, already linked, or dismissed by a curator are not written.
+ * Score pairs and write those worth showing under this run id. Pairs already
+ * linked, or dismissed by a curator, are not written. Pairs in one songbook are
+ * written too (#2441): a screen that offers a cross-book link leaves them out.
  *
  * @param list<array{0:string,1:string}> $pairs Candidate pairs, lower id first.
  * @return array{high:int, medium:int, low:int}
@@ -258,7 +268,7 @@ function songMatchStorePairs(\mysqli $db, array $pairs, string $runId, float $mi
         foreach ($chunk as [$a, $b]) {
             $sa = $cache[$a] ?? null;
             $sb = $cache[$b] ?? null;
-            if ($sa === null || $sb === null || $sa['songbook'] === $sb['songbook']) { continue; }
+            if ($sa === null || $sb === null) { continue; }
             if (isset($group[$a], $group[$b]) && $group[$a] === $group[$b]) { continue; }
             if (isset($dismissed["{$a}|{$b}"])) { continue; }
             $translation = ['translation' => isset($translated["{$a}|{$b}"])];
@@ -293,11 +303,12 @@ function songMatchLock(\mysqli $db, bool $take): bool
 /**
  * The full rebuild. Throws on failure, leaving the earlier suggestions.
  *
- * @return array{ran:bool, songs:int, refreshed:int, pairs:int, skippedKeys:int, high:int, medium:int, low:int, removed:int}
+ * @return array{ran:bool, songs:int, refreshed:int, pairs:int, skippedKeys:int, titlesTooCommon:int, high:int, medium:int, low:int, removed:int}
+ *   `titlesTooCommon` counts the skipped keys that were titles.
  */
 function songMatchRebuild(\mysqli $db, float $minScore = 0.60): array
 {
-    $report = ['ran' => false, 'songs' => 0, 'refreshed' => 0, 'pairs' => 0, 'skippedKeys' => 0, 'high' => 0, 'medium' => 0, 'low' => 0, 'removed' => 0];
+    $report = ['ran' => false, 'songs' => 0, 'refreshed' => 0, 'pairs' => 0, 'skippedKeys' => 0, 'titlesTooCommon' => 0, 'high' => 0, 'medium' => 0, 'low' => 0, 'removed' => 0];
     if (!songMatchLock($db, true)) { return $report; }
     try {
         /* @disabled-visible: admin surface (#1765) — a disabled songbook's songs are compared too.
@@ -318,8 +329,9 @@ function songMatchRebuild(\mysqli $db, float $minScore = 0.60): array
         $lastType = '';
         $flush = static function () use (&$shared, &$members, &$lastType, &$report): void {
             $n = count($members);
-            if ($n > SONG_MATCH_KEY_LIMIT) {
+            if ($n > songMatchKeyLimit($lastType)) {
                 $report['skippedKeys']++;
+                if ($lastType === 'title') { $report['titlesTooCommon']++; }
             } else {
                 /* A pair needs one shared key, or three shared phrases. */
                 $weight = $lastType === 'phrase' ? 1 : 3;
@@ -337,7 +349,7 @@ function songMatchRebuild(\mysqli $db, float $minScore = 0.60): array
         while ($row = $res->fetch_row()) {
             $key = $row[0] . $row[1];
             if ($key !== $last) { $flush(); $last = $key; $lastType = $row[0]; }
-            if (count($members) <= SONG_MATCH_KEY_LIMIT) { $members[] = $row[2]; }
+            if (count($members) <= songMatchKeyLimit($lastType)) { $members[] = $row[2]; }
         }
         $flush();
         $res->free();
@@ -389,12 +401,14 @@ function songMatchRefreshSong(\mysqli $db, string $songId): void
             $own->close();
 
             $weights = [];
-            $find = $db->prepare('SELECT SongId FROM tblSongMatchKeys WHERE KeyType = ? AND KeyHash = ? LIMIT ' . (SONG_MATCH_KEY_LIMIT + 1));
+            $find = $db->prepare('SELECT SongId FROM tblSongMatchKeys WHERE KeyType = ? AND KeyHash = ? LIMIT ?');
             foreach ($keys as [$type, $hash]) {
-                $find->bind_param('ss', $type, $hash);
+                $limit = songMatchKeyLimit((string)$type);
+                $most = $limit + 1;
+                $find->bind_param('ssi', $type, $hash, $most);
                 $find->execute();
                 $others = $find->get_result()->fetch_all(MYSQLI_NUM);
-                if (count($others) > SONG_MATCH_KEY_LIMIT) { continue; }
+                if (count($others) > $limit) { continue; }
                 foreach ($others as [$other]) {
                     if ($other !== $songId) { $weights[$other] = ($weights[$other] ?? 0) + ($type === 'phrase' ? 1 : 3); }
                 }

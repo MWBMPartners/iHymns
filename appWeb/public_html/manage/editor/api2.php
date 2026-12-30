@@ -3598,6 +3598,9 @@ try {
               WHERE (s.SongIdA = ? OR s.SongIdB = ?)
                 /* Weaker pairs are stored for a later "Possible" list (#2441). */
                 AND s.Score >= 0.800
+                /* This panel offers a cross-book Link, so two songs of one
+                   songbook are left to /manage/duplicate-songs (#2441). */
+                AND a.SongbookAbbr <> b.SongbookAbbr
                 AND NOT EXISTS (
                     SELECT 1 FROM tblSongLinkSuggestionsDismissed d
                      WHERE d.SongIdA = s.SongIdA AND d.SongIdB = s.SongIdB

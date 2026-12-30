@@ -66,4 +66,7 @@ if (!$r['ran']) {
 _bsls_out("Compared {$r['pairs']} pair(s) from {$r['songs']} song(s); {$r['refreshed']} song(s) had changed.");
 _bsls_out("Stored {$r['high']} strong, {$r['medium']} likely and {$r['low']} possible suggestion(s); removed {$r['removed']} old one(s).");
 _bsls_out("Skipped {$r['skippedKeys']} match key(s) shared by too many songs.");
+if ($r['titlesTooCommon'] > 0) {
+    _bsls_out("{$r['titlesTooCommon']} title(s) are shared by more than " . SONG_MATCH_TITLE_LIMIT . " songs, too many to compare by title.");
+}
 _bsls_out('Done.');

@@ -1120,6 +1120,13 @@ $loadSongBody = preg_replace('#/\*[\s\S]*?\*/#', '', $loadSongBody) ?? $loadSong
 check('load_song reads vocalPartsForSong() and answers it under vocalParts',
     str_contains($loadSongBody, 'vocalPartsForSong($db, $songId)') && (bool)preg_match('/\'vocalParts\'\s*=>\s*\$vocalParts\b/', $loadSongBody));
 
+echo "\n#2441 — the editor's suggestions offer a cross-book Link only\n\n";
+$sugAt = strpos($apiSrc, "case 'song_link_suggestions':");
+$sugBody = $sugAt === false ? '' : substr($apiSrc, $sugAt, (strpos($apiSrc, "\n    case '", $sugAt + 30) ?: strlen($apiSrc)) - $sugAt);
+$sugBody = preg_replace('#/\*[\s\S]*?\*/#', '', $sugBody) ?? $sugBody;
+check('the song_link_suggestions query leaves out two songs of one songbook',
+    str_contains($sugBody, 'AND a.SongbookAbbr <> b.SongbookAbbr'));
+
 echo "\n{$passed} passed, {$failed} failed\n";
 if ($failed > 0) {
     echo "\nFailures:\n";
