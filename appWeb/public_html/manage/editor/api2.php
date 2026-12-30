@@ -1008,61 +1008,6 @@ function ed2_songExternalIdRowShape(array $r): array {
 }
 
 /**
- * Allocate a server-owned canonical SongId for a NEW numberless song:
- * `<ABBR>-<NNNNNN>` (6-digit per-songbook sequence; fits VARCHAR(20); same
- * grammar as official `<ABBR>-<NNNN>`). Call INSIDE a transaction — the source
- * of truth is the live data (no counter table), locked FOR UPDATE.
- */
-function ed2_allocateSongId(\mysqli $db, string $abbr): string {
-    /* @disabled-visible: id-allocation (#1765) — the MAX(SongId) scan must span
-       every song in the book regardless of public disabled state so a newly
-       minted id never collides with an existing (possibly hidden) song. */
-    $abbr = strtoupper(trim($abbr));
-    /* Allow-list: abbreviation is [A-Z0-9]{1,10}; this validates the only value
-       that ends up in the REGEXP fragment below. */
-    if (!preg_match('/^[A-Z0-9]{1,10}$/', $abbr)) {
-        throw new \RuntimeException('Invalid songbook abbreviation for id allocation.');
-    }
-    $prefix    = $abbr . '-';
-    $regex     = '^' . $abbr . '-[0-9]+$';
-    $tailStart = strlen($prefix) + 1;   // 1-based SUBSTRING position
-
-    /* @deleted-visible: id MINT SEED (#1694) — a soft-deleted song keeps its
-       SongId reserved (the row still holds the UNIQUE key), so the sequence
-       seed must see it or the mint would propose a taken id and 500 on the
-       duplicate key. songRelocateIdTaken() below is unfiltered for the same
-       reason. */
-    $stmt = $db->prepare(
-        'SELECT SongId FROM tblSongs
-          WHERE SongbookAbbr = ? AND SongId REGEXP ?
-          ORDER BY CAST(SUBSTRING(SongId, ?) AS UNSIGNED) DESC
-          LIMIT 1 FOR UPDATE'
-    );
-    $stmt->bind_param('ssi', $abbr, $regex, $tailStart);
-    $stmt->execute();
-    $row = $stmt->get_result()->fetch_assoc();
-    $stmt->close();
-
-    $next = ($row && isset($row['SongId'])) ? ((int)substr((string)$row['SongId'], strlen($prefix)) + 1) : 1;
-
-    /* Skip any already-taken value (a numbered song could occupy the range).
-       #1679 A9 — "taken" is the SHARED songRelocateIdTaken(), which also asks
-       tblSongRedirects. This loop used to probe tblSongs only, so a brand-new
-       song could be handed an id that a live redirect still forwards away from;
-       getSongById() matches exactly before it consults the redirect layer, so an
-       old bookmark then resolves to a DIFFERENT song — 200 OK with the wrong
-       content, which is worse than the 404 the redirect existed to prevent.
-       The 6-digit tail here (vs the mint's 4) is why the CHECK is shared and the
-       loop is not. */
-    for ($i = 0; $i < 8; $i++) {
-        $candidate = sprintf('%s-%06d', $abbr, $next);
-        if (!songRelocateIdTaken($db, $candidate)) { return $candidate; }
-        $next++;
-    }
-    throw new \RuntimeException('Could not allocate a unique SongId.');
-}
-
-/**
  * The ONE place every write asks for that copy, before the action switch (#1601).
  *
  * ELI5: rather than each of the forty-odd save actions remembering, the front door does it.
@@ -1302,46 +1247,14 @@ try {
 
         $db->begin_transaction();
         try {
-            /* @disabled-visible: admin editor API (#1765) — a publicly-disabled
-               book is still a valid admin create target (same as create_song). */
-            $sb = $db->prepare('SELECT Abbreviation FROM tblSongbooks WHERE Abbreviation = ? LIMIT 1');
-            $sb->bind_param('s', $abbr);
-            $sb->execute();
-            $sbOk = (bool)$sb->get_result()->fetch_row();
-            $sb->close();
-            if (!$sbOk) {
+            /* #1766 step 3e — the save itself is songCreateFromDraft(), shared with book import. */
+            $made = songCreateFromDraft($db, $draft, $ed2UserId);
+            if (!$made['ok']) {
                 $db->rollback();
-                ed2_respond(['ok' => false, 'error' => "Songbook '{$abbr}' not found.", 'reason' => 'songbook_not_found'], 400);
+                ed2_respond(['ok' => false, 'error' => $made['error'], 'reason' => $made['reason']]
+                    + (isset($made['existingSongId']) ? ['existingSongId' => $made['existingSongId']] : []), (int)$made['status']);
             }
-
-            if ($number !== null) {
-                /* The (songbook, number) pair is deliberately NOT unique in the
-                   schema, so this is a race guard, not a constraint: FOR UPDATE
-                   makes two saves of the same number take turns. */
-                /* @deleted-visible: slot occupancy — a hidden (soft-deleted) song still holds its number, so a
-                   new song cannot take it and then clash the moment the hidden one is restored (same rule as
-                   the Missing Numbers list). */
-                $nt = $db->prepare('SELECT SongId FROM tblSongs WHERE SongbookAbbr = ? AND Number = ? LIMIT 1 FOR UPDATE');
-                $nt->bind_param('si', $abbr, $number);
-                $nt->execute();
-                $takenRow = $nt->get_result()->fetch_row();
-                $nt->close();
-                if ($takenRow) {
-                    $db->rollback();
-                    ed2_respond([
-                        'ok' => false, 'reason' => 'number_taken', 'existingSongId' => (string)$takenRow[0],
-                        'error' => "Song {$number} already exists in {$abbr}.",
-                    ], 409);
-                }
-            }
-
-            $songId = ed2_allocateSongId($db, $abbr);
-            songInsertNewRow($db, $songId, $title, ed2_normalizeTitle($title), $abbr);   // also mints the IL-id (#1860)
-            ed2_applySongSnapshot($db, $songId, $draft['snapshot']);
-            foreach ($draft['altTitles'] as $altTitle) {
-                songAltTitleAdd($db, $songId, (string)$altTitle, null, null);
-            }
-            ed2_touchRevision($db, $songId, $ed2UserId, 'create');
+            $songId = $made['songId'];
             $db->commit();
         } catch (\InvalidArgumentException $e) {
             $db->rollback();
@@ -1359,6 +1272,7 @@ try {
             throw $e;
         }
 
+        songCreateAfterCommit($db, $songId);   /* #1862 — the public-domain year hint */
         /* Post-commit and best-effort, exactly like create_song (#1742). */
         try { songbookRecomputeSongCount($db, $abbr); }
         catch (\Throwable $_e) { error_log('[editor create_song_from_draft] SongCount recompute failed: ' . $_e->getMessage()); }

@@ -1648,6 +1648,61 @@ function ed2_touchRevision(\mysqli $db, string $songId, ?int $userId, string $ac
 }
 
 /**
+ * Allocate a server-owned canonical SongId for a NEW numberless song:
+ * `<ABBR>-<NNNNNN>` (6-digit per-songbook sequence; fits VARCHAR(20); same
+ * grammar as official `<ABBR>-<NNNN>`). Call INSIDE a transaction — the source
+ * of truth is the live data (no counter table), locked FOR UPDATE.
+ */
+function ed2_allocateSongId(\mysqli $db, string $abbr): string {
+    /* @disabled-visible: id-allocation (#1765) — the MAX(SongId) scan must span
+       every song in the book regardless of public disabled state so a newly
+       minted id never collides with an existing (possibly hidden) song. */
+    $abbr = strtoupper(trim($abbr));
+    /* Allow-list: abbreviation is [A-Z0-9]{1,10}; this validates the only value
+       that ends up in the REGEXP fragment below. */
+    if (!preg_match('/^[A-Z0-9]{1,10}$/', $abbr)) {
+        throw new \RuntimeException('Invalid songbook abbreviation for id allocation.');
+    }
+    $prefix    = $abbr . '-';
+    $regex     = '^' . $abbr . '-[0-9]+$';
+    $tailStart = strlen($prefix) + 1;   // 1-based SUBSTRING position
+
+    /* @deleted-visible: id MINT SEED (#1694) — a soft-deleted song keeps its
+       SongId reserved (the row still holds the UNIQUE key), so the sequence
+       seed must see it or the mint would propose a taken id and 500 on the
+       duplicate key. songRelocateIdTaken() below is unfiltered for the same
+       reason. */
+    $stmt = $db->prepare(
+        'SELECT SongId FROM tblSongs
+          WHERE SongbookAbbr = ? AND SongId REGEXP ?
+          ORDER BY CAST(SUBSTRING(SongId, ?) AS UNSIGNED) DESC
+          LIMIT 1 FOR UPDATE'
+    );
+    $stmt->bind_param('ssi', $abbr, $regex, $tailStart);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+
+    $next = ($row && isset($row['SongId'])) ? ((int)substr((string)$row['SongId'], strlen($prefix)) + 1) : 1;
+
+    /* Skip any already-taken value (a numbered song could occupy the range).
+       #1679 A9 — "taken" is the SHARED songRelocateIdTaken(), which also asks
+       tblSongRedirects. This loop used to probe tblSongs only, so a brand-new
+       song could be handed an id that a live redirect still forwards away from;
+       getSongById() matches exactly before it consults the redirect layer, so an
+       old bookmark then resolves to a DIFFERENT song — 200 OK with the wrong
+       content, which is worse than the 404 the redirect existed to prevent.
+       The 6-digit tail here (vs the mint's 4) is why the CHECK is shared and the
+       loop is not. */
+    for ($i = 0; $i < 8; $i++) {
+        $candidate = sprintf('%s-%06d', $abbr, $next);
+        if (!songRelocateIdTaken($db, $candidate)) { return $candidate; }
+        $next++;
+    }
+    throw new \RuntimeException('Could not allocate a unique SongId.');
+}
+
+/**
  * Keep a copy of a song as it was before its FIRST change (#1601, D-173).
  *
  * ELI5: the history list saves a song AFTER each change. A song nobody had ever edited therefore

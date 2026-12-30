@@ -113,26 +113,33 @@ $api2    = stripPhpComments($api2raw);
 $case    = caseBlock($api2, 'create_song_from_draft');
 ok('the case exists and was isolated', strlen($case) > 500);
 $pos = static fn(string $needle): int => ($p = strpos($case, $needle)) === false ? -1 : $p;
+/* #1766 step 3e — the save itself moved to songCreateFromDraft(), shared with book import, so the
+   write-order and number checks read that function. Its behaviour is run for real in
+   test-song-create-from-draft-db.php. */
+$coreRaw = (string)file_get_contents($pub . '/includes/song_create.php');
+$core    = stripPhpComments($coreRaw);
+$core    = substr($core, (int)strpos($core, 'function songCreateFromDraft('));
+$inCore  = static fn(string $needle): int => ($p = strpos($core, $needle)) === false ? -1 : $p;
+ok('the shared function was isolated', strlen($core) > 500);
 ok("the entitlement check is the first statement", preg_match("/^\{\s*ed2_requireEntitlement\('edit_songs'\);/", $case) === 1);
 ok('the draft is checked by songDraftNormalise before anything touches the database', $pos('songDraftNormalise($body)') > 0 && $pos('songDraftNormalise($body)') < $pos('begin_transaction'));
 ok('exactly one transaction is opened and one commit made', substr_count($case, 'begin_transaction()') === 1 && substr_count($case, '$db->commit()') === 1);
-$order = ['songInsertNewRow(', 'ed2_applySongSnapshot(', 'songAltTitleAdd(', "ed2_touchRevision(\$db, \$songId, \$ed2UserId, 'create')", '$db->commit()'];
-$ps = array_map($pos, $order);
-ok('insert -> apply the draft -> alternative titles -> first revision -> commit, in that order', !in_array(-1, $ps, true) && $ps === array_values(array_unique($ps)) && $ps === (function ($a) { sort($a); return $a; })($ps));
-ok('all writes come before the single commit', $pos('ed2_applySongSnapshot(') < $pos('$db->commit()') && $pos('songAltTitleAdd(') < $pos('$db->commit()'));
-ok('the bare row is made by the shared songInsertNewRow(), the case has no INSERT INTO tblSongs of its own', !preg_match('/INSERT\s+INTO\s+tblSongs\b/i', $case) && substr_count($case, 'songInsertNewRow(') === 1);
-ok('the draft is applied through the ONE shared engine (no second copy loop)', substr_count($case, 'ed2_applySongSnapshot(') === 1 && !preg_match('/ed2_persistComponents\(|INSERT\s+INTO\s+tblSong(Components|Writers|Tags)/i', $case));
-ok('the id is allocated by the server', $pos('ed2_allocateSongId($db, $abbr)') > 0);
-ok('the number check locks the rows (FOR UPDATE) and counts hidden songs as holding their number', (bool)preg_match('/SongbookAbbr = \? AND Number = \? LIMIT 1 FOR UPDATE/', $case) && str_contains($api2raw, '@deleted-visible: slot occupancy'));
-ok("a taken number answers 409 with reason number_taken and names the song", (bool)preg_match("/'reason' => 'number_taken', 'existingSongId'[\s\S]{0,200}\], 409\)/", $case));
+ok('the shared function never opens or ends a transaction of its own', !preg_match('/begin_transaction|->commit\(|->rollback\(/', $core));
+$order = ['songInsertNewRow(', 'ed2_applySongSnapshot(', 'songAltTitleAdd(', "ed2_touchRevision(\$db, \$songId, \$userId, 'create'"];
+$ps = array_map($inCore, $order);
+ok('insert -> apply the draft -> alternative titles -> first revision, in that order', !in_array(-1, $ps, true) && $ps === array_values(array_unique($ps)) && $ps === (function ($a) { sort($a); return $a; })($ps));
+ok('all writes come before the single commit', $pos('songCreateFromDraft($db, $draft, $ed2UserId)') > $pos('begin_transaction') && $pos('songCreateFromDraft($db, $draft, $ed2UserId)') < $pos('$db->commit()'));
+ok('the bare row is made by the shared songInsertNewRow(), with no INSERT INTO tblSongs of its own', !preg_match('/INSERT\s+INTO\s+tblSongs\b/i', $case . $core) && substr_count($core, 'songInsertNewRow(') === 1);
+ok('the draft is applied through the ONE shared engine (no second copy loop)', substr_count($core, 'ed2_applySongSnapshot(') === 1 && !preg_match('/ed2_persistComponents\(|INSERT\s+INTO\s+tblSong(Components|Writers|Tags)/i', $case . $core));
+ok('the id is allocated by the server', $inCore('ed2_allocateSongId($db, $abbr)') > 0);
+ok('the number check locks the rows (FOR UPDATE) and counts hidden songs as holding their number', (bool)preg_match('/SongbookAbbr = \? AND Number = \? LIMIT 1 FOR UPDATE/', $core) && str_contains($coreRaw, '@deleted-visible: slot occupancy'));
+ok("a taken number answers 409 with reason number_taken and names the song", (bool)preg_match("/'status' => 409, 'reason' => 'number_taken', 'existingSongId'/", $core));
 ok('a missing table answers 409 not_migrated', (bool)preg_match("/'reason' => 'not_migrated'\], 409\)/", $case));
 ok('a real database error (mysqli_sql_exception) is rolled back and rethrown, never reported as not_migrated', (bool)preg_match('/catch \\(\\\\mysqli_sql_exception \$e\) \{\s*\$db->rollback\(\);\s*throw \$e;\s*\} catch \\(\\\\RuntimeException/', $case) && $pos('catch (\\mysqli_sql_exception') < $pos("'reason' => 'not_migrated'"));
 ok('only the missing-table RuntimeException gives 409; any other RuntimeException is rethrown (500)', (bool)preg_match('/catch \(\\\\RuntimeException \$e\) \{\s*\$db->rollback\(\);\s*if \(!str_contains\(\$e->getMessage\(\), \'does not exist on this install\'\)\) \{ throw \$e; \}/', $case));
 ok('a bad alternative title answers 422', (bool)preg_match("/'reason' => 'alt_titles_invalid'\], 422\)/", $case));
-ok('an unknown songbook answers 400 songbook_not_found', (bool)preg_match("/songbook_not_found'\], 400\)/", $case));
-$refusals = preg_match_all('/ed2_respond\(\[[^;]*?\], (400|409|422)\);/s', $case, $m);
-$rollbacks = substr_count($case, '$db->rollback()');
-ok('every refusal after the transaction opens rolls back first (' . $rollbacks . ' rollbacks)', $rollbacks >= 5 && (bool)preg_match("/rollback\(\);\s*ed2_respond\(\['ok' => false, 'error' => \"Songbook/", $case) && (bool)preg_match("/rollback\(\);\s*ed2_respond\(\[\s*'ok' => false, 'reason' => 'number_taken'/", $case));
+ok('an unknown songbook answers 400 songbook_not_found', (bool)preg_match("/'status' => 400, 'reason' => 'songbook_not_found'/", $core));
+ok('a refusal from the shared function rolls back, then answers with its status and reason', (bool)preg_match("/if \(!\\\$made\['ok'\]\) \{\s*\\\$db->rollback\(\);\s*ed2_respond\(\['ok' => false, 'error' => \\\$made\['error'\], 'reason' => \\\$made\['reason'\]\]/", $case) && str_contains($case, "(int)\$made['status']"));
 ok('any other failure rolls back and rethrows', (bool)preg_match('/catch \(\\\\Throwable \$e\) \{\s*\$db->rollback\(\);\s*throw \$e;/', $case));
 ok('the song count is recomputed after the commit, best-effort', $pos('songbookRecomputeSongCount($db, $abbr)') > $pos('$db->commit()'));
 ok('success answers songId, title, songbook and number', (bool)preg_match("/'ok' => true, 'songId' => \\\$songId, 'title' => \\\$title, 'songbook' => \\\$abbr, 'number' => \\\$number/", $case));
@@ -150,7 +157,7 @@ ok('the old create-at-once action is no longer called by any client file', (func
 })());
 
 echo "\n4. real database\n";
-echo "  SKIP  NOT RUN — api2 needs its whole bootstrap and the repo has no api2 database harness; the one-transaction behaviour above is checked by reading the source, not by running it.\n";
+echo "  SKIP  NOT RUN here — the api2 case itself is read, not run; the shared save it calls runs for real in test-song-create-from-draft-db.php.\n";
 
 echo "\n{$passed} passed, {$failed} failed.\n";
 exit($failed > 0 ? 1 : 0);

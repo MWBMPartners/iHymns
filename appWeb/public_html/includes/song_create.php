@@ -165,3 +165,89 @@ function songDraftNormalise(array $body): array
 
     return ['ok' => true, 'songbook' => $abbr, 'title' => $title, 'number' => $number, 'altTitles' => $altTitles, 'snapshot' => $snapshot];
 }
+
+/**
+ * Save a whole new song from a checked draft (#1766 step 3e).
+ *
+ * ELI5: the editor's first Save and book import's "accept" both make a song
+ * here, so the two cannot drift apart.
+ *
+ * Detail: moved out of api2's `create_song_from_draft`. **The caller owns the
+ * transaction**: on a refusal (`ok` false) or anything thrown it must roll
+ * back; on success it commits, then calls songCreateAfterCommit(), recounts
+ * the songbook and writes its own log line. `$draft` is the answer of songDraftNormalise().
+ *
+ * @param array<string,mixed> $draft
+ * @param array{strictRevision?:bool,numberedId?:bool} $opts
+ *   strictRevision: the first history copy must be saved, or this throws.
+ *   numberedId: use the usual `ABBR-0123` id when the number is known and that
+ *   id is free, otherwise the normal next one.
+ * @return array<string,mixed> `['ok' => true, 'songId' => string]`, or
+ *   `['ok' => false, 'status', 'reason', 'error', 'existingSongId'?]`
+ */
+function songCreateFromDraft(\mysqli $db, array $draft, ?int $userId, array $opts = []): array
+{
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_editor_core.php';
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_alt_titles.php';
+    $abbr   = (string)$draft['songbook'];
+    $title  = (string)$draft['title'];
+    $number = $draft['number'];
+
+    /* @disabled-visible: admin editor API (#1765) — a publicly-disabled
+       book is still a valid admin create target (same as create_song). */
+    $sb = $db->prepare('SELECT Abbreviation FROM tblSongbooks WHERE Abbreviation = ? LIMIT 1');
+    $sb->bind_param('s', $abbr);
+    $sb->execute();
+    $sbOk = (bool)$sb->get_result()->fetch_row();
+    $sb->close();
+    if (!$sbOk) {
+        return ['ok' => false, 'status' => 400, 'reason' => 'songbook_not_found', 'error' => "Songbook '{$abbr}' not found."];
+    }
+
+    if ($number !== null) {
+        /* The (songbook, number) pair is deliberately NOT unique in the
+           schema, so this is a race guard, not a constraint: FOR UPDATE
+           makes two saves of the same number take turns. */
+        /* @deleted-visible: slot occupancy — a hidden (soft-deleted) song still holds its number, so a
+           new song cannot take it and then clash the moment the hidden one is restored (same rule as
+           the Missing Numbers list). */
+        $nt = $db->prepare('SELECT SongId FROM tblSongs WHERE SongbookAbbr = ? AND Number = ? LIMIT 1 FOR UPDATE');
+        $nt->bind_param('si', $abbr, $number);
+        $nt->execute();
+        $takenRow = $nt->get_result()->fetch_row();
+        $nt->close();
+        if ($takenRow) {
+            return ['ok' => false, 'status' => 409, 'reason' => 'number_taken', 'existingSongId' => (string)$takenRow[0],
+                'error' => "Song {$number} already exists in {$abbr}."];
+        }
+    }
+
+    $songId = null;
+    if (!empty($opts['numberedId']) && $number !== null) {
+        $usual = sprintf('%s-%04d', $abbr, $number);
+        if (strlen($usual) <= 20 && !songRelocateIdTaken($db, $usual)) { $songId = $usual; }
+    }
+    $songId ??= ed2_allocateSongId($db, $abbr);
+
+    songInsertNewRow($db, $songId, $title, ed2_normalizeTitle($title), $abbr);   // also mints the IL-id (#1860)
+    ed2_applySongSnapshot($db, $songId, $draft['snapshot']);
+    foreach ($draft['altTitles'] as $altTitle) {
+        songAltTitleAdd($db, $songId, (string)$altTitle, null, null);
+    }
+    $strict = !empty($opts['strictRevision']);
+    ed2_touchRevision($db, $songId, $userId, 'create', $strict, $strict);
+    return ['ok' => true, 'songId' => $songId];
+}
+
+/**
+ * What a new song needs once it is safely saved.
+ *
+ * ELI5: work out the "may be out of copyright from year N" hint from its writers.
+ * It is only a hint: it confirms nothing (#2280). It never fails the save, and
+ * it swallows its own errors, so it must run after the commit (#1862).
+ */
+function songCreateAfterCommit(\mysqli $db, string $songId): void
+{
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'pd_suggest.php';
+    pdRecomputeForSong($db, $songId);
+}
