@@ -1516,6 +1516,18 @@ function linkedDetailsReady(\mysqli $db): bool
     return linkedDetailsBatchesReady($db) && linkedDetailsAnswersReady($db);
 }
 
+/** Is this song there, and not removed? */
+function linkedDetailsSongThere(\mysqli $db, string $songId): bool
+{
+    /* @disabled-visible: admin surface (#1765). */
+    $st = $db->prepare('SELECT 1 FROM `tblSongs` s WHERE s.`SongId` = ? AND ' . songVisibleSql($db, 's'));
+    $st->bind_param('s', $songId);
+    $st->execute();
+    $found = $st->get_result()->fetch_row() !== null;
+    $st->close();
+    return $found;
+}
+
 /** The songs of one song's link group, removed songs left out. [] when it is in no group. */
 function linkedDetailsMembers(\mysqli $db, string $songId): array
 {
@@ -1560,6 +1572,10 @@ function linkedDetailsView(\mysqli $db, string $songId, ?string $sourceId, array
         return $no(409, 'not_ready', 'Run the "Linked song details" card on the database setup page first.');
     }
     $songId = trim($songId);
+    /* The song asked about must itself be there: its group would still be found through a removed one. */
+    if ($songId !== '' && !linkedDetailsSongThere($db, $songId)) {
+        return $no(404, 'not_found', 'There is no such song.');
+    }
     if ($songIds === []) {
         if ($songId === '') { return $no(422, 'bad_request', 'Say which song.'); }
         $songIds = linkedDetailsMembers($db, $songId);

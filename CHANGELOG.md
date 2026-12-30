@@ -1,4 +1,5 @@
 ## [unreleased] — alpha
+- fix(api): `admin_linked_details` with `song=` naming a removed or unknown song answers 404 (#2441)
 - fix(links): song ids written in small letters are accepted when linking, joining and answering about linked songs (#2441)
 - fix(api): copying only themes, alternative titles or the origin city onto a confirmed public-domain song no longer warns (#2441)
 - fix(api): joining two link groups needs the lists the preview showed and is refused if they have changed; removed songs are marked in them (#2441)

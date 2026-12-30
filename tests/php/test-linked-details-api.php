@@ -94,6 +94,13 @@ $is('a song linked to nothing', [409, 'not_linked'], $answer($get('&song=DD-1'))
 $is('no song at all', [422, 'bad_request'], $answer($get('')));
 $is('a narrowed comparison', ['AA-1', 'CC-1'], array_keys($get('&song_ids=AA-1,CC-1')['data']['songs'] ?? []));
 
+$db->query("UPDATE tblSongs SET IsDeleted = 1 WHERE SongId = 'CC-1'");
+$is('song= naming a removed song', [404, 'not_found'], $answer($get('&song=CC-1')));
+$is('...also with the copies named', [404, 'not_found'], $answer($get('&song=CC-1&song_ids=AA-1,BB-1')));
+$is('...the rest of the group is still shown from a song that is there', 200, $get('&song=AA-1')['status']);
+$db->query("UPDATE tblSongs SET IsDeleted = 0 WHERE SongId = 'CC-1'");
+$is('song= naming no song at all', [404, 'not_found'], $answer($get('&song=ZZ-9')));
+
 echo "\npreview\n";
 $want = ['sourceId' => 'AA-1', 'choices' => ['BB-1' => ['writers' => 'fill'], 'CC-1' => ['writers' => 'fill']]];
 $before = $one('CHECKSUM TABLE tblSongWriters');
