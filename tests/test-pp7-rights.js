@@ -18,7 +18,11 @@ const EDITOR = path.join(ROOT, 'appWeb/public_html/manage/editor');
 const bundle = JSON.parse(fs.readFileSync(path.join(EDITOR, 'protos/proto-bundle.json'), 'utf8'));
 const sandbox = { window: {}, protobuf, crypto: globalThis.crypto, TextEncoder, TextDecoder, Uint8Array, Uint32Array, setTimeout, console };
 vm.createContext(sandbox);
-vm.runInContext(fs.readFileSync(path.join(EDITOR, 'propresenter-export.js'), 'utf8'), sandbox);
+for (const file of ['pp7-album-text.js', 'propresenter-export.js']) {
+    vm.runInContext(fs.readFileSync(path.join(EDITOR, file), 'utf8'), sandbox);
+}
+/* The standard Album style (#2486), as a saved choice. */
+const albumOn = { album: { mode: 'own', parts: sandbox.window.iHymnsPP7Album.STYLES[0].parts } };
 const pp7 = sandbox.window.iHymnsProPresenter;
 const { rightsForExport, copyrightStatement } = pp7._internal;
 
@@ -131,15 +135,17 @@ assert.equal(fullDoc.notes, ['iHymns song details', 'Words: Ann One', 'Music: Cy
 const oddDoc = Presentation.decode(await pp7.buildPresentation({ ...song, writers: ['Ann;\tOne'] }, {}));
 assert.ok(oddDoc.notes.includes('Words: Ann, One\n'), oddDoc.notes);
 assert.equal(oddDoc.ccli.author, 'Ann, One, Cy Three');
-assert.equal(fullDoc.ccli.album, '', 'Album stays blank unless ticked');
-assert.equal(Presentation.decode(await pp7.buildPresentation(full, { albumSongbook: true })).ccli.album, 'Zed Book, no. 42');
+assert.equal(fullDoc.ccli.album, '', 'Album stays blank unless switched on');
+const albumLine = 'Zed Book (' + full.songbook + ') #' + full.number;
+assert.equal(Presentation.decode(await pp7.buildPresentation(full, albumOn)).ccli.album, albumLine);
+assert.equal(Presentation.decode(await pp7.buildPresentation(full, { album: { mode: 'off' } })).ccli.album, '');
 /* A words-only song as the server sends it (no tune, metre or key) has no line for them. */
 const words = Presentation.decode(await pp7.buildPresentation({ ...full, tuneName: '', tuneMeter: null, songKey: null }, {}));
 assert.ok(!/Tune:|Metre:|Key:/.test(words.notes), words.notes);
-/* Every bulk route honours the tick. */
-for (const f of [...await pp7._internal.buildBulkFiles([full], { albumSongbook: true }),
-    ...await pp7._internal.buildSetlistProFiles([full], { albumSongbook: true })]) {
-    assert.equal(Presentation.decode(f.bytes).ccli.album, 'Zed Book, no. 42');
+/* Every bulk route honours the choice. */
+for (const f of [...await pp7._internal.buildBulkFiles([full], albumOn),
+    ...await pp7._internal.buildSetlistProFiles([full], albumOn)]) {
+    assert.equal(Presentation.decode(f.bytes).ccli.album, albumLine);
 }
 assert.equal(Presentation.decode(await pp7.buildPresentation({ title: 'Bare', components: song.components }, {})).notes, '');
 

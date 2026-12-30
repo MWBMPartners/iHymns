@@ -270,7 +270,15 @@ function exportOptionsFor(fmtKey, linesPerSlide) {
 /** The ProPresenter choices, just above the list of formats. */
 function addPp7Options(menu) {
     const divider = menu.querySelector && menu.querySelector('.dropdown-divider');
-    mountPp7Options(menu, { before: divider ? divider.closest('li') : null });
+    mountPp7Options(menu, { before: divider ? divider.closest('li') : null, song: () => songOnPage(menu) });
+}
+
+/** The song page's song, as far as the Album preview needs it; null on a songbook menu. */
+function songOnPage(menu) {
+    const page = menu.classList.contains('song-export-menu') ? document.querySelector('.page-song') : null;
+    if (!page) { return null; }
+    const d = page.dataset;
+    return { songbookName: d.songbookName, songbook: d.songbook, songbookDisplayAbbr: d.songbookAbbrLabel, number: d.songNumber };
 }
 
 /**

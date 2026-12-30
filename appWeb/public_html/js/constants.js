@@ -29,6 +29,9 @@ export const STORAGE_SEARCH_HISTORY = 'ihymns_search_history';
    the account at all. */
 export const STORAGE_SYNC_SEARCH_HISTORY = 'ihymns_sync_search_history';
 export const STORAGE_CUSTOM_TAGS    = 'ihymns_custom_tags';
+/* What ProPresenter's Album box says (#2486). manage/editor/pp7-looks.js is a
+   classic script and spells the same key itself (tests/test-pp7-looks.js). */
+export const STORAGE_PP7_ALBUM = 'ihymns_pp7_album';
 export const STORAGE_OWNER_ID       = 'ihymns_owner_id';
 
 /* Per-device flag: set once the local recently-viewed history has been

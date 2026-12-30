@@ -34,7 +34,8 @@ globalThis.localStorage = {
 
 const protobuf = require('protobufjs');
 const bundle = JSON.parse(fs.readFileSync(path.join(PUB, 'manage/editor/protos/proto-bundle.json'), 'utf8'));
-/* Both are classic browser scripts: loading them sets the globals. */
+/* All are classic browser scripts: loading them sets the globals. */
+require(path.join(PUB, 'manage/editor/pp7-album-text.js'));
 require(path.join(PUB, 'manage/editor/pp7-looks.js'));
 require(path.join(PUB, 'manage/editor/propresenter-export.js'));
 const looks = globalThis.iHymnsPP7Looks;
@@ -109,16 +110,16 @@ await test('section colours, background, lower third and left alignment', async 
 });
 
 await test('the choice is remembered, and a download uses it unless told otherwise', async () => {
-    assert.deepEqual(looks.read(), { preSlideOrder: 'lyrics', look: 'plain', albumSongbook: false });
-    looks.save({ preSlideOrder: 'title-blank', look: 'bold', albumSongbook: false });
-    assert.deepEqual(looks.read(), { preSlideOrder: 'title-blank', look: 'bold', albumSongbook: false });
+    assert.deepEqual(looks.read(), { preSlideOrder: 'lyrics', look: 'plain' });
+    looks.save({ preSlideOrder: 'title-blank', look: 'bold' });
+    assert.deepEqual(looks.read(), { preSlideOrder: 'title-blank', look: 'bold' });
     const o = PP._internal.withSavedOptions({ linesPerSlide: 2 });
     assert.deepEqual([o.preSlideOrder, o.look, o.linesPerSlide], ['title-blank', 'bold', 2]);
     assert.equal(PP._internal.withSavedOptions({ look: 'left' }).look, 'left');
     store.set(looks.STORAGE_KEY, '{"look":"nonsense","preSlideOrder":7}');
-    assert.deepEqual(looks.read(), { preSlideOrder: 'lyrics', look: 'plain', albumSongbook: false });
+    assert.deepEqual(looks.read(), { preSlideOrder: 'lyrics', look: 'plain' });
     store.set(looks.STORAGE_KEY, 'not json');
-    assert.deepEqual(looks.read(), { preSlideOrder: 'lyrics', look: 'plain', albumSongbook: false });
+    assert.deepEqual(looks.read(), { preSlideOrder: 'lyrics', look: 'plain' });
 });
 
 await test('every download entry point reads the remembered choice', async () => {
@@ -149,10 +150,30 @@ await test('every screen with a ProPresenter button shows the panel and loads th
         const s = read(f);
         const at = s.indexOf('<script src="pp7-looks.js');
         assert.ok(at !== -1 && at < s.indexOf('<script src="propresenter-export.js'), path.relative(PUB, f));
+        const text = s.indexOf('<script src="pp7-album-text.js');
+        assert.ok(text !== -1 && text < at, path.relative(PUB, f) + ' loads the Album text maker first');
     }
 });
 
-await test('the panel builds two labelled choices and the Album tick box and saves a change', async () => {
+await test('the Album choice has its own key, blank until switched on; an old tick reads as the standard style', async () => {
+    const constants = fs.readFileSync(path.join(PUB, 'js/constants.js'), 'utf8');
+    assert.ok(constants.includes(`STORAGE_PP7_ALBUM = '${looks.ALBUM_KEY}'`), 'the two files spell one key');
+    const standard = { mode: 'own', parts: globalThis.iHymnsPP7Album.STYLES[0].parts };
+    store.clear();
+    assert.equal(looks.readAlbum(), null);
+    store.set(looks.STORAGE_KEY, JSON.stringify({ look: 'bold', albumSongbook: true }));
+    looks.save({ look: 'left' });   /* a later change of look must not lose the old tick */
+    assert.deepEqual(looks.readAlbum(), standard);
+    looks.saveAlbum({ mode: 'off' });
+    store.set(looks.STORAGE_KEY, JSON.stringify({ albumSongbook: true }));
+    assert.deepEqual(looks.readAlbum(), { mode: 'off' }, 'the new key wins');
+    store.set(looks.ALBUM_KEY, 'not json');
+    assert.equal(looks.readAlbum(), null);
+    looks.saveAlbum(standard);
+    assert.deepEqual(PP._internal.withSavedOptions({}).album, standard, 'a download uses it');
+});
+
+await test('the panel builds two labelled choices and the Album tick, style and preview, and saves a change', async () => {
     const make = (tag) => ({
         tagName: tag.toUpperCase(), children: [], dataset: {}, listeners: {},
         addEventListener(t, f) { this.listeners[t] = f; },
@@ -164,18 +185,36 @@ await test('the panel builds two labelled choices and the Album tick box and sav
         querySelector: () => null,
         insertBefore(c) { this.children.push(c); },
     });
-    globalThis.window = { iHymnsPP7Looks: looks };
+    globalThis.window = { iHymnsPP7Looks: looks, iHymnsPP7Album: globalThis.iHymnsPP7Album };
     const { mountPp7Options } = await import(pathToFileURL(path.join(PUB, 'js/modules/pp7-options.js')).href);
     store.clear();
     const panel = mountPp7Options(menu);
     assert.equal(panel.tagName, 'LI');
     const selects = panel.children.slice(0, 2).map((label) => label.children[1]);
     const tick = panel.children[2].children[0];
+    const [styleLabel, preview] = [panel.children[3], panel.children[4]];
+    const styleSelect = styleLabel.children[1];
     assert.equal(tick.type, 'checkbox');
     assert.equal(tick.checked, false, 'Album is off until ticked');
+    assert.ok(styleLabel.hidden && preview.hidden);
+    assert.equal(styleSelect.children.length, 7);
     tick.checked = true;
     tick.listeners.change();
-    assert.equal(looks.read().albumSongbook, true);
+    assert.equal(looks.readAlbum().mode, 'own');
+    assert.equal(preview.textContent, 'Example: Mission Praise (MP) #1008');
+    styleSelect.value = 'comma-no';
+    styleSelect.listeners.change();
+    assert.equal(preview.textContent, 'Example: Mission Praise, no. 1008');
+    tick.checked = false;
+    tick.listeners.change();
+    assert.deepEqual(looks.readAlbum(), { mode: 'off' });
+
+    /* The one song on screen is previewed instead of the example. */
+    looks.saveAlbum({ mode: 'own', parts: globalThis.iHymnsPP7Album.STYLES[0].parts });
+    const onSong = mountPp7Options(Object.assign(make('ul'), {
+        ownerDocument: { createElement: make }, querySelector: () => null, insertBefore() {},
+    }), { song: () => ({ songbookName: 'Zed Book', songbook: 'ZB', number: 3 }) });
+    assert.equal(onSong.children[4].textContent, 'This song: Zed Book (ZB) #3');
     assert.deepEqual(selects.map((s) => s.dataset.pp7Option), ['preSlideOrder', 'look']);
     assert.equal(selects[1].children.length, looks.LOOKS.length);
     selects[1].value = 'left';

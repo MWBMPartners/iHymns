@@ -491,9 +491,12 @@ declare(strict_types=1);
                     <p>
                         In a <strong>ProPresenter 7+</strong> file, the Author box names the writers
                         and composers, then any translators in brackets. Other details (such as
-                        arrangers, subtitle, tune, key and ISWC) are in the presentation's notes. Tick
-                        <em>&ldquo;put songbook and number in Album&rdquo;</em> in the Export menu if
-                        you want those in the Album box; it is left blank otherwise.
+                        arrangers, subtitle, tune, key and ISWC) are in the presentation's notes. The
+                        Album box is left blank unless you tick
+                        <em>&ldquo;fill in the Album box&rdquo;</em> in the Export menu. Then choose an
+                        Album style, such as &ldquo;Mission Praise (MP) #1008&rdquo;; a line below shows
+                        what it will say. A detail a song does not have, such as its number, is left
+                        out along with its punctuation. Your browser remembers the choice.
                     </p>
                     <p class="small text-muted mb-0">
                         If the menu opens but nothing downloads, refresh the page once — you

@@ -544,7 +544,15 @@
        with anything the caller says on top. */
     function withSavedOptions(options) {
         var registry = looksRegistry();
-        return Object.assign({}, registry ? registry.read() : {}, options || {});
+        return Object.assign({}, registry ? registry.read() : {},
+            registry && registry.readAlbum ? { album: registry.readAlbum() } : {}, options || {});
+    }
+
+    /* The Album box text maker (#2486); without it the box is blank. */
+    function albumRegistry() {
+        if (global.iHymnsPP7Album) return global.iHymnsPP7Album;
+        if (typeof require === 'function') require('./pp7-album-text.js');
+        return global.iHymnsPP7Album || null;
     }
 
     /* What a look asks of one slide, or null for the plain look. A chorus or
@@ -593,7 +601,7 @@
 
         return { linesPerSlide: lps, preSlideOrder: pso, look: lookKey, backgroundMedia: options.backgroundMedia || null,
             padNumber: options.padNumber, presentationName: options.presentationName,
-            albumSongbook: options.albumSongbook === true };
+            album: options.album || null };
     }
 
     /* Split a lines array into N-line chunks, dropping trailing empty
@@ -1183,11 +1191,13 @@
         return lines.length ? [DETAILS_HEADING].concat(lines).join('\n') : '';
     }
 
-    /* The Album box, only when asked for (D-170). */
-    function albumText(song) {
-        var book = String(song.songbookName || song.songbook || '').trim();
-        var num = song.number == null ? '' : String(song.number).trim();
-        return book && num ? book + ', no. ' + num : book;
+    /* The Album box, only when asked for (D-170), written from the chosen
+       tags (#2486, D-197). '' leaves it blank. */
+    function albumText(song, options) {
+        var album = albumRegistry();
+        if (!album) return '';
+        var parts = album.resolve({ saved: options && options.album }).parts;
+        return parts ? album.render(parts, song) : '';
     }
 
     function buildCCLIPayload(song, options) {
@@ -1198,7 +1208,8 @@
         if (song.title) ccli.song_title = song.title;
         if (rights.publisher) ccli.publisher = rights.publisher;
         if (rights.year) ccli.copyright_year = rights.year;
-        if (options && options.albumSongbook === true && albumText(song)) ccli.album = albumText(song);
+        var albumLine = albumText(song, options);
+        if (albumLine) ccli.album = albumLine;
 
         if (song.ccli) {
             var digits = String(song.ccli).replace(/\D/g, '');
