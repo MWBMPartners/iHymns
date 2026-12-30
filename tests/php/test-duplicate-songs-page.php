@@ -198,6 +198,12 @@ $chk('a card across books is not guarded', !str_contains($agree['AAA-1 CCC-1'] ?
 $chk('a card within one songbook offers Merge and Dismiss, never Link', !str_contains($twice, 'dup-link-btn') && str_contains($twice, 'dup-merge-btn') && str_contains($twice, 'dup-dismiss-btn')
     && str_contains($twice, 'cannot be linked as counterparts'));
 $chk('a card across books offers Link too', str_contains($agree['AAA-1 CCC-1'] ?? '', 'dup-link-btn'));
+$links = static fn(): int => (int)$db->query('SELECT COUNT(*) FROM tblSongLinks')->fetch_row()[0];
+$db->query("UPDATE tblSongs SET Ccli = '77777' WHERE SongId IN ('AAA-50', 'BBB-50')");
+$had = $links();
+$out = $send(['post' => ['action' => 'auto_link']]);
+$chk('Auto-link first only lists, and writes no link', str_contains($out, '"listed":true') && str_contains($out, 'AAA-50') && $links() === $had, $out);
+$db->query("UPDATE tblSongs SET Ccli = '' WHERE SongId IN ('AAA-50', 'BBB-50')");
 $out = $send(['post' => ['action' => 'link', 'song_ids' => 'AAA-70,AAA-71']]);
 $chk('and the server refuses the link with 422 and says why', str_starts_with($out, '422|') && str_contains($out, 'same songbook'), $out);
 

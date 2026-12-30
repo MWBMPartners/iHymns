@@ -10,13 +10,13 @@ declare(strict_types=1);
  * Copyright (c) 2026 iHymns. All rights reserved.
  *
  * PURPOSE:
- * Automates what /manage/duplicate-songs already DETECTS but makes a curator
- * click for: linking songs that share an EXACT hard external identifier
- * (ISWC / CCLI / ISRC) across different songbooks into one tblSongLinks
- * counterpart group. A shared hard id is a *certain* same-hymn signal, so it can
- * be promoted as a unit without re-running the fuzzy scorer (the scoring maths
- * stays in includes/song_similarity.php — rule #22; we only need the SQL-proven
- * equality of the id here).
+ * Finds songs that share an EXACT hard external identifier (ISWC / CCLI /
+ * ISRC) across different songbooks and offers each set as one tblSongLinks
+ * counterpart group. A shared code is strong but not proof (D-188), so nothing
+ * is linked until a person has seen the list and ticked the group (D-187,
+ * #2441 step 6): the first call lists, the second links what was ticked. A
+ * group holding two songs with different words is listed and cannot be linked
+ * here.
  *
  * This file is a PURE LIBRARY (function definitions only — no top-level work), so
  * it is safe to `require` from the page handler AND from a unit test. It lives
@@ -25,7 +25,7 @@ declare(strict_types=1);
  * the same placement rationale as build-song-link-suggestions.php (#937).
  *
  * Web entry: /manage/duplicate-songs (POST action=auto_link), gated on the
- * manage_duplicate_songs entitlement (a bulk, non-interactive write).
+ * manage_duplicate_songs entitlement (a bulk write).
  *
  * DESIGN INVARIANTS:
  *  - CROSS-BOOK ONLY. Two songs sharing an id within the SAME songbook are NOT
@@ -147,30 +147,25 @@ function autoLinkPlanGroups(array $candidateGroups, array $existingGroupOf, arra
 }
 
 /**
- * DB driver — find cross-book hard-id groups, plan them, and write the links.
+ * Every group that could be linked now. Reads only; nothing is written.
  *
- * @param \mysqli  $db
- * @param int|null $createdBy  tblUsers.Id of the operator (audit), or null.
- * @return array result counts: groupsCreated, songsLinked, joined, skipped*, byType.
+ * Each group holds every song the counterpart group would have afterwards (the
+ * ones already in it included) and the words answer of each pair of them, the
+ * words alone, so a recorded translation reads as different. `key` changes when
+ * the songs or an answer change, so a tick can be checked against what was
+ * shown.
+ *
+ * @return array{groups:list<array{key:string, codes:list<string>, target:int|string, insert:list<string>,
+ *     songs:list<array{id:string,title:string,songbook:string,linked:bool}>,
+ *     pairs:list<array{a:string,b:string,words:string}>, linkable:bool}>, counts:array<string,int>}
  */
-function autoLinkHardIdCounterparts(\mysqli $db, ?int $createdBy): array
+function autoLinkListHardIdGroups(\mysqli $db): array
 {
     /* Fixed allow-list: maps an origin label → the exact tblSongs column. The
        column name is interpolated into SQL, so it MUST come only from this
        hardcoded map (never user input) — rule #5. */
     $ID_COLS = ['iswc' => 'Iswc', 'ccli' => 'Ccli', 'isrc' => 'Isrc'];
 
-    $colExists = static function (\mysqli $db, string $t, string $c): bool {
-        $st = $db->prepare(
-            "SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
-              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ? LIMIT 1"
-        );
-        $st->bind_param('ss', $t, $c);
-        $st->execute();
-        $ok = $st->get_result()->fetch_row() !== null;
-        $st->close();
-        return $ok;
-    };
     $tblExists = static function (\mysqli $db, string $t): bool {
         $st = $db->prepare(
             "SELECT 1 FROM INFORMATION_SCHEMA.TABLES
@@ -183,9 +178,7 @@ function autoLinkHardIdCounterparts(\mysqli $db, ?int $createdBy): array
         return $ok;
     };
 
-    $originCol      = $colExists($db, 'tblSongLinks', 'Origin');
     $dismissedExists = $tblExists($db, 'tblSongLinkSuggestionsDismissed');
-    $suggExists      = $tblExists($db, 'tblSongLinkSuggestions');
 
     /* Existing memberships (the link table only holds already-linked songs — small). */
     $existingGroupOf = [];
@@ -211,12 +204,11 @@ function autoLinkHardIdCounterparts(\mysqli $db, ?int $createdBy): array
         $r->close();
     }
 
-    $result = [
-        'groupsCreated' => 0, 'songsLinked' => 0, 'joined' => 0,
-        'skippedNotCounterpart' => 0, 'skippedDismissed' => 0,
-        'skippedConflict' => 0, 'skippedLinked' => 0, 'skippedSuspect' => 0,
-        'byType' => [],
-    ];
+    $counts = ['skippedNotCounterpart' => 0, 'skippedDismissed' => 0,
+        'skippedConflict' => 0, 'skippedLinked' => 0, 'skippedSuspect' => 0];
+    $proposals = [];
+    $membersOf = [];
+    foreach ($existingGroupOf as $sid => $gid) { $membersOf[$gid][] = (string)$sid; }
 
     /* Guard against PLACEHOLDER ids that would auto-link a huge false group
        (e.g. Ccli='0' / 'N/A' / 'traditional' shared across many books, or a key
@@ -232,14 +224,6 @@ function autoLinkHardIdCounterparts(\mysqli $db, ?int $createdBy): array
         if ($memberCount > 50) { return true; }                  /* explosion = almost surely a placeholder */
         return false;
     };
-
-    /* Prepared inserts (one shape per Origin-availability). */
-    if ($originCol) {
-        $ins = $db->prepare('INSERT INTO tblSongLinks (GroupId, SongId, Note, Origin, CreatedBy) VALUES (?, ?, ?, ?, ?)');
-    } else {
-        $ins = $db->prepare('INSERT INTO tblSongLinks (GroupId, SongId, Note, CreatedBy) VALUES (?, ?, ?, ?)');
-    }
-    $delSugg = $suggExists ? $db->prepare('DELETE FROM tblSongLinkSuggestions WHERE SongIdA = ? AND SongIdB = ?') : null;
 
     foreach ($ID_COLS as $idType => $col) {
         /* All members of cross-book groups that share a non-empty value of $col.
@@ -288,80 +272,175 @@ function autoLinkHardIdCounterparts(\mysqli $db, ?int $createdBy): array
         }
         $candidateGroups = [];
         foreach ($byKey as $key => $members) {
-            if ($suspectKey((string)$key, count($members))) { $result['skippedSuspect']++; continue; }
+            if ($suspectKey((string)$key, count($members))) { $counts['skippedSuspect']++; continue; }
             $candidateGroups[] = ['idType' => $idType, 'members' => $members];
         }
 
-        /* Plan against the CURRENT memberships (so a pair already linked by an
-           earlier idType pass shows as "already grouped" and is joined/skipped). */
+        /* Planned against the links as they are; two codes naming the same songs are one group. */
         $plan = autoLinkPlanGroups($candidateGroups, $existingGroupOf, $dismissedPairs, $groupBooks);
-        foreach ($plan['counts'] as $k => $v) { $result[$k] += $v; }
+        foreach ($plan['counts'] as $k => $v) { $counts[$k] += $v; }
+        foreach ($plan['decisions'] as $d) {
+            $insert = $d['insert'];
+            sort($insert, SORT_STRING);
+            $same = $d['target'] . '|' . implode(',', $insert);
+            if (isset($proposals[$same])) { $proposals[$same]['codes'][] = $idType; continue; }
+            $all = $d['target'] === 'new' ? $insert : array_merge($membersOf[(int)$d['target']] ?? [], $insert);
+            sort($all, SORT_STRING);
+            $proposals[$same] = ['codes' => [$idType], 'target' => $d['target'], 'insert' => $insert, 'all' => $all];
+        }
+    }
 
+    return ['groups' => autoLinkDescribeGroups($db, array_values($proposals)), 'counts' => $counts];
+}
+
+/**
+ * Add titles, books and words answers to the proposals. Words are read in
+ * batches, so a long list does not hold every song's words at once.
+ *
+ * @param list<array{codes:list<string>, target:int|string, insert:list<string>, all:list<string>}> $proposals
+ */
+function autoLinkDescribeGroups(\mysqli $db, array $proposals): array
+{
+    require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'song_match_index.php';   /* songMatchLoad() */
+    require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'song_similarity.php';
+
+    $out = [];
+    $batch = [];
+    $ids = [];
+    $flush = static function () use (&$batch, &$ids, &$out, $db): void {
+        $songs = [];
+        foreach (array_chunk(array_keys($ids), SONG_MATCH_BATCH) as $chunk) {
+            $songs += songMatchLoad($db, array_map('strval', $chunk));
+        }
+        foreach ($batch as $p) {
+            $present = array_values(array_filter($p['all'], static fn(string $id): bool => isset($songs[$id])));   /* a removed member has no words to compare */
+            $pairs = [];
+            $different = false;
+            foreach ($present as $i => $a) {
+                foreach (array_slice($present, $i + 1) as $b) {
+                    $words = ihymns_sim_compare($songs[$b], $songs[$a])['words'];
+                    $different = $different || $words === 'different';
+                    $pairs[] = ['a' => $a, 'b' => $b, 'words' => $words];
+                }
+            }
+            $out[] = [
+                'key'      => hash('sha256', (string)json_encode([$p['target'], $p['insert'], $pairs])),
+                'codes'    => $p['codes'],
+                'target'   => $p['target'],
+                'insert'   => $p['insert'],
+                'songs'    => array_map(static fn(string $id): array => ['id' => $id, 'title' => (string)$songs[$id]['title'],
+                    'songbook' => (string)$songs[$id]['songbook'], 'linked' => !in_array($id, $p['insert'], true)], $present),
+                'pairs'    => $pairs,
+                'linkable' => !$different,
+            ];
+        }
+        $batch = [];
+        $ids = [];
+    };
+    foreach ($proposals as $p) {
+        $batch[] = $p;
+        $ids += array_flip($p['all']);
+        if (count($ids) >= SONG_MATCH_BATCH) { $flush(); }
+    }
+    if ($batch !== []) { $flush(); }
+    return $out;
+}
+
+/**
+ * Link the ticked groups. Every tick is checked against the list as it is now
+ * before anything is written.
+ *
+ * @param list<string> $keys      `key` of each ticked group, from autoLinkListHardIdGroups().
+ * @param int|null     $createdBy tblUsers.Id of the operator (audit), or null.
+ * @return array{ok:bool, status?:int, reason?:string, error?:string, groupsCreated?:int, songsLinked?:int, joined?:int, failed?:int}
+ */
+function autoLinkHardIdGroups(\mysqli $db, array $keys, ?int $createdBy): array
+{
+    $keys = array_values(array_unique($keys));
+    if ($keys === []) {
+        return ['ok' => false, 'status' => 400, 'error' => 'Tick at least one group to link.'];
+    }
+    $changed = ['ok' => false, 'status' => 409, 'reason' => 'groups_changed',
+        'error' => 'Nothing was linked: the songs have changed since the list was shown. Open the list again.'];
+    $now = array_column(autoLinkListHardIdGroups($db)['groups'], null, 'key');
+    $ticked = [];
+    $seen = [];
+    foreach ($keys as $key) {
+        $g = $now[$key] ?? null;
+        if ($g === null) { return $changed; }
+        if (!$g['linkable']) {
+            return ['ok' => false, 'status' => 409, 'reason' => 'words_differ',
+                'error' => 'Nothing was linked: a ticked group holds songs with different words.'];
+        }
+        /* Linking one group changes any other that shares a song or a link group with it. */
+        $uses = array_column($g['songs'], 'id');
+        if ($g['target'] !== 'new') { $uses[] = 'group ' . $g['target']; }
+        foreach ($uses as $u) {
+            if (isset($seen[$u])) {
+                return ['error' => 'Nothing was linked: two ticked groups share a song. Tick one of them, then open the list again.'] + $changed;
+            }
+            $seen[$u] = true;
+        }
+        $ticked[] = $g;
+    }
+
+    $has = static function (string $sql) use ($db): bool { return $db->query($sql)->fetch_row() !== null; };
+    $originCol  = $has("SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblSongLinks' AND COLUMN_NAME = 'Origin'");
+    $suggExists = $has("SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblSongLinkSuggestions'");
+
+    /* Prepared inserts (one shape per Origin-availability). */
+    if ($originCol) {
+        $ins = $db->prepare('INSERT INTO tblSongLinks (GroupId, SongId, Note, Origin, CreatedBy) VALUES (?, ?, ?, ?, ?)');
+    } else {
+        $ins = $db->prepare('INSERT INTO tblSongLinks (GroupId, SongId, Note, CreatedBy) VALUES (?, ?, ?, ?)');
+    }
+    $delSugg = $suggExists ? $db->prepare('DELETE FROM tblSongLinkSuggestions WHERE SongIdA = ? AND SongIdB = ?') : null;
+
+    $result = ['ok' => true, 'groupsCreated' => 0, 'songsLinked' => 0, 'joined' => 0, 'failed' => 0];
+    foreach ($ticked as $g) {
+        $idType = $g['codes'][0];
         $note   = $originCol ? '' : ('auto-link: shared ' . strtoupper($idType));
         $origin = 'auto-' . $idType;
-        $typeCreated = 0; $typeLinked = 0; $typeJoined = 0;
-
-        foreach ($plan['decisions'] as $d) {
-            $db->begin_transaction();
-            try {
-                if ($d['target'] === 'new') {
-                    /* MAX+1 mint (same idiom as the manual link action). Not row-locked,
-                       so two SIMULTANEOUS operators could mint the same GroupId — but
-                       this is a single-operator, button-gated bulk tool, so that race is
-                       not defended here (would need fixing in the manual action too). */
-                    $rr = $db->query('SELECT COALESCE(MAX(GroupId), 0) + 1 AS NextId FROM tblSongLinks');
-                    $groupId = $rr ? (int)$rr->fetch_assoc()['NextId'] : 1;
-                    if ($rr) { $rr->close(); }
-                    $isNew = true;
+        $isNew  = $g['target'] === 'new';
+        $db->begin_transaction();
+        try {
+            if ($isNew) {
+                /* MAX+1 mint (same idiom as the manual link action). Not row-locked,
+                   so two SIMULTANEOUS operators could mint the same GroupId — but
+                   this is a single-operator, button-gated bulk tool, so that race is
+                   not defended here (would need fixing in the manual action too). */
+                $groupId = (int)$db->query('SELECT COALESCE(MAX(GroupId), 0) + 1 FROM tblSongLinks')->fetch_row()[0];
+            } else {
+                $groupId = (int)$g['target'];
+            }
+            foreach ($g['insert'] as $sid) {
+                if ($originCol) {
+                    $ins->bind_param('isssi', $groupId, $sid, $note, $origin, $createdBy);
                 } else {
-                    $groupId = (int)$d['target'];
-                    $isNew = false;
+                    $ins->bind_param('issi', $groupId, $sid, $note, $createdBy);
                 }
-                foreach ($d['insert'] as $sid) {
-                    if ($originCol) {
-                        $ins->bind_param('isssi', $groupId, $sid, $note, $origin, $createdBy);
-                    } else {
-                        $ins->bind_param('issi', $groupId, $sid, $note, $createdBy);
-                    }
-                    $ins->execute();
-                }
-                $db->commit();
-            } catch (\Throwable $e) {
-                try { $db->rollback(); } catch (\Throwable $_) {}
-                /* Skip this group; a UNIQUE race or a vanished song shouldn't abort
-                   the whole run. Don't update in-memory state for it. */
-                continue;
+                $ins->execute();
             }
-
-            /* Commit succeeded — reflect it in memory + tally. */
-            foreach ($candidateGroups as $cg) {
-                foreach ($cg['members'] as $m) {
-                    if (in_array($m['sid'], $d['insert'], true)) { $groupBooks[$groupId][$m['book']] = true; }
-                }
-            }
-            foreach ($d['insert'] as $sid) { $existingGroupOf[$sid] = $groupId; }
-            $cnt = count($d['insert']);
-            $typeLinked += $cnt;
-            if ($isNew) { $typeCreated++; } else { $typeJoined += $cnt; }
-
-            /* Best-effort: drop now-resolved fuzzy suggestion rows for every pair. */
-            if ($delSugg) {
-                $mm = $d['members']; $c = count($mm);
-                for ($i = 0; $i < $c; $i++) {
-                    for ($j = $i + 1; $j < $c; $j++) {
-                        $a = $mm[$i]; $b = $mm[$j];
-                        if ($a > $b) { [$a, $b] = [$b, $a]; }
-                        try { $delSugg->bind_param('ss', $a, $b); $delSugg->execute(); }
-                        catch (\Throwable $_) { /* best-effort */ }
-                    }
-                }
-            }
+            $db->commit();
+        } catch (\Throwable $e) {
+            try { $db->rollback(); } catch (\Throwable $_) {}
+            error_log('[auto-link] group not linked: ' . $e->getMessage());
+            $result['failed']++;   /* a UNIQUE race or a vanished song does not abort the others */
+            continue;
         }
 
-        $result['groupsCreated'] += $typeCreated;
-        $result['songsLinked']   += $typeLinked;
-        $result['joined']        += $typeJoined;
-        $result['byType'][$idType] = ['groupsCreated' => $typeCreated, 'songsLinked' => $typeLinked, 'joined' => $typeJoined];
+        $result['songsLinked'] += count($g['insert']);
+        if ($isNew) { $result['groupsCreated']++; } else { $result['joined'] += count($g['insert']); }
+
+        /* Best-effort: drop now-resolved fuzzy suggestion rows for every pair. */
+        if ($delSugg) {
+            foreach ($g['pairs'] as $pair) {
+                [$a, $b] = [$pair['a'], $pair['b']];
+                if ($a > $b) { [$a, $b] = [$b, $a]; }
+                try { $delSugg->bind_param('ss', $a, $b); $delSugg->execute(); }
+                catch (\Throwable $_) { /* best-effort */ }
+            }
+        }
     }
 
     $ins->close();

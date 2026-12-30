@@ -121,6 +121,11 @@ const DUPLICATE_SONG_MERGE_SOFT_REFS = [
  * Irreversible. Byte-identical extraction of manage/duplicate-songs.php's
  * former `case 'merge'` (#1064/#1218/#1343/#1749) — see the file doc-block.
  *
+ * Songs whose words are different need `$confirmDifferent`, a second and
+ * separate yes that `$force` does not give; if the words cannot be compared,
+ * nothing is merged (#2441 step 5, D-188). The words alone are compared, so a
+ * recorded translation asks too.
+ *
  * Every validation step returns the SAME status/error text the page always
  * returned, so a caller can relay `$verdict['status']`/`$verdict['error']`
  * verbatim (rule #35 — status is the contract).
@@ -131,7 +136,7 @@ const DUPLICATE_SONG_MERGE_SOFT_REFS = [
  * } `tables` (present only on success) is the FK-table count, carried so a
  *   caller's own logActivity() can report it exactly as the page always did.
  */
-function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplicate, bool $force, ?int $userId): array
+function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplicate, bool $force, ?int $userId, bool $confirmDifferent = false): array
 {
     /* @disabled-visible: admin surface (#1765) — this whole curator merge
        workflow (the page it was extracted from, manage/duplicate-songs.php,
@@ -221,6 +226,21 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
         return ['ok' => false, 'status' => 409, 'reason' => 'same_songbook', 'error' =>
             "Not merged: {$duplicate} is linked with {$clash['SongId']}, which is in the same songbook as {$survivor}. "
             . "Unlink {$duplicate} first, or keep {$duplicate} instead."];
+    }
+
+    /* #2441 step 5 — a last look at the words as they are now. A failure here refuses: merging deletes a song. */
+    try {
+        $pair = songMatchLoad($db, [$survivor, $duplicate]);
+        if (!isset($pair[$survivor], $pair[$duplicate])) { throw new \RuntimeException('a song could not be read'); }
+        $words = ihymns_sim_compare($pair[$duplicate], $pair[$survivor])['words'];
+    } catch (\Throwable $e) {
+        error_log('[duplicate merge] words not compared: ' . $e->getMessage());
+        return ['ok' => false, 'status' => 500, 'reason' => 'words_unchecked',
+            'error' => 'Not merged: the words of the two songs could not be compared. Nothing was changed.'];
+    }
+    if ($words === 'different' && !$confirmDifferent) {
+        return ['ok' => false, 'status' => 409, 'reason' => 'words_differ',
+            'error' => "Not merged: {$survivor} and {$duplicate} have different words."];
     }
 
     $db->begin_transaction();
@@ -613,22 +633,22 @@ function duplicateSongCompareShown(\mysqli $db, array $cards): array
 }
 
 /**
- * iHymns — bulk-link cross-book songs sharing a hard id (ISWC/CCLI/ISRC,
- * #1125). Byte-identical extraction of manage/duplicate-songs.php's former
- * `case 'auto_link'`: delegates to the pre-existing
- * `autoLinkHardIdCounterparts()` core (includes/tools/
- * auto-link-hard-id-counterparts.php, unchanged, rule #22 — never re-wrap a
- * writer that already exists further than this thin try/catch).
+ * iHymns — link cross-book songs sharing a hard id (ISWC/CCLI/ISRC, #1125),
+ * in two presses (#2441 step 6). With no `$groups` it lists what could be
+ * linked and writes nothing; with the ticked groups' keys it links those.
  *
- * @return array{ok: bool, status?: int, error?: string, linked?: int, ...}
- *   the success shape spreads whatever autoLinkHardIdCounterparts() reports.
+ * @param list<string>|null $groups null to list.
+ * @return array the verdict: `ok`, then `listed`, `groups` and `counts`, or
+ *   the counts of what was linked, or `status`, `error` and `reason`.
  */
-function duplicateSongAutoLink(\mysqli $db, ?int $createdBy): array
+function duplicateSongAutoLink(\mysqli $db, ?int $createdBy, ?array $groups): array
 {
     try {
         require_once __DIR__ . DIRECTORY_SEPARATOR . 'tools' . DIRECTORY_SEPARATOR . 'auto-link-hard-id-counterparts.php';
-        $r = autoLinkHardIdCounterparts($db, $createdBy);
-        return ['ok' => true] + $r;
+        if ($groups === null) {
+            return ['ok' => true, 'listed' => true] + autoLinkListHardIdGroups($db);
+        }
+        return autoLinkHardIdGroups($db, array_values(array_filter($groups, 'is_string')), $createdBy);
     } catch (\Throwable $e) {
         return ['ok' => false, 'status' => 500, 'error' => 'Auto-link failed: ' . $e->getMessage()];
     }

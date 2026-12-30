@@ -1,4 +1,6 @@
 ## [unreleased] — alpha
+- feat(admin)!: "Auto-link by shared ID" now lists the groups first, with titles, books and whether the words match, and links only the groups you tick. A group with different words cannot be linked there. The API call `admin_song_auto_link` without `groups` now returns the list and links nothing (#2441, D-187, D-188).
+- feat(admin): merging two songs with different words needs a second yes that names both songs; `admin_song_merge` needs `confirmDifferent: true` (`force` is not enough). If the words cannot be compared, nothing is merged (#2441, D-188).
 - feat(links): the list of details that can be copied between linked songs, and a preview that says what differs and what each tick would change, without changing any song (#2441). Not on a screen yet.
 - fix(links): two songs of one songbook are no longer linked as counterparts, on any screen, through the API, by auto-link or by a merge; existing links are left as they are (#2441, D-193).
 - fix(admin): Find Duplicates no longer joins songs whose words differ or were not compared (a shared code does not override it), keeps a matching pair when a card is dismissed, shows every group of a long card, and asks for more memory on a large catalogue. Songs sharing only a code, with words that could not be compared, are under "Cannot tell" (#2441).

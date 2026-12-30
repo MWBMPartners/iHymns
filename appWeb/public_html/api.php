@@ -26140,7 +26140,7 @@ if ($action !== null) {
          * here.
          * ----------------------------------------------------------------- */
 
-        /* POST body: { survivor_id, duplicate_id, force?: bool }
+        /* POST body: { survivor_id, duplicate_id, force?: bool, confirmDifferent?: bool }
            force=1 is the #1218 §2 type-to-confirm escape hatch for a
            same-official-songbook pair — the confirm ceremony itself lives
            client-side; the server only re-checks the boolean + re-derives
@@ -26163,9 +26163,11 @@ if ($action !== null) {
             $duplicate = (string)($body['duplicate_id'] ?? '');
             $force     = !empty($body['force']);
             $userId    = (int)($authUser['Id'] ?? 0) ?: null;
+            /* #2441 step 5 — a separate yes for songs with different words. */
+            $confirmDifferent = filter_var($body['confirmDifferent'] ?? false, FILTER_VALIDATE_BOOLEAN);
 
             try {
-                $verdict = duplicateSongMergeExecute($db, $survivor, $duplicate, $force, $userId);
+                $verdict = duplicateSongMergeExecute($db, $survivor, $duplicate, $force, $userId, $confirmDifferent);
                 if (!$verdict['ok']) {
                     sendJson(['error' => $verdict['error']] + array_intersect_key($verdict, ['reason' => 1]), $verdict['status']);
                     break;
@@ -26334,12 +26336,12 @@ if ($action !== null) {
             break;
         }
 
-        /* POST, no body — bulk-link cross-book songs sharing a hard id
-           (ISWC/CCLI/ISRC, #1125). Mirrors manage/duplicate-songs.php's
+        /* POST body: { groups?: [key, ...] } — link cross-book songs sharing
+           a hard id (ISWC/CCLI/ISRC, #1125). Without `groups` it lists and
+           links nothing (#2441 step 6). Mirrors manage/duplicate-songs.php's
            'auto_link' action exactly (shared core, duplicateSongAutoLink(),
-           itself a thin wrapper over the pre-existing
-           autoLinkHardIdCounterparts()). Gate = manage_duplicate_songs —
-           the page's own gate for this bulk, non-interactive write. */
+           over includes/tools/auto-link-hard-id-counterparts.php). Gate =
+           manage_duplicate_songs — the page's own gate for this bulk write. */
         case 'admin_song_auto_link': {
             if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
                 sendJson(['error' => 'POST method required.'], 405);
@@ -26355,13 +26357,17 @@ if ($action !== null) {
 
             try {
                 $userId  = (int)($authUser['Id'] ?? 0) ?: null;
-                $verdict = duplicateSongAutoLink($db, $userId);
+                $body    = json_decode((string)file_get_contents('php://input'), true) ?: [];
+                $groups  = array_key_exists('groups', $body) ? (array)$body['groups'] : null;
+                $verdict = duplicateSongAutoLink($db, $userId, $groups);
                 if (!$verdict['ok']) {
-                    sendJson(['error' => $verdict['error']], $verdict['status']);
+                    sendJson(['error' => $verdict['error']] + array_intersect_key($verdict, ['reason' => 1]), $verdict['status']);
                     break;
                 }
                 $r = array_diff_key($verdict, ['ok' => 1]);
-                logActivity('api.admin.song.link.auto', 'song', '', $r);
+                if ($groups !== null) {
+                    logActivity('api.admin.song.link.auto', 'song', '', $r);
+                }
                 sendJson(['ok' => true] + $r);
             } catch (\Throwable $e) {
                 logActivityError('api.admin.song.auto_link', 'song', '', $e);

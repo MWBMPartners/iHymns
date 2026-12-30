@@ -18969,6 +18969,10 @@ paths:
         duplicate's counterpart link to a song in the survivor's songbook;
         unlink the duplicate first, or keep the other one. `force` does not
         override this.
+        A `409` with `reason: words_differ` means the two songs have
+        different words; send `confirmDifferent: true` to merge them anyway
+        (`force` does not do this). A `500` with `reason: words_unchecked`
+        means the words could not be compared and nothing was changed.
       security:
         - bearerAuth: []
       parameters:
@@ -18987,6 +18991,7 @@ paths:
                 survivor_id:  { type: string, description: The SongId that survives. }
                 duplicate_id: { type: string, description: The SongId that is merged away and deleted. }
                 force:        { type: boolean, default: false, description: "Required to override the #1218 same-official-songbook guard." }
+                confirmDifferent: { type: boolean, default: false, description: "Required to merge two songs whose words are different." }
       responses:
         "200":
           description: Merge complete
@@ -19003,7 +19008,9 @@ paths:
         "403":
           description: The manage_duplicate_songs entitlement is required
         "409":
-          description: Same-official-songbook pair — retry with `force:true` if certain
+          description: "Same-official-songbook pair (retry with `force:true` if certain), `reason: same_songbook`, or `reason: words_differ` (retry with `confirmDifferent:true` if certain)"
+        "500":
+          description: "Merge failed, or `reason: words_unchecked`; nothing was changed"
 
   /api.php?action=admin_song_link:
     post:
@@ -19138,12 +19145,15 @@ paths:
     post:
       operationId: adminSongAutoLink
       tags: [Admin — Duplicate Songs]
-      summary: Bulk-link cross-book songs sharing a hard identifier (ISWC/CCLI/ISRC)
+      summary: List, then link, cross-book songs sharing a hard identifier (ISWC/CCLI/ISRC)
       description: |
         Mirrors `/manage/duplicate-songs`'s `auto_link` action
-        (`includes/tools/auto-link-hard-id-counterparts.php`). A shared
-        ISWC/CCLI/ISRC across different songbooks is treated as a certain
-        same-hymn signal.
+        (`includes/tools/auto-link-hard-id-counterparts.php`). A shared code
+        is strong but not proof, so it works in two calls. **This changed:** a
+        call without `groups` used to link everything; it now returns the list
+        and links nothing. A second call with `groups` (the `key` of each
+        chosen group) links those only. A group with `linkable: false` holds
+        songs with different words and cannot be linked here.
       security:
         - bearerAuth: []
       parameters:
@@ -19151,17 +19161,62 @@ paths:
           in: query
           required: true
           schema: { type: string, enum: [admin_song_auto_link] }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                groups: { type: array, items: { type: string }, description: "`key` of each group to link. Leave out to list." }
       responses:
         "200":
-          description: Auto-link complete
+          description: The list (`listed`, `groups`, `counts`), or what was linked (`groupsCreated`, `songsLinked`, `joined`, `failed`)
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  ok: { type: boolean, example: true }
+                  ok:     { type: boolean, example: true }
+                  listed: { type: boolean }
+                  groups:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        key:      { type: string }
+                        codes:    { type: array, items: { type: string, enum: [iswc, ccli, isrc] } }
+                        target:   { description: "`new`, or the number of the existing link group the songs would join." }
+                        insert:   { type: array, items: { type: string } }
+                        linkable: { type: boolean }
+                        songs:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              id:       { type: string }
+                              title:    { type: string }
+                              songbook: { type: string }
+                              linked:   { type: boolean }
+                        pairs:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              a:     { type: string }
+                              b:     { type: string }
+                              words: { type: string, enum: [same, altered, different, unknown] }
+                  counts:        { type: object, additionalProperties: { type: integer } }
+                  groupsCreated: { type: integer }
+                  songsLinked:   { type: integer }
+                  joined:        { type: integer }
+                  failed:        { type: integer }
+        "400":
+          description: "`groups` is empty"
         "403":
           description: The manage_duplicate_songs entitlement is required
+        "409":
+          description: "Nothing was linked: `reason: groups_changed` (list again) or `reason: words_differ`"
 
   # ===========================================================================
   # ADMIN — VOICE-PART SUGGESTIONS (#2073 commit 15)

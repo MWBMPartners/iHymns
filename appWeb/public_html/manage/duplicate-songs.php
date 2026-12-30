@@ -109,10 +109,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
            reused verbatim by api.php's admin_song_merge. Every status code
            and error string below is byte-identical to what this block
            always returned (rule #35 — status is the contract). */
-        $verdict = duplicateSongMergeExecute($db, $survivor, $duplicate, $force, $mergeBy);
+        /* #2441 step 5 — the second yes for different words; `force` does not stand in for it. */
+        $confirmDifferent = ($_POST['confirmDifferent'] ?? '') === '1';
+        $verdict = duplicateSongMergeExecute($db, $survivor, $duplicate, $force, $mergeBy, $confirmDifferent);
         if (!$verdict['ok']) {
             http_response_code($verdict['status']);
-            echo json_encode(['error' => $verdict['error']]);
+            echo json_encode(['error' => $verdict['error']] + array_intersect_key($verdict, ['reason' => 1]));
             exit;
         }
 
@@ -323,14 +325,16 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
            the shared core (duplicateSongAutoLink()), reused verbatim by
            api.php's admin_song_auto_link. */
         $createdBy = (int)($currentUser['id'] ?? 0) ?: null;
-        $verdict   = duplicateSongAutoLink($db, $createdBy);
+        /* #2441 step 6 — no `groups` lists; `groups` links what was ticked. */
+        $groups = isset($_POST['groups']) ? array_values(array_filter(explode(',', (string)$_POST['groups']))) : null;
+        $verdict   = duplicateSongAutoLink($db, $createdBy, $groups);
         if (!$verdict['ok']) {
             http_response_code($verdict['status']);
-            echo json_encode(['error' => $verdict['error']]);
+            echo json_encode(['error' => $verdict['error']] + array_intersect_key($verdict, ['reason' => 1]));
             exit;
         }
         $r = array_diff_key($verdict, ['ok' => 1]);
-        if (function_exists('logActivity')) {
+        if ($groups !== null && function_exists('logActivity')) {
             try { logActivity('song.link.auto', 'song', '', $r); } catch (\Throwable $_e) {}
         }
         echo json_encode(['success' => true] + $r);
@@ -445,7 +449,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
         <div class="d-flex flex-wrap gap-2">
             <?php if ($canMerge): ?>
             <button type="button" class="btn btn-sm btn-outline-success dup-autolink-btn"
-                    title="Link cross-book songs that share an exact ISWC / CCLI / ISRC code as counterparts. Respects dismissals and existing links; never merges.">
+                    title="List cross-book songs that share an exact ISWC / CCLI / ISRC code, then link the groups you tick. Respects dismissals and existing links; never merges.">
                 <i aria-hidden="true" class="bi bi-magic me-1"></i>Auto-link by shared ID
             </button>
             <?php endif; ?>
@@ -455,6 +459,8 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             </button>
         </div>
     </div>
+
+    <?php if ($canMerge): ?><div class="dup-autolink-panel mb-3" hidden></div><?php endif; ?>
 
     <?php if ($tooLarge): ?>
         <div class="alert alert-danger" role="alert"><?= htmlspecialchars((string)$detectError, ENT_QUOTES) ?> Ask whoever runs the server to raise PHP's memory limit.</div>
@@ -694,21 +700,44 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             var dups = picked.filter(function (id) { return id !== survivor; });
             if (!(await window.iHymnsConfirm.confirm({ body: 'Merge ' + dups.length + ' song(s) into ' + survivor + '? This re-points all references and deletes the other song(s). This cannot be undone.', confirmLabel: 'Merge' }))) { return; }
             btn.disabled = true;
-            var chain = Promise.resolve();
-            dups.forEach(function (dup) {
-                chain = chain.then(function () {
-                    var params = { action: 'merge', survivor_id: survivor, duplicate_id: dup, csrf_token: CSRF };
-                    if (force) { params.force = '1'; }
-                    var body = new URLSearchParams(params);
-                    return fetch('/manage/duplicate-songs', { method: 'POST', body: body, credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
-                        .then(function (r) { return r.json().then(function (j) { if (!r.ok || !j.success) { throw new Error(j.error || 'Merge failed'); } }); });
-                });
-            });
-            chain.then(function () {
+            function nameOf(id) {
+                var row = Array.prototype.find.call(form.querySelectorAll('tr[data-song]'), function (r) { return r.dataset.song === id; });
+                var a = row ? row.querySelector('a') : null;
+                return a ? a.textContent.trim() + ' (' + id + ')' : id;
+            }
+            function mergeOne(dup, confirmDifferent) {
+                var params = { action: 'merge', survivor_id: survivor, duplicate_id: dup, csrf_token: CSRF };
+                if (force) { params.force = '1'; }
+                if (confirmDifferent) { params.confirmDifferent = '1'; }
+                return fetch('/manage/duplicate-songs', { method: 'POST', body: new URLSearchParams(params), credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+                    .then(function (r) { return r.json().then(function (j) { return { ok: r.ok && !!j.success, reason: j.reason, error: j.error }; }); });
+            }
+            var merged = 0, left = 0;
+            try {
+                for (var i = 0; i < dups.length; i++) {
+                    var res = await mergeOne(dups[i], false);
+                    /* Different words: ask once more, naming both songs (#2441). */
+                    if (!res.ok && res.reason === 'words_differ') {
+                        if (!(await window.iHymnsConfirm.confirm({ body: 'The words of ' + nameOf(dups[i]) + ' and ' + nameOf(survivor) + ' are different. Merging deletes ' + nameOf(dups[i]) + ' and cannot be undone. Merge them anyway?', confirmLabel: 'Merge anyway' }))) { left++; continue; }
+                        res = await mergeOne(dups[i], true);
+                    }
+                    if (!res.ok) { throw new Error(res.error || 'Merge failed'); }
+                    merged++;
+                }
+            } catch (e) {
+                btn.disabled = false;
+                toast(e.message || 'Merge failed.', false);
+                return;
+            }
+            if (!left) {
                 toast('Merged into ' + survivor + '.', true);
                 var card = btn.closest('.dup-cluster');
                 if (card) { card.remove(); }
-            }).catch(function (e) { btn.disabled = false; toast(e.message || 'Merge failed.', false); });
+                return;
+            }
+            if (!merged) { btn.disabled = false; return; }
+            toast('Merged ' + merged + ' song(s) into ' + survivor + '; ' + left + ' left as they were. Reloading…', true);
+            setTimeout(function () { location.reload(); }, 1500);
         });
     });
 
@@ -816,21 +845,77 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
         });
     }
 
-    /* Auto-link cross-book songs sharing an exact hard id (#1125), then reload. */
+    /* Auto-link by shared ID (#1125): the first press only lists (#2441 step 6).
+       Nothing in the list is ticked. Titles go in as text, never as HTML. */
     var al = document.querySelector('.dup-autolink-btn');
-    if (al) {
-        al.addEventListener('click', async function () {
-            if (!(await window.iHymnsConfirm.confirm({ body: 'Auto-link all cross-book songs that share an exact ISWC / CCLI / ISRC code as counterparts? This creates link groups (reversible). Dismissed pairs, same-songbook collisions and existing links are respected; nothing is merged.', confirmLabel: 'Auto-link', danger: false }))) { return; }
-            var orig = al.innerHTML;
-            al.disabled = true; al.innerHTML = '<i aria-hidden="true" class="bi bi-magic me-1"></i>Linking…';
-            postAction({ action: 'auto_link' }).then(function (j) {
-                var msg = 'Auto-linked ' + (j.songsLinked || 0) + ' song(s) into ' + (j.groupsCreated || 0) + ' new group(s)';
+    var panel = document.querySelector('.dup-autolink-panel');
+    var answers = { same: 'same words', altered: 'some of the words are the same', different: 'different words', unknown: 'words could not be compared' };
+    function make(tag, cls, text) {
+        var el = document.createElement(tag);
+        if (cls) { el.className = cls; }
+        if (text !== undefined) { el.textContent = text; }
+        return el;
+    }
+    function drawGroups(groups) {
+        panel.textContent = '';
+        panel.hidden = false;
+        var heading = make('h2', 'h5', 'Songs sharing a code: ' + groups.length + ' group(s)');
+        heading.tabIndex = -1;
+        panel.appendChild(heading);
+        if (!groups.length) { panel.appendChild(make('p', '', 'There is nothing to link.')); heading.focus(); return; }
+        panel.appendChild(make('p', 'small text-secondary', 'Tick the groups to link as counterparts, then press Link ticked groups. Nothing is merged.'));
+        groups.forEach(function (g, n) {
+            var box = make('fieldset', 'border rounded p-2 mb-2');
+            var label = make('label', 'fw-semibold');
+            var tick = make('input', 'form-check-input me-2 dup-autolink-pick');
+            tick.type = 'checkbox';
+            tick.value = g.key;
+            tick.disabled = !g.linkable;
+            label.appendChild(tick);
+            label.appendChild(document.createTextNode('Group ' + (n + 1) + ': shared ' + g.codes.join(', ').toUpperCase()));
+            box.appendChild(label);
+            if (!g.linkable) { box.appendChild(make('p', 'small text-danger-emphasis mb-1', 'Cannot be linked here: some of these songs have different words.')); }
+            var list = make('ul', 'small mb-0');
+            g.songs.forEach(function (s, i) {
+                var item = make('li');
+                var link = make('a', '', s.title + ' (' + s.songbook + ', ' + s.id + ')');
+                link.href = '/manage/editor/?song=' + encodeURIComponent(s.id);
+                link.target = '_blank';
+                link.rel = 'noopener';
+                item.appendChild(link);
+                if (s.linked) { item.appendChild(document.createTextNode(' already linked')); }
+                g.pairs.forEach(function (p) {
+                    if (p.b !== s.id) { return; }
+                    if (p.a === g.songs[0].id) { item.appendChild(document.createTextNode(': ' + answers[p.words] + ' as ' + p.a)); }
+                    else if (p.words === 'different') { item.appendChild(document.createTextNode('; different words from ' + p.a)); }
+                });
+                list.appendChild(item);
+            });
+            box.appendChild(list);
+            panel.appendChild(box);
+        });
+        var go = make('button', 'btn btn-sm btn-success dup-autolink-go', 'Link ticked groups');
+        go.type = 'button';
+        go.addEventListener('click', function () {
+            var keys = Array.prototype.map.call(panel.querySelectorAll('.dup-autolink-pick:checked'), function (c) { return c.value; });
+            if (!keys.length) { toast('Tick at least one group to link.', false); return; }
+            go.disabled = true;
+            postAction({ action: 'auto_link', groups: keys.join(',') }).then(function (j) {
+                var msg = 'Linked ' + j.songsLinked + ' song(s): ' + j.groupsCreated + ' new group(s)';
                 if (j.joined) { msg += ', ' + j.joined + ' joined existing'; }
-                if (j.skippedConflict) { msg += '; ' + j.skippedConflict + ' conflict(s) skipped'; }
-                if (j.skippedDismissed) { msg += '; ' + j.skippedDismissed + ' dismissed'; }
-                toast(msg + '. Reloading…', true);
-                setTimeout(function () { location.reload(); }, 1200);
-            }).catch(function (e) { al.disabled = false; al.innerHTML = orig; toast(e.message || 'Auto-link failed.', false); });
+                if (j.failed) { msg += '; ' + j.failed + ' group(s) failed'; }
+                toast(msg + '. Reloading…', !j.failed);
+                setTimeout(function () { location.reload(); }, 1500);
+            }).catch(function (e) { go.disabled = false; toast(e.message || 'Link failed.', false); });
+        });
+        panel.appendChild(go);
+        heading.focus();
+    }
+    if (al && panel) {
+        al.addEventListener('click', function () {
+            al.disabled = true;
+            postAction({ action: 'auto_link' }).then(function (j) { al.disabled = false; drawGroups(j.groups || []); })
+                .catch(function (e) { al.disabled = false; toast(e.message || 'Auto-link failed.', false); });
         });
     }
 })();
