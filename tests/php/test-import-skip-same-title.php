@@ -156,8 +156,9 @@ try {
 
     _bulkImport_dedupeMode('skip-title');
     [$action] = _bulkImport_saveSong($db, $of(13, 'Morning Light', $near));
-    $check('small differences in the words are left out, and said', $action === 'skipped'
-        && str_contains(implode(' ', _bulkImport_skipReport()), 'small differences'), $action . ' ' . json_encode(_bulkImport_skipReport()));
+    $check('words that only partly match are left out, and said so plainly', $action === 'skipped'
+        && str_contains(implode(' ', _bulkImport_skipReport()), 'same title, and only some of the words match, so please check'),
+        $action . ' ' . json_encode(_bulkImport_skipReport()));
 
     _bulkImport_dedupeMode('skip-title');
     [$action] = _bulkImport_saveSong($db, $of(14, 'Morning Light', []));
@@ -179,6 +180,56 @@ try {
     $choice = _bulkImport_pp7ChooseBook($db, '31 (TB) - Morning Light.pro', 'Morning Light',
         [['type' => 'verse', 'number' => 1, 'lines' => $hymn]]);
     $check('ProPresenter: matching words go to the book that has them', $choice['abbr'] === 'TB' && $choice['number'] === null, json_encode($choice));
+
+    /* The song ID is already used: never overwritten, but a different hymn is named. */
+    $stored = static fn(string $id): string => (string)($db->query("SELECT CONCAT(`Title`, '|', `LyricsText`) FROM `tblSongs` WHERE `SongId` = '{$id}'")->fetch_row()[0] ?? '');
+    $was = $stored('TB-0010');
+    $taken = static function (string $title, array $lines, int $n = 10) use ($db, $of): array {
+        _bulkImport_dedupeMode('off');
+        [$action] = _bulkImport_saveSong($db, $of($n, $title, $lines));
+        return [$action, implode(' ', _bulkImport_skipReport())];
+    };
+    [$action, $report] = $taken('Morning Light', $hymn);
+    $check('number taken, same words: left out quietly', $action === 'skipped' && $report === '', $action . ' ' . $report);
+    [$action, $report] = $taken('Morning Light Again', $hymn);
+    $check('number taken, new title but same words: quiet', $action === 'skipped' && $report === '', $action . ' ' . $report);
+    [$action, $report] = $taken('Morning Light', $other);
+    $check('number taken, same title but different words: both named', $action === 'skipped'
+        && str_contains($report, 'song number is already used') && str_contains($report, 'Morning Light (TB-0010 is already Morning Light)'), $report);
+    [$action, $report] = $taken('Harbour Engines', $other);
+    $check('number taken by a different hymn: both named', str_contains($report, 'Harbour Engines (TB-0010 is already Morning Light)'), $report);
+    [$action, $report] = $taken('Harbour Engines', $near);
+    $check('number taken, new title and only some words the same: both named', str_contains($report, 'Harbour Engines (TB-0010'), $report);
+    $check('and the song already there is unchanged', $stored('TB-0010') === $was);
+    _bulkImport_dryRun(true);
+    [$action, $report] = $taken('Harbour Engines', $other);
+    $check('a preview names them too', str_contains($report, 'Harbour Engines (TB-0010 is already Morning Light)'), $report);
+    _bulkImport_dryRun(false);
+
+    /* A removed song still holds its number and title: say it is removed. */
+    _bulkImport_dedupeMode('off');
+    _bulkImport_saveSong($db, $of(20, 'Evening Tide', $hymn));
+    $db->query("UPDATE `tblSongs` SET `IsDeleted` = 1 WHERE `SongId` = 'TB-0020'");
+    [$action, $report] = $taken('Harbour Engines', $other, 20);
+    $check('number held by a removed song: said', str_contains($report, 'TB-0020 is already Evening Tide, a removed song'), $report);
+    _bulkImport_dedupeMode('skip-title');
+    [$action] = _bulkImport_saveSong($db, $of(21, 'Evening Tide', $other));
+    $report = implode(' ', _bulkImport_skipReport());
+    $check('a removed song blocking by title: said', $action === 'skipped' && str_contains($report, 'already there as TB-0020, a removed song'), $report);
+
+    /* ProPresenter book choice: an exact word match beats a partly matching one. */
+    $db->query("INSERT INTO `tblSongbooks` (`Abbreviation`, `Name`) VALUES ('NB', 'Named Book')");
+    _bulkImport_upsertSongbook($db, 'PP7', 'ProPresenter 7 Import', null);
+    _bulkImport_dedupeMode('off');
+    $in = static fn(string $abbr, int $n, array $lines): array => _bulkImport_assembleSong(
+        ['title' => 'Drover Song', 'components' => [['type' => 'verse', 'number' => 1, 'lines' => $lines]]], $abbr, $abbr, $n);
+    _bulkImport_saveSong($db, $in('NB', 1, $near));
+    _bulkImport_saveSong($db, $in('PP7', 1, $hymn));
+    _bulkImport_dedupeMode('skip-title');
+    $choice = _bulkImport_pp7ChooseBook($db, '9 (NB) - Drover Song.pro', 'Drover Song', [['type' => 'verse', 'number' => 1, 'lines' => $hymn]]);
+    $check('ProPresenter: the book with the exact words wins', $choice['abbr'] === 'PP7', json_encode($choice));
+    $choice = _bulkImport_pp7ChooseBook($db, '9 (NB) - Drover Song.pro', 'Drover Song', [['type' => 'verse', 'number' => 1, 'lines' => $near]]);
+    $check('ProPresenter: the named book wins when its words are exact', $choice['abbr'] === 'NB', json_encode($choice));
 
     /* Every file-import result the editor API returns carries the report. */
     $api = (string)file_get_contents($repoRoot . '/appWeb/public_html/manage/editor/api2.php');
