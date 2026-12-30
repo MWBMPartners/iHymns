@@ -241,15 +241,29 @@ $r = $plan($song('BB-1', ['themes' => [['id' => 2, 'name' => 'Praise']]], $answe
 $is('themes are added to what is there', [2, 1], array_column($r['after'], 'id'));
 
 echo "\n3. writes only answers, uses no score\n";
-$code = '';
-foreach (token_get_all((string)file_get_contents($web . '/includes/linked_details.php')) as $t) {
-    $code .= is_array($t) ? (in_array($t[0], [T_COMMENT, T_DOC_COMMENT], true) ? ' ' : $t[1]) : $t;
-}
-$code = (string)preg_replace('/([\'"])\s*\.\s*([\'"])/', '', $code);
-preg_match_all('/\b(?:INSERT\s+(?:IGNORE\s+)?INTO|REPLACE\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+[`{]?\$?(\w+)/', $code, $m);
-$is('the only table written is the answers one', ['tblSongLinkAnswers'], array_values(array_unique($m[1])));
-/* The writer names in the map are for step 10; none is called here. */
-chk('no shared writer is called', !preg_match('/\b(ed2_\w+|songAltTitleAdd|songAltTitleDelete|songCopyrightHoldersReplace)\s*\(/', $code));
+$strip = static function (string $src): string {
+    $code = '';
+    foreach (token_get_all($src) as $t) {
+        $code .= is_array($t) ? (in_array($t[0], [T_COMMENT, T_DOC_COMMENT], true) ? ' ' : $t[1]) : $t;
+    }
+    return (string)preg_replace('/([\'"])\s*\.\s*([\'"])/', '', $code);
+};
+$writes = static function (string $code): array {
+    preg_match_all('/\b(?:INSERT\s+(?:IGNORE\s+)?INTO|REPLACE\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+[`{]?\$?(\w+)/', $code, $m);
+    return array_values(array_unique($m[1]));
+};
+$src = (string)file_get_contents($web . '/includes/linked_details.php');
+$code = $strip($src);
+/* Comparing and planning are everything above the apply and undo part. */
+$parts = explode('/* ---- apply and undo', $src);
+chk('the file has its apply and undo part', count($parts) === 2);
+$reading = $strip($parts[0]);
+$is('comparing and planning write only the answers table', ['tblSongLinkAnswers'], $writes($reading));
+chk('...and call no shared writer', !preg_match('/\b(ed2_\w+|songAltTitleAdd|songAltTitleDelete|songCopyrightHoldersReplace)\s*\(/', $reading));
+/* A song is changed only through the shared writers: the one statement here is its changed time. */
+$is('the whole file writes its own tables and a song\'s changed time', ['tblSongLinkAnswers', 'tblSongs', 'tblSongDetailBatches', 'tblSongDetailBatchItems'], $writes($code));
+preg_match_all('/UPDATE `tblSongs` SET [^\'"]*/', $code, $m);
+$is('...and nothing else of a song', ['UPDATE `tblSongs` SET `UpdatedAt` = CURRENT_TIMESTAMP WHERE `SongId` = ?'], $m[0]);
 chk('no score is used', !preg_match('/ihymns_sim_(compare|words_answer|score|name_score|same_name)\b|tblSongLinkSuggestions/', $code));
 
 echo "\n4. compare on a real database\n";
@@ -388,7 +402,9 @@ if ($dsn === '') {
     $write('CC-1', $text('other'));
     chk('the fingerprint changes with the lyrics', $print() !== $old);
     $old = $print();
-    linkedDetailsSetAnswer($db, 'AA-1', 'CC-1', 'music', 'same', null);
+    $l = linkedDetailsLoad($db, ['AA-1', 'CC-1']);
+    linkedDetailsSetAnswer($db, 'AA-1', 'CC-1', 'music', 'same', null,
+        array_map(static fn(array $s): string => linkedDetailsFingerprint($s, $l['translations'], $l['answers']), $l['songs']));
     chk('the fingerprint changes with an answer', $print() !== $old);
     $db->query('DROP DATABASE `' . DB_NAME . '`');
 }

@@ -408,15 +408,28 @@ function ed2_worksTableExists(\mysqli $db): bool {
  * @param \mysqli $db
  * @param string  $songId
  * @param string  $rawName Curator-typed or picked tune name, any whitespace.
+ * @param ?int    $knownId #2441 - null (the editor): find or create the record by name.
+ *                         Above 0: link that record, if it still exists. 0: keep the name
+ *                         only, linked to no record (undo puts back exactly what was there).
  * @return array{tuneId:?int, tuneName:?string, slug:?string, meterCode:?string}
  * @link .claude/catalogue-1741-P5-plan.md §3.3
  * @link appWeb/public_html/manage/works.php:307-313 the sibling Work-side lockstep this mirrors
  */
-function ed2_songTuneApply(\mysqli $db, string $songId, string $rawName): array {
+function ed2_songTuneApply(\mysqli $db, string $songId, string $rawName, ?int $knownId = null): array {
     $name = trim($rawName);
     if ($name !== '') { $name = mb_substr($name, 0, 120); }
     $tuneName = $name === '' ? null : $name;
-    $tuneId   = $name === '' ? null : tuneFindOrCreateByName($db, $name);
+    if ($name === '' || $knownId === 0) {
+        $tuneId = null;
+    } elseif ($knownId !== null) {
+        $k = $db->prepare('SELECT `Id` FROM `tblTunes` WHERE `Id` = ? LIMIT 1');
+        $k->bind_param('i', $knownId);
+        $k->execute();
+        $tuneId = $k->get_result()->fetch_row() !== null ? $knownId : null;
+        $k->close();
+    } else {
+        $tuneId = tuneFindOrCreateByName($db, $name);
+    }
 
     if (ed2_tuneIdColumnExists($db)) {
         $u = $db->prepare('UPDATE tblSongs SET TuneName = ?, TuneId = ? WHERE SongId = ?');

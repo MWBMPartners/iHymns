@@ -138,7 +138,12 @@ if ($dsn === '') {
     $link(2, 'CC-3', 'MM-1');
 
     $rows = static fn(): array => $db->query('SELECT SongIdA, SongIdB, Kind, Answer, HashA, HashB, AnsweredBy FROM tblSongLinkAnswers ORDER BY Id')->fetch_all(MYSQLI_ASSOC);
-    $set = static fn(string $from, string $to, string $kind, string $answer): array => linkedDetailsSetAnswer($db, $from, $to, $kind, $answer, 7001);
+    /* What the page would have shown: the fingerprints as they are now. */
+    $shown = static function (string ...$ids) use ($db): array {
+        $l = linkedDetailsLoad($db, array_values(array_filter($ids)));
+        return array_map(static fn(array $s): string => linkedDetailsFingerprint($s, $l['translations'], $l['answers']), $l['songs']);
+    };
+    $set = static fn(string $from, string $to, string $kind, string $answer): array => linkedDetailsSetAnswer($db, $from, $to, $kind, $answer, 7001, $shown($from, $to));
     $loaded = static function (string $from, string $to) use ($db, $rows): array {
         $s = songMatchLoad($db, [$from, $to]);
         return linkedDetailsAnswer(['songId' => $from] + $s[$from], ['songId' => $to] + $s[$to], [], $rows());
@@ -182,6 +187,16 @@ if ($dsn === '') {
     chk('a removed song is refused', ($v['reason'] ?? '') === 'not_found' && $v['status'] === 404, json_encode($v));
     $db->query("UPDATE tblSongs SET IsDeleted = 0 WHERE SongId = 'BB-2'");
     chk('a refusal writes nothing and leaves no transaction open', $rows() === $before && dbTransactionIsOpen($db) === false);
+
+    /* what the person was shown is no longer what is there: nothing is saved */
+    $seen = $shown('AA-1', 'BB-2');
+    $db->query("UPDATE tblSongs SET Title = 'retitled' WHERE SongId = 'BB-2'");
+    $before = $rows();
+    $v = linkedDetailsSetAnswer($db, 'AA-1', 'BB-2', 'words', 'same', 7001, $seen);
+    chk('an answer about an out-of-date page is refused', ($v['reason'] ?? '') === 'changed_since_preview' && $v['status'] === 409 && $v['songs'] === ['BB-2']
+        && $rows() === $before && !dbTransactionIsOpen($db), json_encode($v));
+    $v = linkedDetailsSetAnswer($db, 'AA-1', 'BB-2', 'words', 'same', 7001, []);
+    chk('...and so is one that says nothing about what was shown', ($v['reason'] ?? '') === 'changed_since_preview' && $rows() === $before, json_encode($v));
 
     /* the words change: the stored answer stops counting */
     lyricLinesWriteComponents($db, 'BB-1', [['type' => 'verse', 'number' => 1, 'lines' => array_merge(['a new line entirely'], array_slice($lines(40), 1))]]);

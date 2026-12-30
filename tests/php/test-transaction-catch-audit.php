@@ -153,6 +153,7 @@ const TCA_ENTRY_FILES = [
     'appWeb/public_html/manage/songbooks.php',
     'appWeb/public_html/includes/song_importers.php',
     'appWeb/public_html/includes/lyrics_ingest.php',
+    'appWeb/public_html/includes/linked_details.php',
 ];
 
 /* A catch is checked whatever exception type it names: any exception can carry
