@@ -5,7 +5,7 @@
  * version, SRI-checked, and backed by a vendored local copy. #1587 established
  * that after an audit of the admin pages; #1647 is the one it missed, and it
  * was on the PUBLIC side — SortableJS, injected at runtime by
- * js/modules/card-layout.js rather than written as a <script> tag, which is
+ * js/modules/card-layout.js (now js/utils/sortable-loader.js, #2486) rather than written as a <script> tag, which is
  * presumably why a sweep looking at markup never saw it.
  *
  * WHY A GUARD AND NOT JUST A FIX
@@ -67,7 +67,7 @@ function check(label, cond) {
 const stripJs = (s) => stripBlockComments(s).replace(/(^|[^:])\/\/.*$/gm, '$1');
 const stripPhpBlock = (s) => stripBlockComments(s);
 
-const cardSrc = stripJs(readFileSync(join(PUB, 'js/modules/card-layout.js'), 'utf8'));
+const loaderSrc = stripJs(readFileSync(join(PUB, 'js/utils/sortable-loader.js'), 'utf8'));
 const configSrc = stripPhpBlock(readFileSync(join(PUB, 'includes/config.php'), 'utf8'));
 const vendorSh = readFileSync(join(ROOT, 'tools/download-vendor.sh'), 'utf8');
 
@@ -75,25 +75,25 @@ console.log('\n#1647 — third-party load integrity\n');
 
 /* ---- 1. the loader is pinned, hashed and backed ----------------------- */
 
-const cdnMatch = cardSrc.match(/https:\/\/cdn\.jsdelivr\.net\/npm\/sortablejs@([\d.]+)\/Sortable\.min\.js/);
-check('card-layout.js pins an exact SortableJS version (no @latest / floating tag)',
+const cdnMatch = loaderSrc.match(/https:\/\/cdn\.jsdelivr\.net\/npm\/sortablejs@([\d.]+)\/Sortable\.min\.js/);
+check('sortable-loader.js pins an exact SortableJS version (no @latest / floating tag)',
     cdnMatch !== null && /^\d+\.\d+\.\d+$/.test(cdnMatch[1]));
 
-const sriMatch = cardSrc.match(/sha384-[A-Za-z0-9+/=]{40,}/);
-check('card-layout.js carries a real sha384 SRI hash',
+const sriMatch = loaderSrc.match(/sha384-[A-Za-z0-9+/=]{40,}/);
+check('sortable-loader.js carries a real sha384 SRI hash',
     sriMatch !== null);
 
 check('the SRI hash is not an obvious placeholder',
     sriMatch !== null && !/(placeholder|xxx|0000|TODO)/i.test(sriMatch[0]));
 
 check('SRI is paired with crossOrigin (without it the browser cannot hash the body)',
-    /integrity\s*=/.test(cardSrc) && /crossOrigin\s*=/.test(cardSrc));
+    /integrity\s*=/.test(loaderSrc) && /crossOrigin\s*=/.test(loaderSrc));
 
 check('a same-origin vendored fallback exists — this is what makes the hash safe to keep',
-    /\/vendor\/sortablejs\/Sortable\.min\.js/.test(cardSrc));
+    /\/vendor\/sortablejs\/Sortable\.min\.js/.test(loaderSrc));
 
 check('the fallback path is root-absolute, not relative (#1566)',
-    /['"]\/vendor\/sortablejs\//.test(cardSrc));
+    /['"]\/vendor\/sortablejs\//.test(loaderSrc));
 
 /* ---- 2. the JS module and the PHP registry agree ---------------------- */
 
@@ -102,11 +102,11 @@ check('includes/config.php registers sortablejs in APP_CONFIG[libraries]',
     cfgBlock !== '');
 
 const cfgSri = (cfgBlock.match(/sha384-[A-Za-z0-9+/=]{40,}/) || [null])[0];
-check('the SRI hash in config.php MATCHES the one in card-layout.js',
+check('the SRI hash in config.php MATCHES the one in sortable-loader.js',
     cfgSri !== null && sriMatch !== null && cfgSri === sriMatch[0]);
 
 const cfgCdn = (cfgBlock.match(/https:\/\/cdn\.jsdelivr\.net\/npm\/sortablejs@[\d.]+\/Sortable\.min\.js/) || [null])[0];
-check('the CDN URL in config.php MATCHES the one in card-layout.js',
+check('the CDN URL in config.php MATCHES the one in sortable-loader.js',
     cfgCdn !== null && cdnMatch !== null && cfgCdn === cdnMatch[0]);
 
 check('config.php records the local vendored path',

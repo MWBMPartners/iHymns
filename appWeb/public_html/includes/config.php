@@ -337,7 +337,7 @@ define('APP_CONFIG', [
         ],
 
         /* SortableJS 1.15 — drag-and-drop reorder for the card-layout editor (#1647).
-           Loaded lazily by js/modules/card-layout.js, not from a <script> tag, so
+           Loaded lazily by js/utils/sortable-loader.js, not from a <script> tag, so
            the module carries its own copy of these values — tests/test-vendor-sri.js
            asserts the two agree, since "two lists that must match with nothing
            enforcing it" is how this codebase has broken before. */
