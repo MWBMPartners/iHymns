@@ -98,10 +98,8 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 
  * requests get JSON. Everything is logged to error_log with a request
  * id correlation token.
  *
- * Body shape on Alpha/Beta — message + class to speed up debugging:
- *   { "error": "Database error: ...", "request_id": "abc1234567",
- *     "exception_class": "mysqli_sql_exception" }
- * Body shape on production — generic message + request id only:
+ * Body shape on every site: a general message plus the request id. The error
+ * itself goes to the log only, under that id:
  *   { "error": "Internal server error.", "request_id": "abc1234567" }
  * ========================================================================= */
 (function () {
@@ -113,10 +111,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 
     $GLOBALS['_ihymnsApiRequestId'] = $rid;
 
     $isAction = isset($_GET['action']) && trim((string)$_GET['action']) !== '';
-    $devStatus = $GLOBALS['app']['Application']['Version']['Development']['Status'] ?? null;
-    $verbose = ($devStatus === 'Alpha' || $devStatus === 'Beta');
-
-    $emit = function (string $msg, string $class, ?string $where = null, int $status = 500) use ($isAction, $verbose, $rid) {
+    $emit = function (string $msg, string $class, ?string $where = null, int $status = 500) use ($isAction, $rid) {
         /* Always log the full detail to error_log so production admins
            can correlate via the request id even when the response is
            generic. */
@@ -125,6 +120,8 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 
             $rid, $class, $msg, $where ? " @ {$where}" : ''
         ));
         if (headers_sent()) return; /* nothing we can do — response already started */
+        /* Tells the activity log's handler not to add a second answer. */
+        $GLOBALS['_ihymnsCrashAnswered'] = true;
         http_response_code($status);
         /* A DB outage is transient — tell clients (and the service worker,
            which then serves cache) to retry rather than treating it as a
@@ -136,23 +133,14 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 
             header('X-Content-Type-Options: nosniff');
             header('Cache-Control: no-cache, must-revalidate');
             $body = ['error' => $genericMsg, 'request_id' => $rid];
-            if ($verbose) {
-                $body['error']           = $msg;
-                $body['exception_class'] = $class;
-                if ($where !== null) $body['where'] = $where;
-            }
             echo json_encode($body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         } else {
             /* Page requests stay HTML so the SPA can render the chunk
-               into the page <div>. Same alpha/beta gating on what we
-               disclose. */
+               into the page <div>. */
             header('Content-Type: text/html; charset=UTF-8');
             echo '<div class="alert ' . ($status === 503 ? 'alert-warning' : 'alert-danger') . '" role="alert">';
             echo '<strong>' . htmlspecialchars($genericMsg, ENT_QUOTES) . '</strong> ';
             echo 'Reference: <code>' . htmlspecialchars($rid, ENT_QUOTES) . '</code>';
-            if ($verbose) {
-                echo '<br><small>' . htmlspecialchars($class . ': ' . $msg, ENT_QUOTES) . '</small>';
-            }
             echo '</div>';
         }
     };
@@ -177,6 +165,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 
            E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR. */
         $fatalMask = E_ERROR | E_PARSE | E_CORE_ERROR | E_COMPILE_ERROR | E_USER_ERROR;
         if (!$err || !($err['type'] & $fatalMask)) return;
+        $GLOBALS['_ihymnsFatalError'] = $err;   /* for the activity log's handler */
         $emit($err['message'], 'PHP fatal',
               basename($err['file'] ?? '?') . ':' . ($err['line'] ?? 0));
     });

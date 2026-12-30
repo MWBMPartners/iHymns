@@ -681,6 +681,9 @@ const OSG_ALLOWED_SIGNS = [
     /* Not a check on where this server connects: it decides whether the hop in
        front of us is a trusted local proxy when reading a visitor's address. */
     'public_html/includes/activity_log.php'   => 1,
+    /* Not a check on where this server connects: it matches a visitor's
+       connection against Cloudflare's published ranges. */
+    'public_html/includes/cloudflare_ranges.php' => 1,
 ];
 
 /** Remove comments from PHP source but keep the line count, so a reported line
