@@ -29,17 +29,21 @@ function check(label, ok) {
 const boxes = page.split('\n').filter((l) => l.includes('class="dup-pick"'));
 check('the Pick box line is found', boxes.length === 1);
 check('no Pick box is ticked by the page', boxes.every((l) => !/checked/.test(l)));
+check('no checkbox of any list is ticked by the page', page.split('\n').filter((l) => l.includes('type="checkbox"')).every((l) => !/\bchecked\b/.test(l)));
+check('the different-words list gets no Pick box', /\$actions = \$list !== 'differ';/.test(page)
+    && /if \(\$actions\) \{\s*echo '<td><input type="checkbox" class="dup-pick"/.test(page));
 
 /* 2. The browser asks for at least two. */
 const start = page.indexOf('<script>\n(function');
 const script = page.slice(start + 8, page.indexOf('</script>', start))
     .replace('<?= json_encode($csrf) ?>', '"t"');
 
-async function press(selector, ticked, keep) {
+async function press(selector, ticked, keep, yes = false) {
     const seen = { toasts: [], posts: [], asked: 0 };
     let click = null;
     const boxesOf = ticked.map((value) => ({ value }));
     const form = {
+        dataset: { blocks: 'A-1,B-1|C-1' },
         querySelectorAll: (s) => (s === '.dup-pick:checked' ? boxesOf : []),
         querySelector: (s) => (s === 'input[name="survivor"]:checked' && keep ? { value: keep } : null),
     };
@@ -49,7 +53,7 @@ async function press(selector, ticked, keep) {
         addEventListener: (_event, fn) => { click = fn; },
     };
     const toast = { show: (m) => seen.toasts.push(m) };
-    const confirmer = { confirm: () => { seen.asked++; return Promise.resolve(false); } };
+    const confirmer = { confirm: () => { seen.asked++; return Promise.resolve(yes); } };
     /* Older copies of the page use the browser's own alert() and confirm(). */
     vm.runInNewContext(script, {
         window: { iHymnsToast: toast, iHymnsConfirm: confirmer },
@@ -81,6 +85,9 @@ async function press(selector, ticked, keep) {
         unticked.asked === 0 && unticked.posts.length === 0 && /keeping/.test(unticked.toasts[0] || ''));
     const merge = await press('.dup-merge-btn', ['A-1', 'B-1'], 'A-1');
     check('Merge with the kept song and one other asks to confirm', merge.asked === 1 && merge.toasts.length === 0);
+
+    const dismiss = await press('.dup-dismiss-btn', [], null, true);
+    check('Dismiss sends the card\'s groups', dismiss.posts.length === 1 && new URLSearchParams(dismiss.posts[0]).get('blocks') === 'A-1,B-1|C-1');
 
     /* 3. The server refuses too, before anything is written. */
     const block = (name, next) => page.slice(page.indexOf("if ($action === '" + name + "')"), page.indexOf("if ($action === '" + next + "')"));

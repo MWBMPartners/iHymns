@@ -10,27 +10,19 @@ declare(strict_types=1);
  * candidate groups that the engine flags, then **Links** them as cross-book
  * counterparts, **Merges** true duplicates, or **Dismisses** false positives.
  *
- * Detection (read, on load) — candidate discovery is cheap; scoring is bounded:
- *   1. Cheap pass: one row per song (id/title/NormalizedTitle/songbook/IsOfficial
- *      /hard-ids). Group into candidate clusters via union-find over:
- *        - exact normalised-title classes (ihymns_normalize_title),
- *        - shared hard identifiers (Isrc / Iswc / Ccli),
- *        - shared external-link URL,
- *        - pre-scored fuzzy cross-book pairs from tblSongLinkSuggestions.
- *   2. Heavy pass (CANDIDATE MEMBERS ONLY — never the whole corpus, rule #17):
- *      fetch first-line lyric + writer/composer names + lyrics count.
- *   3. Score every cluster with the shared includes/song_similarity.php scorer
- *      (0.50·title + 0.35·first-line + 0.15·authors, hard-id → certain).
- *
- * Taxonomy (deterministic, by book span):
- *   §1 Cross-book counterparts (bookSpan ≥ 2)  → Link primary, Merge secondary.
- *   §2 Same title, one official songbook       → likely DISTINCT; guarded Merge.
- *   §3 Same title, one non-official collection  → probable import dupe; Merge.
+ * The three lists (#2441, docs/plans/title-and-words-matching-2441.md):
+ *   agree  — songs whose words agree, or that share a code;
+ *   check  — cannot tell (same title, words not comparable, and the like);
+ *   differ — one exact title, different words: Dismiss only.
+ * The pairs and the grouping are duplicateSongListData() and
+ * duplicateSongGroups(); this page has no grouping of its own. Only the cards
+ * on the shown page have their words read (rule #17), and each song's line is
+ * that fresh comparison. A score only orders a list.
  *
  * Actions (POST, CSRF-gated; per-action entitlements):
  *   - merge   (manage_duplicate_songs) — repoints every SongId FK to the
  *     survivor, then deletes the duplicate. Irreversible. Same-official-songbook
- *     pairs require force=1 (the §2 guard, #1218).
+ *     pairs require force=1 (#1218).
  *   - link    (edit_songs) — write tblSongLinks counterpart group (#1219).
  *   - unlink  (edit_songs) — remove ONE song from its tblSongLinks group,
  *     cleaning up an orphaned singleton (#1629 — the editor's link CRUD
@@ -45,9 +37,6 @@ declare(strict_types=1);
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'config.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'db_mysql.php';
-require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'title_normalize.php';
-require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_similarity.php';
-require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'lyric_lines_read.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_redirects.php';   /* #1343 */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_soft_delete.php';   /* #1694 */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_external_ids.php';   /* #1749 — merge must MOVE store rows, not let the FK cascade eat them (#1755) */
@@ -241,8 +230,15 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 
     /* -------- dismiss (curator) — mark a group reviewed / not-the-same (#1219) -------- */
     if ($action === 'dismiss') {
-        $ids = array_values(array_unique(array_filter(array_map('trim',
-            explode(',', (string)($_POST['song_ids'] ?? ''))))));
+        /* `blocks` is "A,B|C": songs whose words agree sit together and are NOT
+           dismissed against each other; only pairs between blocks are (#2441).
+           One block (or plain `song_ids`) dismisses every pair in it. */
+        $blocks = [];
+        foreach (explode('|', (string)($_POST['blocks'] ?? $_POST['song_ids'] ?? '')) as $part) {
+            $block = array_values(array_unique(array_filter(array_map('trim', explode(',', $part)))));
+            if ($block !== []) { $blocks[] = $block; }
+        }
+        $ids = array_values(array_unique(array_merge([], ...$blocks)));
         if (count($ids) < 2) {
             http_response_code(400);
             echo json_encode(['error' => 'Need at least two songs to dismiss as a group.']);
@@ -251,9 +247,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         try {
             $by = (int)($currentUser['id'] ?? 0) ?: null;
             $reason = 'reviewed: not the same hymn';
-            /* Record every unordered pair so the whole grouping stops surfacing
-               (the detection skips a cluster only when ALL its pairs are
-               dismissed). Canonical SongIdA < SongIdB. */
+            /* Canonical SongIdA < SongIdB. */
             $insD = $db->prepare(
                 'INSERT INTO tblSongLinkSuggestionsDismissed (SongIdA, SongIdB, DismissedBy, Reason)
                  VALUES (?, ?, ?, ?)
@@ -262,16 +256,22 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                                          DismissedAt = CURRENT_TIMESTAMP'
             );
             $delS = $db->prepare('DELETE FROM tblSongLinkSuggestions WHERE SongIdA = ? AND SongIdB = ?');
-            $m = count($ids);
-            for ($i = 0; $i < $m; $i++) {
-                for ($j = $i + 1; $j < $m; $j++) {
-                    $a = $ids[$i]; $b = $ids[$j];
-                    if ($a > $b) { [$a, $b] = [$b, $a]; }
-                    $insD->bind_param('ssis', $a, $b, $by, $reason);
-                    $insD->execute();
-                    $delS->bind_param('ss', $a, $b);
-                    $delS->execute();
+            /* One block: every song stands alone, so every pair is written. */
+            if (count($blocks) < 2) { $blocks = array_chunk($ids, 1); }
+            $pairs = [];
+            foreach ($blocks as $i => $block) {
+                foreach (array_slice($blocks, $i + 1) as $other) {
+                    foreach ($block as $a) {
+                        foreach ($other as $b) { if ($a !== $b) { $pairs[duplicateSongPairKey($a, $b)] = true; } }
+                    }
                 }
+            }
+            foreach (array_keys($pairs) as $key) {
+                [$a, $b] = explode('|', (string)$key, 2);
+                $insD->bind_param('ssis', $a, $b, $by, $reason);
+                $insD->execute();
+                $delS->bind_param('ss', $a, $b);
+                $delS->execute();
             }
             $insD->close();
             $delS->close();
@@ -336,379 +336,65 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 }
 
 /* ----------------------------------------------------------------------
- * GET — detect candidate clusters.
+ * GET — one page of one list.
  * ---------------------------------------------------------------------- */
 
-/* The detection pass below issues several read queries. The DB layer runs
-   mysqli under MYSQLI_REPORT_STRICT (includes/db_mysql.php), so a query against
-   a table/column missing on THIS environment — e.g. a #1215 / #1064 migration
-   not yet applied on alpha — THROWS mysqli_sql_exception; it does NOT return
-   false, so the `if ($res)` guards below cannot soak it up. A single uncaught
-   throw used to white-screen the whole page (#1228). Two layers of defence:
-     (1) every OPTIONAL edge source is gated on an explicit table-existence
-         probe, so a missing suggestions / dismissed / external-links table just
-         contributes no edges (the page still works off exact-title + shared-id
-         detection); and
-     (2) the whole pass is wrapped in one try/catch, so a CORE failure degrades
-         to an actionable error card in the render — never a blank page. */
-$detectError    = null;
-$songs          = [];
-$lyricsCount    = [];
-$sectioned      = ['cross' => [], 'official' => [], 'other' => []];
-$totalClusters  = 0;
-$dismissedPairs = [];
+const DUPLICATE_SONG_CARDS_PER_PAGE = 25;
+const DUPLICATE_SONG_BLOCKS_PER_CARD = 12;
 
-/* Local table-existence probe. INFORMATION_SCHEMA is always present, so this
-   read itself never throws — making it a safe gate for the optional sources. */
-$tableExists = static function (\mysqli $db, string $table): bool {
-    $stmt = $db->prepare(
-        "SELECT 1 FROM INFORMATION_SCHEMA.TABLES
-          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? LIMIT 1"
-    );
-    $stmt->bind_param('s', $table);
-    $stmt->execute();
-    $exists = $stmt->get_result()->fetch_row() !== null;
-    $stmt->close();
-    return $exists;
-};
+$lists = [
+    'agree'  => ['Words agree', 'Songs whose words agree, or that share a music-industry code.'],
+    'check'  => ['Cannot tell', 'The same title or another reason, but the words could not settle it. Songs whose words agree sit together as one group.'],
+    'differ' => ['Same title, different words', 'One group for each set of words. These are not counted as duplicates.'],
+];
+$list = (string)(is_string($_GET['list'] ?? null) ? $_GET['list'] : '');
+if (!isset($lists[$list])) { $list = 'agree'; }
+$page = (int)(is_string($_GET['page'] ?? null) && ctype_digit($_GET['page']) ? $_GET['page'] : 1);
 
-$moreSuggestions = false;
+/* The DB layer runs mysqli under MYSQLI_REPORT_STRICT, so a missing table THROWS.
+   The reads probe each optional table, and this catch turns anything else into a
+   card that says what to do, never a blank page (#1228). */
+$detectError = null;
+$data = ['songs' => [], 'groups' => ['agree' => [], 'check' => [], 'differ' => []], 'stored' => [], 'groupOf' => [],
+    'index' => ['ready' => true, 'built' => 1, 'outdated' => 0, 'titlesTooCommon' => 0]];
+$shown = [];
+$compared = [];
+$lyricsCount = [];
+$pageCount = 1;
 try {
-
-/* Which optional edge-source tables are present on this install? (Any may be
-   unmigrated.) Read only as edge sources, so absence is non-fatal. */
-$suggTableExists      = $tableExists($db, 'tblSongLinkSuggestions');
-$dismissedTableExists = $tableExists($db, 'tblSongLinkSuggestionsDismissed');
-$extLinksTableExists  = $tableExists($db, 'tblSongExternalLinks');
-
-/* Curator-dismissed pairs ("not the same hymn" / "reviewed, kept separate") — a
-   candidate cluster is suppressed only when ALL of its internal pairs have been
-   dismissed (#1219), so adding a new member later re-surfaces the group. Gated
-   on ITS OWN table's existence — previously gated on tblSongLinkSuggestions
-   (the wrong table), which is why the page blanked when only the newer
-   Dismissed table was unmigrated (#1228). */
-if ($dismissedTableExists) {
-    $dr = $db->query('SELECT SongIdA, SongIdB FROM tblSongLinkSuggestionsDismissed');
-    if ($dr) {
-        while ($row = $dr->fetch_assoc()) {
-            $dismissedPairs[(string)$row['SongIdA'] . '|' . (string)$row['SongIdB']] = true;
-        }
-        $dr->close();
+    $data = duplicateSongListData($db);
+    $pageCount = max(1, (int)ceil(count($data['groups'][$list]) / DUPLICATE_SONG_CARDS_PER_PAGE));
+    if ($page < 1 || $page > $pageCount) { $page = 1; }
+    foreach (array_slice($data['groups'][$list], ($page - 1) * DUPLICATE_SONG_CARDS_PER_PAGE, DUPLICATE_SONG_CARDS_PER_PAGE) as $card) {
+        $shown[] = ['blocks' => array_slice($card, 0, DUPLICATE_SONG_BLOCKS_PER_CARD), 'more' => max(0, count($card) - DUPLICATE_SONG_BLOCKS_PER_CARD)];
     }
-}
-
-/* ---- 1. Cheap pass: one lightweight row per song. ---- */
-$songs = [];
-$res = $db->query(
-    'SELECT s.SongId, s.Title, s.NormalizedTitle, s.SongbookAbbr, s.Number, s.Verified,
-            s.Isrc, s.Iswc, s.Ccli,
-            COALESCE(sb.IsOfficial, 0) AS IsOfficial, sb.Name AS SongbookName
-       FROM tblSongs s
-       LEFT JOIN tblSongbooks sb ON sb.Abbreviation = s.SongbookAbbr
-      WHERE ' . songVisibleSql($db, 's')
-);   /* #1694 — a hidden song must not be offered for merge/link */
-if ($res) {
-    while ($row = $res->fetch_assoc()) { $songs[(string)$row['SongId']] = $row; }
-    $res->close();
-}
-
-/* ---- Union-find over candidate edges. Only candidate members are touched. ---- */
-$parent = [];
-$find = static function (string $x) use (&$parent, &$find): string {
-    if (!isset($parent[$x])) { $parent[$x] = $x; }
-    if ($parent[$x] !== $x) { $parent[$x] = $find($parent[$x]); }
-    return $parent[$x];
-};
-$union = static function (string $a, string $b) use (&$parent, $find): void {
-    $ra = $find($a); $rb = $find($b);
-    if ($ra !== $rb) { $parent[$ra] = $rb; }
-};
-/* Link every member of a group to the first member (turns an N-member class
-   into one connected component without N² edges). */
-$unionGroup = static function (array $ids) use ($union): void {
-    $n = count($ids);
-    for ($i = 1; $i < $n; $i++) { $union($ids[0], $ids[$i]); }
-};
-
-/* Songs with a reason beyond the title to be in their group. */
-$grounded = [];
-
-/* (a) Exact normalised-title classes. */
-$byNorm = [];
-foreach ($songs as $sid => $row) {
-    $norm = (string)($row['NormalizedTitle'] ?? '');
-    if ($norm === '') { $norm = ihymns_normalize_title((string)$row['Title']); }
-    if ($norm === '') { continue; }
-    $byNorm[$norm][] = $sid;
-}
-foreach ($byNorm as $ids) {
-    if (count($ids) >= 2) { $unionGroup($ids); }
-}
-
-/* (b) Shared hard identifiers — Isrc / Iswc / Ccli. */
-foreach (['Isrc', 'Iswc', 'Ccli'] as $col) {
-    $byId = [];
-    foreach ($songs as $sid => $row) {
-        $v = trim((string)($row[$col] ?? ''));
-        if ($v === '') { continue; }
-        $byId[mb_strtolower($v, 'UTF-8')][] = $sid;
+    $cards = array_column($shown, 'blocks');
+    $compared = duplicateSongCompareShown($db, $cards);
+    $ids = [];
+    foreach ($cards as $card) { foreach ($card as $block) { array_push($ids, ...$block); } }
+    foreach (array_chunk(array_values(array_unique($ids)), 500) as $chunk) {
+        $ph = implode(',', array_fill(0, count($chunk), '?'));
+        /* @lyrics-version-exempt: (#2076) a raw count of every tblLyrics row, an
+           admin "how many versions exist" signal, not a pick of the current one. */
+        $stmt = $db->prepare("SELECT SongId, COUNT(*) FROM tblLyrics WHERE SongId IN ({$ph}) GROUP BY SongId");
+        $stmt->bind_param(str_repeat('s', count($chunk)), ...$chunk);
+        $stmt->execute();
+        foreach ($stmt->get_result()->fetch_all(MYSQLI_NUM) as [$sid, $n]) { $lyricsCount[(string)$sid] = (int)$n; }
+        $stmt->close();
     }
-    foreach ($byId as $ids) {
-        if (count($ids) >= 2) { $unionGroup($ids); $grounded += array_fill_keys($ids, true); }
-    }
-}
-
-/* (c) Shared external-link URL (same provider + Url across >1 song).
-   Optional table (#833) — skipped when unmigrated (it would otherwise throw
-   under MYSQLI_REPORT_STRICT). */
-if ($extLinksTableExists) {
-    $lr = $db->query(
-        "SELECT GROUP_CONCAT(x.SongId) AS SongIds
-           FROM tblSongExternalLinks x
-          GROUP BY x.LinkTypeId, x.Url
-         HAVING COUNT(DISTINCT x.SongId) > 1
-          LIMIT 1000"
-    );
-    if ($lr) {
-        while ($row = $lr->fetch_assoc()) {
-            $ids = array_values(array_unique(array_filter(explode(',', (string)$row['SongIds']))));
-            $ids = array_values(array_filter($ids, static fn($id) => isset($songs[$id])));
-            if (count($ids) >= 2) { $unionGroup($ids); $grounded += array_fill_keys($ids, true); }
-        }
-        $lr->close();
-    }
-}
-
-/* (d) Pre-scored fuzzy cross-book pairs (not dismissed), best first. Which
-   pairs may join a group here is duplicateSongSuggestedPairs()'s rule. */
-if ($suggTableExists) {
-    $suggested = duplicateSongSuggestedPairs($db, $dismissedTableExists);
-    $moreSuggestions = $suggested['more'];
-    foreach ($suggested['pairs'] as [$a, $b]) {
-        if (isset($songs[$a], $songs[$b])) { $union($a, $b); $grounded[$a] = $grounded[$b] = true; }
-    }
-}
-
-/* Collect cluster membership (components of size ≥ 2). */
-$clusters = [];
-foreach (array_keys($parent) as $sid) {
-    $root = $find($sid);
-    $clusters[$root][] = $sid;
-}
-$clusters = array_values(array_filter($clusters, static fn($m) => count($m) >= 2));
-
-/* Candidate member set = everyone in a cluster. */
-$candidateIds = [];
-foreach ($clusters as $members) {
-    foreach ($members as $sid) { $candidateIds[$sid] = true; }
-}
-$candidateIds = array_keys($candidateIds);
-$storedScores = $suggTableExists ? duplicateSongStoredScores($db, array_map('strval', $candidateIds)) : [];
-
-/* ---- 2. Heavy pass — first-line lyric + authors + lyrics count, CANDIDATES
- *         ONLY (never the whole corpus; rule #17). Chunked IN(). ---- */
-$feat = [];        // sid => ['normTitle','normFirstLine','authors','isrc','iswc','ccli']
-$lyricsCount = []; // sid => int
-$groupOf = [];     // sid => existing tblSongLinks GroupId (0 = none)
-/* #1235 P4 — the preview first-line comes from the authoritative tblLyricLines mirror
-   (shared bulk reader, chunked), NOT tblSongComponents.LinesJson. Only an un-migrated
-   install (no mirror table) falls back to the legacy correlated LinesJson subquery —
-   keeps this page rendering on a fresh install (the #1228/#1229 lesson). */
-$mirrorReady = lyricLinesMirrorPresent($db);
-foreach (array_chunk($candidateIds, 200) as $chunk) {
-    $ph    = implode(',', array_fill(0, count($chunk), '?'));
-    $types = str_repeat('s', count($chunk));
-
-    /* Mirror-ready: first lines come from the bulk map below, not the SQL. Un-migrated:
-       a correlated first-component LinesJson subquery (lines-json-fallback, #1235 P4). */
-    $firstLineBySid = $mirrorReady ? lyricLinesFirstLineMap($db, $chunk) : [];
-    $firstLineCol   = $mirrorReady
-        ? ''
-        : ", (SELECT cmp.LinesJson FROM tblSongComponents cmp
-              WHERE cmp.SongId = s.SongId ORDER BY cmp.SortOrder ASC LIMIT 1) AS FirstLines";
-
-    /* @lyrics-version-exempt: (#2076) LyricsCount below is a raw COUNT(*) of
-       every tblLyrics row a song has, regardless of Source — an admin
-       "how many versions exist" signal, not a pick of WHICH one is current.
-       There is nothing here for lyricLinesPrimaryLyricsId() to resolve. */
-    $stmt = $db->prepare(
-        "SELECT s.SongId,
-                COALESCE(GROUP_CONCAT(DISTINCT w.Name SEPARATOR '|'), '') AS Writers,
-                COALESCE(GROUP_CONCAT(DISTINCT c.Name SEPARATOR '|'), '') AS Composers,
-                (SELECT COUNT(*) FROM tblLyrics l WHERE l.SongId = s.SongId) AS LyricsCount{$firstLineCol}
-           FROM tblSongs s
-           LEFT JOIN tblSongWriters   w ON w.SongId = s.SongId
-           LEFT JOIN tblSongComposers c ON c.SongId = s.SongId
-          WHERE s.SongId IN ($ph) AND " . songVisibleSql($db, 's') . "
-          GROUP BY s.SongId"
-    );   /* #1694 — belt-and-braces; the id chunks come from the filtered cheap pass */
-    $stmt->bind_param($types, ...$chunk);
-    $stmt->execute();
-    $rr = $stmt->get_result();
-    while ($row = $rr->fetch_assoc()) {
-        $sid = (string)$row['SongId'];
-        /* First non-empty line of the song = the strongest dedup signal. */
-        if ($mirrorReady) {
-            $firstLine = $firstLineBySid[$sid] ?? '';
-        } else {
-            /* lines-json-fallback (#1235 P4): decode the first component's LinesJson. */
-            $firstLine = '';
-            $linesJson = (string)($row['FirstLines'] ?? '');
-            if ($linesJson !== '') {
-                $lines = json_decode($linesJson, true);
-                if (is_array($lines)) {
-                    foreach ($lines as $ln) {
-                        $ln = trim((string)$ln);
-                        if ($ln !== '') { $firstLine = $ln; break; }
-                    }
-                }
-            }
-        }
-        $s = $songs[$sid] ?? [];
-        $feat[$sid] = [
-            'normTitle'     => ihymns_sim_normalise((string)($s['Title'] ?? '')),
-            'normFirstLine' => ihymns_sim_normalise($firstLine),
-            'authors'       => ihymns_sim_author_list(explode('|', (string)$row['Writers'] . '|' . (string)$row['Composers'])),
-            'isrc'          => trim((string)($s['Isrc'] ?? '')),
-            'iswc'          => trim((string)($s['Iswc'] ?? '')),
-            'ccli'          => trim((string)($s['Ccli'] ?? '')),
-        ];
-        $lyricsCount[$sid] = (int)$row['LyricsCount'];
-    }
-    $stmt->close();
-
-    /* Existing counterpart-group membership (so we can skip already-linked sets). */
-    $gstmt = $db->prepare("SELECT SongId, GroupId FROM tblSongLinks WHERE SongId IN ($ph)");
-    $gstmt->bind_param($types, ...$chunk);
-    $gstmt->execute();
-    $gr = $gstmt->get_result();
-    while ($row = $gr->fetch_assoc()) { $groupOf[(string)$row['SongId']] = (int)$row['GroupId']; }
-    $gstmt->close();
-}
-
-/* ---- 3. Assemble + score each cluster; bucket by section. ---- */
-/* Section buckets: 'cross' (§1), 'official' (§2), 'other' (§3). */
-$sectioned = ['cross' => [], 'official' => [], 'other' => []];
-
-foreach ($clusters as $members) {
-    /* Sort members for stable display (songbook, then number). */
-    usort($members, static function ($a, $b) use ($songs) {
-        $ba = (string)($songs[$a]['SongbookAbbr'] ?? '');
-        $bb = (string)($songs[$b]['SongbookAbbr'] ?? '');
-        if ($ba !== $bb) { return strcmp($ba, $bb); }
-        return ((int)($songs[$a]['Number'] ?? 0)) <=> ((int)($songs[$b]['Number'] ?? 0));
-    });
-
-    /* Skip clusters whose members are ALL already in one counterpart group —
-       they're linked; re-proposing them is noise. */
-    $groups = array_unique(array_map(static fn($sid) => $groupOf[$sid] ?? 0, $members));
-    if (count($groups) === 1 && (int)reset($groups) > 0) { continue; }
-
-    /* Best pairwise score across the cluster + the set of signals fired. Also
-       track whether EVERY internal pair has been dismissed → suppress it. */
-    $best = ['score' => 0.0, 'title' => 0.0, 'lyrics' => 0.0, 'authors' => 0.0, 'signal' => 'fuzzy', 'confidence' => 'low'];
-    $signalsFired = [];
-    $allDismissed = true;
-    $differs = [];   // songs whose words a rebuild found to differ from another member's
-    $n = count($members);
-    for ($i = 0; $i < $n; $i++) {
-        for ($j = $i + 1; $j < $n; $j++) {
-            $pa = $members[$i]; $pb = $members[$j];
-            if (strcmp($pa, $pb) > 0) { [$pa, $pb] = [$pb, $pa]; }
-            $s = duplicateSongPairScore($feat[$members[$i]] ?? [], $feat[$members[$j]] ?? [], $storedScores[$pa . '|' . $pb] ?? null);
-            if (($s['words'] ?? '') === 'different') { $differs[$pa] = $differs[$pb] = true; }
-            if ($s['signal'] !== 'fuzzy') { $signalsFired[$s['signal']] = true; }
-            if ($s['score'] > $best['score']) { $best = $s; }
-            if (!isset($dismissedPairs[$pa . '|' . $pb])) { $allDismissed = false; }
-        }
-    }
-    if ($allDismissed) { continue; }
-
-    /* Book span + per-official-book collision detection. */
-    $bookCount = [];
-    foreach ($members as $sid) {
-        $abbr = (string)($songs[$sid]['SongbookAbbr'] ?? '');
-        $bookCount[$abbr] = ($bookCount[$abbr] ?? 0) + 1;
-    }
-    $bookSpan = count($bookCount);
-
-    /* A member is "distinct?" when another member shares its OFFICIAL songbook
-       (same title, same published hymnal, different number → almost always a
-       different hymn). */
-    $distinct = [];
-    foreach ($members as $sid) {
-        $abbr = (string)($songs[$sid]['SongbookAbbr'] ?? '');
-        $isOfficial = (int)($songs[$sid]['IsOfficial'] ?? 0) === 1;
-        $distinct[$sid] = ($isOfficial && ($bookCount[$abbr] ?? 0) >= 2);
-    }
-    $hasOfficialCollision = in_array(true, $distinct, true);
-
-    if ($bookSpan >= 2) {
-        $section = 'cross';
-    } else {
-        /* Single songbook — official → likely distinct (§2); else import dupe (§3). */
-        $onlyOfficial = (int)($songs[$members[0]]['IsOfficial'] ?? 0) === 1;
-        $section = $onlyOfficial ? 'official' : 'other';
-    }
-
-    $sectioned[$section][] = [
-        'members'  => $members,
-        'best'     => $best,
-        'signals'  => array_keys($signalsFired),
-        'distinct' => $distinct,
-        /* Only the title says these belong, and their words say otherwise. */
-        'titleOnly' => array_diff_key($differs, $grounded),
-        'hasOfficialCollision' => $hasOfficialCollision,
-    ];
-}
-
-/* Sort each section by descending confidence so the strongest candidates lead. */
-foreach ($sectioned as &$bucket) {
-    usort($bucket, static fn($a, $b) => $b['best']['score'] <=> $a['best']['score']);
-}
-unset($bucket);
-
-$totalClusters = count($sectioned['cross']) + count($sectioned['official']) + count($sectioned['other']);
-
 } catch (\Throwable $e) {
-    /* Degrade gracefully instead of white-screening — see the note above the
-       `try`. The most common cause is a feature migration (#1215 / #1064) not
-       yet applied on this environment; the render surfaces an actionable card
-       pointing at /manage/setup-database (#1228). */
-    $detectError   = $e->getMessage();
-    $sectioned     = ['cross' => [], 'official' => [], 'other' => []];
-    $totalClusters = 0;
+    $detectError = $e->getMessage();
+    $shown = [];
     error_log('[duplicate-songs] detection failed: ' . $e->getMessage());
 }
+$songs = $data['songs'];
+$index = $data['index'];
 
 /* ---- Render helpers ---- */
 $songLabel = static function (array $s): string {
     $num = ($s['Number'] !== null && $s['Number'] !== '') ? (' #' . (int)$s['Number']) : '';
     return htmlspecialchars((string)$s['SongId'] . ' · ' . (string)$s['Title']
         . ' [' . (string)$s['SongbookAbbr'] . $num . ']', ENT_QUOTES);
-};
-
-/* Confidence badge colour by tier. */
-$confClass = static fn(string $c): string => match ($c) {
-    'high'   => 'bg-danger',
-    'medium' => 'bg-warning text-dark',
-    default  => 'bg-secondary',
-};
-
-/* Signal chips: hard-ids + the fuzzy sub-scores that meaningfully fired. */
-$signalChips = static function (array $best, array $signals): string {
-    $chips = [];
-    $map = ['shared-iswc' => 'ISWC', 'shared-ccli' => 'CCLI', 'shared-isrc' => 'ISRC'];
-    foreach ($signals as $sig) {
-        if (isset($map[$sig])) {
-            $chips[] = '<span class="badge bg-success-subtle text-success-emphasis border border-success-subtle me-1">'
-                     . 'shared ' . $map[$sig] . '</span>';
-        }
-    }
-    if ($best['title']   >= 0.85) { $chips[] = '<span class="badge bg-body-secondary me-1">title</span>'; }
-    if ($best['lyrics']  >= 0.80) { $chips[] = '<span class="badge bg-body-secondary me-1">first line</span>'; }
-    if ($best['authors'] >  0.0)  { $chips[] = '<span class="badge bg-body-secondary me-1">shared writer</span>'; }
-    return implode('', $chips);
 };
 
 require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head-favicon.php';
@@ -729,14 +415,12 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
         <div>
             <h1 class="h3 mb-1"><i aria-hidden="true" class="bi bi-git-compare me-2"></i>Find Duplicates</h1>
             <p class="text-secondary small mb-0" style="max-width:60rem;">
-                Songs that might be the same are grouped here, matched on their title, first line and
-                writers, plus any shared music-industry code. <strong>Link</strong> the same hymn when it
-                appears in more than one songbook; <strong>Merge</strong> two records that are truly the
-                same into one (this cannot be undone); <strong>Dismiss</strong> a group that is not really a
-                match. Two songs with the same title inside one published songbook are usually different
-                hymns, so they are listed separately for a careful look.
+                Songs that might be the same hymn. A shared title alone is not enough: the words are
+                compared. <strong>Link</strong> the same hymn in different songbooks;
+                <strong>Merge</strong> two records that are truly the same into one (this cannot be
+                undone); <strong>Dismiss</strong> songs that are not a match.
                 No song is ticked for you: tick <strong>Pick</strong> beside each song you mean to Link or
-                Merge (at least two, including the one you keep when merging). Dismiss covers the whole group.
+                Merge (at least two, including the one you keep when merging).
             </p>
         </div>
         <div class="d-flex flex-wrap gap-2">
@@ -762,157 +446,152 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             apply any pending migrations, then reload this page.
             <div class="small text-muted mt-2">Detail: <code><?= htmlspecialchars($detectError, ENT_QUOTES) ?></code></div>
         </div>
-    <?php elseif ($totalClusters === 0): ?>
-        <div class="alert alert-success" role="status"><i aria-hidden="true" class="bi bi-check-circle me-1"></i>No potential duplicates or counterparts detected.</div>
-    <?php endif; ?>
+    <?php else: ?>
+        <?php if (!$index['ready']): ?>
+            <div class="alert alert-warning" role="status">The words of songs are not being compared yet. Run the "Linked song details" card on <a href="/manage/setup-database" class="alert-link">Setup Database</a>, then press <strong>Rebuild suggestions</strong>.</div>
+        <?php elseif ($index['built'] === 0): ?>
+            <div class="alert alert-warning" role="status">The match index has not been built yet. Press <strong>Rebuild suggestions</strong>.</div>
+        <?php elseif ($index['outdated'] > 0): ?>
+            <div class="alert alert-warning" role="status">The match index is from older matching rules. Press <strong>Rebuild suggestions</strong>.</div>
+        <?php endif; ?>
+        <?php if ($index['titlesTooCommon'] > 0): ?>
+            <div class="alert alert-info" role="status"><?= (int)$index['titlesTooCommon'] ?> title(s) are shared by more than <?= SONG_MATCH_TITLE_LIMIT ?> songs, too many to compare by title.</div>
+        <?php endif; ?>
 
-    <?php if ($moreSuggestions): ?>
-        <div class="alert alert-info" role="status"><i aria-hidden="true" class="bi bi-info-circle me-1"></i>Only the 5,000 strongest suggestions are used here; there are more. Link, merge or dismiss some, then reload to see the rest.</div>
+        <nav aria-label="Lists of possible duplicates">
+            <ul class="nav nav-tabs mb-2">
+            <?php foreach ($lists as $key => [$name]): ?>
+                <li class="nav-item"><a class="nav-link<?= $key === $list ? ' active' : '' ?>"<?= $key === $list ? ' aria-current="page"' : '' ?> href="?list=<?= $key ?>"><?= htmlspecialchars($name, ENT_QUOTES) ?> (<?= count($data['groups'][$key]) ?>)</a></li>
+            <?php endforeach; ?>
+            </ul>
+        </nav>
+        <h2 class="h5"><?= htmlspecialchars($lists[$list][0], ENT_QUOTES) ?></h2>
+        <p class="text-secondary small"><?= htmlspecialchars($lists[$list][1], ENT_QUOTES) ?></p>
+        <?php if ($shown === []): ?>
+            <div class="alert alert-success" role="status"><i aria-hidden="true" class="bi bi-check-circle me-1"></i>Nothing in this list.</div>
+        <?php endif; ?>
     <?php endif; ?>
 
     <?php
-    /* ---- Unified cluster renderer. ---- */
-    $renderCluster = function (array $cl, string $section) use ($songs, $songLabel, $confClass, $signalChips, $lyricsCount, $canMerge, $groupOf): void {
-        $members = $cl['members'];
-        $best    = $cl['best'];
-        $pct     = (int)round($best['score'] * 100);
-        $isOfficialSection = ($section === 'official');
-
-        echo '<div class="card mb-2 dup-cluster" data-section="' . htmlspecialchars($section, ENT_QUOTES) . '">';
-        echo '<div class="card-body py-2">';
-
-        /* Header: confidence + signals (+ the §2 warning). */
-        echo '<div class="d-flex flex-wrap align-items-center gap-2 mb-2">';
-        echo '<span class="badge ' . $confClass($best['confidence']) . '" title="Composite similarity">'
-           . $pct . '% · ' . htmlspecialchars($best['confidence'], ENT_QUOTES) . '</span>';
-        echo '<span class="small">' . $signalChips($best, $cl['signals']) . '</span>';
-        if ($isOfficialSection) {
-            echo '<span class="text-warning-emphasis small ms-auto">'
-               . '<i aria-hidden="true" class="bi bi-exclamation-triangle me-1"></i>Same title within one published hymnal — '
-               . 'likely <strong>different hymns</strong>. Review before merging.</span>';
+    $actions = $list !== 'differ';
+    foreach ($shown as $card) {
+        $blocks = $card['blocks'];
+        $first = $blocks[0][0];
+        $members = array_merge(...$blocks);
+        /* Two songs of one published songbook: merging needs the kept id typed (#1218). */
+        $books = [];
+        foreach ($members as $sid) {
+            if ((int)$songs[$sid]['IsOfficial'] === 1) { $books[] = (string)$songs[$sid]['SongbookAbbr']; }
         }
-        echo '</div>';
+        $guarded = count($books) !== count(array_unique($books));
 
-        echo '<form class="dup-form">';
+        echo '<div class="card mb-2 dup-cluster" data-list="' . $list . '"><div class="card-body py-2">';
+        echo '<h3 class="h6 mb-2">' . htmlspecialchars((string)$songs[$first]['Title'], ENT_QUOTES) . '</h3>';
+        if ($guarded) {
+            echo '<p class="text-warning-emphasis small mb-2"><i aria-hidden="true" class="bi bi-exclamation-triangle me-1"></i>'
+               . 'Some of these are in the same published songbook. A hymnal rarely lists one hymn twice, so look carefully before merging.</p>';
+        }
+        echo '<form class="dup-form" data-blocks="' . htmlspecialchars(implode('|', array_map(static fn(array $b): string => implode(',', $b), $blocks)), ENT_QUOTES) . '">';
         echo '<table class="table table-sm mb-2 admin-table-responsive"><thead><tr>';
-        if ($canMerge) { echo '<th scope="col" title="Survivor (the song to keep on merge)">Keep</th>'; }
-        echo '<th scope="col" title="Include in the action">Pick</th>';
+        if ($actions && $canMerge) { echo '<th scope="col" title="Survivor (the song to keep on merge)">Keep</th>'; }
+        if ($actions) { echo '<th scope="col" title="Include in the action">Pick</th>'; }
         echo '<th scope="col" data-col-priority="primary">Song</th>';
         echo '<th scope="col" data-col-priority="secondary">Verified</th>';
         echo '<th scope="col" data-col-priority="tertiary">Lyrics</th>';
         echo '<th scope="col" data-col-priority="secondary">Codes</th>';
-        echo '</tr></thead><tbody>';
+        echo '</tr></thead>';
 
-        $first = true;
-        foreach ($members as $sid) {
-            $s = $songs[$sid];
-            $isDistinct = !empty($cl['distinct'][$sid]);
-            $abbr = (string)$s['SongbookAbbr'];
-            $official = (int)($s['IsOfficial'] ?? 0) === 1;
-            /* No box arrives ticked: the curator ticks what they mean to Link or Merge. */
-            $titleOnly = isset($cl['titleOnly'][$sid]);
-
-            /* #1150/#1151 — the "Keep"/"Pick" <th> headers give these columns a
-               VISUAL label, but a <th> is not an accessible NAME source for a
-               form control (that needs a <label>, aria-label or aria-labelledby
-               — WCAG 4.1.2/3.3.2). Without one a screen-reader user tabbing
-               through the table hears only "radio button" / "checkbox, checked"
-               with no indication of which of the several songs in this cluster
-               it refers to. $songLabel() is already htmlspecialchars()-escaped
-               for HTML body use, which is equally safe to drop into a
-               double-quoted attribute value. */
-            $ariaSongLabel = $songLabel($s);
-            echo '<tr' . ($isDistinct ? ' class="table-warning"' : '') . '>';
-            if ($canMerge) {
-                echo '<td><input type="radio" name="survivor" value="' . htmlspecialchars($sid, ENT_QUOTES) . '"' . ($first ? ' checked' : '') . ' aria-label="Keep ' . $ariaSongLabel . ' as the survivor"></td>';
+        foreach ($blocks as $n => $block) {
+            echo '<tbody>';
+            if (count($blocks) > 1) {
+                echo '<tr><th scope="rowgroup" colspan="' . (4 + ($actions ? ($canMerge ? 2 : 1) : 0)) . '" class="small text-secondary">Group '
+                   . ($n + 1) . (count($block) > 1 ? ': the words of these ' . count($block) . ' agree' : '') . '</th></tr>';
             }
-            echo '<td><input type="checkbox" class="dup-pick" value="' . htmlspecialchars($sid, ENT_QUOTES) . '" data-book="' . htmlspecialchars($abbr, ENT_QUOTES) . '" data-official="' . ($official ? '1' : '0') . '" aria-label="Include ' . $ariaSongLabel . ' in this action"></td>';
-            echo '<td data-col-priority="primary"><a href="/manage/editor/?song=' . urlencode($sid) . '" target="_blank" rel="noopener">' . $songLabel($s) . '</a>';
-            if ($isDistinct) {
-                echo ' <span class="badge bg-warning text-dark" title="Another song shares this title in the same official songbook — probably a different hymn">distinct?</span>';
+            foreach ($block as $sid) {
+                $s = $songs[$sid];
+                $abbr = (string)$s['SongbookAbbr'];
+                $official = (int)$s['IsOfficial'] === 1;
+                /* #1150/#1151 — a column heading is not an accessible name, so each
+                   control says which song it is (WCAG 4.1.2). */
+                $ariaSongLabel = $songLabel($s);
+                echo '<tr data-song="' . htmlspecialchars($sid, ENT_QUOTES) . '">';
+                if ($actions && $canMerge) {
+                    echo '<td><input type="radio" name="survivor" value="' . htmlspecialchars($sid, ENT_QUOTES) . '"' . ($sid === $first ? ' checked' : '') . ' aria-label="Keep ' . $ariaSongLabel . ' as the survivor"></td>';
+                }
+                /* No box arrives ticked: the curator ticks what they mean to Link or Merge. */
+                if ($actions) {
+                    echo '<td><input type="checkbox" class="dup-pick" value="' . htmlspecialchars($sid, ENT_QUOTES) . '" data-book="' . htmlspecialchars($abbr, ENT_QUOTES) . '" data-official="' . ($official ? '1' : '0') . '" aria-label="Include ' . $ariaSongLabel . ' in this action"></td>';
+                }
+                echo '<td data-col-priority="primary"><a href="/manage/editor/?song=' . urlencode($sid) . '" target="_blank" rel="noopener">' . $songLabel($s) . '</a>';
+                /* #1629 — already linked: offer Unlink here, since that membership
+                   is what makes Link refuse to combine two groups. */
+                $existingGroup = $data['groupOf'][$sid] ?? 0;
+                if ($existingGroup > 0) {
+                    echo ' <span class="badge bg-info-subtle text-info-emphasis" title="Already linked as a counterpart, group #' . $existingGroup . '">linked</span>'
+                       . ' <button type="button" class="btn btn-sm btn-outline-secondary dup-unlink-btn py-0 px-1" '
+                       . 'data-song-id="' . htmlspecialchars($sid, ENT_QUOTES) . '" '
+                       . 'title="Remove this song from counterpart group #' . $existingGroup . ' so it can join a different one">'
+                       . '<i aria-hidden="true" class="bi bi-x-circle"></i> Unlink</button>';
+                }
+                if ($sid === $first) {
+                    $line = 'First copy on this card; the others are compared with it.';
+                } elseif (!isset($compared[$first][$sid])) {
+                    $line = '';
+                } else {
+                    $c = $compared[$first][$sid];
+                    $line = duplicateSongLabel($c['cmp'], $c['empty'], $c['firstEmpty'], $abbr === (string)$songs[$first]['SongbookAbbr']);
+                    $was = $data['stored'][duplicateSongPairKey($first, $sid)] ?? '';
+                    if ($was !== '' && $index['ready'] && $was !== $c['cmp']['words']) { $line .= ' Words changed since the last rebuild.'; }
+                }
+                echo '<div class="small dup-why">' . preg_replace('/different words/i', '<strong>$0</strong>', htmlspecialchars($line, ENT_QUOTES)) . '</div>';
+                echo '</td>';
+                echo '<td data-col-priority="secondary">' . ((int)$s['Verified'] === 1 ? '<span class="badge bg-success">verified</span>' : '<span class="badge bg-warning text-dark">unverified</span>') . '</td>';
+                echo '<td data-col-priority="tertiary">' . (int)($lyricsCount[$sid] ?? 0) . '</td>';
+                $codes = array_filter([
+                    trim((string)($s['Iswc'] ?? '')) !== '' ? 'ISWC' : '',
+                    trim((string)($s['Ccli'] ?? '')) !== '' ? 'CCLI' : '',
+                    trim((string)($s['Isrc'] ?? '')) !== '' ? 'ISRC' : '',
+                ]);
+                echo '<td data-col-priority="secondary"><span class="small text-secondary">' . htmlspecialchars(implode(' ', $codes), ENT_QUOTES) . '</span></td>';
+                echo '</tr>';
             }
-            if ($titleOnly) {
-                echo ' <span class="badge bg-warning text-dark" title="Only the title matches; the words are different">different words</span>';
-            }
-            /* #1629 — this song is already a member of an existing
-               tblSongLinks group. Surface it + offer Unlink right here,
-               since that existing membership is exactly what makes Link
-               refuse to combine this cluster when another member sits in
-               a DIFFERENT group (the 409 above). */
-            $existingGroup = $groupOf[$sid] ?? 0;
-            if ($existingGroup > 0) {
-                echo ' <span class="badge bg-info-subtle text-info-emphasis" title="Already linked as a counterpart, group #' . $existingGroup . '">linked</span>'
-                   . ' <button type="button" class="btn btn-sm btn-outline-secondary dup-unlink-btn py-0 px-1" '
-                   . 'data-song-id="' . htmlspecialchars($sid, ENT_QUOTES) . '" '
-                   . 'title="Remove this song from counterpart group #' . $existingGroup . ' so it can join a different one">'
-                   . '<i aria-hidden="true" class="bi bi-x-circle"></i> Unlink</button>';
-            }
-            echo '</td>';
-            echo '<td data-col-priority="secondary">' . ((int)$s['Verified'] === 1 ? '<span class="badge bg-success">verified</span>' : '<span class="badge bg-warning text-dark">unverified</span>') . '</td>';
-            echo '<td data-col-priority="tertiary">' . (int)($lyricsCount[$sid] ?? 0) . '</td>';
-            $codes = array_filter([
-                trim((string)($s['Iswc'] ?? '')) !== '' ? 'ISWC' : '',
-                trim((string)($s['Ccli'] ?? '')) !== '' ? 'CCLI' : '',
-                trim((string)($s['Isrc'] ?? '')) !== '' ? 'ISRC' : '',
-            ]);
-            echo '<td data-col-priority="secondary"><span class="small text-secondary">' . htmlspecialchars(implode(' ', $codes), ENT_QUOTES) . '</span></td>';
-            echo '</tr>';
-            $first = false;
+            echo '</tbody>';
         }
-        echo '</tbody></table>';
+        echo '</table>';
+        if ($card['more'] > 0) {
+            echo '<p class="small text-secondary">' . (int)$card['more'] . ' more group(s) on this card are not shown. Dismiss covers only the songs shown.</p>';
+        }
 
-        /* Action row. Link = cross-book only (curator). Merge: one-click for
-           §1/§3 (admin); §2 (same official songbook) needs a type-to-confirm
-           (#1218). Dismiss = every section (curator). */
         echo '<div class="d-flex flex-wrap gap-2 align-items-center">';
-
-        if ($section === 'cross') {
-            echo '<button type="button" class="btn btn-sm btn-outline-success dup-link-btn" '
-               . 'title="Link the ticked songs as cross-book counterparts (tblSongLinks)">'
+        if ($actions) {
+            echo '<button type="button" class="btn btn-sm btn-outline-success dup-link-btn" title="Link the ticked songs as counterparts">'
                . '<i aria-hidden="true" class="bi bi-link-45deg me-1"></i>Link picked as counterparts</button>';
+            if ($canMerge && $guarded) {
+                /* Type the kept song id to arm the button; the request then
+                   carries force=1 to clear the server block (#1218). */
+                echo '<span class="small text-secondary">If these really are one hymn, type the kept song-id to enable merge:</span>';
+                echo '<input type="text" class="form-control form-control-sm dup-confirm-input" style="max-width:11rem" '
+                   . 'placeholder="e.g. ' . htmlspecialchars($first, ENT_QUOTES) . '" autocomplete="off" spellcheck="false" aria-label="Type the kept song id to confirm merge">';
+                echo '<button type="button" class="btn btn-sm btn-outline-danger dup-merge-btn" data-force="1" disabled>'
+                   . '<i aria-hidden="true" class="bi bi-union me-1"></i>Merge picked into kept</button>';
+            } elseif ($canMerge) {
+                echo '<button type="button" class="btn btn-sm btn-outline-danger dup-merge-btn">'
+                   . '<i aria-hidden="true" class="bi bi-union me-1"></i>Merge picked into kept</button>';
+            }
         }
-
-        if ($canMerge && !$isOfficialSection) {
-            echo '<button type="button" class="btn btn-sm btn-outline-danger dup-merge-btn">'
-               . '<i aria-hidden="true" class="bi bi-union me-1"></i>Merge picked into kept</button>';
-        } elseif ($canMerge && $isOfficialSection) {
-            /* Guarded merge (#1218): type the kept song-id to arm the button;
-               the request then carries force=1 to clear the server block. */
-            echo '<span class="small text-secondary">If these really are one hymn, type the kept song-id to enable merge:</span>';
-            echo '<input type="text" class="form-control form-control-sm dup-confirm-input" style="max-width:11rem" '
-               . 'placeholder="e.g. ' . htmlspecialchars((string)$members[0], ENT_QUOTES) . '" autocomplete="off" spellcheck="false" aria-label="Type the kept song id to confirm merge">';
-            echo '<button type="button" class="btn btn-sm btn-outline-danger dup-merge-btn" data-force="1" disabled>'
-               . '<i aria-hidden="true" class="bi bi-union me-1"></i>Merge picked into kept</button>';
-        }
-
         echo '<button type="button" class="btn btn-sm btn-outline-secondary dup-dismiss-btn ms-auto" '
-           . 'title="Mark reviewed — not the same hymn; stop surfacing this group">'
+           . 'title="Mark as reviewed: not the same hymn">'
            . '<i aria-hidden="true" class="bi bi-x-lg me-1"></i>Dismiss</button>';
-
-        echo '</div>';
-
-        echo '</form></div></div>';
-    };
-
-    /* §1 — Cross-book counterparts. */
-    if (!empty($sectioned['cross'])) {
-        echo '<h2 class="h5 mt-4"><i aria-hidden="true" class="bi bi-link-45deg me-1"></i>Cross-book counterparts (' . count($sectioned['cross']) . ')</h2>';
-        echo '<p class="text-secondary small mb-2">The same hymn appearing in different songbooks — usually you want to <strong>Link</strong> these, not merge.</p>';
-        foreach ($sectioned['cross'] as $cl) { $renderCluster($cl, 'cross'); }
-    }
-    /* §2 — Same title, one official songbook. */
-    if (!empty($sectioned['official'])) {
-        echo '<h2 class="h5 mt-4"><i aria-hidden="true" class="bi bi-exclamation-triangle me-1"></i>Same title, one official songbook (' . count($sectioned['official']) . ')</h2>';
-        echo '<p class="text-secondary small mb-2">A published hymnal rarely lists one song twice — these are almost certainly <strong>different hymns sharing a title</strong>. Listed for review; merge is guarded.</p>';
-        foreach ($sectioned['official'] as $cl) { $renderCluster($cl, 'official'); }
-    }
-    /* §3 — Same title, non-official collection. */
-    if (!empty($sectioned['other'])) {
-        echo '<h2 class="h5 mt-4"><i aria-hidden="true" class="bi bi-collection me-1"></i>Same title, one collection (' . count($sectioned['other']) . ')</h2>';
-        echo '<p class="text-secondary small mb-2">Same title within an unstructured collection (Misc / curated grouping) — often a genuine import duplicate.</p>';
-        foreach ($sectioned['other'] as $cl) { $renderCluster($cl, 'other'); }
+        echo '</div></form></div></div>';
     }
     ?>
+    <?php if ($pageCount > 1): ?>
+        <nav aria-label="Pages" class="d-flex gap-3 align-items-center mt-3">
+            <?php if ($page > 1): ?><a href="?list=<?= $list ?>&amp;page=<?= $page - 1 ?>">Previous page</a><?php endif; ?>
+            <span aria-current="page">Page <?= $page ?> of <?= $pageCount ?></span>
+            <?php if ($page < $pageCount): ?><a href="?list=<?= $list ?>&amp;page=<?= $page + 1 ?>">Next page</a><?php endif; ?>
+        </nav>
+    <?php endif; ?>
 </div>
 
 <script>
@@ -1018,15 +697,17 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
         });
     });
 
-    /* Dismiss the WHOLE group (every member) as reviewed / not-the-same-hymn. */
+    /* Dismiss the card: between its groups, or every pair when it has one group. */
     document.querySelectorAll('.dup-dismiss-btn').forEach(function (btn) {
         btn.addEventListener('click', async function () {
             var form = btn.closest('.dup-form');
-            var ids = Array.prototype.map.call(form.querySelectorAll('.dup-pick'), function (c) { return c.value; });
-            if (ids.length < 2) { return; }
-            if (!(await window.iHymnsConfirm.confirm({ body: 'Dismiss this group as reviewed (not the same hymn)? It will stop appearing here.', confirmLabel: 'Dismiss', danger: false }))) { return; }
+            var blocks = form.dataset.blocks || '';
+            var note = blocks.indexOf('|') === -1
+                ? 'Mark these songs as not the same hymn? They will stop appearing here.'
+                : 'Mark these groups as not the same hymn as each other? Songs inside one group are not affected.';
+            if (!(await window.iHymnsConfirm.confirm({ body: note, confirmLabel: 'Dismiss', danger: false }))) { return; }
             btn.disabled = true;
-            postAction({ action: 'dismiss', song_ids: ids.join(',') }).then(function () {
+            postAction({ action: 'dismiss', blocks: blocks }).then(function () {
                 toast('Dismissed.', true);
                 var card = btn.closest('.dup-cluster'); if (card) { card.remove(); }
             }).catch(function (e) { btn.disabled = false; toast(e.message || 'Dismiss failed.', false); });

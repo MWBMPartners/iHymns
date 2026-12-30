@@ -83,7 +83,10 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
 }
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_soft_delete.php';   /* songVisibleSql() */
-require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_similarity.php';    /* ihymns_sim_score() */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_similarity.php';    /* ihymns_sim_compare() / _kind() */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'title_normalize.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_match_index.php';   /* songMatchLoad(), the title limit */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'duplicate_song_groups.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_redirects.php';     /* #1343 — permalink forwarding on merge */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_external_ids.php';  /* #1749 — move the store's rows, don't let the FK cascade eat them */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_public_id.php';     /* #1343-B — keep the /song/<PublicId> permalink alive too */
@@ -351,70 +354,186 @@ function duplicateSongHasWordsColumn(\mysqli $db): bool
 }
 
 /**
- * The pre-scored pairs that may form groups on the Find Duplicates page, best
- * first.
+ * Everything Find Duplicates lists, grouped. Words are not read here.
  *
- * ELI5: which pairs from the last rebuild are strong enough to show together.
+ * ELI5: gather every reason two songs might be the same hymn, then let
+ * duplicateSongGroups() put them in cards.
  *
- * DETAILED: under 0.80 waits for a list of its own (#2441). So does a pair
- * whose only supporting reason is that some of the words are the same (two hymns
- * with one closing doxology): a group here is ticked ready to link or merge.
- * ihymns_sim_compare() scores such a pair SONG_SIM_WORDS_ONLY_SCORE, and higher
- * when a title, first line, writer or identifier supports it too. `more` says
- * the limit cut the list short.
+ * DETAILED: the stored answer of each pair (ihymns_sim_kind() of what the last
+ * rebuild wrote), plus songs sharing an exact title, a code or a web link,
+ * which are "cannot tell" unless a stored answer says more (#2441). A title or
+ * code shared by more than SONG_MATCH_TITLE_LIMIT songs is chained rather than
+ * paired with every other, which connects the same songs without a huge list.
+ * Each optional table is probed, so an un-migrated install still works (#1228).
  *
- * @return array{pairs:list<array{0:string,1:string}>, more:bool}
+ * @return array{songs:array<string,array>, groups:array, stored:array<string,string>,
+ *               groupOf:array<string,int>, index:array{ready:bool,built:int,outdated:int,titlesTooCommon:int}}
+ *   `stored` is the words answer of each stored pair, keyed by duplicateSongPairKey().
  */
-function duplicateSongSuggestedPairs(\mysqli $db, bool $dismissedTableExists, int $limit = 5000): array
+function duplicateSongListData(\mysqli $db): array
 {
-    /* WordsMatch arrived with the "linked song details" migration; before it no
-       pair could be scored from altered words. */
-    $where = 's.Score >= 0.800';
-    if (duplicateSongHasWordsColumn($db)) {
-        $where .= " AND NOT (s.WordsMatch = 'altered' AND s.`Signal` = 'fuzzy' AND s.Score <= " . sprintf('%.3F', SONG_SIM_WORDS_ONLY_SCORE) . ')';
-    }
-    if ($dismissedTableExists) {
-        $where .= ' AND NOT EXISTS (SELECT 1 FROM tblSongLinkSuggestionsDismissed d WHERE d.SongIdA = s.SongIdA AND d.SongIdB = s.SongIdB)';
-    }
-    $res = $db->query("SELECT s.SongIdA, s.SongIdB FROM tblSongLinkSuggestions s WHERE {$where}
-                        ORDER BY s.Score DESC, s.SongIdA, s.SongIdB LIMIT " . ($limit + 1));
-    $pairs = $res->fetch_all(MYSQLI_NUM);
-    $res->close();
-    return ['pairs' => array_slice($pairs, 0, $limit), 'more' => count($pairs) > $limit];
-}
-
-/**
- * The stored score of every pair among these songs.
- *
- * @param list<string> $ids
- * @return array<string, array{score:float, confidence:string, words:string}> keyed "lowerId|higherId"
- */
-function duplicateSongStoredScores(\mysqli $db, array $ids): array
-{
-    $out = [];
-    $words = duplicateSongHasWordsColumn($db) ? 'WordsMatch' : "'unknown'";
-    foreach (array_chunk($ids, 200) as $chunk) {
-        $ph = implode(',', array_fill(0, count($chunk), '?'));
-        $st = $db->prepare("SELECT SongIdA, SongIdB, Score, Confidence, {$words} AS WordsMatch FROM tblSongLinkSuggestions WHERE SongIdA IN ({$ph})");
-        $st->bind_param(str_repeat('s', count($chunk)), ...$chunk);
+    $has = static function (string $table, ?string $column = null) use ($db): bool {
+        $sql = $column === null
+            ? 'SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? LIMIT 1'
+            : 'SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ? LIMIT 1';
+        $st = $db->prepare($sql);
+        if ($column === null) { $st->bind_param('s', $table); } else { $st->bind_param('ss', $table, $column); }
         $st->execute();
-        foreach ($st->get_result()->fetch_all(MYSQLI_ASSOC) as $r) {
-            $out[$r['SongIdA'] . '|' . $r['SongIdB']] = ['score' => (float)$r['Score'], 'confidence' => (string)$r['Confidence'], 'words' => (string)$r['WordsMatch']];
+        $yes = $st->get_result()->fetch_row() !== null;
+        $st->close();
+        return $yes;
+    };
+
+    /* @disabled-visible: admin surface (#1765) — curators see every book. */
+    $songs = [];
+    $res = $db->query(
+        'SELECT s.SongId, s.Title, s.NormalizedTitle, s.SongbookAbbr, s.Number, s.Verified,
+                s.Isrc, s.Iswc, s.Ccli, COALESCE(sb.IsOfficial, 0) AS IsOfficial
+           FROM tblSongs s
+           LEFT JOIN tblSongbooks sb ON sb.Abbreviation = s.SongbookAbbr
+          WHERE ' . songVisibleSql($db, 's')   /* #1694 — a hidden song is never offered */
+    );
+    $titles = [];   // song id => its exact title fold
+    while ($row = $res->fetch_assoc()) {
+        $id = (string)$row['SongId'];
+        $songs[$id] = $row;
+        $titles[$id] = (string)($row['NormalizedTitle'] ?? '') ?: ihymns_normalize_title((string)$row['Title']);
+    }
+    $res->close();
+
+    $dismissed = [];
+    if ($has('tblSongLinkSuggestionsDismissed')) {
+        foreach ($db->query('SELECT SongIdA, SongIdB FROM tblSongLinkSuggestionsDismissed')->fetch_all(MYSQLI_NUM) as [$a, $b]) {
+            $dismissed[duplicateSongPairKey((string)$a, (string)$b)] = true;
         }
+    }
+    $groupOf = [];
+    $linked = [];
+    if ($has('tblSongLinks')) {
+        foreach ($db->query('SELECT SongId, GroupId FROM tblSongLinks ORDER BY GroupId, SongId')->fetch_all(MYSQLI_NUM) as [$id, $group]) {
+            if (!isset($songs[$id])) { continue; }
+            $groupOf[(string)$id] = (int)$group;
+            $linked[(int)$group][] = (string)$id;
+        }
+    }
+
+    $pairs = [];
+    $stored = [];
+    $exact = static fn(string $a, string $b): string => $titles[$a] === $titles[$b] ? $titles[$a] : '';
+
+    if ($has('tblSongLinkSuggestions')) {
+        /* "Same title" for the answer also counts an article and another title. */
+        $known = [];
+        foreach ($songs as $id => $row) { $known[$id][ihymns_sim_normalise((string)$row['Title'])] = true; }
+        if ($has('tblSongAlternativeTitles')) {
+            foreach ($db->query('SELECT SongId, Title FROM tblSongAlternativeTitles')->fetch_all(MYSQLI_NUM) as [$id, $title]) {
+                if (isset($known[$id])) { $known[$id][ihymns_sim_normalise((string)$title)] = true; }
+            }
+        }
+        $words  = duplicateSongHasWordsColumn($db) ? 's.WordsMatch' : "'unknown'";
+        $signal = $has('tblSongLinkSuggestions', 'Signal') ? 's.`Signal`' : "'fuzzy'";
+        $res = $db->query("SELECT s.SongIdA, s.SongIdB, s.Score, {$signal} AS Sig, {$words} AS Words FROM tblSongLinkSuggestions s");
+        while ($r = $res->fetch_assoc()) {
+            $a = (string)$r['SongIdA'];
+            $b = (string)$r['SongIdB'];
+            if (!isset($songs[$a], $songs[$b])) { continue; }
+            $same = array_diff_key(array_intersect_key($known[$a], $known[$b]), ['' => true]) !== [];
+            $score = (float)$r['Score'];
+            $pairs[] = ['a' => $a, 'b' => $b, 'score' => $score, 'title' => $exact($a, $b),
+                'kind' => ihymns_sim_kind((string)$r['Words'], ((string)$r['Sig'] ?: 'fuzzy') !== 'fuzzy', $same, $score)];
+            $stored[duplicateSongPairKey($a, $b)] = (string)$r['Words'];
+        }
+        $res->close();
+    }
+
+    /* Songs sharing something: "cannot tell" unless a stored answer above says more. */
+    $shared = static function (array $ids) use (&$pairs, $exact): void {
+        $n = count($ids);
+        $all = $n <= SONG_MATCH_TITLE_LIMIT;
+        for ($i = 0; $i < $n; $i++) {
+            for ($j = $i + 1; $j < ($all ? $n : min($n, $i + 2)); $j++) {
+                $pairs[] = ['a' => $ids[$i], 'b' => $ids[$j], 'kind' => null, 'title' => $exact($ids[$i], $ids[$j])];
+            }
+        }
+    };
+    $by = [];
+    foreach ($songs as $id => $row) {
+        if ($titles[$id] !== '') { $by['title:' . $titles[$id]][] = (string)$id; }
+        foreach (['Isrc', 'Iswc', 'Ccli'] as $code) {
+            $v = mb_strtolower(trim((string)($row[$code] ?? '')), 'UTF-8');
+            if ($v !== '') { $by[$code . ':' . $v][] = (string)$id; }
+        }
+    }
+    foreach ($by as $ids) { $shared($ids); }
+    if ($has('tblSongExternalLinks')) {   /* optional table (#833) */
+        $res = $db->query('SELECT GROUP_CONCAT(x.SongId) FROM tblSongExternalLinks x
+                            GROUP BY x.LinkTypeId, x.Url HAVING COUNT(DISTINCT x.SongId) > 1 LIMIT 1000');
+        while ($row = $res->fetch_row()) {
+            $shared(array_values(array_filter(array_unique(explode(',', (string)$row[0])), static fn(string $id): bool => isset($songs[$id]))));
+        }
+        $res->close();
+    }
+
+    $index = ['ready' => songMatchReady($db), 'built' => 0, 'outdated' => 0, 'titlesTooCommon' => 0];
+    if ($index['ready']) {
+        $version = SONG_MATCH_RULES_VERSION;
+        $st = $db->prepare('SELECT COUNT(*), COALESCE(SUM(RulesVersion <> ?), 0) FROM tblSongMatchState');
+        $st->bind_param('i', $version);
+        $st->execute();
+        [$built, $old] = $st->get_result()->fetch_row();
+        $st->close();
+        $limit = SONG_MATCH_TITLE_LIMIT;
+        $st = $db->prepare("SELECT COUNT(*) FROM (SELECT KeyHash FROM tblSongMatchKeys WHERE KeyType = 'title' GROUP BY KeyHash HAVING COUNT(*) > ?) t");
+        $st->bind_param('i', $limit);
+        $st->execute();
+        $index = ['ready' => true, 'built' => (int)$built, 'outdated' => (int)$old, 'titlesTooCommon' => (int)$st->get_result()->fetch_row()[0]];
         $st->close();
     }
-    return $out;
+
+    return ['songs' => $songs, 'groups' => duplicateSongGroups($pairs, array_values($linked), $dismissed),
+        'stored' => $stored, 'groupOf' => $groupOf, 'index' => $index];
 }
 
 /**
- * One pair's score for the badge: the stored one when a rebuild wrote it (it
- * weighs words and tunes too), otherwise today's formula. The part-scores
- * behind the small labels are always the formula's.
+ * Compare each song on the shown cards with the first copy on its card, reading
+ * the words as they are now.
+ *
+ * @param list<list<list<string>>> $cards The shown cards, already cut to size.
+ * @return array<string, array<string, array{cmp:array, empty:bool, firstEmpty:bool}>>
+ *         [first song id][song id]
  */
-function duplicateSongPairScore(array $featA, array $featB, ?array $stored): array
+function duplicateSongCompareShown(\mysqli $db, array $cards): array
 {
-    $score = ihymns_sim_score($featA, $featB);
-    return $stored === null ? $score : array_merge($score, $stored);
+    $ids = [];
+    foreach ($cards as $card) { foreach ($card as $block) { array_push($ids, ...$block); } }
+    $ids = array_values(array_unique($ids));
+    $songs = [];
+    $translated = [];
+    $translations = $db->query("SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE()
+        AND TABLE_NAME = 'tblSongTranslations'")->fetch_row() !== null;
+    foreach (array_chunk($ids, SONG_MATCH_BATCH) as $chunk) {
+        $songs += songMatchLoad($db, $chunk);
+        if (!$translations) { continue; }
+        $ph = implode(',', array_fill(0, count($chunk), '?'));
+        $st = $db->prepare("SELECT SourceSongId, TranslatedSongId FROM tblSongTranslations WHERE SourceSongId IN ({$ph})");
+        $st->bind_param(str_repeat('s', count($chunk)), ...$chunk);
+        $st->execute();
+        foreach ($st->get_result()->fetch_all(MYSQLI_NUM) as [$a, $b]) { $translated[duplicateSongPairKey((string)$a, (string)$b)] = true; }
+        $st->close();
+    }
+    $out = [];
+    foreach ($cards as $card) {
+        $first = $card[0][0];
+        foreach ($card as $block) {
+            foreach ($block as $id) {
+                if ($id === $first || !isset($songs[$first], $songs[$id])) { continue; }
+                $translation = ['translation' => isset($translated[duplicateSongPairKey($first, $id)])];
+                $out[$first][$id] = ['cmp' => ihymns_sim_compare($songs[$id] + $translation, $songs[$first]),
+                    'empty' => $songs[$id]['lines'] === [], 'firstEmpty' => $songs[$first]['lines'] === []];
+            }
+        }
+    }
+    return $out;
 }
 
 /**

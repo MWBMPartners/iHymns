@@ -195,3 +195,51 @@ function duplicateSongGroups(array $pairs, array $linkedSets, array $dismissed):
 
     return ['agree' => $finish($agreeLists), 'check' => $finish($checkLists), 'differ' => $finish($differLists)];
 }
+
+/**
+ * The line beside a song on a card, comparing it with the card's first copy.
+ *
+ * ELI5: say in words what matches and what does not.
+ *
+ * DETAILED: built from the parts of ihymns_sim_compare()'s result, never by
+ * reading its reason sentences (rule #35). Missing words are never "the same"
+ * and never "different"; the line says which copy has none. Plain text: the
+ * page escapes it.
+ *
+ * @param array $cmp ihymns_sim_compare() of this song and the first copy.
+ */
+function duplicateSongLabel(array $cmp, bool $empty, bool $firstEmpty, bool $sameBook): string
+{
+    $words = (string)$cmp['words'];
+    $roles = array_column($cmp['people'], 'role');
+    $code = $cmp['identifier'] ? ' They share a code (ISWC, CCLI or ISRC).' : '';
+    if ($words === 'different') {
+        $alike = $roles;
+        if ($cmp['music'] === 'same') { $alike[] = 'tune'; }
+        $last = array_pop($alike);
+        $head = $cmp['sameTitle'] ? ['same title'] : [];
+        if ($last !== null) { $head[] = 'same ' . ($alike === [] ? $last : implode(', ', $alike) . ' and ' . $last); }
+        $line = ucfirst(implode(', ', array_merge($head, ['different words']))) . '.' . $code;
+    } else {
+        $part = $cmp['wordsWhy'] === 'partial' ? ', though one copy holds only part of the other' : '';
+        if ($words === 'same') {
+            $line = "Same words{$part}.";
+        } elseif ($words === 'altered') {
+            $line = "Some of the words are the same{$part}.";
+        } elseif ($words === 'translation') {
+            $line = 'One is a translation of the other.';
+        } else {
+            $line = ($cmp['sameTitle'] ? 'Same title. ' : '') . match (true) {
+                $empty && $firstEmpty => 'Neither copy has words, so they could not be compared.',
+                $empty => 'This copy has no words, so they could not be compared.',
+                $firstEmpty => 'The first copy has no words, so they could not be compared.',
+                $cmp['wordsWhy'] === 'too_short' => 'Too few words to compare.',
+                default => 'The words overlap only partly, so it is not clear whether they are the same.',
+            };
+        }
+        foreach ($cmp['people'] as $p) { $line .= " Same {$p['role']} ({$p['name']})."; }
+        if ($cmp['music'] !== 'unknown') { $line .= $cmp['music'] === 'same' ? ' Same tune.' : ' Different tune.'; }
+        $line .= $code;
+    }
+    return $line . ($sameBook ? ' Both are in this songbook.' : '');
+}

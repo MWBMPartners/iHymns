@@ -1,4 +1,5 @@
 ## [unreleased] — alpha
+- feat(admin): Find Duplicates has three lists (words agree, cannot tell, same title with different words), says in words what matches, and no longer joins songs in chains (#2441).
 - fix(import): book import keeps a hymn's first line, refrains and "Chorus" headings, a second reading keeps (and flags) a song it did not find again, and borrow-only books are refused when a source is created (#1766).
 - feat(links): the match rebuild now compares songs within one songbook, and titles shared by up to 200 songs; the editor's suggestions stay cross-book only (#2441).
 - feat(links): the song scorer also says why two songs match and whether they belong together; songs with different words are kept apart unless they share a code. Scores are unchanged (#2441).

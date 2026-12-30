@@ -55,7 +55,7 @@ foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($web, File
     }
 }
 chk('only song_match_index.php writes match keys and suggestions', $writers === ['includes/song_match_index.php'], implode(', ', $writers));
-foreach (['includes/duplicate_song_admin.php', 'manage/editor/api2.php'] as $reader) {
+foreach (['manage/editor/api2.php'] as $reader) {
     $src = (string)file_get_contents($web . '/' . $reader);
     $reads = preg_match_all('/FROM tblSongLinkSuggestions s\b/', $src) - preg_match_all('/DELETE FROM tblSongLinkSuggestions s\b/', $src);
     chk("{$reader} does not show the weak pairs yet (step 8)", $reads > 0 && substr_count($src, 's.Score >= 0.800') === $reads);
@@ -186,35 +186,6 @@ songMatchRefreshSong($db, 'BBB-2');
 $db->rollback();
 chk('a refresh never commits a transaction somebody else left open',
     $db->query("SELECT Title FROM tblSongs WHERE SongId = 'AAA-2'")->fetch_row()[0] === 'Morning light');
-
-echo "\nthe Find Duplicates page\n";
-require_once $web . '/includes/duplicate_song_admin.php';
-$db->query('DELETE FROM tblSongLinkSuggestions');
-for ($i = 100; $i <= 104; $i++) { $song(($i % 2 ? 'AAA-' : 'BBB-') . $i, 'Alleluia', []); }
-$put = static function (string $a, string $b, float $score, string $words, string $signal = 'fuzzy') use ($db): void {
-    $db->query("INSERT INTO tblSongLinkSuggestions (SongIdA, SongIdB, Score, Confidence, `Signal`, WordsMatch) VALUES ('{$a}', '{$b}', {$score}, 'medium', '{$signal}', '{$words}')");
-};
-$put('AAA-1', 'BBB-1', 0.800, 'altered');               /* only the altered words: left off */
-$put('AAA-101', 'BBB-102', 0.900, 'altered');           /* something else lifts it: listed */
-$put('AAA-103', 'BBB-104', 1.000, 'altered', 'shared-ccli');
-$put('AAA-2', 'BBB-2', 0.950, 'same');
-$put('AAA-3', 'BBB-100', 0.800, 'unknown');
-$put('AAA-4', 'BBB-102', 0.600, 'different');           /* weak: waits for step 8 */
-$ids = static fn(array $r): array => array_map(static fn(array $e): string => $e[0] . '|' . $e[1], $r['pairs']);
-$got = duplicateSongSuggestedPairs($db, true);
-chk('best first, ties in song order; altered-only and weak pairs are left off', $ids($got) === ['AAA-103|BBB-104', 'AAA-2|BBB-2', 'AAA-101|BBB-102', 'AAA-3|BBB-100'] && $got['more'] === false, implode(',', $ids($got)));
-$cut = duplicateSongSuggestedPairs($db, true, 2);
-chk('when more exist than are read, it says so', $ids($cut) === ['AAA-103|BBB-104', 'AAA-2|BBB-2'] && $cut['more'] === true, json_encode($cut));
-chk('exactly as many as the limit is not "more"', duplicateSongSuggestedPairs($db, true, 4)['more'] === false);
-$stored = duplicateSongStoredScores($db, ['AAA-4', 'BBB-102', 'AAA-2', 'BBB-2']);
-chk('the stored scores of a group are read, weak ones included', abs($stored['AAA-4|BBB-102']['score'] - 0.6) < 0.0005 && abs($stored['AAA-2|BBB-2']['score'] - 0.95) < 0.0005);
-$feat = ['normTitle' => 'x', 'normFirstLine' => 'y', 'authors' => ''];
-$shown = duplicateSongPairScore($feat, $feat, ['score' => 0.6, 'confidence' => 'low']);
-chk('the badge shows the stored score, not the old formula', $shown['score'] === 0.6 && $shown['confidence'] === 'low' && $shown['title'] === 1.0);
-chk('a pair with nothing stored keeps the formula score', duplicateSongPairScore($feat, $feat, null)['score'] === ihymns_sim_score($feat, $feat)['score']);
-$page = (string)file_get_contents($web . '/manage/duplicate-songs.php');
-chk('the page uses all three and prints the note', str_contains($page, 'duplicateSongSuggestedPairs($db,') && str_contains($page, 'duplicateSongStoredScores($db,')
-    && str_contains($page, 'duplicateSongPairScore(') && str_contains($page, 'if ($moreSuggestions)'));
 
 $db->query('DROP DATABASE `' . DB_NAME . '`');
 echo "\n{$pass} passed, {$fail} failed\n";
