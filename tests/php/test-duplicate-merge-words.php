@@ -58,6 +58,17 @@ $db->query('CREATE DATABASE `' . DB_NAME . '` CHARACTER SET utf8mb4 COLLATE utf8
 $db->select_db(DB_NAME);
 $db->multi_query((string)file_get_contents($repo . '/appWeb/.sql/schema.sql'));
 do { if ($r = $db->store_result()) { $r->free(); } } while ($db->more_results() && $db->next_result());
+/* This branch's schema.sql has no tblUserSongMarkup, but the three sites share one database, so the
+   live merge can meet it (#2507). The same definition as the newer branches. */
+$db->query('CREATE TABLE tblUserSongMarkup (
+    Id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, UserId INT UNSIGNED NOT NULL, SongId VARCHAR(20) NOT NULL,
+    Kind VARCHAR(20) NOT NULL DEFAULT \'note\', StartLineId BIGINT UNSIGNED NULL, EndLineId BIGINT UNSIGNED NULL,
+    Body MEDIUMTEXT NULL,
+    FOREIGN KEY (UserId) REFERENCES tblUsers(Id) ON DELETE CASCADE ON UPDATE CASCADE,
+    FOREIGN KEY (SongId) REFERENCES tblSongs(SongId) ON DELETE CASCADE ON UPDATE CASCADE,
+    FOREIGN KEY (StartLineId) REFERENCES tblLyricLines(Id) ON DELETE SET NULL ON UPDATE CASCADE,
+    FOREIGN KEY (EndLineId) REFERENCES tblLyricLines(Id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
 require_once $web . '/includes/db_mysql.php';
 require_once $web . '/includes/lyric_lines_sync.php';
 
@@ -135,7 +146,7 @@ chk('and translations, notes and voice marks', $one("SELECT COUNT(*) FROM tblLyr
     && $one("SELECT COUNT(*) FROM tblLyricLineVocalParts WHERE LineId = {$lineIds[2]}") === 1);
 $sections = array_column(lyricLinesEditableComponents($db, 'AAA-7'), 'type');
 chk('only the sections that hold words are there', $sections === ['verse', 'chorus'], json_encode($sections));
-chk('the running order came with the words', (string)$db->query("SELECT ArrangementJson FROM tblSongs WHERE SongId = 'AAA-7'")->fetch_row()[0] === '[1,0,1]');
+chk('the running order came with the words', json_decode((string)$db->query("SELECT ArrangementJson FROM tblSongs WHERE SongId = 'AAA-7'")->fetch_row()[0]) === [1, 0, 1]);
 $named = [];
 foreach ($db->query("SELECT Name, ComponentOrderJson, IsDefault FROM tblSongArrangements WHERE SongId = 'AAA-7' ORDER BY Name")->fetch_all(MYSQLI_NUM) as [$n, $j, $d]) { $named[$n] = [json_decode($j), (int)$d]; }
 chk('named running orders: the arriving one wins, an orphaned one is emptied', $named === ['Old' => [[], 0], 'Sunday' => [[1, 1], 1]], json_encode($named));
@@ -200,6 +211,47 @@ $db->query('RENAME TABLE tblLyricLines TO tblLyricLinesAway');
 $r = $merge('AAA-6', 'BBB-6', true);
 $db->query('RENAME TABLE tblLyricLinesAway TO tblLyricLines');
 chk('if the words cannot be read the merge is refused', !$r['ok'] && $r['status'] === 500 && $there('BBB-6'), json_encode($r));
+
+/* #2507 — private notes and highlights follow the kept song, whether or not words move. */
+$mark = static function (string $song, ?int $start, ?int $end, ?string $body) use ($db): int {
+    $st = $db->prepare('INSERT INTO tblUserSongMarkup (UserId, SongId, StartLineId, EndLineId, Body) VALUES (1, ?, ?, ?, ?)');
+    $st->bind_param('siis', $song, $start, $end, $body);
+    $st->execute();
+    $st->close();
+    return (int)$db->insert_id;
+};
+$marks = static function (array $want) use ($db): array {
+    $in = implode(',', array_keys($want));
+    $got = [];
+    foreach ($db->query("SELECT Id, SongId, StartLineId, EndLineId, Body FROM tblUserSongMarkup WHERE Id IN ({$in}) ORDER BY Id")->fetch_all(MYSQLI_NUM) as [$id, $s, $a, $b, $t]) {
+        $got[(int)$id] = [$s, $a === null ? null : (int)$a, $b === null ? null : (int)$b, $t];
+    }
+    return $got;
+};
+
+/* The kept song already has words: the other song's lines go, so links to them are emptied. */
+$song('AAA-14', $h('m'));
+$song('BBB-14', $h('n'));
+$goLines = $ids('BBB-14');
+$keptLine = $ids('AAA-14')[0];
+$want = [
+    $mark('AAA-14', $keptLine, null, 'kept line') => ['AAA-14', $keptLine, null, 'kept line'],
+    $mark('BBB-14', $goLines[0], $goLines[1], 'line') => ['AAA-14', null, null, 'line'],
+    $mark('BBB-14', null, null, 'whole') => ['AAA-14', null, null, 'whole'],
+];
+$r = $merge('AAA-14', 'BBB-14', true);
+chk('words kept: line note and whole-song note survive on the kept song', $r['ok'] && !$there('BBB-14') && $marks($want) === $want, json_encode([$r, $marks($want)]));
+
+/* The kept song has no words: the lines move, so links to them stay. */
+$song('AAA-15', []);
+$song('BBB-15', $h('o'));
+$goLines = $ids('BBB-15');
+$want = [
+    $mark('BBB-15', $goLines[0], $goLines[1], 'line') => ['AAA-15', $goLines[0], $goLines[1], 'line'],
+    $mark('BBB-15', null, null, 'whole') => ['AAA-15', null, null, 'whole'],
+];
+$r = $merge('AAA-15', 'BBB-15');
+chk('words moved: whole-song note survives and the line note keeps its lines', $r['ok'] && !$there('BBB-15') && $marks($want) === $want, json_encode([$r, $marks($want)]));
 
 $db->query('DROP DATABASE `' . DB_NAME . '`');
 echo "\n{$pass} passed, {$fail} failed\n";

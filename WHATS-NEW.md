@@ -12,7 +12,7 @@ with none of the behind-the-scenes technical detail.
 
 ## 0.5250.0 — 29 December 2026
 
-- **Safer merging of duplicate songs** — For song editors. If the song you keep has no words, it takes the other one's. If merging would delete any words, they are listed and you are asked first.
+- **Safer merging of duplicate songs** — For song editors. If the song you keep has no words, it takes the other one's. If merging would delete any words, they are listed and you are asked first. Your own private notes and highlights now move to the kept copy too, so they are no longer lost.
 - **Editing verses is safer** — In the song editor, deleting or moving a verse or chorus no longer makes your next change land on the wrong one, and a custom verse order now moves with the verses.
 - **ProPresenter slides show their words again** — Songs and songbooks exported
   for ProPresenter 7 and newer now open with the lyrics on the slides instead of
