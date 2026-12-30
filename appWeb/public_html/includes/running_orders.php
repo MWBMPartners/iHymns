@@ -32,6 +32,63 @@ function runningOrderSections(array $sections): array
 }
 
 /**
+ * ELI5: for sections that replace others (pasted, restored or saved whole), say
+ * which old section each new one is, so a running order can follow it.
+ *
+ * DETAILED: the very same words first, then the section's own id, then the "same
+ * section" rule names are carried by (lyricLinesCarrySectionExtras(); the caller
+ * loads lyric_lines_sync.php). Anything else gets id 0: a new section. This is for
+ * runningOrdersPlan(); nothing is guessed from a section's place.
+ *
+ * @param list<array<string,mixed>> $before the song's sections now, with ids
+ * @param list<array<string,mixed>> $after the sections that replace them
+ * @return array{0:list<array<string,mixed>>,1:array<int,int>} $after with `id` set on
+ *   each, and runningOrdersPlan()'s $sameWords
+ */
+function runningOrderMatch(array $before, array $after): array
+{
+    $key = static fn(array $c): string => (string)json_encode(array_map(static fn($l): string => trim((string)$l), $c['lines'] ?? []));
+    $after = array_values($after);
+    $ids = [];
+    $taken = [];
+    foreach ($after as $i => $new) {
+        foreach ($before as $e => $old) {
+            if (!isset($taken[$e]) && ($old['lines'] ?? []) !== [] && $key($old) === $key($new)) {
+                $ids[$i] = (int)$old['id'];
+                $taken[$e] = true;
+                break;
+            }
+        }
+    }
+    $rowOf = array_flip(array_map(static fn(array $c): int => (int)($c['id'] ?? 0), $before));
+    foreach ($after as $i => $new) {
+        $e = $rowOf[(int)($new['id'] ?? 0)] ?? null;
+        if (!isset($ids[$i]) && $e !== null && !isset($taken[$e])) {
+            $ids[$i] = (int)$before[$e]['id'];
+            $taken[$e] = true;
+        }
+    }
+    $sameSection = [];
+    lyricLinesCarrySectionExtras($before, $after, $sameSection);
+    foreach ($sameSection as $i => $e) {
+        if (!isset($ids[$i]) && !isset($taken[$e])) {
+            $ids[$i] = (int)$before[$e]['id'];
+            $taken[$e] = true;
+        }
+    }
+    foreach ($after as $i => $new) { $after[$i]['id'] = $ids[$i] ?? 0; }
+    /* A repeated section given once: the copy that is left plays the very same words. */
+    $sameWords = [];
+    foreach ($before as $e => $old) {
+        if (isset($taken[$e]) || ($old['lines'] ?? []) === []) { continue; }
+        foreach ($after as $new) {
+            if ($new['id'] > 0 && $key($old) === $key($new)) { $sameWords[(int)$old['id']] = $new['id']; break; }
+        }
+    }
+    return [$after, $sameWords];
+}
+
+/**
  * ELI5: work out what each stored running order should become. Writes nothing.
  *
  * @param list<array<string,mixed>> $before the song's sections before the change
@@ -85,7 +142,8 @@ function runningOrdersPlan(\mysqli $db, string $songId, array $before, array $af
         if ($lost && $gone === 'clear') { $out = []; }
         if ($out !== []) { $surviving++; }
         if ($out === $order) { return null; }
-        return ['order' => $out === [] ? null : json_encode($out), 'lost' => $lost, 'was' => (string)$json];
+        /* `lost` = the person must set this order again: a delete that only shortens it is not that. */
+        return ['order' => $out === [] ? null : json_encode($out), 'lost' => $lost && $out === [], 'was' => (string)$json];
     };
 
     if (arrangementColumnExists($db)) {
@@ -158,5 +216,5 @@ function runningOrdersClearedNote(array $plan): ?string
     $names = array_column(array_filter($plan['named'], static fn(array $r): bool => $r['lost']), 'name');
     if ($names !== []) { $parts[] = 'these named running orders were emptied: ' . implode(', ', $names); }
     return $parts === [] ? null
-        : 'Some sections could not be matched to the new ones, so ' . implode(', and ', $parts) . '. Please set them again.';
+        : 'Some sections are gone or could not be matched to the new ones, so ' . implode(', and ', $parts) . '. Please set them again.';
 }

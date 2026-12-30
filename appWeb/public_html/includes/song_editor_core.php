@@ -1263,7 +1263,8 @@ function ed2_applySongSnapshot(\mysqli $db, string $songId, array $snap): array 
            whatever the section in that position had, which can be a different section
            by now (rule #51). Say so, so nobody is surprised. */
         $hadLabels = false;
-        foreach (ed2_currentComponents($db, $songId) as $cur) {
+        $current = ed2_currentComponents($db, $songId);
+        foreach ($current as $cur) {
             if (($cur['label'] ?? null) !== null || ($cur['sourceWorkId'] ?? null) !== null) { $hadLabels = true; break; }
         }
         $omitted = false;
@@ -1275,6 +1276,15 @@ function ed2_applySongSnapshot(\mysqli $db, string $songId, array $snap): array 
             $report['cleared'][] = 'Section names (and any "taken from another work" marks) were not in that version, so they were cleared.';
         }
         require_once __DIR__ . DIRECTORY_SEPARATOR . 'lyric_lines_sync.php';
+        /* #2489 — the stored running orders follow their sections. Worked out before the sections are
+           written, while the old positions still mean something. A running order in the copy wins over
+           the moved one. */
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'running_orders.php';
+        [$matched, $sameWords] = runningOrderMatch($current, $snapComps);
+        $orders = runningOrdersPlan($db, $songId, $current, $matched, 'clear', $sameWords);
+        /* Where the main order cannot be moved (its sections cannot be matched), the rule below decides:
+           it is kept when it still fits, and the person is told to check it. */
+        if (array_key_exists('ArrangementJson', $songRow) || ($orders['main'] !== null && $orders['main']['order'] === null)) { $orders['main'] = null; }
         lyricLinesDroppedDataTally(null, true);
         ed2_persistComponents($db, $songId, $snapComps);
         /* Say what went with the lines this restore removed (the safety copy does not hold these). */
@@ -1351,6 +1361,8 @@ function ed2_applySongSnapshot(\mysqli $db, string $songId, array $snap): array 
                 $ua->bind_param('ss', $arrJson, $songId);
                 $ua->execute();
                 $ua->close();
+            } elseif ($orders['main'] !== null) {
+                $report['kept'][] = 'The running order was not in that version. The current one was kept and moved with its sections: please check it.';
             } else {
                 /* @deleted-visible: restore of a song by direct id (#1694), same posture as ed2_songExists(). */
                 /* @disabled-visible: same reasoning, one predicate over (#1765). */
@@ -1374,6 +1386,11 @@ function ed2_applySongSnapshot(\mysqli $db, string $songId, array $snap): array 
                 }
             }
         }
+
+        runningOrdersWrite($db, $songId, $orders);
+        $report['runningOrdersWas'] = runningOrdersWas($orders);
+        $note = runningOrdersClearedNote($orders);
+        if ($note !== null) { $report['cleared'][] = $note; }
     }
 
     /* Credits — replace each role table from the snapshot. */

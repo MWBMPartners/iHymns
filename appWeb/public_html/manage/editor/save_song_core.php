@@ -48,6 +48,8 @@ require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_
    require_once is idempotent; the move branch keeps its own local require as a
    statement of intent. */
 require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_relocate.php';
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_editor_core.php';   /* #2489 — ed2_currentComponents() */
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'running_orders.php';   /* #2489 — running orders move with their sections */
 require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_soft_delete.php';   /* #1694 — songVisibleSql() for the SongCount recomputes */
 require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'songbook_count.php';   /* #1742 — songbookRecomputeSongCount(), the ONE shared recompute */
 require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'ilyrics_id.php';   /* #1860 go-live — ilidStampNewRow(), called unconditionally after the UPSERT below */
@@ -802,6 +804,13 @@ function editorSaveSongCore(): array
                down, search "chords: KEY-PRESENT-ONLY") because `lyricLinesWriteComponents()`
                gives it something strictly better: an IDENTITY-based reclaim. */
             $ll_syncReady = lyricLinesSyncReady($db);
+            /* #2489 — the named running orders follow their sections (the main one is the client's own,
+               sent with the save). Worked out before the sections are written. */
+            $oldSections = ed2_currentComponents($db, $songId);
+            require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'lyric_lines_sync.php';
+            [$matched, $sameWords] = runningOrderMatch($oldSections, array_filter($song['components'] ?? [], 'is_array'));
+            $runningOrders = runningOrdersPlan($db, $songId, $oldSections, $matched, 'clear', $sameWords);
+            $runningOrders['main'] = null;
             $carryChords  = [];   // "type\x1fnumber\x1flineCount" => FIFO list, legacy (un-migrated) branch ONLY — see #2087 note above
             $carryLangs   = [];
             /* #2072 — deliberately NO $carryNotes FIFO here (an independent review
@@ -1649,6 +1658,8 @@ function editorSaveSongCore(): array
                lyricLinesProjectSong() RE-READ LinesJson, which is not drop-safe). The
                un-migrated (no-mirror) branch has no mirror to sync. */
 
+            runningOrdersWrite($db, $songId, $runningOrders);
+
             $db->commit();
             /* #2441 — look for this song's counterparts after the response has gone. */
             require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_match_index.php';
@@ -1697,6 +1708,11 @@ function editorSaveSongCore(): array
                change was needed for the v1 editor. Both are OMITTED on a normal
                save, so the wire shape is byte-identical for the common case. */
             $respBody = ['ok' => true, 'songId' => $songId, 'action' => $action];
+            /* #2489 — only when a named running order changed or had to be emptied. */
+            $was = runningOrdersWas($runningOrders);
+            if ($was !== []) { logActivity('song.running_order.changed', 'song', $songId, ['by' => 'save_song', 'was' => $was]); }
+            $orderNote = runningOrdersClearedNote($runningOrders);
+            if ($orderNote !== null) { $respBody['runningOrderNote'] = $orderNote; }
             if ($assignedId !== null) {
                 $respBody['assignedId'] = $assignedId;
                 $respBody['previousId'] = $previousId;

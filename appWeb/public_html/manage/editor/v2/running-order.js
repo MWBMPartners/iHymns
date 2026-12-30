@@ -48,6 +48,23 @@ export function showServerRunningOrder(store, songId, res, toast) {
     show(store, res.arrangement ? JSON.stringify(res.arrangement) : null);
 }
 
+/**
+ * Send the Structure tab's waiting lists before something replaces the sections, so a later Save
+ * cannot delete or overwrite what was just pasted, and nothing typed is thrown away. Sent in the
+ * order given; a failure stops there. Resolves false when the replacement must not go ahead.
+ */
+export async function sendWaitingSections(lists, toast) {
+    if (!lists.some((q) => q.size() > 0)) { return true; }
+    for (const q of lists) {
+        if (await q.flush()) {
+            if (toast) { toast('Some section changes could not be saved, so nothing was applied. Please press Save and try again.', 'danger'); }
+            return false;
+        }
+    }
+    if (toast) { toast('Your unsaved section changes were saved first.', 'info'); }
+    return true;
+}
+
 /** Paste & Reflow replaced the sections: a running order still waiting for Save means the old ones. */
 export function dropWaitingRunningOrder(songId, toast) {
     const q = getPendingQueue('arrangement', songId);

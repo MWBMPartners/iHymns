@@ -2413,6 +2413,7 @@ try {
                LinesJson upsert. The new/updated component lands at its sortOrder; PF1/R1 —
                an UPDATE that OMITS `chords`/`languages` preserves the stored arrays. */
             $comps = ed2_currentComponents($db, $songId);
+            $old   = $comps;   /* #2489 — for the running orders below */
             $entry = [
                 'type'      => $type,
                 'number'    => $number,
@@ -2480,20 +2481,21 @@ try {
                     break;
                 }
             }
-            /* New component → APPEND at the end (never mid-list insert): the shared
-               writer upserts existing thin rows BY POSITION, so a mid-list insert would
-               shift every downstream component onto the wrong row (churning ComponentId +
-               misrouting the returned id — the C5 review finding). Keeping $comps in the
-               existing display order (target replaced in place, new appended) keeps the
-               position-match Id-stable. A new component lands last; reorder via
-               component_reorder. */
-            if (!$found) { $comps[] = $entry; }
+            /* New component → APPEND at the end; reorder via component_reorder. `id` 0 says
+               "a new section", so the writer never gives it an existing row. */
+            if (!$found) { $comps[] = ['id' => 0] + $entry; }
             ed2_persistComponents($db, $songId, $comps);
             /* Resolve the resulting componentId from the target's position. */
             $targetPos = 0;
             foreach ($comps as $idx => $c) { if (!empty($c['_target'])) { $targetPos = $idx; break; } }
             $after  = ed2_currentComponents($db, $songId);
             $compId = isset($after[$targetPos]['id']) ? (int)$after[$targetPos]['id'] : $compId;
+            /* #2489 — a section readers newly count, or no longer count, moves the later numbers. */
+            $orders = null;
+            if ($found && (bool)$old[$targetPos]['lines'] !== (bool)$lines) {
+                $orders = runningOrdersPlan($db, $songId, $old, $after, 'remove');
+                runningOrdersWrite($db, $songId, $orders);
+            }
 
             /* #1860 §3.6b.2 — additive work-grain lockstep (SD2,
                `.claude/medley-component-work-1860-phase5-plan.md` §5.2).
@@ -2583,7 +2585,7 @@ try {
                all, so `?? []` is the CORRECT degrade there, matching
                enrichment-panel.js's own "[] on a pre-mirror install" note. */
             'lineIds'             => $after[$targetPos]['lineIds']       ?? [],
-        ]);
+        ] + ($orders === null ? [] : ed2_runningOrderAnswer($db, $songId, $orders, 'component_upsert')));
         break;
     }
 
@@ -4311,8 +4313,7 @@ try {
                 'number' => max(0, (int)($c['number'] ?? 0)),
                 'lines'  => is_array($c['lines'] ?? null) ? array_values(array_map('strval', $c['lines'])) : [],
             ], $rows);
-            $sameSection = [];
-            $carry = $mode === 'replace' ? lyricLinesCarrySectionExtras($existing, $shape, $sameSection) : [];
+            $carry = $mode === 'replace' ? lyricLinesCarrySectionExtras($existing, $shape) : [];
 
             /* Normalise the incoming components (editor shape), applying carry-forward. */
             $incoming = [];
@@ -4381,36 +4382,10 @@ try {
             $finalComps = ($mode === 'append') ? array_merge($existing, $incoming) : $incoming;
 
             /* #2489 — running orders follow their sections. Pasted rows have no ids, so say which old
-               section each one is: first one with exactly the same lines, then the "same section" rule
-               the names are carried by. Anything else is not guessed at: the order that used it is
-               cleared, and the writer gives the row a new id. */
+               section each one is (runningOrderMatch()). Anything else is not guessed at: the order that
+               used it is cleared, and the writer gives the row a new id. */
             $sameWords = [];
-            if ($mode === 'replace') {
-                $key = static fn(array $c): string => (string)json_encode(array_map(static fn($l): string => trim((string)$l), $c['lines'] ?? []));
-                $taken = [];
-                foreach ($finalComps as $i => $new) {
-                    foreach ($existing as $e => $old) {
-                        if (!isset($taken[$e]) && ($old['lines'] ?? []) !== [] && $key($old) === $key($new)) {
-                            $finalComps[$i]['id'] = (int)$old['id'];
-                            $taken[$e] = true;
-                            break;
-                        }
-                    }
-                }
-                foreach ($sameSection as $i => $e) {
-                    if (!isset($finalComps[$i]['id']) && !isset($taken[$e])) {
-                        $finalComps[$i]['id'] = (int)$existing[$e]['id'];
-                        $taken[$e] = true;
-                    }
-                }
-                /* A repeated section pasted once: the copy that is left plays the very same words. */
-                foreach ($existing as $e => $old) {
-                    if (isset($taken[$e]) || ($old['lines'] ?? []) === []) { continue; }
-                    foreach ($finalComps as $new) {
-                        if (isset($new['id']) && $key($old) === $key($new)) { $sameWords[(int)$old['id']] = (int)$new['id']; break; }
-                    }
-                }
-            }
+            if ($mode === 'replace') { [$finalComps, $sameWords] = runningOrderMatch($existing, $finalComps); }
             /* Every row now says which section it is (0 = a new one), so the writer never hands an old
                section's id to other words by position. */
             foreach ($finalComps as $i => $new) { $finalComps[$i] += ['id' => 0]; }
@@ -6132,6 +6107,9 @@ try {
            or clear ones a linked work still reflects; re-run the Works auto-link
            post-commit so tblWorkSongs agrees with what the restore actually wrote. */
         ed2_songWorkAutolink($db, $songId);
+        if (!empty($report['runningOrdersWas'])) {
+            logActivity('song.running_order.changed', 'song', $songId, ['by' => 'revision_restore', 'was' => $report['runningOrdersWas']]);
+        }
 
         /* #1862 — a restore round-trips the snapshot's OWN HasAudio/
            HasSheetMusic/credit scalars (ed2_applySongSnapshot()'s generic

@@ -334,7 +334,8 @@ function lyricsQueueDecide(\mysqli $db, int $queueId, string $decision, ?string 
             ed2_touchRevision($db, $songId, $userId, 'import-before', true, true);
             /* A section with no lines is not a section: readers give it no number, so an emptied one
                counts as removed. */
-            $proposed = runningOrderSections($proposal['components']);
+            /* A wholly new section says so (`id` 0), so the writer never hands it an old section's row. */
+            $proposed = array_map(static fn(array $c): array => $c + ['id' => 0], runningOrderSections($proposal['components']));
             /* Worked out before the words are written, while the old positions still mean something. */
             $orders = runningOrdersPlan($db, $songId, $current, $proposed, 'clear');
             lyricLinesDroppedDataTally(null, true);

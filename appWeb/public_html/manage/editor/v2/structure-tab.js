@@ -306,6 +306,7 @@ export function mountStructureTab(container, opts) {
     const pwOps = createPendingWrites(Object.assign({ tab: 'structure-ops', phase: 'content' }, opts.pendingOptions || {}));
     const pwVoices = createPendingWrites(Object.assign({ tab: 'structure-voices', phase: 'content' }, opts.pendingOptions || {}));
     let newSectionSeq = 0;
+    opts.sectionLists = [pw, pwOps, pwVoices];   // Paste & Reflow sends these before it replaces the sections
     /* comp._key -> what the server held for its lyrics/chords (for a private draft). */
     const baseByKey = new Map();
     function lyricsState(comp) {
@@ -470,6 +471,7 @@ export function mountStructureTab(container, opts) {
             const res = await api.upsertComponent(songId, payload);
             /* Always take the id the server stored under: a section deleted elsewhere comes back with a new one. */
             if (res.componentId) { comp.id = res.componentId; }
+            showServerRunningOrder(store, songId, res, toast);   // #2489 — a section gained or lost all its words
             /* #1860 Phase 5 §4.1 — rule #35 read-back: adopt what the server
                actually stored, never assume the just-sent payload survived
                verbatim. component_upsert's D1 hide-when-equal fold (a typed

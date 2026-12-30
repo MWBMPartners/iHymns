@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /**
- * iHymns — a song section and its lines keep their identity (#SECID)
+ * iHymns — a song section and its lines keep their identity (#2493)
  *
  * ELI5: a section has an id. Saving, deleting or moving sections must never hand
  * that id to different words, or the next save overwrites the wrong section.

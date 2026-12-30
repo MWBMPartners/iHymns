@@ -116,5 +116,71 @@ ok('a repeated chorus merged into one still plays the same words', $main($id) ==
 $r = $send('components_replace', ['songId' => $id, 'mode' => 'append', 'components' => [$sec('bridge', 0, 'an added bridge')]]);
 ok('adding at the end leaves the orders alone', $all($id) === [[0, 1, 2, 1], [2, 1, 0], [0, 1]], $show($r, $id));
 
+echo "\nwhen the person is told\n";
+[$id, $ids] = $make($abc);
+$r = $send('component_delete', ['songId' => $id, 'componentId' => $ids[1]]);
+ok('an ordinary delete says nothing was cleared', !isset($r['runningOrderNote']), $r['_raw']);
+[$id, $ids] = $make($abc, '[1,1]', ['Full' => '[1]', 'Short' => '[0,2]']);
+$r = $send('component_delete', ['songId' => $id, 'componentId' => $ids[1]]);
+ok('a delete that empties an order does say so', str_contains((string)($r['runningOrderNote'] ?? ''), 'running order was cleared')
+    && str_contains((string)($r['runningOrderNote'] ?? ''), 'Full') && !str_contains((string)($r['runningOrderNote'] ?? ''), 'Short'), $r['_raw']);
+
+echo "\na section that gains or loses all its words\n";
+$save = static fn(string $id, int $compId, array $lines) => $send('component_upsert', ['songId' => $id,
+    'component' => ['id' => $compId, 'type' => 'verse', 'number' => 1, 'lines' => $lines]]);
+[$id, $ids] = $make($abc);
+$r = $save($id, $ids[0], []);
+ok('losing all lines takes it out and the rest move up', $all($id) === [[0, 1, 0], [1, 0], [0]] && ($r['arrangement'] ?? null) === [0, 1, 0], $show($r, $id));
+[$id, $ids] = $make([$sec('verse', 9), $abc[1], $abc[2]], '[0,1]', ['Full' => '[1,0]', 'Short' => '[1]']);
+$r = $save($id, $ids[0], ['now it has invented words']);
+ok('gaining words moves the later ones along', $all($id) === [[1, 2], [2, 1], [2]] && ($r['arrangement'] ?? null) === [1, 2], $show($r, $id));
+[$id, $ids] = $make($abc);
+$r = $save($id, $ids[0], ['only the words changed']);
+ok('changing words leaves the orders alone', $all($id) === [[0, 1, 2, 1], [2, 1, 0], [0, 1]] && !isset($r['arrangement']), $show($r, $id));
+
+echo "\nrestore a saved copy\n";
+$revisionNow = static function (string $id, array $ids, array $section) use ($send, $db): int {
+    /* Saved copies made within 15 seconds are one: age them, so the next save makes its own. */
+    $db->query("UPDATE tblSongRevisions SET CreatedAt = NOW() - INTERVAL 1 HOUR WHERE SongId = '{$id}'");
+    $send('component_upsert', ['songId' => $id, 'component' => ['id' => $ids[0]] + $section]);
+    return (int)$db->query("SELECT MAX(Id) FROM tblSongRevisions WHERE SongId = '{$id}'")->fetch_row()[0];
+};
+[$id, $ids] = $make($abc);
+$rev = $revisionNow($id, $ids, $abc[0]);
+$send('component_delete', ['songId' => $id, 'componentId' => $ids[0]]);
+$r = $send('revision_restore', ['songId' => $id, 'revisionId' => $rev]);
+ok('named orders move with the restored sections', $named($id, 'Full') === [2, 1] && $named($id, 'Short') === [1], $show($r, $id));
+ok('the main order is the one in that copy', $main($id) === [0, 1, 2, 1], $show($r, $id));
+[$id, $ids] = $make($abc);
+$rev = $revisionNow($id, $ids, $abc[0]);
+$send('components_replace', ['songId' => $id, 'mode' => 'append', 'components' => [$sec('bridge', 0, 'an added bridge')]]);
+$db->query("UPDATE tblSongArrangements SET ComponentOrderJson = '[3]' WHERE SongId = '{$id}' AND Name = 'Short'");
+$r = $send('revision_restore', ['songId' => $id, 'revisionId' => $rev]);
+ok('an order for a section that copy lacks is emptied', $named($id, 'Short') === [] && $named($id, 'Full') === [2, 1, 0], $show($r, $id));
+ok('the restore says so', str_contains(implode(' ', $r['cleared'] ?? []), 'Short'), $r['_raw']);
+ok('the old order is in the activity log', str_contains($log($id), '[3]'), $log($id));
+[$id, $ids] = $make($abc);
+$rev = $revisionNow($id, $ids, $abc[0]);
+$db->query("UPDATE tblSongRevisions SET NewData = JSON_REMOVE(NewData, '$.song.ArrangementJson') WHERE Id = {$rev}");
+$send('component_delete', ['songId' => $id, 'componentId' => $ids[0]]);
+$r = $send('revision_restore', ['songId' => $id, 'revisionId' => $rev]);
+ok('a copy without a running order keeps the current one, moved', $main($id) === [1, 2, 1] && $named($id, 'Full') === [2, 1], $show($r, $id));
+
+echo "\nthe whole-song save\n";
+$whole = static fn(string $id, array $sections, ?array $arrangement) => $send('save_song', ['id' => $id, 'title' => 'Song ' . substr($id, 4),
+    'songbook' => 'TST', 'number' => (int)substr($id, 4), 'language' => 'en', 'components' => $sections, 'arrangement' => $arrangement]);
+[$id] = $make($abc);
+$r = $whole($id, [$abc[2], $abc[0], $abc[1]], [0]);
+ok('named orders follow the sections', $named($id, 'Full') === [0, 2, 1] && $named($id, 'Short') === [1, 2], $show($r, $id));
+ok('the main order is the one sent', $main($id) === [0] && !isset($r['runningOrderNote']), $show($r, $id));
+[$id] = $make($abc);
+$typo = $abc; $typo[0]['lines'][1] = 'a lantern by the door,';
+$r = $whole($id, $typo, [0, 1, 2, 1]);
+ok('a corrected line keeps the named orders', $named($id, 'Full') === [2, 1, 0], $show($r, $id));
+$r = $whole($id, [$abc[0], $abc[1]], [0, 1]);
+ok('a removed section empties or shortens them', $named($id, 'Full') === [] && $named($id, 'Short') === [0, 1], $show($r, $id));
+ok('the person is told', str_contains((string)($r['runningOrderNote'] ?? ''), 'Full'), $r['_raw']);
+ok('and the old order is logged', str_contains($log($id), '[2,1,0]'), $log($id));
+
 echo "\n{$pass} passed, {$fail} failed\n";
 exit($fail ? 1 : 0);
