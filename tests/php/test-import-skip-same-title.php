@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 /**
  * tests/php/test-import-skip-same-title.php — "skip songs already there" needs
- * the same title (#2296, D-163).
+ * the same title (#2296) and words that are not different (#2441, D-189).
  *
  * ELI5: with skip on, "Psalm 24" is not thrown away just because the book
- * already has "Psalm 23". Capitals and punctuation do not matter.
+ * already has "Psalm 23", and two hymns that share a name are both kept.
  *
  * Detail: runs against a throwaway database built from schema.sql
  * (IHYMNS_TEST_DSN="host=127.0.0.1;port=3306;user=root;pass="); without it
@@ -25,7 +25,7 @@ $check = static function (string $label, bool $ok, string $detail = '') use (&$p
     if ($ok) { $passed++; echo "  PASS  {$label}\n"; }
     else     { $failed++; echo "  FAIL  {$label}" . ($detail !== '' ? " — {$detail}" : '') . "\n"; }
 };
-echo "tests/php/test-import-skip-same-title.php — skipping needs the same title\n";
+echo "tests/php/test-import-skip-same-title.php — skipping needs the same title and words\n";
 
 $dsn = getenv('IHYMNS_TEST_DSN') ?: '';
 $host = '127.0.0.1'; $port = 3306; $user = 'root'; $pass = '';
@@ -105,6 +105,87 @@ try {
     [$action] = _bulkImport_saveSong($db, $song(5, 'Psalm 26'));
     $check('a preview says the same as a real run', $action === 'create', $action);
     _bulkImport_dryRun(false);
+
+    /* #2441 (D-189) — the words decide. All words invented. */
+    $hymn = [
+        'Quindle the morrow lamp beside the water', 'Brannel and thistle keep the silver door',
+        'Vellory morning over meadow gather', 'Sorrel the lanterns on the wooden floor',
+        'Tamber and willow call the drover homeward', 'Plover above the granite and the tide',
+        'Cobble the pathway where the elders wandered', 'Marrow of summer on the mountain side',
+    ];
+    $other = [
+        'Gossamer engines hum within the harbour', 'Copper the signal on a paper kite',
+        'Hollow and amber runs the winding timber', 'Fennel and saffron at the edge of night',
+        'Orchard of iron under frozen heaven', 'Ribbon the valley with a cedar flame',
+        'Lattice of pebbles by the quiet station', 'Ember and juniper recall the name',
+    ];
+    $of = static fn(int $n, string $title, array $lines): array => _bulkImport_assembleSong(
+        ['title' => $title, 'components' => $lines === [] ? [] : [['type' => 'verse', 'number' => 1, 'lines' => $lines]]],
+        'TB', 'Test Book', $n
+    );
+    _bulkImport_dedupeMode('skip-title');
+    _bulkImport_saveSong($db, $of(10, 'Morning Light', $hymn));
+    $near = $hymn;
+    foreach ([0 => 'Quindle the sparrow jar below the river', 3 => 'Sorrel the bonnets in the woollen floor',
+              5 => 'Clover beneath the marble and the sand'] as $i => $line) {
+        $near[$i] = $line;
+    }
+
+    _bulkImport_dryRun(true);
+    [$action] = _bulkImport_saveSong($db, $of(11, 'Morning Light', $other));
+    $check('preview: a different hymn with the same title would be imported', $action === 'create', $action);
+    [$action] = _bulkImport_saveSong($db, $of(12, 'Morning Light', $hymn));
+    $check('preview: the same words would be left out', $action === 'skipped', $action);
+    $report = _bulkImport_withSkipReport(['warnings' => ['kept']])['warnings'];
+    $check('preview report names the count, reason and song, after the warnings already there',
+        $report === ['kept', '1 song left out: same title and matching words: Morning Light (already there as TB-0010)'], json_encode($report));
+    _bulkImport_dryRun(false);
+
+    _bulkImport_dedupeMode('skip-title');
+    $check('a new request starts an empty report', _bulkImport_skipReport() === []);
+    [$action] = _bulkImport_saveSong($db, $of(11, 'Morning Light', $other));
+    $check('a different hymn with the same title is imported', $action === 'create', $action);
+    $check('and is not in the report', _bulkImport_skipReport() === []);
+
+    /* Now two songs share the title; the second holds the matching words. */
+    [$action] = _bulkImport_saveSong($db, $of(12, 'Morning Light', $other));
+    $check('matching words are found behind a different first song', $action === 'skipped', $action);
+    $check('the report points at that song', str_contains(implode(' ', _bulkImport_skipReport()), 'TB-0011'), json_encode(_bulkImport_skipReport()));
+    $hit = _bulkImport_proplaylistResolveSkippedSong($db, 'TB', 'Morning Light', 'TB-0012');
+    $check('a playlist points at the song whose words matched', ($hit['songId'] ?? '') === 'TB-0011', json_encode($hit));
+
+    _bulkImport_dedupeMode('skip-title');
+    [$action] = _bulkImport_saveSong($db, $of(13, 'Morning Light', $near));
+    $check('small differences in the words are left out, and said', $action === 'skipped'
+        && str_contains(implode(' ', _bulkImport_skipReport()), 'small differences'), $action . ' ' . json_encode(_bulkImport_skipReport()));
+
+    _bulkImport_dedupeMode('skip-title');
+    [$action] = _bulkImport_saveSong($db, $of(14, 'Morning Light', []));
+    $check('a song with no words to compare is left out, and said', $action === 'skipped'
+        && str_contains(implode(' ', _bulkImport_skipReport()), 'could not be compared'), $action . ' ' . json_encode(_bulkImport_skipReport()));
+
+    _bulkImport_dedupeMode('off');
+    [$action] = _bulkImport_saveSong($db, $of(15, 'Morning Light', $hymn));
+    $check('with skip off the same words are imported', $action === 'create', $action);
+
+    /* ProPresenter book choice: a different hymn keeps its own number. */
+    _bulkImport_dedupeMode('skip-title');
+    $choice = _bulkImport_pp7ChooseBook($db, '30 (TB) - Morning Light.pro', 'Morning Light',
+        [['type' => 'verse', 'number' => 1, 'lines' => [
+            'Zephyr pennies in the quarry', 'Nimble drums beneath the pier', 'Walnut kettles, scarlet lorry', 'Tinsel rivers disappear',
+            'Puffin ledgers count the thunder', 'Velvet ladders climb the rain', 'Biscuit comets tumble under', 'Jasper engines ring again',
+        ]]]);
+    $check('ProPresenter: a different hymn keeps the number in its file name', $choice['number'] === 30, json_encode($choice));
+    $choice = _bulkImport_pp7ChooseBook($db, '31 (TB) - Morning Light.pro', 'Morning Light',
+        [['type' => 'verse', 'number' => 1, 'lines' => $hymn]]);
+    $check('ProPresenter: matching words go to the book that has them', $choice['abbr'] === 'TB' && $choice['number'] === null, json_encode($choice));
+
+    /* Every file-import result the editor API returns carries the report. */
+    $api = (string)file_get_contents($repoRoot . '/appWeb/public_html/manage/editor/api2.php');
+    $bare = preg_match_all('/\$summary\s*=\s*_bulkImport_processZip\(/', $api);
+    $wrapped = preg_match_all('/\$summary\s*=\s*_bulkImport_withSkipReport\(_bulkImport_processZip\(/', $api);
+    $check('every zip import adds the report', $bare === 0 && $wrapped >= 3, "bare={$bare} wrapped={$wrapped}");
+    $check('the single-file import adds the report', str_contains($api, '$summary = _bulkImport_withSkipReport($summary);'));
 
 } catch (\Throwable $e) {
     $check('no unexpected error', false, $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine());

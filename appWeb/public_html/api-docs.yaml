@@ -26924,6 +26924,12 @@ paths:
         EasyWorship 64 MB, iHymns JSON 8 MB, everything else 25 MB. The
         server's own upload limits can be lower.
 
+        `dedupeMode=skip-title` leaves a song out when the book already has
+        one with that title (capitals, punctuation and accents ignored) whose
+        words are not plainly different (#2441). A same-title song with
+        different words is imported. `warnings` lists the songs left out for
+        their title, grouped by reason, including in a preview.
+
         `dryRun="1"` (#1674) previews the import: every real pre-flight
         decision (existence check +, when `dedupeMode=skip-title`, the
         title-dedupe check) still runs, so `songs_created` /

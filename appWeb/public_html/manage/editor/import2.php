@@ -167,7 +167,7 @@ $formats = [
                     <div class="col-12 col-sm-5 d-flex flex-column justify-content-end gap-1">
                         <div class="form-check">
                             <input class="form-check-input" type="checkbox" id="imp-dedupe">
-                            <label class="form-check-label small" for="imp-dedupe">Skip title duplicates</label>
+                            <label class="form-check-label small" for="imp-dedupe">Skip songs already there (same title and words)</label>
                         </div>
                         <div class="form-check">
                             <input class="form-check-input" type="checkbox" id="imp-dryrun">

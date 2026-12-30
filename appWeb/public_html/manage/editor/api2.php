@@ -4555,6 +4555,7 @@ try {
         }
 
         if (!is_array($summary)) { ed2_respond(['ok' => false, 'error' => 'Importer returned no result.'], 500); }
+        $summary = _bulkImport_withSkipReport($summary);   /* #2441 — name the songs left out for their title */
 
         /* Regenerate songbook-derived state after a successful import (mirrors the
            legacy bulk_import_* handlers). Best-effort + guarded.
@@ -4677,7 +4678,7 @@ try {
                 }
                 $ewProbe->close();
                 if ($hasSongsDb) {
-                    $summary = _bulkImport_processEasyWorship($tmpPath, $origName);
+                    $summary = _bulkImport_withSkipReport(_bulkImport_processEasyWorship($tmpPath, $origName));
                     /* #1911 — this branch bypasses the async worker entirely
                        (the "synchronous EasyWorship-zip fallback" the plan's
                        risk register calls out), so it gates its own
@@ -4712,7 +4713,7 @@ try {
         /* Synchronous fallback when async job tracking isn't available. */
         if (!ed2_bulkJobsTableExists($db)) {
             try {
-                $summary = _bulkImport_processZip($tmpPath);
+                $summary = _bulkImport_withSkipReport(_bulkImport_processZip($tmpPath));
                 /* #1911 — no job row exists on this branch (the table itself
                    is absent, so no DryRun column could exist for it either),
                    so _bulkImport_processZip() has nothing to read a flag
@@ -4741,7 +4742,7 @@ try {
                reasoning as the table-absent branch above), so the
                top-of-case $dryRun still gates this. */
             try {
-                $summary = _bulkImport_processZip($tmpPath);
+                $summary = _bulkImport_withSkipReport(_bulkImport_processZip($tmpPath));
                 if (!$dryRun && (int)($summary['songs_created'] ?? 0) > 0) { ed2_runSongbookMaintenance($db, 'import_zip.sync_fallback'); }
                 $summary['dry_run'] = $dryRun;
                 ed2_respond(array_merge(['ok' => true], $summary));
@@ -4818,7 +4819,7 @@ try {
                function's own doc-block. Read it back via the getter (no
                args) rather than trusting the local $dryRun, so the gates
                below reflect what the worker actually resolved. */
-            $summary      = _bulkImport_processZip($persistPath, $db, $jobId);
+            $summary      = _bulkImport_withSkipReport(_bulkImport_processZip($persistPath, $db, $jobId));
             $jobWasDryRun = _bulkImport_dryRun();
             _bulkImport_jobMark($db, $jobId, 'completed', [
                 'CompletedAt'           => 'NOW()',
