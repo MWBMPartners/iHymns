@@ -507,6 +507,8 @@ function _importProposal(array $current, array $sections): array
             if (isset($used[$id])) { return $bad('repeated_section', 'Two sections say they are the same section of the song.'); }
             $used[$id] = true;
             $was = $byId[$id];
+            /* Kept in the stored proposal, so approving can move a running order with its sections. */
+            $row['id'] = $id;
         }
         $row['label'] = $was['label'] ?? null;
         $row['sourceWorkId'] = $was['sourceWorkId'] ?? null;

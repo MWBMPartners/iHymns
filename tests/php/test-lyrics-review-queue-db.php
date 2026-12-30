@@ -147,6 +147,69 @@ $song('TST-0004', 4);
 [$d] = $send('TST-0004', $draft('TST-0004', static function (array $c): array { $c[0]['lines'][] = 'x y z'; unset($c[0]['id']); return $c; }), 4, $amy);
 chk('a section name nothing points back to counts as a loss', ($decide((int)$entry($d)['Id'], 'approved', $amy)['body']['wouldDrop']['sectionNames'] ?? 0) === 1);
 
+echo "\nrunning orders follow their sections\n";
+/* Three sections, a running order by position, and two named running orders. */
+$ordered = static function (string $id, int $number) use ($db): void {
+    $db->query("INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, Language) VALUES ('{$id}', {$number}, 'Song {$number}', 'TST', 'en')");
+    $db->begin_transaction();
+    ed2_persistComponents($db, $id, [
+        ['type' => 'verse', 'number' => 1, 'lines' => ['invented verse one']],
+        ['type' => 'chorus', 'number' => 0, 'lines' => ['invented chorus']],
+        ['type' => 'verse', 'number' => 2, 'lines' => ['invented verse two']],
+    ]);
+    $db->commit();
+    $db->query("UPDATE tblSongs SET ArrangementJson = '[0,1,2,1]' WHERE SongId = '{$id}'");
+    $db->query("INSERT INTO tblSongArrangements (SongId, Name, ComponentOrderJson) VALUES ('{$id}', 'Full', '[2,1,0]'), ('{$id}', 'Short', '[0,1]')");
+};
+$order = static fn(string $id): mixed => json_decode((string)$one("SELECT ArrangementJson FROM tblSongs WHERE SongId = '{$id}'"), true);
+$named = static fn(string $id, string $name): mixed => json_decode((string)$one("SELECT ComponentOrderJson FROM tblSongArrangements WHERE SongId = '{$id}' AND Name = '{$name}'"), true);
+$approve = static function (string $id, int $number, callable $change, array $o = []) use ($draft, $send, $entry, $decide, $amy): array {
+    [$i] = $send($id, $draft($id, $change), $number, $amy);
+    return [$i, (int)$entry($i)['Id'], $decide((int)$entry($i)['Id'], 'approved', $amy, null, $o)];
+};
+
+$ordered('TST-0020', 20);
+[, , $r] = $approve('TST-0020', 20, static function (array $c): array {
+    array_splice($c, 1, 0, [['type' => 'bridge', 'number' => 0, 'lines' => ['invented bridge']]]); return $c; });
+chk('a section added in the middle: the order still plays the same sections', $r['status'] === 200
+    && $order('TST-0020') === [0, 2, 3, 2] && $named('TST-0020', 'Full') === [3, 2, 0] && $named('TST-0020', 'Short') === [0, 2], json_encode([$r, $order('TST-0020')]));
+
+$ordered('TST-0021', 21);
+[, , $r] = $approve('TST-0021', 21, static fn(array $c): array => [$c[2], $c[0], $c[1]]);
+chk('sections moved: the order follows them', $r['status'] === 200
+    && $order('TST-0021') === [1, 2, 0, 2] && $named('TST-0021', 'Full') === [0, 2, 1] && $named('TST-0021', 'Short') === [1, 2], json_encode([$r, $order('TST-0021')]));
+
+$ordered('TST-0022', 22);
+[$i, $q, $r] = $approve('TST-0022', 22, static fn(array $c): array => [$c[0], $c[1]]);
+chk('a used section removed: confirming is needed and nothing is written', ($r['body']['reason'] ?? '') === 'would_drop_details'
+    && ($r['body']['wouldDrop']['runningOrder'] ?? 0) === 1 && ($r['body']['wouldDrop']['namedRunningOrders'] ?? 0) === 1
+    && $order('TST-0022') === [0, 1, 2, 1] && $named('TST-0022', 'Full') === [2, 1, 0] && count($sections('TST-0022')) === 3, json_encode($r));
+$r = $decide($q, 'approved', $amy, null, ['confirmDrop' => true]);
+chk('confirmed: the lost orders are emptied, the other one stays', $r['status'] === 200 && $order('TST-0022') === null
+    && $named('TST-0022', 'Full') === [] && $named('TST-0022', 'Short') === [0, 1], json_encode([$r, $order('TST-0022')]));
+chk('the earlier named order is noted in the activity log',
+    str_contains((string)$one("SELECT Details FROM tblActivityLog WHERE Action = 'lyrics.review.approved' AND EntityId = 'TST-0022'"), '[2,1,0]'));
+
+$ordered('TST-0023', 23);
+$db->query("UPDATE tblSongs SET ArrangementJson = '[0,1]' WHERE SongId = 'TST-0023'");
+$db->query("DELETE FROM tblSongArrangements WHERE SongId = 'TST-0023'");
+[, , $r] = $approve('TST-0023', 23, static fn(array $c): array => [$c[0], $c[1]]);
+chk('an unused section removed: the order is kept and nothing is asked about it', !isset($r['body']['wouldDrop']['runningOrder'])
+    && $r['status'] === 200 && $order('TST-0023') === [0, 1], json_encode($r));
+
+echo "\na song confirmed public domain (D-198)\n";
+$ordered('TST-0024', 24);
+$db->query("UPDATE tblSongs SET LyricsPublicDomain = 1, LyricsPdConfirmedAt = UTC_TIMESTAMP(), LyricsPdConfirmedBy = {$amy} WHERE SongId = 'TST-0024'");
+[$i] = $send('TST-0024', $draft('TST-0024', static function (array $c): array { $c[0]['lines'][0] = 'invented verse one,'; return $c; }), 24, $amy);
+$q = (int)$entry($i)['Id'];
+chk('the entry says the words are confirmed', lyricsQueueGet($db, $q, $amy)['body']['pdConfirmed'] === true);
+$r = $decide($q, 'approved', $amy);
+chk('approving says so too and keeps the stamp', $r['status'] === 200 && $r['body']['pdConfirmed'] === true
+    && $one("SELECT LyricsPdConfirmedAt FROM tblSongs WHERE SongId = 'TST-0024'") !== null, json_encode($r));
+$ordered('TST-0025', 25);
+[$i] = $send('TST-0025', $draft('TST-0025', static function (array $c): array { $c[0]['lines'][0] = 'invented verse one,'; return $c; }), 25, $amy);
+chk('an unconfirmed song says no', lyricsQueueGet($db, (int)$entry($i)['Id'], $amy)['body']['pdConfirmed'] === false);
+
 echo "\nrefusals before sending\n";
 $song('TST-0005', 5);
 $same = $draft('TST-0005', static fn(array $c): array => $c);
