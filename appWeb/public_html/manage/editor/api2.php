@@ -2474,6 +2474,7 @@ try {
                        comment above `if ($hasNotes)` a few lines up) — leaving the
                        key absent on $entry is what lets the writer's identity-based
                        preserve take over instead of this positional one. */
+                    $entry['id'] = $compId;   /* the writer matches sections by id */
                     $comps[$idx] = $entry;
                     $found = true;
                     break;
@@ -4382,7 +4383,7 @@ try {
             /* #2489 — running orders follow their sections. Pasted rows have no ids, so say which old
                section each one is: first one with exactly the same lines, then the "same section" rule
                the names are carried by. Anything else is not guessed at: the order that used it is
-               cleared. The writer ignores `id`. */
+               cleared, and the writer gives the row a new id. */
             $sameWords = [];
             if ($mode === 'replace') {
                 $key = static fn(array $c): string => (string)json_encode(array_map(static fn($l): string => trim((string)$l), $c['lines'] ?? []));
@@ -4410,6 +4411,9 @@ try {
                     }
                 }
             }
+            /* Every row now says which section it is (0 = a new one), so the writer never hands an old
+               section's id to other words by position. */
+            foreach ($finalComps as $i => $new) { $finalComps[$i] += ['id' => 0]; }
             $orders = runningOrdersPlan($db, $songId, $existing, $finalComps, 'clear', $sameWords);
             ed2_persistComponents($db, $songId, $finalComps);
             runningOrdersWrite($db, $songId, $orders);

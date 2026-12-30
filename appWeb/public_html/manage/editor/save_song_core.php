@@ -1101,6 +1101,8 @@ function editorSaveSongCore(): array
                         'label'         => $cLabel,
                         'sourceWorkId'  => $cSourceWorkId,
                     ];
+                    /* A section the client names keeps its own row (lyricLinesWriteComponents()). */
+                    if (!empty($comp['id'])) { $writeCompEntry['id'] = (int)$comp['id']; }
                     /* #2072 — notes: KEY-PRESENT-ONLY, no hand-carry (an independent
                        review caught the carried version before ship — see the
                        doc-comment on $carryChords's declaration above for the full

@@ -468,7 +468,8 @@ export function mountStructureTab(container, opts) {
                 languages: comp.languages || null,
             };
             const res = await api.upsertComponent(songId, payload);
-            if (!comp.id && res.componentId) { comp.id = res.componentId; }
+            /* Always take the id the server stored under: a section deleted elsewhere comes back with a new one. */
+            if (res.componentId) { comp.id = res.componentId; }
             /* #1860 Phase 5 §4.1 — rule #35 read-back: adopt what the server
                actually stored, never assume the just-sent payload survived
                verbatim. component_upsert's D1 hide-when-equal fold (a typed

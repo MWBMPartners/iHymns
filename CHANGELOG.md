@@ -1,4 +1,5 @@
 ## [unreleased] — alpha
+- fix(editor): a section and its lines keep their identity when sections are saved, deleted or moved. Before, the ids on screen could point at other words until a reload, so a later save or delete changed the wrong section (#2493).
 - ProPresenter export: the Album box text is now made from tags, with seven ready-made styles and a preview. It stays blank unless switched on. Exports also carry the songbook's display abbreviation, publisher and year, and the Song Editor writes the songbook's name rather than its abbreviation (#2486, D-197, D-170).
 - Fixed: a media file shared between songs can no longer be deleted while another upload is saving it; automatic linking no longer joins a group that changed after the list was shown (#2441).
 - feat(api): `admin_linked_details_mark` can record that a difference between two linked songs is correct (`field`, `accepted`); compare lists what is still out of step (#2441). No screen yet.

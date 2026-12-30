@@ -763,7 +763,8 @@ function ed2_currentComponents(\mysqli $db, string $songId): array {
  * (lyricLinesWriteComponents): lines become authoritative, the JSON columns are
  * shadow-written from the same payload while they exist, and component rows are upserted
  * Id-stably (drop-safe + revertable). The legacy DELETE+reinsert is the un-migrated-only
- * fallback. SortOrder is the array position; pass components already in display order.
+ * fallback. SortOrder is the array position; pass components already in display order, each
+ * with its `id` where it has one (lyricLinesWriteComponents() explains the matching).
  *
  * @param list<array<string,mixed>> $components
  */
@@ -775,6 +776,13 @@ function ed2_persistComponents(\mysqli $db, string $songId, array $components): 
     } else {
         /* lines-json-fallback (#1235 P4): un-migrated install (no mirror) — legacy
            DELETE + reinsert of the JSON columns, which provably still exist here. */
+        /* A section keeps its id across the delete + reinsert, or the id on an editor's screen would
+           stop meaning anything after every save. */
+        $have = $db->prepare('SELECT Id FROM tblSongComponents WHERE SongId = ?');
+        $have->bind_param('s', $songId);
+        $have->execute();
+        $own = array_flip(array_map('intval', array_column($have->get_result()->fetch_all(MYSQLI_ASSOC), 'Id')));
+        $have->close();
         $del = $db->prepare('DELETE FROM tblSongComponents WHERE SongId = ?');
         $del->bind_param('s', $songId);
         $del->execute();
@@ -796,11 +804,11 @@ function ed2_persistComponents(\mysqli $db, string $songId, array $components): 
         /* lines-json-fallback (#1235 P4) continued from above — LinesJson/
            ChordsJson below are the SAME un-migrated-install columns named in
            this branch's opening comment. */
-        $insCols  = array_merge(['SongId', 'Type', 'Number', 'SortOrder', 'LinesJson', 'ChordsJson', 'Language'], $extraCols);
+        $insCols  = array_merge(['Id', 'SongId', 'Type', 'Number', 'SortOrder', 'LinesJson', 'ChordsJson', 'Language'], $extraCols);
         /* MySQL 8.0 keeps a re-used statement's parameter type: after a NULL, a later string arrives
            as "binary" and a JSON column refuses it. */
         $insPlace = implode(',', array_map(static fn($c) => str_ends_with($c, 'Json') ? 'CONVERT(? USING utf8mb4)' : '?', $insCols));
-        $insTypes = 'ssiisss' . $extraTypes;
+        $insTypes = 'issiisss' . $extraTypes;
         $ins = $db->prepare('INSERT INTO tblSongComponents (' . implode(',', $insCols) . ") VALUES ({$insPlace})");
         foreach ($components as $i => $comp) {
             $type      = mb_substr(trim((string)($comp['type'] ?? 'verse')), 0, 20) ?: 'verse';
@@ -810,7 +818,10 @@ function ed2_persistComponents(\mysqli $db, string $songId, array $components): 
             $linesJson = json_encode($lines, JSON_UNESCAPED_UNICODE);
             $chordsJson = (isset($comp['chords']) && is_array($comp['chords'])) ? json_encode($comp['chords'], JSON_UNESCAPED_UNICODE) : null;
             $language  = (isset($comp['language']) && trim((string)$comp['language']) !== '') ? trim((string)$comp['language']) : null;
-            $vals = [$songId, $type, $number, $sortOrder, $linesJson, $chordsJson, $language];
+            $id = (int)($comp['id'] ?? 0);
+            $keep = isset($own[$id]) ? $id : null;   /* NULL = a new number */
+            unset($own[$id]);
+            $vals = [$keep, $songId, $type, $number, $sortOrder, $linesJson, $chordsJson, $language];
             if ($extras['Label']) {
                 $vals[] = (isset($comp['label']) && trim((string)$comp['label']) !== '')
                     ? mb_substr(trim((string)$comp['label']), 0, 100)
