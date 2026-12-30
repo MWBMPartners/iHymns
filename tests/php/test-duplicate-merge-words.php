@@ -101,10 +101,12 @@ $base = ['action' => 'merge', 'survivor_id' => 'AAA-1', 'duplicate_id' => 'BBB-1
 [$status, $body] = $post($base);
 chk('the page answers 409 words_differ', $status === 409 && ($body['reason'] ?? '') === 'words_differ' && $there('BBB-1'), $status . ' ' . json_encode($body));
 [$status, $body] = $post($base + ['confirmDifferent' => '1']);
-chk('and merges when confirmDifferent is sent', ($body['success'] ?? false) === true && !$there('BBB-1') && $there('AAA-1'), $status . ' ' . json_encode($body));
+chk('confirmDifferent alone still will not delete words', $status === 409 && ($body['reason'] ?? '') === 'words_lost' && count($body['lost'] ?? []) === 6 && $there('BBB-1'), $status . ' ' . json_encode($body));
+[$status, $body] = $post($base + ['confirmDifferent' => '1', 'confirmWordsLost' => '1']);
+chk('and merges when both are sent', ($body['success'] ?? false) === true && !$there('BBB-1') && $there('AAA-1'), $status . ' ' . json_encode($body));
 
 $song('BBB-2', $h('b'));
-$r = duplicateSongMergeExecute($db, 'AAA-1', 'BBB-2', false, null, true);
+$r = duplicateSongMergeExecute($db, 'AAA-1', 'BBB-2', false, null, true, true);
 chk('the core accepts the confirmation', $r['ok'] && !$there('BBB-2'), json_encode($r));
 
 /* A recorded translation is still two lots of words. */
@@ -118,6 +120,7 @@ $song('AAA-4', $h('e'));
 $song('BBB-4', $h('e'));
 $r = duplicateSongMergeExecute($db, 'AAA-4', 'BBB-4', false, null);
 chk('the same words merge as before', $r['ok'] && !$there('BBB-4'), json_encode($r));
+chk('and the merged song\'s now empty section is not carried over', (int)$db->query("SELECT COUNT(*) FROM tblSongComponents WHERE SongId = 'AAA-4'")->fetch_row()[0] === 1);
 $song('AAA-5', $h('f'));
 $song('BBB-5', []);
 $r = duplicateSongMergeExecute($db, 'AAA-5', 'BBB-5', false, null);
@@ -126,8 +129,105 @@ chk('a song without words merges as before', $r['ok'] && !$there('BBB-5'), json_
 $api = (string)file_get_contents($web . '/api.php');
 $case = substr($api, (int)strpos($api, "case 'admin_song_merge':"), 2500);
 chk('admin_song_merge passes the confirmation on', str_contains($case, "\$body['confirmDifferent']")
-    && preg_match('/duplicateSongMergeExecute\(\$db, \$survivor, \$duplicate, \$force, \$userId, \$confirmDifferent\)/', $case) === 1
-    && str_contains($case, "'reason' => 1"));
+    && preg_match('/duplicateSongMergeExecute\(\$db, \$survivor, \$duplicate, \$force, \$userId, \$confirmDifferent, \$confirmWordsLost\)/', $case) === 1
+    && str_contains($case, "\$body['confirmWordsLost']")
+    && str_contains($case, "'reason' => 1, 'lost' => 1"));
+
+/* Words move, or are listed before anything is deleted. */
+$one = static fn(string $sql): int => (int)$db->query($sql)->fetch_row()[0];
+$words = static fn(string $id): array => array_merge([], ...array_column(lyricLinesAssembleComponents($db, $id), 'lines'));
+$ids = static fn(string $id): array => array_map('intval', array_column($db->query("SELECT l.Id FROM tblLyricLines l JOIN tblLyrics y ON y.Id = l.LyricsId WHERE y.SongId = '{$id}' ORDER BY l.SortOrder, l.Id")->fetch_all(MYSQLI_NUM), 0));
+
+/* The kept song has an empty lyrics row and an empty section; the other has six lines and everything on them. */
+$song('AAA-7', []);
+lyricLinesWriteComponents($db, 'AAA-7', [['type' => 'verse', 'number' => 1, 'lines' => ['', '']], ['type' => 'bridge', 'number' => 1, 'lines' => []]]);
+$db->query("UPDATE tblSongs SET ArrangementJson = '[1,0,1]' WHERE SongId = 'AAA-7'");
+$db->query("INSERT INTO tblSongArrangements (SongId, Name, IsDefault, ComponentOrderJson) VALUES ('AAA-7', 'Sunday', 1, '[1]'), ('AAA-7', 'Old', 0, '[0]')");
+$song('BBB-7', []);
+lyricLinesWriteComponents($db, 'BBB-7', [
+    ['type' => 'verse', 'number' => 1, 'lines' => array_slice($h('j'), 0, 3)],
+    ['type' => 'bridge', 'number' => 1, 'lines' => []],
+    ['type' => 'chorus', 'number' => 1, 'lines' => array_slice($h('j'), 3)],
+]);
+/* Positions count the sections that hold lines: 0 = verse, 1 = chorus. */
+$db->query("UPDATE tblSongs SET ArrangementJson = '[1,0,1]', LyricsText = 'jone1' WHERE SongId = 'BBB-7'");
+$db->query("INSERT INTO tblSongArrangements (SongId, Name, IsDefault, ComponentOrderJson) VALUES ('BBB-7', 'Sunday', 1, '[1,1]')");
+$lineIds = $ids('BBB-7');
+$lyr = $one("SELECT Id FROM tblLyrics WHERE SongId = 'BBB-7'");
+$db->query("INSERT INTO tblLyricLineTranslations (LineId, LyricsId, TargetLanguage, Text) VALUES ({$lineIds[0]}, {$lyr}, 'cy', 'llinell')");
+$db->query("INSERT INTO tblLyricLineAnnotations (StartLineId, LyricsId, Body) VALUES ({$lineIds[1]}, {$lyr}, 'a note')");
+$db->query("INSERT INTO tblVocalParts (LyricsId, PartKind) VALUES ({$lyr}, 'lead')");
+$vp = (int)$db->insert_id;
+$db->query("INSERT INTO tblLyricLineVocalParts (LineId, VocalPartId, LyricsId) VALUES ({$lineIds[2]}, {$vp}, {$lyr})");
+$r = duplicateSongMergeExecute($db, 'AAA-7', 'BBB-7', false, null);
+chk('a kept song with no words takes the words, unasked', $r['ok'] && !$there('BBB-7') && $words('AAA-7') === $h('j'), json_encode($r));
+chk('with the same line ids', $ids('AAA-7') === $lineIds, json_encode([$lineIds, $ids('AAA-7')]));
+chk('and translations, notes and voice marks', $one("SELECT COUNT(*) FROM tblLyricLineTranslations WHERE LineId = {$lineIds[0]}") === 1
+    && $one("SELECT COUNT(*) FROM tblLyricLineAnnotations WHERE StartLineId = {$lineIds[1]}") === 1
+    && $one("SELECT COUNT(*) FROM tblLyricLineVocalParts WHERE LineId = {$lineIds[2]}") === 1);
+$sections = array_column(lyricLinesEditableComponents($db, 'AAA-7'), 'type');
+chk('only the sections that hold words are there', $sections === ['verse', 'chorus'], json_encode($sections));
+chk('the running order came with the words', (string)$db->query("SELECT ArrangementJson FROM tblSongs WHERE SongId = 'AAA-7'")->fetch_row()[0] === '[1,0,1]');
+$named = [];
+foreach ($db->query("SELECT Name, ComponentOrderJson, IsDefault FROM tblSongArrangements WHERE SongId = 'AAA-7' ORDER BY Name")->fetch_all(MYSQLI_NUM) as [$n, $j, $d]) { $named[$n] = [json_decode($j), (int)$d]; }
+chk('named running orders: the arriving one wins, an orphaned one is emptied', $named === ['Old' => [[], 0], 'Sunday' => [[1, 1], 1]], json_encode($named));
+chk('the search copy of the words moved', (string)$db->query("SELECT LyricsText FROM tblSongs WHERE SongId = 'AAA-7'")->fetch_row()[0] === 'jone1');
+
+/* The other direction: the kept song has one line, the merged one six. */
+$song('AAA-8', [$h('k')[0]]);
+$song('BBB-8', $h('k'));
+$r = duplicateSongMergeExecute($db, 'AAA-8', 'BBB-8', false, null, true);
+chk('far fewer words kept: refused with words_lost and the lines', !$r['ok'] && $r['status'] === 409 && ($r['reason'] ?? '') === 'words_lost'
+    && ($r['lost'] ?? []) === array_slice($h('k'), 1) && $there('BBB-8') && $words('BBB-8') === $h('k'), json_encode($r));
+$r = duplicateSongMergeExecute($db, 'AAA-8', 'BBB-8', false, null, true, true);
+chk('and merged once confirmed, leaving the kept words', $r['ok'] && !$there('BBB-8') && $words('AAA-8') === [$h('k')[0]], json_encode($r));
+
+/* Too short to compare still asks. */
+$song('AAA-9', ['Alleluia']);
+$song('BBB-9', ['Alleluia', 'Praise the Lord']);
+$r = duplicateSongMergeExecute($db, 'AAA-9', 'BBB-9', false, null, true);
+chk('a short song asks too', !$r['ok'] && ($r['reason'] ?? '') === 'words_lost' && ($r['lost'] ?? []) === ['Praise the Lord'] && $there('BBB-9'), json_encode($r));
+
+/* Line breaks, capitals and punctuation lose nothing; a translation only one side has is words. */
+$song('AAA-10', ['Morning has broken, like the first morning', 'Blackbird has spoken']);
+$song('BBB-10', ['morning has broken', 'Like the first morning!', 'BLACKBIRD has spoken.']);
+$r = duplicateSongMergeExecute($db, 'AAA-10', 'BBB-10', false, null, true);
+chk('the same words laid out differently merge unasked', $r['ok'], json_encode($r));
+$song('AAA-11', ['Amazing grace']);
+$song('BBB-11', ['Amazing grace']);
+$lyr = $one("SELECT Id FROM tblLyrics WHERE SongId = 'BBB-11'");
+$db->query("INSERT INTO tblLyricLineTranslations (LineId, LyricsId, TargetLanguage, Text) VALUES ({$ids('BBB-11')[0]}, {$lyr}, 'cy', 'Gras')");
+$r = duplicateSongMergeExecute($db, 'AAA-11', 'BBB-11', false, null);
+chk('a translation that would be deleted asks', !$r['ok'] && ($r['lost'] ?? []) === ['Translation: Gras'] && $there('BBB-11'), json_encode($r));
+
+/* Another source of words both songs have. */
+$song('AAA-12', ['One shared line']);
+$song('BBB-12', ['One shared line']);
+foreach (['AAA-12', 'BBB-12'] as $sid) { $db->query("INSERT INTO tblLyrics (SongId, Source) VALUES ('{$sid}', 'other')"); }
+$lyr = $one("SELECT Id FROM tblLyrics WHERE SongId = 'BBB-12' AND Source = 'other'");
+$db->query("INSERT INTO tblLyricLines (LyricsId, SortOrder, LineText) VALUES ({$lyr}, 0, 'Only in the other copy')");
+$r = duplicateSongMergeExecute($db, 'AAA-12', 'BBB-12', false, null);
+chk('an empty row of another source makes way', $r['ok'] && $one("SELECT COUNT(*) FROM tblLyricLines l JOIN tblLyrics y ON y.Id = l.LyricsId WHERE y.SongId = 'AAA-12' AND l.LineText = 'Only in the other copy'") === 1, json_encode($r));
+
+/* Moved pairs are stored lower id first, and a reversed one is still read. */
+$song('AAA-13', ['Quiet river']);
+$song('MMM-13', ['Quiet river']);
+$song('ZZZ-13', ['Quiet river']);
+$song('CCC-13', ['Quiet river']);
+$db->query("INSERT INTO tblSongLinkSuggestionsDismissed (SongIdA, SongIdB, Reason) VALUES ('AAA-13', 'MMM-13', 'x')");
+$r = duplicateSongMergeExecute($db, 'ZZZ-13', 'AAA-13', false, null);
+$pairs = $db->query("SELECT CONCAT(SongIdA, '|', SongIdB) FROM tblSongLinkSuggestionsDismissed WHERE 'ZZZ-13' IN (SongIdA, SongIdB)")->fetch_all(MYSQLI_NUM);
+chk('a dismissal moved by a merge is re-ordered', $r['ok'] && $pairs === [['MMM-13|ZZZ-13']], json_encode([$r, $pairs]));
+require_once $web . '/includes/tools/auto-link-hard-id-counterparts.php';
+$db->query("UPDATE tblSongs SET Iswc = 'T-111.222.333-4' WHERE SongId IN ('MMM-13', 'ZZZ-13')");
+$db->query("UPDATE tblSongLinkSuggestionsDismissed SET SongIdA = 'ZZZ-13', SongIdB = 'MMM-13' WHERE SongIdA = 'MMM-13'");
+$list = autoLinkListHardIdGroups($db);
+chk('auto-link honours a dismissal stored the wrong way round', $list['groups'] === [] && $list['counts']['skippedDismissed'] === 1, json_encode($list));
+require_once $web . '/includes/song_match_index.php';
+$db->query("UPDATE tblSongs SET Iswc = '' WHERE SongId IN ('MMM-13', 'ZZZ-13')");
+songMatchStorePairs($db, [['MMM-13', 'ZZZ-13'], ['CCC-13', 'MMM-13']], 'chk', 0.0);
+chk('and so does the rebuild', $one("SELECT COUNT(*) FROM tblSongLinkSuggestions WHERE SongIdA = 'MMM-13' AND SongIdB = 'ZZZ-13'") === 0
+    && $one("SELECT COUNT(*) FROM tblSongLinkSuggestions WHERE SongIdA = 'CCC-13'") === 1);
 
 /* The words cannot be read: nothing changes, even with the confirmation. */
 $song('AAA-6', $h('g'));

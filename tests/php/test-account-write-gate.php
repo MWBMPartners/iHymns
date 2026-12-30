@@ -143,6 +143,7 @@ $CASE_EXEMPT = [
     'admin_user_rename'           => 'operator action, as above',
     'admin_user_password_reset'   => 'operator action, as above',
     'admin_user_delete'           => 'operator action, as above',
+    'admin_song_merge'            => 'operator action: merging two songs re-points people\'s marks on the words so they are not lost with the merged song (#2441)',
     'admin_avatar_remove'         => 'operator action, as above: an administrator taking down a photo with a written reason (#2300 W11)',
     'admin_public_profile_hide'   => 'operator action, as above: an administrator hiding a public page with a written reason (#2300 W12)',
 ];

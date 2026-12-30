@@ -29,6 +29,7 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
     exit('Access denied.');
 }
 
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'duplicate_song_groups.php';   /* duplicateSongPairKey() */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_similarity.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_soft_delete.php';   /* songVisibleSql() */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'lyric_lines_read.php';
@@ -251,7 +252,7 @@ function songMatchStorePairs(\mysqli $db, array $pairs, string $runId, float $mi
         };
         $group = $dismissed = $translated = [];
         foreach ($q("SELECT SongId, GroupId FROM tblSongLinks WHERE SongId IN ({$ph})", $types, $ids) as [$s, $g]) { $group[$s] = $g; }
-        foreach ($q("SELECT SongIdA, SongIdB FROM tblSongLinkSuggestionsDismissed WHERE SongIdA IN ({$ph})", $types, $ids) as [$a, $b]) { $dismissed["{$a}|{$b}"] = true; }
+        foreach ($q("SELECT SongIdA, SongIdB FROM tblSongLinkSuggestionsDismissed WHERE SongIdA IN ({$ph})", $types, $ids) as [$a, $b]) { $dismissed[duplicateSongPairKey((string)$a, (string)$b)] = true; }
         foreach ($q("SELECT SourceSongId, TranslatedSongId FROM tblSongTranslations WHERE SourceSongId IN ({$ph}) OR TranslatedSongId IN ({$ph})", $types . $types, array_merge($ids, $ids)) as [$a, $b]) {
             $translated["{$a}|{$b}"] = $translated["{$b}|{$a}"] = true;
         }

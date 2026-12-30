@@ -111,10 +111,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
            always returned (rule #35 — status is the contract). */
         /* #2441 step 5 — the second yes for different words; `force` does not stand in for it. */
         $confirmDifferent = ($_POST['confirmDifferent'] ?? '') === '1';
-        $verdict = duplicateSongMergeExecute($db, $survivor, $duplicate, $force, $mergeBy, $confirmDifferent);
+        /* #2441 — and a yes to deleting the words listed in `lost`. */
+        $confirmWordsLost = ($_POST['confirmWordsLost'] ?? '') === '1';
+        $verdict = duplicateSongMergeExecute($db, $survivor, $duplicate, $force, $mergeBy, $confirmDifferent, $confirmWordsLost);
         if (!$verdict['ok']) {
             http_response_code($verdict['status']);
-            echo json_encode(['error' => $verdict['error']] + array_intersect_key($verdict, ['reason' => 1]));
+            echo json_encode(['error' => $verdict['error']] + array_intersect_key($verdict, ['reason' => 1, 'lost' => 1]));
             exit;
         }
 
@@ -309,12 +311,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     }
 
     /* -------- auto_link (admin) — bulk-link cross-book songs sharing a hard id (#1125) --------
-       A shared ISWC/CCLI/ISRC across different songbooks is a certain same-hymn
-       signal, so we promote whole groups without a per-cluster click. Gated on
-       manage_duplicate_songs (a bulk, non-interactive write — stricter than the
-       interactive single-cluster `link`). The shared driver does the matching,
-       same-official-songbook exclusion, dismissal/existing-link respect + the
-       writes (includes/tools/auto-link-hard-id-counterparts.php). */
+       A shared ISWC/CCLI/ISRC across different songbooks is a strong sign of the
+       same hymn, but not proof. Without `groups` this only lists the groups; the
+       ones the curator ticked are then linked, and a group whose words differ is
+       refused (#2441 step 6). Gated on manage_duplicate_songs (a bulk write,
+       stricter than the single-cluster `link`). The matching and writing live in
+       includes/tools/auto-link-hard-id-counterparts.php. */
     if ($action === 'auto_link') {
         if (!$canMerge) {
             http_response_code(403);
@@ -705,22 +707,33 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 var a = row ? row.querySelector('a') : null;
                 return a ? a.textContent.trim() + ' (' + id + ')' : id;
             }
-            function mergeOne(dup, confirmDifferent) {
+            function mergeOne(dup, confirmDifferent, confirmWordsLost) {
                 var params = { action: 'merge', survivor_id: survivor, duplicate_id: dup, csrf_token: CSRF };
                 if (force) { params.force = '1'; }
                 if (confirmDifferent) { params.confirmDifferent = '1'; }
+                if (confirmWordsLost) { params.confirmWordsLost = '1'; }
                 return fetch('/manage/duplicate-songs', { method: 'POST', body: new URLSearchParams(params), credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
-                    .then(function (r) { return r.json().then(function (j) { return { ok: r.ok && !!j.success, reason: j.reason, error: j.error }; }); });
+                    .then(function (r) { return r.json().then(function (j) { return { ok: r.ok && !!j.success, reason: j.reason, error: j.error, lost: j.lost || [] }; }); });
             }
             var merged = 0, left = 0;
             try {
                 for (var i = 0; i < dups.length; i++) {
-                    var res = await mergeOne(dups[i], false);
-                    /* Different words: ask once more, naming both songs (#2441). */
-                    if (!res.ok && res.reason === 'words_differ') {
-                        if (!(await window.iHymnsConfirm.confirm({ body: 'The words of ' + nameOf(dups[i]) + ' and ' + nameOf(survivor) + ' are different. Merging deletes ' + nameOf(dups[i]) + ' and cannot be undone. Merge them anyway?', confirmLabel: 'Merge anyway' }))) { left++; continue; }
-                        res = await mergeOne(dups[i], true);
+                    var res = await mergeOne(dups[i], false, false);
+                    /* Different words, or words that would be deleted: ask once more, naming
+                       both songs and listing the words (#2441). */
+                    var yesDifferent = false, yesLost = false, declined = false;
+                    while (!res.ok && ((res.reason === 'words_differ' && !yesDifferent) || (res.reason === 'words_lost' && !yesLost))) {
+                        var ask = res.reason === 'words_differ'
+                            ? 'The words of ' + nameOf(dups[i]) + ' and ' + nameOf(survivor) + ' are different. '
+                            : nameOf(dups[i]) + ' has words that ' + nameOf(survivor) + ' does not. ';
+                        ask += 'Merging deletes ' + nameOf(dups[i]) + ' and cannot be undone.';
+                        if (res.lost.length) { ask += '\n\nThese words would be deleted:\n' + res.lost.join('\n'); }
+                        if (!(await window.iHymnsConfirm.confirm({ body: ask + '\n\nMerge them anyway?', confirmLabel: 'Merge anyway' }))) { declined = true; break; }
+                        if (res.reason === 'words_differ') { yesDifferent = true; }
+                        if (res.reason === 'words_lost' || res.lost.length) { yesLost = true; }
+                        res = await mergeOne(dups[i], yesDifferent, yesLost);
                     }
+                    if (declined) { left++; continue; }
                     if (!res.ok) { throw new Error(res.error || 'Merge failed'); }
                     merged++;
                 }

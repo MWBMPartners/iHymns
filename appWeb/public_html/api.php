@@ -26169,6 +26169,8 @@ if ($action !== null) {
          * ----------------------------------------------------------------- */
 
         /* POST body: { survivor_id, duplicate_id, force?: bool, confirmDifferent?: bool }
+           A 409 `words_differ` / `words_lost` lists the words in `lost`;
+           confirmDifferent / confirmWordsLost accept them (#2441).
            force=1 is the #1218 §2 type-to-confirm escape hatch for a
            same-official-songbook pair — the confirm ceremony itself lives
            client-side; the server only re-checks the boolean + re-derives
@@ -26194,10 +26196,12 @@ if ($action !== null) {
             /* #2441 step 5 — a separate yes for songs with different words. */
             $confirmDifferent = filter_var($body['confirmDifferent'] ?? false, FILTER_VALIDATE_BOOLEAN);
 
+            $confirmWordsLost = filter_var($body['confirmWordsLost'] ?? false, FILTER_VALIDATE_BOOLEAN);
+
             try {
-                $verdict = duplicateSongMergeExecute($db, $survivor, $duplicate, $force, $userId, $confirmDifferent);
+                $verdict = duplicateSongMergeExecute($db, $survivor, $duplicate, $force, $userId, $confirmDifferent, $confirmWordsLost);
                 if (!$verdict['ok']) {
-                    sendJson(['error' => $verdict['error']] + array_intersect_key($verdict, ['reason' => 1]), $verdict['status']);
+                    sendJson(['error' => $verdict['error']] + array_intersect_key($verdict, ['reason' => 1, 'lost' => 1]), $verdict['status']);
                     break;
                 }
                 logActivity('api.admin.song.merge', 'song', $verdict['survivorId'], [

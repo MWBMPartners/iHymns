@@ -19003,6 +19003,10 @@ paths:
         different words; send `confirmDifferent: true` to merge them anyway
         (`force` does not do this). A `500` with `reason: words_unchecked`
         means the words could not be compared and nothing was changed.
+        A survivor with no words takes the duplicate's words. If any words
+        would be deleted, the answer is `409` with `reason: words_lost` and
+        the lines in `lost` (a `words_differ` answer carries `lost` too);
+        send `confirmWordsLost: true` to accept that.
       security:
         - bearerAuth: []
       parameters:
@@ -19022,6 +19026,7 @@ paths:
                 duplicate_id: { type: string, description: The SongId that is merged away and deleted. }
                 force:        { type: boolean, default: false, description: "Required to override the #1218 same-official-songbook guard." }
                 confirmDifferent: { type: boolean, default: false, description: "Required to merge two songs whose words are different." }
+                confirmWordsLost: { type: boolean, default: false, description: "Required when merging would delete words the survivor does not have." }
       responses:
         "200":
           description: Merge complete
@@ -19038,7 +19043,7 @@ paths:
         "403":
           description: The manage_duplicate_songs entitlement is required
         "409":
-          description: "Same-official-songbook pair (retry with `force:true` if certain), `reason: same_songbook`, or `reason: words_differ` (retry with `confirmDifferent:true` if certain)"
+          description: "Same-official-songbook pair (retry with `force:true` if certain), `reason: same_songbook`, or `reason: words_differ` (retry with `confirmDifferent:true` if certain), or `reason: words_lost` (retry with `confirmWordsLost:true`); `lost` lists the words that would be deleted"
         "500":
           description: "Merge failed, or `reason: words_unchecked`; nothing was changed"
 

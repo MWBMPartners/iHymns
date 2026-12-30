@@ -87,6 +87,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_similarity.php';    /* ihymns
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'title_normalize.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_match_index.php';   /* songMatchLoad(), the title limit */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'duplicate_song_groups.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'duplicate_merge_words.php';  /* #2441 — the words, never dropped unasked */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'php_limits.php';         /* phpEnsureMemoryFor() for a large catalogue */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_redirects.php';     /* #1343 — permalink forwarding on merge */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_external_ids.php';  /* #1749 — move the store's rows, don't let the FK cascade eat them */
@@ -94,14 +95,14 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_public_id.php';     /* #1343-
 
 /**
  * Every table that references tblSongs.SongId (authoritative, from
- * schema.sql). A merge re-points each to the survivor. Table + column names
+ * schema.sql). A merge re-points each to the survivor. tblLyrics and
+ * tblSongComponents are NOT here: see duplicate_merge_words.php (#2441). Table + column names
  * are fixed constants from THIS source (never user input) — safe to
  * interpolate; the SongId VALUES are always bound (rule #5).
  */
 const DUPLICATE_SONG_MERGE_FK_TABLES_SINGLE = [
     'tblSongbookEntries', 'tblSongWriters', 'tblSongComposers', 'tblSongArrangers',
-    'tblSongAdaptors', 'tblSongTranslators', 'tblSongArtists', 'tblSongComponents',
-    'tblLyrics', 'tblUserFavorites', 'tblSongKeys', 'tblSongHistory', 'tblSongTagMap',
+    'tblSongAdaptors', 'tblSongTranslators', 'tblSongArtists', 'tblUserFavorites', 'tblSongKeys', 'tblSongHistory', 'tblSongTagMap',
     'tblSongLinks', 'tblCatalogueSongs', 'tblSongExternalLinks', 'tblSongAlternativeTitles',
     'tblSongLanguages', 'tblSongMedia', 'tblWorkSongs',
 ];
@@ -126,6 +127,9 @@ const DUPLICATE_SONG_MERGE_SOFT_REFS = [
  * nothing is merged (#2441 step 5, D-188). The words alone are compared, so a
  * recorded translation asks too.
  *
+ * A kept song with no words takes the merged song's. Any words that would be
+ * deleted are listed in `lost` and need `$confirmWordsLost` (#2441).
+ *
  * Every validation step returns the SAME status/error text the page always
  * returned, so a caller can relay `$verdict['status']`/`$verdict['error']`
  * verbatim (rule #35 — status is the contract).
@@ -136,7 +140,7 @@ const DUPLICATE_SONG_MERGE_SOFT_REFS = [
  * } `tables` (present only on success) is the FK-table count, carried so a
  *   caller's own logActivity() can report it exactly as the page always did.
  */
-function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplicate, bool $force, ?int $userId, bool $confirmDifferent = false): array
+function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplicate, bool $force, ?int $userId, bool $confirmDifferent = false, bool $confirmWordsLost = false): array
 {
     /* @disabled-visible: admin surface (#1765) — this whole curator merge
        workflow (the page it was extracted from, manage/duplicate-songs.php,
@@ -228,23 +232,39 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
             . "Unlink {$duplicate} first, or keep {$duplicate} instead."];
     }
 
-    /* #2441 step 5 — a last look at the words as they are now. A failure here refuses: merging deletes a song. */
+    /* #2441 — a last look at the words as they are now, inside the merge's own
+       transaction. A failure here refuses: merging deletes a song. */
+    $db->begin_transaction();
     try {
+        $st = $db->prepare('SELECT SongId FROM tblSongs WHERE SongId IN (?, ?) ORDER BY SongId FOR UPDATE');
+        $st->bind_param('ss', $survivor, $duplicate);
+        $st->execute();
+        $st->get_result()->free();
+        $st->close();
         $pair = songMatchLoad($db, [$survivor, $duplicate]);
         if (!isset($pair[$survivor], $pair[$duplicate])) { throw new \RuntimeException('a song could not be read'); }
         $words = ihymns_sim_compare($pair[$duplicate], $pair[$survivor])['words'];
+        $plan  = duplicateMergeWordsPlan($db, $survivor, $duplicate);
     } catch (\Throwable $e) {
+        try { $db->rollback(); } catch (\Throwable $_) {}
         error_log('[duplicate merge] words not compared: ' . $e->getMessage());
         return ['ok' => false, 'status' => 500, 'reason' => 'words_unchecked',
             'error' => 'Not merged: the words of the two songs could not be compared. Nothing was changed.'];
     }
     if ($words === 'different' && !$confirmDifferent) {
+        $db->rollback();
         return ['ok' => false, 'status' => 409, 'reason' => 'words_differ',
-            'error' => "Not merged: {$survivor} and {$duplicate} have different words."];
+            'error' => "Not merged: {$survivor} and {$duplicate} have different words.", 'lost' => $plan['lost']];
+    }
+    if ($plan['lost'] !== [] && !$confirmWordsLost) {
+        $db->rollback();
+        return ['ok' => false, 'status' => 409, 'reason' => 'words_lost',
+            'error' => "Not merged: {$duplicate} has words that {$survivor} does not, and merging would delete them.",
+            'lost' => $plan['lost']];
     }
 
-    $db->begin_transaction();
     try {
+        duplicateMergeWordsApply($db, $survivor, $duplicate, $plan);
         /* Single-column FK tables. */
         foreach (DUPLICATE_SONG_MERGE_FK_TABLES_SINGLE as $t) {
             $u = $db->prepare("UPDATE IGNORE `{$t}` SET SongId = ? WHERE SongId = ?");
@@ -313,6 +333,9 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
                 $d->close();
             }
         }
+        /* #2441 — a moved pair can now be the wrong way round. */
+        duplicateMergeResortPairs($db, 'tblSongLinkSuggestions', $survivor);
+        duplicateMergeResortPairs($db, 'tblSongLinkSuggestionsDismissed', $survivor);
         /* #1766 — import inbox items follow the surviving song. NOT in the
            lists above: those delete what cannot be moved, and an inbox item
            must never be deleted. The table is absent until its migration. */

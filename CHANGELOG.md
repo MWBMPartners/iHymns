@@ -323,6 +323,10 @@
 
 ## [1.7.0] — 2026-12-22
 
+- fix(admin): merging duplicate songs no longer deletes words without asking. A kept song with no
+  words takes the merged song's words, running orders and sections; words that would be deleted are
+  listed and need a second yes (`words_lost`, `confirmWordsLost`); empty sections are not carried
+  over; dismissed pairs stay honoured after a merge (#2441).
 - feat(apple): **a song tapped in a list is kept when an iPhone Duo opens or closes** (#2283, D-023) — list screens now use Apple's list-selection pattern (`SectionRoute`, `IHSectionLink`/`IHSectionList`, `AppNavigationState.selection`/`compactColumn`); the place is saved with `@SceneStorage` and forgotten on force-quit. Also: read-only companion loader, per-section Spread, Duo UI tests (`appApple/UITests/DuoPoseTests.swift`) and a rewritten mutation-proven guard `tests/test-apple-duo-navigation.js`.
 - Security (#2125): the two `private_html` deploy steps now also hide their server path without its trailing slash, and no longer name the path in their last log line.
 - Tests (#2099): the voice display check's note about Present mode now says what is really missing (a voice label on ordinary slides; the rounds projector exists), and the check fails if that stops being true.
