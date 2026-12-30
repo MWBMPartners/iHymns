@@ -51,6 +51,7 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_redirects.php';   /* #1343 */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_soft_delete.php';   /* #1694 */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_external_ids.php';   /* #1749 — merge must MOVE store rows, not let the FK cascade eat them (#1755) */
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'duplicate_merge_words.php';   /* #2441 */
 
 /* @disabled-visible: admin surface (#1765) — this ENTIRE page (detection,
    link/unlink, dismiss, rebuild, merge) is gated edit_songs / manage_duplicate_songs
@@ -82,10 +83,11 @@ $csrf = csrfToken();
    The merge re-points each to the survivor. Table + column names are fixed
    constants from THIS source (never user input) — safe to interpolate; the
    SongId VALUES are always bound. (See #1064 for the FK-vs-soft-ref split.) */
+/* tblLyrics and tblSongComponents are not here: see includes/duplicate_merge_words.php (#2441). */
 const MERGE_FK_TABLES_SINGLE = [
     'tblSongbookEntries', 'tblSongWriters', 'tblSongComposers', 'tblSongArrangers',
-    'tblSongAdaptors', 'tblSongTranslators', 'tblSongArtists', 'tblSongComponents',
-    'tblLyrics', 'tblUserFavorites', 'tblSongKeys', 'tblSongHistory', 'tblSongTagMap',
+    'tblSongAdaptors', 'tblSongTranslators', 'tblSongArtists', 'tblUserFavorites',
+    'tblSongKeys', 'tblSongHistory', 'tblSongTagMap',
     'tblSongLinks', 'tblCatalogueSongs', 'tblSongExternalLinks', 'tblSongAlternativeTitles',
     'tblSongLanguages', 'tblSongMedia', 'tblWorkSongs',
 ];
@@ -181,8 +183,32 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             }
         }
 
+        /* #2441 — what would happen to the words, worked out inside the merge's own
+           transaction. A failure here refuses: merging deletes a song. */
         $db->begin_transaction();
         try {
+            $st = $db->prepare('SELECT SongId FROM tblSongs WHERE SongId IN (?, ?) ORDER BY SongId FOR UPDATE');
+            $st->bind_param('ss', $survivor, $duplicate);
+            $st->execute();
+            $st->get_result()->free();
+            $st->close();
+            $plan = duplicateMergeWordsPlan($db, $survivor, $duplicate);
+        } catch (\Throwable $e) {
+            try { $db->rollback(); } catch (\Throwable $_) {}
+            error_log('[duplicate merge] words not compared: ' . $e->getMessage());
+            http_response_code(500);
+            echo json_encode(['reason' => 'words_unchecked', 'error' => 'Not merged: the words of the two songs could not be compared. Nothing was changed.']);
+            exit;
+        }
+        if ($plan['lost'] !== [] && ($_POST['confirmWordsLost'] ?? '') !== '1') {
+            $db->rollback();
+            http_response_code(409);
+            echo json_encode(['reason' => 'words_lost', 'lost' => $plan['lost'],
+                'error' => "Not merged: {$duplicate} has words that {$survivor} does not, and merging would delete them."]);
+            exit;
+        }
+        try {
+            duplicateMergeWordsApply($db, $survivor, $duplicate, $plan);
             /* Single-column FK tables. */
             foreach (MERGE_FK_TABLES_SINGLE as $t) {
                 $u = $db->prepare("UPDATE IGNORE `{$t}` SET SongId = ? WHERE SongId = ?");
@@ -290,6 +316,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     $d->close();
                 }
             }
+            /* #2441 — a moved pair can now be the wrong way round. */
+            duplicateMergeResortPairs($db, 'tblSongLinkSuggestions', $survivor);
+            duplicateMergeResortPairs($db, 'tblSongLinkSuggestionsDismissed', $survivor);
             /* #1343 — keep the duplicate's permalink alive: forward any redirects
                that already pointed AT the duplicate to the survivor (so they aren't
                nulled by the FK cascade when the row goes), then add the duplicate ->
@@ -1223,20 +1252,39 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             var dups = picked.filter(function (id) { return id !== survivor; });
             if (!confirm('Merge ' + dups.length + ' song(s) into ' + survivor + '? This re-points all references and deletes the other song(s). This cannot be undone.')) { return; }
             btn.disabled = true;
+            function mergeOne(dup, confirmWordsLost) {
+                var params = { action: 'merge', survivor_id: survivor, duplicate_id: dup, csrf_token: CSRF };
+                if (force) { params.force = '1'; }
+                if (confirmWordsLost) { params.confirmWordsLost = '1'; }
+                return fetch('/manage/duplicate-songs', { method: 'POST', body: new URLSearchParams(params), credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+                    .then(function (r) { return r.json().then(function (j) { return { ok: r.ok && !!j.success, reason: j.reason, error: j.error, lost: j.lost || [] }; }); });
+            }
+            var merged = 0, left = 0;
             var chain = Promise.resolve();
             dups.forEach(function (dup) {
-                chain = chain.then(function () {
-                    var params = { action: 'merge', survivor_id: survivor, duplicate_id: dup, csrf_token: CSRF };
-                    if (force) { params.force = '1'; }
-                    var body = new URLSearchParams(params);
-                    return fetch('/manage/duplicate-songs', { method: 'POST', body: body, credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
-                        .then(function (r) { return r.json().then(function (j) { if (!r.ok || !j.success) { throw new Error(j.error || 'Merge failed'); } }); });
+                chain = chain.then(function () { return mergeOne(dup, false); }).then(function (res) {
+                    /* Words that would be deleted: list them and ask once more (#2441). */
+                    if (!res.ok && res.reason === 'words_lost') {
+                        if (!confirm(dup + ' has words that ' + survivor + ' does not. Merging deletes ' + dup + ' and cannot be undone.\n\nThese words would be deleted:\n' + res.lost.join('\n') + '\n\nMerge them anyway?')) { left++; return null; }
+                        return mergeOne(dup, true);
+                    }
+                    return res;
+                }).then(function (res) {
+                    if (res === null) { return; }
+                    if (!res.ok) { throw new Error(res.error || 'Merge failed'); }
+                    merged++;
                 });
             });
             chain.then(function () {
-                toast('Merged into ' + survivor + '.', true);
-                var card = btn.closest('.dup-cluster');
-                if (card) { card.remove(); }
+                if (!left) {
+                    toast('Merged into ' + survivor + '.', true);
+                    var card = btn.closest('.dup-cluster');
+                    if (card) { card.remove(); }
+                    return;
+                }
+                if (!merged) { btn.disabled = false; return; }
+                toast('Merged ' + merged + ' song(s) into ' + survivor + '; ' + left + ' left as they were. Reloading…', true);
+                setTimeout(function () { location.reload(); }, 1500);
             }).catch(function (e) { btn.disabled = false; toast(e.message || 'Merge failed.', false); });
         });
     });
