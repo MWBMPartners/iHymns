@@ -17615,6 +17615,9 @@ paths:
         `force: true` is required to merge two songs that sit in the SAME
         *official* songbook (#1218 §2) — without it the request is refused
         with `409` (almost certainly two distinct hymns sharing a title).
+        A survivor with no words takes the duplicate's words. If any words
+        would be deleted, the answer is `409` with `reason: words_lost` and
+        the lines in `lost`; send `confirmWordsLost: true` to accept that.
       security:
         - bearerAuth: []
       parameters:
@@ -17633,6 +17636,7 @@ paths:
                 survivor_id:  { type: string, description: The SongId that survives. }
                 duplicate_id: { type: string, description: The SongId that is merged away and deleted. }
                 force:        { type: boolean, default: false, description: "Required to override the #1218 same-official-songbook guard." }
+                confirmWordsLost: { type: boolean, default: false, description: "Required when merging would delete words the survivor does not have." }
       responses:
         "200":
           description: Merge complete
@@ -17649,7 +17653,7 @@ paths:
         "403":
           description: The manage_duplicate_songs entitlement is required
         "409":
-          description: Same-official-songbook pair — retry with `force:true` if certain
+          description: "Same-official-songbook pair — retry with `force:true` if certain; or `reason: words_lost` (retry with `confirmWordsLost:true`), with the words in `lost`"
 
   /api.php?action=admin_song_link:
     post:
