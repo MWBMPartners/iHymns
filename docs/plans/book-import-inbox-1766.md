@@ -2,9 +2,9 @@
 
 Written 2026-12-29 by an Opus planning agent from the real code. **Status: plan only.** Nothing was built or run.
 
-Decisions followed, not re-asked: D-034 (one inbox, evidence, corrections go to the review queue), D-163 ("already there" means the same title), D-166 (website first, then the Mac helper, then Windows; borrow-only books stay out), D-172 (System Admins and Global Admins only), D-017 to D-020 (only a person can confirm public domain).
+Decisions followed, not re-asked: D-034 (one inbox, evidence, corrections go to the review queue), D-163 ("already there" means the same title), D-166 (website first, then the Mac helper, then Windows; borrow-only books stay out), D-172 (System Admins and Global Admins only), D-184 (a second administrator approves every correction), D-017 to D-020 (only a person can confirm public domain).
 
-**In short:** one database change adds eight tables that hold a scanned book, the check that it may be used, its pages, the words read from them, and one waiting item per song. One shared set of functions is the only way out of the inbox. Accepting a new song saves the song and closes the item together, or does neither. A correction to a song we already have never touches that song: it goes to the lyrics review queue, and a person approves it there. The same tables serve Internet Archive books, your own PDFs and images, and the helper apps, so later steps need no second database change.
+**In short:** one database change adds eight tables that hold a scanned book, the check that it may be used, its pages, the words read from them, and one waiting item per song. One shared set of functions is the only way out of the inbox. Accepting a new song saves the song and closes the item together, or does neither. A correction to a song we already have never touches that song: it goes to the lyrics review queue, and a second administrator (never the sender) approves it there. The same tables serve Internet Archive books, your own PDFs and images, and the helper apps, so later steps need no second database change.
 
 **Words used here**
 - **Source:** one scanned book, PDF or set of images.
@@ -37,6 +37,7 @@ Decisions followed, not re-asked: D-034 (one inbox, evidence, corrections go to 
 | Number already used by another song: refuse, name that song, change nothing | Change nothing when unsure |
 | Same title already in that book, ignoring capitals and punctuation: stop and ask | D-163 |
 | Words already in the catalogue are changed only through the review queue, whether the book is live or hidden | D-034 |
+| A correction is approved by a second administrator, never by the person who sent it | D-184 |
 | Language is `und` ("not known") until a person chooses one | Language policy, rule 21 |
 | Names of writers and tunes read by the computer are shown as hints. They are saved only when a person has confirmed them, so misread names do not fill the people and tune lists | Rule 43 |
 | A new book is hidden from the moment it is made, and cannot be switched on while any item is undecided | #1766 ("both review gates") |
@@ -346,7 +347,9 @@ In a **live** book the song appears as soon as it is accepted. The person's acce
 **Other decisions:** `importItemReject()` (note required), `importItemSetAside()`, `importItemAlreadyThere($songId)` (writes nothing to the song), `importItemReopen()` (for set aside, rejected and already there; a sent correction must first be answered in the queue), `importItemEdit()` (saves the draft and keeps the earlier one in the event), `importItemSplit()` and `importItemJoin()` (new items made; originals become `replaced` and are kept).
 
 ### 4.8 `includes/lyrics_review_queue.php`: the first code to use the queue
-- `lyricsQueueList()`, `lyricsQueueGet()` and `lyricsQueueDecide($queueId, $decision, $note, $userId, $opts)`. New permission `review_lyrics_queue`, for System Admins and Global Admins by default (see question 2).
+- `lyricsQueueList()`, `lyricsQueueGet()` and `lyricsQueueDecide($queueId, $decision, $note, $userId, $opts)`. New permission `review_lyrics_queue`, for System Admins and Global Admins only (D-184).
+- **A second person, always (D-184).** `approve` by the user in `tblLyrics.SubmittedBy` answers 403 `own_correction` and writes nothing. No setting or option switches this off.
+- **Say why it is waiting.** `lyricsQueueList()` and `lyricsQueueGet()` return who sent each entry, whether the viewer may approve it, and if not the reason word (`own_correction`). They also return how many other active administrators could approve it, so that with only one administrator the page can say "waiting for a second administrator: there is nobody else who can approve this yet", and not just show a button that refuses.
 - **Approve:**
   1. `ed2_ensureBaselineRevision()` first. It opens its own transaction, so it must be before `begin`.
   2. Lock the import item (if any), the queue row, then the song. An already answered row returns the same answer.
@@ -380,7 +383,7 @@ Sonnet builds at medium effort. One commit each, in this order. Opus reviews at 
 | **3d Storing** | 4.4, 4.5 | New `test-import-store-db.php`: nothing stored before the check; same page twice; different words refused; claim expiry; two identical pieces both kept; second reading keeps edited and decided items; failed reading changes nothing. New `test-import-files.php`: wrong type, SVG, too large, too many pixels, location data gone, disk failure leaves no row |
 | **3e Shared new-song save** | 4.6 | Existing `create_song_from_draft` tests pass **unchanged**. New cases: caller's rollback leaves nothing behind; numbered ID free and taken; a failed history copy undoes everything |
 | **3f Accept and other decisions** | 4.7 except corrections | New `test-import-accept-db.php`: song, history copy and item saved together; a failure forced at each stage leaves nothing; pressing twice makes one song; two people at once make one song; number taken, including by a deleted song; same title; no language gives `und`; **no public-domain flag or stamp even when the draft contains one**; withdrawn check refuses; split and join keep originals; reopen |
-| **3g Corrections and queue** | Correction part of 4.7, 4.8, the new permission in every entitlement list | New `test-lyrics-review-queue-db.php`: the song and its public page data are identical before and after sending; approve changes only the words; chords, notes and singing parts stay with their lines after an added or moved line; loss needs confirming; changed song refused; refuse returns the draft; sending again works; approving twice changes once |
+| **3g Corrections and queue** | Correction part of 4.7, 4.8, the new permission in every entitlement list | New `test-lyrics-review-queue-db.php`: the song and its public page data are identical before and after sending; approve changes only the words; chords, notes and singing parts stay with their lines after an added or moved line; loss needs confirming; changed song refused; refuse returns the draft; sending again works; approving twice changes once; the sender cannot approve their own; with one administrator the entry says why it waits |
 | **3h New and hidden books** | 4.9 | New `test-import-book-open-db.php`: made hidden, no partner message; blocked with waiting, unchecked or sent items, or a running or missing run; allowed when all are decided or set aside; an ordinary book unaffected; read error refuses. Guard: `IsDisabled` is written only by `songbookSetDisabled()`, `songbookAdminCreate()` and the existing staging-book code |
 | **3i Guard and documents** | New `test-import-inbox-guard.php`, finding files from the tree: only the shared functions write songs, no inbox file names a public-domain column, only named files write the eight tables, every storing function calls `importSourceIsOpen()`, no inbox table is read outside staff code. Update `DEV_NOTES.md`, `CHANGELOG.md`, `docs/HANDOFF.md`, #1766 and the project rules. No What's New entry: nobody can see a difference yet | The guard, and the full test set |
 
@@ -393,22 +396,12 @@ Sonnet builds at medium effort. One commit each, in this order. Opus reviews at 
 
 ## 7. Questions for the owner
 
-Neither blocks building. The recommended answer is used, or today's rule kept, until you reply.
+One is still open. It does not block building: today's rule is kept until there is an answer.
 
-**1. Should the "published in or before" year move forward by itself each January?**
-D-034 fixed it at 1930. That matches the United States rule for 2026. On 1 January 2027 the rule there becomes 1931.
-- **A. Move it forward one year every January (recommended).** Books become usable on time, with no change to the site. The tick and your check stay the same.
-- **B. Keep 1930 until you change it.** Safest and simplest, but each newly free year needs an override with a written reason, or a new decision.
+**1. Should the "published in or before" year stay a fixed limit?**
+D-034 fixed it at 1930. That matches the United States rule for 2026; on 1 January 2027 the rule there becomes 1931. The question is open with the owner, including whether the limit should become a warning instead. Until then `importCutoffYear()` returns 1930, and it is the only place the year lives.
 
-*Why A:* it is the same rule you chose, kept up to date. Until you answer, 1930 stays.
-
-**2. Who may approve a correction to a song that is already in the songbook?**
-A correction is a better reading of the words found in a scan. It waits in a review list, and the song changes only when somebody approves it. Importing itself is for System Admins and Global Admins only (D-172). Song editors can already change any song's words by hand.
-- **A. System Admins and Global Admins only, and the same person may send and approve (recommended).** Matches who can import. One person can finish a book alone, and both actions are recorded.
-- **B. Song editors as well.** Shares out the checking, but editors would see scanned pages from the import, which D-172 keeps to admins.
-- **C. Admins only, and always a second person.** Catches more mistakes, but nothing moves when only one admin is around.
-
-*Why A:* it is the most careful choice that still lets one person finish. It is a permission, so you can widen it later on the permissions page without new code.
+**Answered: who may approve a correction?** Always a second administrator; nobody approves their own (D-184). This differs from this plan's first recommendation (one administrator was enough).
 
 ---
 *Closing line to add when built: "Shipped in <commit>, #1766 step 3."*

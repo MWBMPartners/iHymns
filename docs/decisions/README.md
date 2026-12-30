@@ -227,3 +227,4 @@ machine-detectable:
 | [D-181](181-release-holding-current-work-is-1-9-0.md) | 2026-12-29 | The release holding the current work is 1.9.0 | In force |
 | [D-182](182-older-whats-new-entries-checked-and-every-release-shown.md) | 2026-12-29 | Older What's New entries checked, every release shown | In force |
 | [D-183](183-linked-song-screens-first-match-scores-tested-later.md) | 2026-12-29 | Linked-song screens first, match scores tested later | In force |
+| [D-184](184-correction-needs-a-second-admin.md) | 2026-12-30 | A song correction needs a second administrator to approve it | In force, not yet built (#1766) |
