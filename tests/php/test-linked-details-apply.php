@@ -149,6 +149,8 @@ $mid = $state();
 $v = $apply($all);
 $is('a title whose language tag the writer refuses', [422, 'bad_value'], [$v['status'] ?? 0, $v['reason'] ?? '']);
 chk('...writes nothing', $state() === $mid && !dbTransactionIsOpen($db));
+$said = (string)($v['error'] ?? '');
+chk('...and names the song and detail', str_contains($said, 'BB-1') && str_contains($said, 'Alternative titles'), $said);
 $db->query("DELETE FROM tblSongAlternativeTitles WHERE Title = 'Bad Tag Zz'");
 
 echo "\napply\n";
@@ -207,10 +209,12 @@ foreach (['writers', 'arrangers', 'copyright', 'firstPublishedYear'] as $key) {
     $is("CC-1 {$key} is as it was", $ccStart[$key], $ccNow[$key]);
 }
 $is('the items say what happened', ['changed' => 2, 'restored' => 13], array_map('intval', array_column($db->query("SELECT UndoStatus, COUNT(*) FROM tblSongDetailBatchItems WHERE BatchId = {$batch} GROUP BY UndoStatus ORDER BY UndoStatus")->fetch_all(MYSQLI_NUM), 1, 0)));
-chk('it says a Work link stays', count($u['notes'] ?? []) === 1 && str_contains($u['notes'][0], 'BB-1'), json_encode($u['notes'] ?? null));
+chk('it says a Work link stays', str_contains($u['notes'][0] ?? '', 'BB-1') && str_contains($u['notes'][0] ?? '', 'Work'), json_encode($u['notes'] ?? null));
 $is('who undid it', '7001', (string)$one("SELECT UndoneBy FROM tblSongDetailBatches WHERE Id = {$batch}"));
 $is('history rows of the undo', 4, (int)$one("SELECT COUNT(*) FROM tblSongRevisions WHERE Action IN ('before-linked-undo', 'linked-undo')"));
-$is('a second undo is refused', 'already_undone', linkedDetailsUndo($db, $batch, 7001)['reason'] ?? '');
+$mid = $state();
+$u = linkedDetailsUndo($db, $batch, 7001);
+$is('a second undo restores nothing more and still names the two', [true, [], ['writers', 'ccli']], [$u['ok'] ?? false, $u['restored'] ?? null, array_column($u['left'] ?? [], 'field')]);
 $is('an unknown batch', [404, 'not_found'], array_values(array_intersect_key(linkedDetailsUndo($db, 999999, 7001), ['status' => 1, 'reason' => 1])));
 
 echo "\nodd values, and songs that move or go\n";
@@ -229,6 +233,8 @@ $mid = $state();
 $v = $apply(['CC-1' => ['adaptors' => 'add']]);
 $is('an add the database would turn into a rename is refused', [422, 'would_not_match'], [$v['status'] ?? 0, $v['reason'] ?? '']);
 chk('...and writes nothing', $state() === $mid);
+$said = (string)($v['error'] ?? '');
+chk('...and says which song and detail, and what to do', str_contains($said, 'CC-1') && str_contains($said, 'Adaptors') && str_contains($said, 'Untick') && str_contains($said, 'source'), $said);
 
 $db->query("UPDATE tblSongs SET UpdatedAt = '2000-01-01 00:00:00'");
 $v = $apply(['BB-1' => ['adaptors' => 'fill'], 'CC-1' => ['composers' => 'fill']]);
@@ -244,6 +250,110 @@ $is('undo follows a moved song and leaves a removed one', [[$newId], 'CC-1', 'pa
     [array_keys($u['restored'] ?? []), $u['left'][0]['songId'] ?? '', $u['batchStatus'] ?? '']);
 $is('the moved song is put back', [], $values($newId)['adaptors']);
 $db->query("UPDATE tblSongs SET IsDeleted = 0 WHERE SongId = 'CC-1'");
+
+echo "\nthe review of 5d6a14d3: undo that cannot restore everything\n";
+/* One small group per case, so each batch stands alone. */
+$pair = static function (int $n, int $group) use ($db): array {
+    $a = "AA-{$n}"; $b = "BB-{$n}";
+    foreach ([[$a, 'AA'], [$b, 'BB']] as [$id, $book]) {
+        $db->query("INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, Language) VALUES ('{$id}', {$n}, 'Qq {$id}', '{$book}', 'en')");
+    }
+    $db->query("INSERT INTO tblSongLinks (GroupId, SongId, Note) VALUES ({$group}, '{$a}', ''), ({$group}, '{$b}', '')");
+    return [$a, $b];
+};
+$copy = static function (string $a, string $b, array $choices) use ($db): array {
+    $fp = array_map(static fn(array $s): string => $s['fingerprint'], linkedDetailsCompare($db, [$a, $b], $a)['songs'] ?? []);
+    return linkedDetailsApply($db, ['sourceId' => $a, 'choices' => [$b => $choices], 'fingerprints' => $fp], 7001);
+};
+$undo = static function (array $v) use ($db): array {
+    try { return linkedDetailsUndo($db, (int)($v['batchId'] ?? 0), 7001); }
+    catch (\Throwable $e) { return ['ok' => false, 'reason' => 'threw ' . $e->getMessage()]; }
+};
+$outcome = static fn(array $u): array => [$u['batchStatus'] ?? ($u['reason'] ?? ''), array_column($u['left'] ?? [], 'field')];
+$itemStatus = static fn(array $v, string $key): mixed => $one("SELECT UndoStatus FROM tblSongDetailBatchItems WHERE BatchId = " . (int)($v['batchId'] ?? 0) . " AND FieldKey = '{$key}'");
+
+/* A tune record that has been deleted since. */
+[$a, $b] = $pair(2, 2);
+$db->query("INSERT INTO tblTunes (Id, Name, Slug) VALUES (60, 'Old Tune Qq', 'old-tune-qq'), (61, 'New Tune Qq', 'new-tune-qq')");
+$db->query("UPDATE tblSongs SET TuneName = 'New Tune Qq', TuneId = 61 WHERE SongId = '{$a}'");
+$db->query("UPDATE tblSongs SET TuneName = 'Old Tune Qq', TuneId = 60 WHERE SongId = '{$b}'");
+$db->query("INSERT INTO tblSongWriters (SongId, Name) VALUES ('{$a}', ' Tess Qq ')");
+$v = $copy($a, $b, ['tune' => 'replace', 'writers' => 'fill']);
+$is('a source name with spaces round it is copied trimmed', [true, ['Tess Qq']], [$v['ok'] ?? false, $values($b)['writers']]);
+$db->query('DELETE FROM tblTunes WHERE Id = 60');
+$u = $undo($v);
+$is('deleted tune: the rest is undone', ['partly_undone', ['tune']], $outcome($u));
+$is('...the writers are blank again, the tune is left', [[], 61], [$values($b)['writers'], $values($b)['tune']['id']]);
+$is('...and the item says so', 'could_not_restore', $itemStatus($v, 'tune'));
+chk('...with the song and detail in words', str_contains($u['left'][0]['why'] ?? '', 'Tune') && str_contains($u['left'][0]['why'] ?? '', $b), json_encode($u['left'] ?? null));
+$db->query("INSERT INTO tblTunes (Id, Name, Slug) VALUES (60, 'Old Tune Qq', 'old-tune-qq')");
+$u = $undo($v);
+$is('a second undo puts back what was left', ['undone', [], 60, [$b => ['tune']]], array_merge($outcome($u), [$values($b)['tune']['id'], $u['restored'] ?? []]));
+$is('...and only then is it already undone', 'already_undone', $undo($v)['reason'] ?? '');
+
+/* Old names that differ only by capitals or accents cannot both be written back. */
+[$a, $b] = $pair(3, 3);
+$db->query("INSERT INTO tblSongWriters (SongId, Name) VALUES ('{$a}', 'Wim Qq'), ('{$b}', 'Jose Qq'), ('{$b}', 'Jos\u{e9} Qq')");
+$db->query("INSERT INTO tblSongAdaptors (SongId, Name) VALUES ('{$a}', 'Wim Qq'), ('{$b}', 'Nim Qq'), ('{$b}', 'NIM QQ')");
+$db->query("UPDATE tblSongs SET Ccli = '31' WHERE SongId = '{$a}'");
+$v = $copy($a, $b, ['writers' => 'replace', 'adaptors' => 'replace', 'ccli' => 'fill']);
+$u = $undo($v);
+$is('names differing only by accents or capitals: the rest is undone', ['partly_undone', ['writers', 'adaptors']], $outcome($u));
+$is('...the lists are left as copied, the number is put back', [['Wim Qq'], ['Wim Qq'], ''], [$values($b)['writers'], $values($b)['adaptors'], $values($b)['ccli']]);
+
+/* A holder typed without an accent, where the registry spells the publisher with one. */
+[$a, $b] = $pair(4, 4);
+$db->query("INSERT INTO tblPublishers (Id, Name, Slug) VALUES (70, 'Qq \u{c9}dition', 'qq-edition')");
+$db->query("INSERT INTO tblSongCopyrightHolders (SongId, PublisherId, Role, SortOrder) VALUES ('{$a}', 2, 'holder', 0)");
+$db->query("UPDATE tblSongs SET CopyrightHolder = 'Pub Two', CopyrightHolderId = 2, FirstPublishedYear = 1702 WHERE SongId = '{$a}'");
+$db->query("UPDATE tblSongs SET CopyrightHolder = 'Qq Edition' WHERE SongId = '{$b}'");
+$v = $copy($a, $b, ['copyright' => 'replace', 'firstPublishedYear' => 'fill']);
+$u = $undo($v);
+$is('typed holder against an accented publisher: the rest is undone', ['partly_undone', ['copyright'], null],
+    array_merge($outcome($u), [$values($b)['firstPublishedYear']]));
+$is('...the holder is left as copied', ['Pub Two'], array_column($values($b)['copyright']['holders'], 'name'));
+
+/* An origin place that has been deleted since. */
+[$a, $b] = $pair(5, 5);
+$db->query("INSERT INTO tblPlaces (Id, DisplayName) VALUES (5, 'Qqton')");
+$db->query("UPDATE tblSongs SET OriginCity = 'Rrville', Ccli = '55' WHERE SongId = '{$a}'");
+$db->query("UPDATE tblSongs SET OriginCity = 'Qqton', OriginCityId = 5 WHERE SongId = '{$b}'");
+$v = $copy($a, $b, ['originCity' => 'replace', 'ccli' => 'fill']);
+$db->query('DELETE FROM tblPlaces WHERE Id = 5');
+$u = $undo($v);
+$is('missing place: the rest is undone', ['partly_undone', ['originCity'], ''], array_merge($outcome($u), [$values($b)['ccli']]));
+$is('...the place is left as copied', ['name' => 'Rrville', 'cityId' => null], $values($b)['originCity']);
+
+/* A holder's note and rights dates come back with the holder. */
+[$a, $b] = $pair(6, 6);
+$db->query("INSERT INTO tblSongCopyrightHolders (SongId, PublisherId, Role, SortOrder, Note) VALUES ('{$a}', 2, 'holder', 0, 'source note')");
+$db->query("INSERT INTO tblSongCopyrightHolders (SongId, PublisherId, Role, SortOrder, Note, ValidFrom, ValidTo) VALUES ('{$b}', 1, 'holder', 0, 'my note', '2001-02-03', '2030-04-05')");
+$db->query("UPDATE tblSongs SET CopyrightHolder = 'Pub Two', CopyrightHolderId = 2 WHERE SongId = '{$a}'");
+$db->query("UPDATE tblSongs SET CopyrightHolder = 'Pub One', CopyrightHolderId = 1 WHERE SongId = '{$b}'");
+$v = $copy($a, $b, ['copyright' => 'replace']);
+$u = $undo($v);
+$is('undo restores the holder\'s note and dates', ['undone', [['1', 'my note', '2001-02-03', '2030-04-05']]],
+    [$outcome($u)[0], $db->query("SELECT PublisherId, Note, ValidFrom, ValidTo FROM tblSongCopyrightHolders WHERE SongId = '{$b}'")->fetch_all(MYSQLI_NUM)]);
+$notes = implode(' ', $u['notes'] ?? []);
+chk('...and notes what may not come back exactly', str_contains($notes, 'holder') && str_contains($notes, 'musician') && str_contains($notes, 'not removed'), $notes);
+
+/* A note added after the copy is a change, so undo leaves it. */
+$v = $copy($a, $b, ['copyright' => 'replace']);
+$db->query("UPDATE tblSongCopyrightHolders SET Note = 'added later' WHERE SongId = '{$b}'");
+$is('a holder note added since is not thrown away', ['applied', ['copyright']], $outcome($undo($v)));
+
+echo "\nwhat the screens are given\n";
+$list = function_exists('linkedDetailsBatches') ? linkedDetailsBatches($db, 2) : [];
+$is('the group\'s batches', [1, 'undone', $a2 = 'AA-2', 'ed', ['BB-2' => ['writers' => 'restored', 'tune' => 'restored']]],
+    [count($list), $list[0]['status'] ?? null, $list[0]['sourceSongId'] ?? null, $list[0]['createdByName'] ?? null, $list[0]['songs'] ?? null]);
+$db->query("UPDATE tblSongs SET LyricsPublicDomain = 1, LyricsPdConfirmedAt = '2020-01-01', MusicPublicDomain = 1 WHERE SongId = 'BB-2'");
+$c = linkedDetailsCompare($db, ['AA-2', 'BB-2']);
+$is('public-domain confirmation of each song', [['words' => ['flag' => true, 'confirmed' => true], 'music' => ['flag' => true, 'confirmed' => false]],
+    ['words' => ['flag' => false, 'confirmed' => false], 'music' => ['flag' => false, 'confirmed' => false]]],
+    [$c['songs']['BB-2']['publicDomain'] ?? null, $c['songs']['AA-2']['publicDomain'] ?? null]);
+$seen = array_map(static fn(array $s): string => $s['fingerprint'], $c['songs']);
+$r = linkedDetailsSetAnswer($db, 'AA-2', 'BB-2', 'words', 'same', 7001, $seen);
+$is('saving an answer returns the new fingerprints', array_map(static fn(array $s): string => $s['fingerprint'], linkedDetailsCompare($db, ['AA-2', 'BB-2'])['songs']), $r['fingerprints'] ?? null);
 
 $had = (int)$one("SELECT COUNT(*) FROM tblSongDetailBatchItems WHERE SongId = 'CC-1'");
 $merged = duplicateSongMergeExecute($db, 'AA-1', 'CC-1', true, null);

@@ -151,7 +151,7 @@ if ($dsn === '') {
 
     chk('the table is there', linkedDetailsAnswersReady($db));
     $v = $set('BB-1', 'AA-1', 'words', 'altered');
-    chk('an answer is saved', $v === ['ok' => true, 'old' => 'unknown', 'answer' => 'altered'], json_encode($v));
+    chk('an answer is saved', array_slice($v, 0, 3) === ['ok' => true, 'old' => 'unknown', 'answer' => 'altered'] && array_keys($v['fingerprints']) === ['AA-1', 'BB-1'], json_encode($v));
     $got = $rows();
     chk('one row, smaller id first, with the person', count($got) === 1 && $got[0]['SongIdA'] === 'AA-1' && $got[0]['SongIdB'] === 'BB-1' && $got[0]['AnsweredBy'] == 7001, json_encode($got));
     chk('the hashes are of the words each song holds', $got[0]['HashA'] === ihymns_sim_words($lines(40))['key'] && $got[0]['HashB'] === $got[0]['HashA']);

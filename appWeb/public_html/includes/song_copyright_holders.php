@@ -314,6 +314,26 @@ function _songCopyHolders_normalizeRows(array $rows): array
 }
 
 /**
+ * Put each holder's note and rights dates back, matched by its place in the list,
+ * straight after songCopyrightHoldersReplace() has written the same list. For undo
+ * (#2441). The caller holds the transaction.
+ *
+ * @param list<array{note?:?string,validFrom?:?string,validTo?:?string}> $rows In the order written.
+ */
+function songCopyrightHoldersRestoreDetails(\mysqli $db, string $songId, array $rows): void
+{
+    $st = $db->prepare('UPDATE tblSongCopyrightHolders SET Note = ?, ValidFrom = ?, ValidTo = ? WHERE SongId = ? AND SortOrder = ?');
+    foreach (array_values($rows) as $order => $row) {
+        $note = $row['note'] ?? null;
+        $from = $row['validFrom'] ?? null;
+        $to   = $row['validTo'] ?? null;
+        $st->bind_param('ssssi', $note, $from, $to, $songId, $order);
+        $st->execute();
+    }
+    $st->close();
+}
+
+/**
  * Replace the FULL ordered holder list for one song (#1900) — the ONE write
  * path into `tblSongCopyrightHolders`, plus the `tblSongs.CopyrightHolder` /
  * `CopyrightHolderId` denorm re-sync (rule #37's single-writer discipline).

@@ -153,7 +153,8 @@ function linkedDetailsAnswer(array $source, array $target, array $translations, 
  *
  * @param array<string,string> $shown [songId => fingerprint] of both songs, as
  *   linkedDetailsCompare() gave them to the page the person answered on.
- * @return array{ok:bool,status?:int,reason?:string,error?:string,songs?:list<string>,old?:string,answer?:string}
+ * @return array{ok:bool,status?:int,reason?:string,error?:string,songs?:list<string>,old?:string,answer?:string,fingerprints?:array<string,string>}
+ *   `fingerprints`: both songs' new ones, for a further answer or an apply from the same page.
  *   Refusals: 422 `bad_answer`, 409 `not_linked`, 404 `not_found` (removed
  *   song), 409 `changed_since_preview` (with `songs`), 409 `not_ready` (the
  *   database card has not been run).
@@ -220,6 +221,9 @@ function linkedDetailsSetAnswer(\mysqli $db, string $sourceId, string $songId, s
             $st->execute();
             $st->close();
         }
+        $new = linkedDetailsLoad($db, [$a, $b]);
+        $fingerprints = [];
+        foreach ($new['songs'] as $sid => $song) { $fingerprints[$sid] = linkedDetailsFingerprint($song, $new['translations'], $new['answers']); }
         $db->commit();
     } catch (\Throwable $e) {
         $db->rollback();
@@ -229,7 +233,7 @@ function linkedDetailsSetAnswer(\mysqli $db, string $sourceId, string $songId, s
     logActivity('admin.song.link_answer', 'song', $songId,
         ['source' => $sourceId, 'kind' => $kind, 'old' => $old, 'new' => $answer], 'success', $userId);
 
-    return ['ok' => true, 'old' => $old, 'answer' => $answer];
+    return ['ok' => true, 'old' => $old, 'answer' => $answer, 'fingerprints' => $fingerprints];
 }
 
 /* ---- the field map, compare and planner (plan 15.5, 15.6) ------------- */
@@ -441,6 +445,8 @@ function linkedDetailsOffers(array $field, array $source, array $target, string 
     $to   = $target['values'][$key];
     $note = null;
     if ($field['mode'] === 'people') {
+        /* The writer trims a name, so the preview must too. */
+        $from = array_values(array_filter(array_map(static fn($n): string => trim((string)$n), $from), static fn(string $n): bool => $n !== ''));
         foreach ($from as $name) {
             if (linkedDetailsHasPerson($to, $name) === 'words') { $note = 'Same person written differently'; break; }
         }
@@ -490,7 +496,11 @@ function linkedDetailsOffers(array $field, array $source, array $target, string 
         foreach (['statement', 'years'] as $part) {
             if (trim((string)$from[$part]) !== '') { $after[$part] = $from[$part]; }
         }
-        if ($from['holders'] !== []) { $after['holders'] = $from['holders']; }
+        /* A holder's note and rights dates are about that song's copy, and are not copied. */
+        if ($from['holders'] !== []) {
+            $after['holders'] = array_map(static fn(array $h): array
+                => ['name' => trim((string)$h['name']), 'role' => $h['role'], 'publisherId' => $h['publisherId'] ?? null], $from['holders']);
+        }
         if (linkedDetailsSameValue($key, ['values' => [$key => $after]], $target)) { return $same; }
         return ['offers' => [$blank ? 'fill' : 'replace' => $after], 'reason' => null, 'note' => $note];
     }
@@ -671,7 +681,7 @@ function linkedDetailsLoad(\mysqli $db, array $songIds): array
     }
 
     $select = 's.`SongId`, s.`Number`, s.`Language`, s.`Verified`';
-    foreach (['Copyright', 'CopyrightYears', 'CopyrightHolder', 'CopyrightHolderId', 'FirstPublishedYear', 'OriginCity', 'OriginCityId', 'Iswc', 'Ccli'] as $column) {
+    foreach (['LyricsPublicDomain', 'LyricsPdConfirmedAt', 'MusicPublicDomain', 'MusicPdConfirmedAt', 'Copyright', 'CopyrightYears', 'CopyrightHolder', 'CopyrightHolderId', 'FirstPublishedYear', 'OriginCity', 'OriginCityId', 'Iswc', 'Ccli'] as $column) {
         $select .= isset($have['tblSongs'][$column]) ? ", s.`{$column}`" : ", NULL AS `{$column}`";
     }
     $songs = [];
@@ -696,6 +706,11 @@ function linkedDetailsLoad(\mysqli $db, array $songIds): array
             'language' => trim((string)$r['Language']), 'verified' => (bool)$r['Verified'],
             'groupId' => null, 'linkOrigin' => null, 'lines' => $m['lines'], 'tuneId' => $m['tuneId'],
             'values' => $values, 'unavailable' => $unavailable,
+            /* Told to the screens only: copying never confirms or unconfirms anything. */
+            'publicDomain' => [
+                'words' => ['flag' => (int)$r['LyricsPublicDomain'] === 1, 'confirmed' => (int)$r['LyricsPublicDomain'] === 1 && $r['LyricsPdConfirmedAt'] !== null],
+                'music' => ['flag' => (int)$r['MusicPublicDomain'] === 1, 'confirmed' => (int)$r['MusicPublicDomain'] === 1 && $r['MusicPdConfirmedAt'] !== null],
+            ],
         ];
     }
 
@@ -708,11 +723,12 @@ function linkedDetailsLoad(\mysqli $db, array $songIds): array
         }
     }
     if (isset($have['tblSongCopyrightHolders'], $have['tblPublishers'])) {
-        foreach ($rows("SELECT h.`SongId`, h.`PublisherId`, h.`Role`, p.`Name` FROM `tblSongCopyrightHolders` h
+        foreach ($rows("SELECT h.`SongId`, h.`PublisherId`, h.`Role`, h.`Note`, h.`ValidFrom`, h.`ValidTo`, p.`Name` FROM `tblSongCopyrightHolders` h
                           JOIN `tblPublishers` p ON p.`Id` = h.`PublisherId`
                          WHERE h.`SongId` IN ({$ph}) ORDER BY h.`SongId`, h.`SortOrder`, h.`Id`") as $r) {
             if (isset($songs[$r['SongId']])) {
-                $songs[$r['SongId']]['values']['copyright']['holders'][] = ['name' => (string)$r['Name'], 'role' => (string)$r['Role'], 'publisherId' => (int)$r['PublisherId']];
+                $songs[$r['SongId']]['values']['copyright']['holders'][] = ['name' => (string)$r['Name'], 'role' => (string)$r['Role'], 'publisherId' => (int)$r['PublisherId']]
+                    + array_filter(['note' => $r['Note'], 'validFrom' => $r['ValidFrom'], 'validTo' => $r['ValidTo']], static fn($v): bool => $v !== null);
             }
         }
     }
@@ -795,7 +811,8 @@ function linkedDetailsFingerprint(array $song, array $translations, array $answe
  * @param list<string> $songIds Two or more songs of one link group.
  * @param ?string      $sourceId The copy to compare against; null takes the suggested one.
  * @return array{ok:bool,status?:int,reason?:string,error?:string,sourceId?:string,suggestedSourceId?:string,songs?:array<string,array>,differences?:array<string,list<string>>,offerable?:array<string,list<string>>}
- *   Each song has `values`, `unavailable`, `fingerprint`, `note` and, unless it
+ *   Each song has `values`, `unavailable`, `fingerprint`, `note`, `publicDomain`
+ *   (flag and confirmation, words and music; for showing only) and, unless it
  *   is the source, `answers`. `differences`: per copy, the details that do not
  *   match the source. That does not mean they can be copied (the source may be
  *   blank, or the music different): `offerable` is, per copy, the details where
@@ -953,9 +970,14 @@ function linkedDetailsWrite(\mysqli $db, string $songId, array $field, mixed $no
             if ($wanted['statement'] !== $now['statement']) { $shared('copyright', $wanted['statement']); }
             if ($wanted['years'] !== $now['years']) { $shared('copyrightYears', $wanted['years']); }
             /* Replacing rewrites every holder row, so only when the holders themselves differ. */
-            if (linkedDetailsHolders($wanted['holders']) !== linkedDetailsHolders($now['holders'])) {
+            $replace = linkedDetailsHolders($wanted['holders']) !== linkedDetailsHolders($now['holders']);
+            if ($replace) {
                 $result = songCopyrightHoldersReplace($db, $songId, $wanted['holders'], $userId, false);
                 if (!$result['ok']) { throw new \RuntimeException('The copyright holders of ' . $songId . ' could not be saved.'); }
+            }
+            /* Replacing drops each holder's note and rights dates, so undo puts them back. */
+            if ($exact && ($replace || linkedDetailsHolderExtras($wanted['holders']) !== linkedDetailsHolderExtras($now['holders']))) {
+                songCopyrightHoldersRestoreDetails($db, $songId, $wanted['holders']);
             }
             return;
         case 'originCity':
@@ -992,6 +1014,12 @@ function linkedDetailsHolders(array $holders): array
     return array_map(static fn(array $h): array => [mb_strtolower(trim((string)$h['name'])), (string)$h['role']], $holders);
 }
 
+/** Each holder's note and rights dates, in order. */
+function linkedDetailsHolderExtras(array $holders): array
+{
+    return array_map(static fn(array $h): array => [$h['note'] ?? null, $h['validFrom'] ?? null, $h['validTo'] ?? null], array_values($holders));
+}
+
 /** One value in the form two readings of it are compared in. */
 function linkedDetailsForm(string $key, mixed $value): mixed
 {
@@ -1003,7 +1031,7 @@ function linkedDetailsForm(string $key, mixed $value): mixed
         case 'firstPublishedYear':
             return (int)$value;
         case 'copyright':
-            return [(string)$value['statement'], (string)$value['years'], linkedDetailsHolders($value['holders'])];
+            return [(string)$value['statement'], (string)$value['years'], linkedDetailsHolders($value['holders']), linkedDetailsHolderExtras($value['holders'])];
         case 'originCity':
             return [(string)$value['name'], (int)$value['cityId']];
         case 'themes':
@@ -1036,6 +1064,10 @@ function linkedDetailsReached(string $key, mixed $wanted, mixed $stored, bool $e
                 return mb_strtolower(trim((string)$wanted['name'])) === mb_strtolower(trim((string)$stored['name']));
             }
             break;
+        case 'copyright':
+            /* A copy keeps its own holder notes and dates when the holders do not change. */
+            if (!$exact) { return array_slice(linkedDetailsForm($key, $wanted), 0, 3) === array_slice(linkedDetailsForm($key, $stored), 0, 3); }
+            break;
         case 'altTitles':
             /* The writer may tidy a language tag. */
             if (!$exact) {
@@ -1053,8 +1085,10 @@ function linkedDetailsReached(string $key, mixed $wanted, mixed $stored, bool $e
  * locks. Undo and apply both come through here.
  *
  * @param array<string,array<string,array{now:mixed,wanted:mixed}>> $work [songId][fieldKey]
- * @return array{stored:array<string,array>, removed:list<string>, missed:list<string>}
- *   `missed`: "SONG: Label" for anything that did not end up as asked.
+ * @return array{stored:array<string,array>, removed:list<string>, missed:list<array{songId:string,field:string,why:string}>}
+ *   `missed`: what did not end up as asked, or was refused by a writer (`why`
+ *   holds its words; blank otherwise). The caller must then roll back: after a
+ *   refusal nothing further is written.
  */
 function linkedDetailsWriteAll(\mysqli $db, array $work, ?int $userId, string $action, bool $exact): array
 {
@@ -1066,7 +1100,13 @@ function linkedDetailsWriteAll(\mysqli $db, array $work, ?int $userId, string $a
         /* Forced and strict: no copy, no change. */
         ed2_touchRevision($db, $sid, $userId, 'before-' . $action, true, true);
         foreach ($changes as $key => $change) {
-            linkedDetailsWrite($db, $sid, $fields[$key], $change['now'], $change['wanted'], $userId, $removed, $exact);
+            try {
+                linkedDetailsWrite($db, $sid, $fields[$key], $change['now'], $change['wanted'], $userId, $removed, $exact);
+            } catch (\Throwable $e) {
+                if (songRelocateIsTransactionFatal($e)) { throw $e; }
+                if (!linkedDetailsIsRefusal($e, $exact)) { throw $e; }
+                return ['stored' => [], 'removed' => [], 'missed' => [['songId' => $sid, 'field' => (string)$key, 'why' => $e->getMessage()]]];
+            }
         }
         /* A change to a credit alone does not touch the song row, and offline copies look at its changed time. */
         $st = $db->prepare('UPDATE `tblSongs` SET `UpdatedAt` = CURRENT_TIMESTAMP WHERE `SongId` = ?');
@@ -1081,11 +1121,24 @@ function linkedDetailsWriteAll(\mysqli $db, array $work, ?int $userId, string $a
     foreach ($work as $sid => $changes) {
         foreach ($changes as $key => $change) {
             if (!isset($stored[$sid]) || !linkedDetailsReached($key, $change['wanted'], $stored[$sid]['values'][$key], $exact)) {
-                $missed[] = $sid . ': ' . $fields[$key]['label'];
+                $missed[] = ['songId' => (string)$sid, 'field' => (string)$key, 'why' => ''];
             }
         }
     }
     return ['stored' => $stored, 'removed' => $removed, 'missed' => $missed];
+}
+
+/**
+ * Did a writer turn this value down (as opposed to the database failing)? Undo
+ * also counts an old value the database will not take back.
+ */
+function linkedDetailsIsRefusal(\Throwable $e, bool $exact): bool
+{
+    if ($e instanceof \mysqli_sql_exception) {
+        /* Duplicate, bad value, bad date, too long, or the record it names is gone. */
+        return $exact && in_array((int)$e->getCode(), [1062, 1292, 1366, 1406, 1452], true);
+    }
+    return $e instanceof \InvalidArgumentException || ($exact && $e instanceof \RuntimeException);
 }
 
 /** The writers apply and undo use. Loaded here so that comparing needs none of them. */
@@ -1189,7 +1242,14 @@ function linkedDetailsApply(\mysqli $db, array $request, ?int $userId): array
         $result = linkedDetailsWriteAll($db, $work, $userId, 'linked', false);
         if ($result['missed'] !== []) {
             $db->rollback();
-            return $no(422, 'would_not_match', 'These would not have ended up as the preview showed, so nothing was written: ' . implode('; ', $result['missed']) . '.');
+            $labels = array_column(linkedDetailsFields(), 'label', 'key');
+            $named = implode('; ', array_map(static fn(array $m): string => $m['songId'] . ': ' . $labels[$m['field']], $result['missed']));
+            $refused = $result['missed'][0]['why'];
+            $what = $refused === ''
+                ? "These would not have ended up as the preview showed, so nothing was written: {$named}."
+                : "A value was refused for {$named}, so nothing was written: {$refused}";
+            return $no(422, $refused === '' ? 'would_not_match' : 'bad_value',
+                "{$what} Untick this detail, or correct it on the source song ({$sourceId}), then preview again.") + ['blocked' => $result['missed']];
         }
 
         $groupId = (int)$songs[$sourceId]['groupId'];
@@ -1211,11 +1271,6 @@ function linkedDetailsApply(\mysqli $db, array $request, ?int $userId): array
         }
         $st->close();
         $db->commit();
-    } catch (\InvalidArgumentException $e) {
-        if (songRelocateIsTransactionFatal($e)) { throw $e; }
-        /* A writer refused a value (a language tag too long, say). */
-        $db->rollback();
-        return $no(422, 'bad_value', 'A value was refused, so nothing was written: ' . $e->getMessage());
     } catch (\Throwable $e) {
         $db->rollback();
         throw $e;
@@ -1236,12 +1291,14 @@ function linkedDetailsApply(\mysqli $db, array $request, ?int $userId): array
 
 /**
  * Put back what one batch changed. A detail changed again since is left alone and
- * named. It opens its own transaction.
+ * named, and so is one that can no longer be written back as it was; the rest is
+ * still undone. A partly undone batch can be undone again for what is left. It
+ * opens its own transaction.
  *
  * @return array{ok:bool,status?:int,reason?:string,error?:string,batchStatus?:string,restored?:array<string,list<string>>,left?:list<array{songId:string,field:string,why:string}>,notes?:list<string>}
- *   `batchStatus`: `undone`, `partly_undone`, or `applied` when nothing could be
- *   put back. Refusals: 404 `not_found`; 409 `not_ready`, `already_undone`,
- *   `could_not_restore` (nothing was written).
+ *   `batchStatus`: `undone`, `partly_undone`, or `applied` when everything has
+ *   been changed since. `restored`: what THIS call put back. Refusals: 404
+ *   `not_found`; 409 `not_ready`, `already_undone`.
  */
 function linkedDetailsUndo(\mysqli $db, int $batchId, ?int $userId): array
 {
@@ -1251,78 +1308,104 @@ function linkedDetailsUndo(\mysqli $db, int $batchId, ?int $userId): array
         return $no(409, 'not_ready', 'Run the "Linked song details" card on the database setup page first.');
     }
     linkedDetailsRequireWriters();
-    $st = $db->prepare('SELECT `SongId`, `Id`, `FieldKey`, `BeforeJson`, `AfterJson` FROM `tblSongDetailBatchItems` WHERE `BatchId` = ? ORDER BY `Id`');
-    $st->bind_param('i', $batchId);
-    $st->execute();
-    $items = $st->get_result()->fetch_all(MYSQLI_ASSOC);
-    $st->close();
-    $ids = array_values(array_unique(array_column($items, 'SongId')));
-    $fields = array_column(linkedDetailsFields(), null, 'key');
-
-    $db->begin_transaction();
-    try {
-        if ($ids !== []) { linkedDetailsLock($db, $ids); }
-        /* A locking read, so a second undo waits here and then sees what the first did. */
-        $st = $db->prepare('SELECT `Kind`, `Status` FROM `tblSongDetailBatches` WHERE `Id` = ? FOR UPDATE');
+    $itemsOf = static function () use ($db, $batchId): array {
+        $st = $db->prepare('SELECT `SongId`, `Id`, `FieldKey`, `BeforeJson`, `AfterJson`, `UndoStatus` FROM `tblSongDetailBatchItems` WHERE `BatchId` = ? ORDER BY `Id`');
         $st->bind_param('i', $batchId);
         $st->execute();
-        $batch = $st->get_result()->fetch_assoc();
+        $all = $st->get_result()->fetch_all(MYSQLI_ASSOC);
         $st->close();
-        if (!$batch || $batch['Kind'] !== 'details') {
-            $db->rollback();
-            return $no(404, 'not_found', 'There is no such change to undo.');
-        }
-        if ($batch['Status'] !== 'applied') {
-            $db->rollback();
-            return $no(409, 'already_undone', 'This change has already been undone.');
-        }
+        return $all;
+    };
+    $ids = array_values(array_unique(array_column($itemsOf(), 'SongId')));
+    $fields = array_column(linkedDetailsFields(), null, 'key');
 
-        $songs = $ids === [] ? [] : linkedDetailsLoad($db, $ids)['songs'];
-        $work = [];
-        $statuses = [];
-        $left = [];
-        foreach ($items as $item) {
-            $sid = (string)$item['SongId'];
-            $key = (string)$item['FieldKey'];
-            $label = $fields[$key]['label'] ?? $key;
-            if (!isset($songs[$sid], $fields[$key]) || isset($songs[$sid]['unavailable'][$key])) {
-                $statuses[(int)$item['Id']] = 'song_removed';
-                $left[] = ['songId' => $sid, 'field' => $key, 'why' => "{$label} on {$sid} could not be reached, so it was left alone."];
-                continue;
-            }
-            $current = $songs[$sid]['values'][$key];
-            if (linkedDetailsForm($key, $current) !== linkedDetailsForm($key, json_decode((string)$item['AfterJson'], true))) {
-                $statuses[(int)$item['Id']] = 'changed';
-                $left[] = ['songId' => $sid, 'field' => $key, 'why' => "{$label} on {$sid} was changed since, so it was left alone."];
-                continue;
-            }
-            $work[$sid][$key] = ['now' => $current, 'wanted' => json_decode((string)$item['BeforeJson'], true)];
-            $statuses[(int)$item['Id']] = 'restored';
-        }
-
-        $result = $work === [] ? ['removed' => [], 'missed' => []] : linkedDetailsWriteAll($db, $work, $userId, 'linked-undo', true);
-        if ($result['missed'] !== []) {
-            $db->rollback();
-            return $no(409, 'could_not_restore', 'These could not be put back as they were, so nothing was undone: ' . implode('; ', $result['missed']) . '.');
-        }
-
-        $st = $db->prepare('UPDATE `tblSongDetailBatchItems` SET `UndoStatus` = ? WHERE `Id` = ?');
-        foreach ($statuses as $itemId => $status) {
-            $st->bind_param('si', $status, $itemId);
+    /* What could not be written back. Each attempt that finds more is rolled back
+       whole and run again without them, so the loop ends. */
+    $cannot = [];
+    while (true) {
+        $db->begin_transaction();
+        try {
+            if ($ids !== []) { linkedDetailsLock($db, $ids); }
+            /* A locking read, so a second undo waits here and then sees what the first did. */
+            $st = $db->prepare('SELECT `Kind`, `Status` FROM `tblSongDetailBatches` WHERE `Id` = ? FOR UPDATE');
+            $st->bind_param('i', $batchId);
             $st->execute();
-        }
-        $st->close();
-        $batchStatus = $work === [] ? 'applied' : ($left === [] ? 'undone' : 'partly_undone');
-        if ($work !== []) {
-            $st = $db->prepare('UPDATE `tblSongDetailBatches` SET `Status` = ?, `UndoneBy` = ?, `UndoneAt` = CURRENT_TIMESTAMP WHERE `Id` = ?');
-            $st->bind_param('sii', $batchStatus, $userId, $batchId);
-            $st->execute();
+            $batch = $st->get_result()->fetch_assoc();
             $st->close();
+            if (!$batch || $batch['Kind'] !== 'details') {
+                $db->rollback();
+                return $no(404, 'not_found', 'There is no such change to undo.');
+            }
+            if ($batch['Status'] === 'undone') {
+                $db->rollback();
+                return $no(409, 'already_undone', 'This change has already been undone.');
+            }
+
+            $songs = $ids === [] ? [] : linkedDetailsLoad($db, $ids)['songs'];
+            $work = [];
+            $statuses = [];
+            $left = [];
+            foreach ($itemsOf() as $item) {
+                if ($item['UndoStatus'] === 'restored') { continue; }
+                $itemId = (int)$item['Id'];
+                $sid = (string)$item['SongId'];
+                $key = (string)$item['FieldKey'];
+                $label = $fields[$key]['label'] ?? $key;
+                $leave = static function (string $status, string $why) use (&$statuses, &$left, $itemId, $sid, $key): void {
+                    $statuses[$itemId] = $status;
+                    $left[] = ['songId' => $sid, 'field' => $key, 'why' => $why];
+                };
+                if (!isset($songs[$sid], $fields[$key]) || isset($songs[$sid]['unavailable'][$key])) {
+                    $leave('song_removed', "{$label} on {$sid} could not be reached, so it was left alone.");
+                    continue;
+                }
+                $current = $songs[$sid]['values'][$key];
+                if (linkedDetailsForm($key, $current) !== linkedDetailsForm($key, json_decode((string)$item['AfterJson'], true))) {
+                    $leave('changed', "{$label} on {$sid} was changed since, so it was left alone.");
+                    continue;
+                }
+                $before = json_decode((string)$item['BeforeJson'], true);
+                if (isset($cannot[$sid][$key]) || ($key === 'originCity' && !linkedDetailsPlaceExists($db, (int)$before['cityId']))) {
+                    $leave('could_not_restore', "{$label} on {$sid} could not be put back as it was, so it was left as it is.");
+                    continue;
+                }
+                $work[$sid][$key] = ['now' => $current, 'wanted' => $before];
+                $statuses[$itemId] = 'restored';
+            }
+
+            $result = $work === [] ? ['removed' => [], 'missed' => []] : linkedDetailsWriteAll($db, $work, $userId, 'linked-undo', true);
+            if ($result['missed'] !== []) {
+                $db->rollback();
+                foreach ($result['missed'] as $m) {
+                    error_log("[linkedDetailsUndo] batch {$batchId}: {$m['songId']} {$m['field']} cannot be restored. {$m['why']}");
+                    $cannot[$m['songId']][$m['field']] = true;
+                }
+                continue;
+            }
+
+            $st = $db->prepare('UPDATE `tblSongDetailBatchItems` SET `UndoStatus` = ? WHERE `Id` = ?');
+            foreach ($statuses as $itemId => $status) {
+                $st->bind_param('si', $status, $itemId);
+                $st->execute();
+            }
+            $st->close();
+            $batchStatus = match (true) {
+                $left === [] => 'undone',
+                $work !== [] || $batch['Status'] === 'partly_undone' || in_array('could_not_restore', $statuses, true) => 'partly_undone',
+                default => 'applied',
+            };
+            if ($work !== [] || $batchStatus !== $batch['Status']) {
+                $st = $db->prepare('UPDATE `tblSongDetailBatches` SET `Status` = ?, `UndoneBy` = ?, `UndoneAt` = CURRENT_TIMESTAMP WHERE `Id` = ?');
+                $st->bind_param('sii', $batchStatus, $userId, $batchId);
+                $st->execute();
+                $st->close();
+            }
+            $db->commit();
+            break;
+        } catch (\Throwable $e) {
+            $db->rollback();
+            throw $e;
         }
-        $db->commit();
-    } catch (\Throwable $e) {
-        $db->rollback();
-        throw $e;
     }
 
     $restored = [];
@@ -1337,7 +1420,64 @@ function linkedDetailsUndo(\mysqli $db, int $batchId, ?int $userId): array
         logActivity('admin.song.linked_details_undo', 'song', $sid,
             ['batch' => $batchId, 'fields' => $restored[$sid]], 'success', $userId);
     }
+    if ($work !== []) {
+        $notes[] = 'A copyright holder that had only been typed, or a publisher or tune renamed since, may come back linked or under its new name.';
+        $notes[] = 'A musician record that was made automatically, and has since been removed, may be made again.';
+        $notes[] = 'Records made while copying (a tune, publisher or musician) are not removed by undo.';
+    }
     foreach (array_unique($result['removed']) as $name) { musicianReapOrphanedAutoRow($db, (string)$name, 0); }
 
     return ['ok' => true, 'batchStatus' => $batchStatus, 'restored' => $restored, 'left' => $left, 'notes' => $notes];
+}
+
+/** Can this origin place still be written? None (0) always can. */
+function linkedDetailsPlaceExists(\mysqli $db, int $placeId): bool
+{
+    if ($placeId <= 0) { return true; }
+    /* Locked, so it cannot go between this check and the write. */
+    $st = $db->prepare('SELECT 1 FROM `tblPlaces` WHERE `Id` = ? LOCK IN SHARE MODE');
+    $st->bind_param('i', $placeId);
+    $st->execute();
+    $found = $st->get_result()->fetch_row() !== null;
+    $st->close();
+    return $found;
+}
+
+/**
+ * The copies made within one link group, newest first, for the screen that
+ * offers to undo them. Reads only.
+ *
+ * @return list<array{id:int,sourceSongId:?string,status:string,createdBy:?int,createdByName:?string,createdAt:string,undoneBy:?int,undoneByName:?string,undoneAt:?string,songs:array<string,array<string,string>>}>
+ *   `songs`: [songId][fieldKey] => '' (not undone yet), `restored`, `changed`,
+ *   `song_removed` or `could_not_restore`. Times are as the database gives them.
+ */
+function linkedDetailsBatches(\mysqli $db, int $groupId): array
+{
+    if ($groupId <= 0 || !linkedDetailsBatchesReady($db)) { return []; }
+    $st = $db->prepare("SELECT b.`Id`, b.`SourceSongId`, b.`Status`, b.`CreatedBy`, COALESCE(NULLIF(c.`DisplayName`, ''), c.`Username`), b.`CreatedAt`, b.`UndoneBy`, COALESCE(NULLIF(u.`DisplayName`, ''), u.`Username`), b.`UndoneAt`
+                          FROM `tblSongDetailBatches` b
+                          LEFT JOIN `tblUsers` c ON c.`Id` = b.`CreatedBy`
+                          LEFT JOIN `tblUsers` u ON u.`Id` = b.`UndoneBy`
+                         WHERE b.`GroupId` = ? AND b.`Kind` = 'details'
+                         ORDER BY b.`Id` DESC LIMIT 50");
+    $st->bind_param('i', $groupId);
+    $st->execute();
+    $batches = [];
+    foreach ($st->get_result()->fetch_all(MYSQLI_NUM) as [$id, $source, $status, $by, $byName, $at, $undoneBy, $undoneByName, $undoneAt]) {
+        $batches[(int)$id] = ['id' => (int)$id, 'sourceSongId' => $source, 'status' => $status, 'createdBy' => $by === null ? null : (int)$by,
+            'createdByName' => $byName, 'createdAt' => $at, 'undoneBy' => $undoneBy === null ? null : (int)$undoneBy,
+            'undoneByName' => $undoneByName, 'undoneAt' => $undoneAt, 'songs' => []];
+    }
+    $st->close();
+    if ($batches === []) { return []; }
+    $st = $db->prepare('SELECT `BatchId`, `SongId`, `FieldKey`, `UndoStatus` FROM `tblSongDetailBatchItems`
+                         WHERE `BatchId` IN (' . implode(',', array_fill(0, count($batches), '?')) . ') ORDER BY `Id`');
+    $ids = array_keys($batches);
+    $st->bind_param(str_repeat('i', count($ids)), ...$ids);
+    $st->execute();
+    foreach ($st->get_result()->fetch_all(MYSQLI_NUM) as [$batchId, $songId, $field, $undo]) {
+        $batches[(int)$batchId]['songs'][$songId][$field] = $undo;
+    }
+    $st->close();
+    return array_values($batches);
 }
