@@ -60,7 +60,7 @@ every AI tool working here, not only Claude. The parts you need most:
   take over, provided the handoff is up to date. Switch back to the main tool (Claude Code) as soon
   as it returns, and have it do a full review of the fallback work. Record every switch in the
   handoff (§14).
-- **Progress updates are a table** of the queued tasks and the state of each one (§12).
+- **Progress updates are a table** of EVERY queued item, finished ones included, never only what is running (§12, owner restated 2026-12-30).
 - **Polish check.** Before calling user-facing web work done, and as a full pass at least monthly,
   work through `.claude/polish-checklist.md` and say which items you did not check.
   `tests/test-polish-guard.js` checks the mechanical items on every pull request.

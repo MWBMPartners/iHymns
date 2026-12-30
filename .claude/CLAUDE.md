@@ -220,6 +220,13 @@ tools/           — Build + data-prep scripts
 - **Judge whether a branch is fully absorbed by CONTENT (empty tree diff), never by commit identity.** After a branch is **squash-merged** to `alpha`, `git cherry <base> <branch>` and `git branch --contains` will report **every** branch commit as *unmerged* — the squash collapsed all of them into ONE new commit on `alpha` with a different SHA, so no individual patch-id matches. That is a **red herring, not lost work**, and it once nearly caused a wrongly-alarming "202 unmerged commits" report on a branch that was in fact fully in `alpha`. The authoritative "safe to delete?" test is the **tree diff**: `git diff origin/alpha origin/<branch>` — if it prints **nothing**, every change on the branch is already in `alpha` and the branch is safe to delete. Only fall back to inspecting individual commits when that diff is *non-empty* (there is genuinely un-absorbed work). This is the same "identity ≠ content" trap the merged-PR protocol warns about — a squashed branch's history is fully absorbed even though none of its SHAs survive.
 - Audit before opening a PR: PHP syntax (`find appWeb -name '*.php' -exec php -l {} \;`), JS syntax (`find appWeb -name '*.js' -exec node --check {} \;`), security + accessibility + structure per the pattern established on PR #445.
 
+## 📊 Progress updates list EVERY item (owner-stated 2026-12-30, non-negotiable)
+
+Every progress update is a table with one row for **every** item in the queue, finished ones
+included, never only what is running. Say for each: done (live, or built but not released; checked
+or not), in progress, queued, or waiting on the owner. Send it whenever a task starts, finishes or
+becomes blocked, and at the end. Full text: `.claude/standing-directives.md` §12.
+
 ## 🙋 Asking the owner for a decision (owner-stated, 2026-07-30)
 
 **Never surface a bare question.** Whenever work stops on an owner decision — in chat, in a handoff,

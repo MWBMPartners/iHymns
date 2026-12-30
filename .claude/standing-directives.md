@@ -259,6 +259,13 @@ when the work starts, whenever a task changes state, and at the end. Keep the ta
 words. The table replaces long paragraphs of narration; it does not replace saying plainly what went
 wrong.
 
+**Every update lists every item, including the finished ones** (owner-stated again 2026‑12‑30, as a
+standing rule for this repository, after updates had narrowed to only what was running). One row per
+item in the queue, never only the items in progress, and never "the rest as before". A finished item
+stays in the table and says whether it is live, or built but not released, and whether it has been
+checked. Send it when a task starts, finishes or becomes blocked, including when a helper reports,
+and at the end of a run.
+
 ## 13. Every change is reviewed by a different AI tool (normally Codex), repeated until it comes back clean (owner‑stated 2026‑09‑23)
 
 All code goes through this loop before it counts as finished. The reviewer is a different AI tool
