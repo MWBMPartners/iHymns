@@ -4437,9 +4437,11 @@ paths:
       tags: [Authentication]
       summary: Register a new account
       description: |
-        Create a new user account. The first registered user automatically
-        receives the `global_admin` role; all subsequent users get the `user`
-        role. Returns a bearer token valid for 30 days.
+        Create a new user account with the `user` role. This never creates the
+        first account on a site: that is done only at `/manage/setup`, and
+        until then this answers 503 and creates nothing. Sign-in by email code
+        or with Apple does the same when it would need to create an account.
+        Returns a bearer token valid for 30 days.
 
         **Registration can be switched off for the public.** When the server
         setting `registration_mode` is `admin_only` AND at least one account

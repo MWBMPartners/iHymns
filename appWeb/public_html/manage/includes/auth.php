@@ -533,7 +533,7 @@ function requireAuth(): void
  * ROLE HIERARCHY
  *
  * Levels (highest to lowest):
- *   global_admin — Auto-assigned to first registered user; full powers
+ *   global_admin — Full powers. The first one is made by /manage/setup only
  *   admin        — Can manage users (assign roles up to 'admin')
  *   editor       — Curator/editor: can edit songs via /manage/editor/
  *   user         — Public user: can sync setlists across devices
@@ -2382,6 +2382,11 @@ class EmailLoginAddressMoved extends \RuntimeException
 {
 }
 
+/** There are no accounts yet, and signing in must not create the first one. */
+class EmailLoginNoAccountsYet extends \RuntimeException
+{
+}
+
 /**
  * Inner body of completeEmailLogin(), executed inside the transaction
  * opened by the wrapper above. Returns { token, user } on success or
@@ -2425,27 +2430,19 @@ function _completeEmailLoginTxn(\mysqli $db, string $email, ?int $userId, ?strin
         }
         $countStmt->close();
 
-        /* First user gets global_admin, others get user.
-
-           FOR UPDATE (#1388). This runs inside the #1011 transaction, but a
-           plain COUNT takes no locks — under REPEATABLE READ two concurrent
-           genesis logins can BOTH read 0 and both insert a global_admin. The
-           window is small and only exists on a virgin install, but the payoff
-           is the highest privilege in the system, and a fresh deploy where two
-           people click their magic links together is exactly when it opens.
-
-           ELI5: "nobody's here yet, so I'm the boss" — asked by two people at
-           once, both hear yes. FOR UPDATE makes the second one wait.
-
-           FOR UPDATE takes a lock the concurrent transaction must wait for, so
-           the loser re-reads 1 and gets 'user'. On an empty table InnoDB takes
-           a gap lock, which is what makes the zero-row case serialise at all.
+        /* Signing in never makes the first account: only /manage/setup does.
+           With no accounts yet, throw so the whole sign-in rolls back.
+           Creating a plain user instead would close the setup page with no
+           administrator. FOR UPDATE keeps the count true until the commit.
            https://dev.mysql.com/doc/refman/8.0/en/innodb-locking-reads.html */
         $stmt = $db->prepare('SELECT COUNT(*) FROM tblUsers FOR UPDATE');
         $stmt->execute();
         $row = $stmt->get_result()->fetch_row();
         $stmt->close();
-        $role = ((int)($row[0] ?? 0) === 0) ? 'global_admin' : 'user';
+        if ((int)($row[0] ?? 0) === 0) {
+            throw new EmailLoginNoAccountsYet('no accounts yet');
+        }
+        $role = 'user';
 
         $displayName = ucfirst($baseUsername);
         $emptyPwHash = '';
