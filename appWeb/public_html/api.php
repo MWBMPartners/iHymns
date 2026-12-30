@@ -26746,7 +26746,9 @@ if ($action !== null) {
                 if (!$ld['ok']) { unset($ld['status']); }
                 sendJson($ld, $ld['ok'] ? 200 : $ldStatus);
             } catch (\Throwable $e) {
-                logActivityError('api.' . $action, 'song', $ldText('sourceId'), $e);
+                /* A GET names its song in the address, not in a body. */
+                $ldSong = $ldMethod === 'GET' ? (is_string($_GET['song'] ?? null) ? $_GET['song'] : '') : $ldText('sourceId');
+                logActivityError('api.' . $action, 'song', $ldSong, $e);
                 error_log('[' . $action . '] ' . $e->getMessage());
                 sendJson(['error' => 'Failed.'], 500);
             }
