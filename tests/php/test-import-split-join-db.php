@@ -1,0 +1,190 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * iHymns — splitting and joining inbox songs (#1766)
+ * Copyright (c) 2026 MWBM Partners Ltd.
+ *
+ * ELI5: cutting a song in two, or gluing two into one, never loses words, edits
+ * or the old pieces, and a later reading of the book leaves the new pieces
+ * alone. All words here are invented. Without IHYMNS_TEST_DSN this prints SKIP.
+ */
+
+$web = dirname(__DIR__, 2) . '/appWeb/public_html';
+$_SERVER['SCRIPT_FILENAME'] = 'test';
+ini_set('error_log', '/dev/null');
+
+require __DIR__ . '/fixtures/import_db.php';
+require_once $web . '/includes/import_inbox_store.php';
+require_once $web . '/includes/import_inbox_split.php';
+
+$db = importTestDb('split');
+$db->query("INSERT INTO tblUsers (Username, DisplayName, PasswordHash, Role) VALUES ('curator', 'Curator', 'x', 'admin')");
+$uid = (int)$db->insert_id;
+$count = static fn(string $t, string $where = '1'): int => (int)$db->query("SELECT COUNT(*) FROM {$t} WHERE {$where}")->fetch_row()[0];
+$ref = static fn(int $n): string => sprintf('00000000-0000-0000-0000-%012d', $n);
+$n = 0;
+$source = static function (string $key) use ($db, $uid): int {
+    $id = (int)importSourceCreate($db, ['kind' => 'images', 'sourceKey' => $key], $uid)['body']['sourceId'];
+    importCheckRecord($db, $id, 'checked', ['ticked' => true], $uid);
+    return $id;
+};
+/* One reading with these pieces: [title, number, page, lines]. Returns the item ids. */
+$read = static function (int $src, array $pieces) use ($db, $uid, $ref, &$n): array {
+    $run = (int)importRunStart($db, $src, ['route' => 'archive', 'clientRef' => $ref(++$n)], $uid)['body']['runId'];
+    importItemsStore($db, $run, array_map(static fn(array $p): array => ['headingNumber' => $p[1], 'rawTitle' => $p[0],
+        'pageGuess' => $p[2], 'pageEnd' => $p[2], 'bodyLines' => $p[3]], $pieces));
+    return array_map('intval', array_column($db->query("SELECT Id FROM tblImportItems WHERE RunId = {$run} ORDER BY SortOrder, Id")->fetch_all(MYSQLI_ASSOC), 'Id'));
+};
+$row = static fn(int $id): array => $db->query("SELECT * FROM tblImportItems WHERE Id = {$id}")->fetch_assoc();
+$draft = static fn(int $id): array => json_decode((string)$row($id)['DraftJson'], true) ?? [];
+$words = static fn(array $d): array => array_merge([], ...array_column($d['components'], 'lines'));
+$flags = static fn(int $id): array => json_decode((string)$row($id)['CheckFlags'], true) ?? [];
+$order = static fn(int $src): array => array_map('intval', array_column($db->query("SELECT Id FROM tblImportItems
+    WHERE SourceId = {$src} AND State <> 'replaced' ORDER BY SortOrder, Id")->fetch_all(MYSQLI_ASSOC), 'Id'));
+$items = static fn(): int => $count('tblImportItems');
+
+$kite = ['1. the invented kite is rising', 'above the sleepy lane', 'and over every window', 'it dances home again'];
+$boat = ['1. the little boat is sailing', 'along the quiet stream', 'and under every willow', 'it drifts into a dream'];
+
+echo "split\n";
+$src = $source('invented-split');
+[$a, $b] = $read($src, [['The Paper Kite', '1', 1, array_merge($kite, ['12 THE LANTERN HYMN', 'the lantern glows', 'upon the stair', '2. it warms the hall', 'and lights us there'])],
+    ['The Kettle', '20', 2, ['1. the kettle sings', 'a silver tune', 'beside the fire', 'all afternoon']]]);
+$machine = [$row($a)['MachineText'], $row($a)['MachineJson']];
+$edit = importItemEdit($db, $a, 1, ['title' => 'The Paper Kite', 'number' => 3, 'language' => 'cy', 'altTitles' => ['Another Name'],
+    'credits' => ['writers' => [['name' => 'Invented Writer', 'confirmed' => true]]], 'tune' => ['name' => 'INVENTED', 'confirmed' => true],
+    'components' => [['id' => 5, 'type' => 'verse', 'number' => 1, 'lines' => ['the invented kite, mended', 'above the sleepy lane'], 'chords' => ['C', 'G'], 'languages' => [null, 'en']],
+        ['type' => 'verse', 'number' => 12, 'lines' => ['THE LANTERN HYMN', 'the lantern glows', 'upon the stair'], 'chords' => ['X', 'D', 'E']],
+        ['type' => 'verse', 'number' => 2, 'lines' => ['it warms the hall', 'and lights us there']]]], $uid);
+chk('the song is edited first', $edit['status'] === 200, json_encode($edit));
+$before = $items();
+chk('a stale version is refused', (importItemSplit($db, $a, 1, 1, 0, $uid)['body']['reason'] ?? '') === 'changed_elsewhere' && $items() === $before);
+foreach ([[0, 0], [9, 0], [1, 3], [-1, 0], [0, -1]] as [$s, $l]) {
+    chk("splitting at {$s}/{$l} is refused", (importItemSplit($db, $a, 2, $s, $l, $uid)['body']['reason'] ?? '') === 'bad_split' && $items() === $before);
+}
+$r = importItemSplit($db, $a, 2, 1, 0, $uid);
+[$one, $two] = $r['body']['newItemIds'] ?? [0, 0];
+chk('split makes two new items', $r['status'] === 200 && $items() === $before + 2, json_encode($r));
+$first = $draft($one);
+$second = $draft($two);
+chk('the first keeps the title, number, names and edits', $first['title'] === 'The Paper Kite' && $first['number'] === 3 && $first['language'] === 'cy'
+    && $first['altTitles'] === ['Another Name'] && $first['credits']['writers'][0]['name'] === 'Invented Writer' && $first['tune']['name'] === 'INVENTED'
+    && $words($first) === ['the invented kite, mended', 'above the sleepy lane'] && $first['components'][0]['chords'] === ['C', 'G'] && $first['components'][0]['id'] === 5, json_encode($first));
+chk('a heading gives the second its title and number', $second['title'] === 'THE LANTERN HYMN' && $second['number'] === 12 && (int)$row($two)['SongNumber'] === 12
+    && $words($second) === ['the lantern glows', 'upon the stair', 'it warms the hall', 'and lights us there'] && $second['components'][0]['chords'] === ['D', 'E']
+    && !isset($second['credits'], $second['tune']) && !isset($second['altTitles']) && $second['language'] === 'cy', json_encode($second));
+$old = $row($a);
+chk('the original is kept with its edits, marked replaced', $old['State'] === 'replaced' && str_contains((string)$old['DraftJson'], 'mended')
+    && (int)$old['DecidedBy'] === $uid && (int)$old['Version'] === 3);
+chk('the machine words are unchanged, and each piece has all of them', [$old['MachineText'], $old['MachineJson']] === $machine
+    && [$row($one)['MachineText'], $row($one)['MachineJson']] === $machine && [$row($two)['MachineText'], $row($two)['MachineJson']] === $machine);
+chk('they wait, say where they came from, and sit before the next song', $row($one)['State'] === 'waiting' && $row($two)['State'] === 'waiting'
+    && (int)$row($one)['FromItemId'] === $a && (int)$row($two)['FromItemId'] === $a && $order($src) === [$one, $two, $b]
+    && $row($one)['CheckResult'] !== 'not_checked' && $row($two)['CheckResult'] !== 'not_checked', json_encode($order($src)));
+chk('one event and one log line', $count('tblImportItemEvents', "ItemId = {$a} AND Action = 'split' AND ToState = 'replaced'") === 1
+    && $count('tblActivityLog', "Action = 'import.item.split' AND EntityId = '{$a}'") === 1);
+chk('splitting twice is refused', (importItemSplit($db, $a, 3, 1, 0, $uid)['body']['reason'] ?? '') === 'already_decided');
+
+/* Inside a section, with no heading: the second starts blank. */
+$r = importItemSplit($db, $two, 1, 0, 1, $uid);
+[$x, $y] = $r['body']['newItemIds'] ?? [0, 0];
+chk('a split inside a section cuts the lines and the chords', $words($draft($x)) === ['the lantern glows'] && $draft($x)['components'][0]['chords'] === ['D']
+    && $words($draft($y)) === ['upon the stair', 'it warms the hall', 'and lights us there'] && $draft($y)['components'][0]['chords'] === ['E'], json_encode($draft($y)));
+chk('with no heading the second is blank and flagged', $draft($y)['title'] === '' && $draft($y)['number'] === null
+    && in_array('no_title', $flags($y), true) && $row($y)['State'] === 'waiting', json_encode($draft($y)));
+chk('pieces of pieces stay in place', $order($src) === [$one, $x, $y, $b], json_encode($order($src)));
+
+echo "\nheadings\n";
+chk('only capitals are plainly a heading', _importPlainHeading('7 THE TIN WHISTLE') === ['title' => 'THE TIN WHISTLE', 'printed' => '7']
+    && _importPlainHeading('The Tin Whistle') === null && _importPlainHeading('CHORUS') === null && _importPlainHeading('SING TO THE MORNING,') === null);
+chk('the next verse in capitals stays words', _importSecondPiece([['type' => 'verse', 'number' => 2, 'lines' => ['RING OUT THE BELLS', 'ring']]], 'und', true, 1)['draft']['title'] === '');
+
+echo "\na later reading\n";
+$k = $source('invented-reread');
+[$p] = $read($k, [['The Paper Kite', '1', 1, array_merge($kite, $boat)]]);
+$r = importItemSplit($db, $p, 1, 1, 0, $uid);
+$pieces = $r['body']['newItemIds'] ?? [0, 0];
+/* Even a piece that looked untouched must not be retired: it came from a person. */
+$db->query("UPDATE tblImportItems SET DraftJson = NULL, Version = 1, MachineJson = JSON_OBJECT('sections', JSON_EXTRACT(DraftJson, '$.components')) WHERE Id = {$pieces[0]}");
+$read($k, [['The Paper Kite', '1', 1, $kite]]);
+chk('a second reading retires neither new piece', $row($pieces[0])['State'] === 'waiting' && $row($pieces[1])['State'] === 'waiting'
+    && !in_array('not_read_again', array_merge($flags($pieces[0]), $flags($pieces[1])), true));
+
+echo "\njoin\n";
+$j = $source('invented-join');
+[$c, $d, $e] = $read($j, [['The Paper Kite', '1', 1, $kite], ['and then the rain came down', '2', 2, ['upon the garden wall', 'and every little puddle', 'was singing to us all']],
+    ['The Kettle', '20', 3, ['1. the kettle sings', 'a silver tune', 'beside the fire', 'all afternoon']]]);
+chk('songs that are not next to each other are not joined', (importItemJoin($db, $c, 1, $e, 1, $uid)['body']['reason'] ?? '') === 'not_neighbours');
+chk('nor a song with itself, nor one from another book', (importItemJoin($db, $c, 1, $c, 1, $uid)['body']['reason'] ?? '') === 'not_neighbours'
+    && (importItemJoin($db, $c, 1, $b, 1, $uid)['body']['reason'] ?? '') === 'not_neighbours');
+$before = $items();
+$r = importItemJoin($db, $c, 1, $d, 9, $uid);
+chk('both versions are checked', ($r['body']['reason'] ?? '') === 'changed_elsewhere' && $r['body']['itemId'] === $d
+    && (importItemJoin($db, $c, 9, $d, 1, $uid)['body']['reason'] ?? '') === 'changed_elsewhere' && $items() === $before);
+importCheckRecord($db, $j, 'withdrawn', ['reason' => 'wrong book'], $uid);
+chk('with the book check taken back nothing is joined or split', (importItemJoin($db, $c, 1, $d, 1, $uid)['body']['reason'] ?? '') === 'not_checked'
+    && (importItemSplit($db, $c, 1, 0, 1, $uid)['body']['reason'] ?? '') === 'not_checked' && $items() === $before);
+importCheckRecord($db, $j, 'checked', ['ticked' => true], $uid);
+importItemSetAside($db, $c, 1, $uid);
+$db->query("UPDATE tblImportItems SET State = 'rejected' WHERE Id = {$d}");
+chk('a decided item is not joined', (importItemJoin($db, $c, 2, $d, 1, $uid)['body']['reason'] ?? '') === 'already_decided' && $items() === $before);
+$db->query("UPDATE tblImportItems SET State = 'waiting' WHERE Id = {$d}");
+$r = importItemJoin($db, $d, 1, $c, 2, $uid); /* given the other way round */
+$new = (int)($r['body']['itemId'] ?? 0);
+$got = $draft($new);
+chk('the earlier title and number win, whichever id is given first', $r['status'] === 200 && $got['title'] === 'The Paper Kite' && $got['number'] === 1, json_encode($r));
+chk('a later "title" that was a line goes back into the words', $words($got) === ['the invented kite is rising', 'above the sleepy lane', 'and over every window',
+    'it dances home again', 'and then the rain came down', 'upon the garden wall', 'and every little puddle', 'was singing to us all'], json_encode($words($got)));
+chk('different numbers are flagged, also after an edit', in_array('number_differs', $flags($new), true)
+    && importItemEdit($db, $new, 1, $got, $uid)['status'] === 200 && in_array('number_differs', $flags($new), true), json_encode($flags($new)));
+chk('both originals are kept, the machine words together', $row($c)['State'] === 'replaced' && $row($d)['State'] === 'replaced'
+    && $row($new)['MachineText'] === $row($c)['MachineText'] . "\n" . $row($d)['MachineText'] && (int)$row($new)['FromItemId'] === $c
+    && (int)$row($new)['PageStart'] === 1 && (int)$row($new)['PageEnd'] === 2 && $order($j) === [$new, $e]);
+chk('each original has one event; one log line', $count('tblImportItemEvents', "ItemId IN ({$c}, {$d}) AND Action = 'joined'") === 2
+    && $count('tblActivityLog', "Action = 'import.item.join'") === 1);
+$read($j, [['The Paper Kite', '1', 1, $kite]]);
+chk('a second reading leaves the joined piece alone', $row($new)['State'] === 'waiting');
+
+/* A heading that is not a line is listed; names are kept from both. */
+$m = $source('invented-names');
+[$f, $g] = $read($m, [['The Paper Kite', '1', 1, $kite], ['A Running Head', null, 1, ['upon the garden wall', 'and every puddle']]]);
+importItemEdit($db, $g, 1, ['title' => 'A Running Head', 'components' => [['type' => 'verse', 'lines' => ['upon the garden wall', 'and every puddle']]],
+    'credits' => ['composers' => [['name' => 'Invented Composer', 'confirmed' => true]]], 'tune' => ['name' => 'INVENTED', 'confirmed' => true]], $uid);
+$new = (int)(importItemJoin($db, $f, 1, $g, 2, $uid)['body']['itemId'] ?? 0);
+$got = $draft($new);
+chk('a later heading that is not a line is listed as left out', in_array('A Running Head', json_decode((string)$row($new)['MachineJson'], true)['leftOut'], true)
+    && !in_array('A Running Head', $words($got), true) && in_array('left_out', $flags($new), true), json_encode([$got, $flags($new)]));
+chk('names from the later piece are kept', ($got['credits']['composers'][0]['name'] ?? '') === 'Invented Composer' && ($got['tune']['name'] ?? '') === 'INVENTED');
+
+/* Splitting and joining again gives the machine words once, not twice. */
+$s = $source('invented-round');
+[$h] = $read($s, [['The Paper Kite', '1', 1, array_merge($kite, $boat)]]);
+[$h1, $h2] = importItemSplit($db, $h, 1, 1, 0, $uid)['body']['newItemIds'];
+$new = (int)importItemJoin($db, $h1, 1, $h2, 1, $uid)['body']['itemId'];
+chk('a split undone by joining has the same words and machine text', $row($new)['MachineText'] === $row($h)['MachineText']
+    && $words($draft($new)) === $words(['components' => json_decode((string)$row($h)['MachineJson'], true)['sections']]));
+
+echo "\nbook order with no room\n";
+$t = $source('invented-tight');
+[$u, $v] = $read($t, [['The Paper Kite', '1', 1, array_merge($kite, $boat)], ['The Kettle', '20', 2, ['1. the kettle sings', 'a silver tune', 'beside the fire', 'all afternoon']]]);
+/* Two readings can give the next song the very same place in the book. */
+$db->query("UPDATE tblImportItems SET SortOrder = {$row($u)['SortOrder']} WHERE Id = {$v}");
+[$u1, $u2] = importItemSplit($db, $u, 1, 1, 0, $uid)['body']['newItemIds'];
+chk('the pieces still come before the next song', $order($t) === [$u1, $u2, $v] && (int)$row($v)['Version'] === 1, json_encode($order($t)));
+[$z] = $read($t, [['The Tin Whistle', '30', 3, ['1. the tin whistle', 'plays along', 'the whole way', 'down the hill']]]);
+$db->query("UPDATE tblImportItems SET SortOrder = {$row($u1)['SortOrder']} WHERE Id IN ({$u2}, {$z})");
+chk('(set up: all three share a place)', $order($t) === [$u1, $u2, $z, $v], json_encode($order($t)));
+$w = (int)importItemJoin($db, $u1, 1, $u2, 1, $uid)['body']['itemId'];
+chk('and so does a joined one', $order($t) === [$w, $z, $v], json_encode($order($t)));
+
+echo "\nall or nothing\n";
+$before = [$items(), $row($new)['State']];
+$db->query("CREATE TRIGGER stop_it BEFORE INSERT ON tblImportItemEvents FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'stop'");
+$threw = false;
+try { importItemSplit($db, $new, 1, 1, 0, $uid); } catch (\Throwable $e) { $threw = true; }
+$db->query('DROP TRIGGER stop_it');
+chk('a failure part way leaves nothing', $threw && [$items(), $row($new)['State']] === $before);
+
+importTestDone();

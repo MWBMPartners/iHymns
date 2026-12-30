@@ -293,7 +293,7 @@ function importItemsStore(\mysqli $db, int $runId, array $pieces, array $options
 
     return _importWithRun($db, $runId, static function (array $run) use ($db, $runId, $pieces, $options): array {
         if ($run['Status'] === 'finished') {
-            $n = (int)$db->query('SELECT COUNT(*) FROM `tblImportItems` WHERE `RunId` = ' . $runId)->fetch_row()[0];
+            $n = (int)$db->query('SELECT COUNT(*) FROM `tblImportItems` WHERE `FromItemId` IS NULL AND `RunId` = ' . $runId)->fetch_row()[0];
             return importAnswer(200, ['alreadyStored' => true, 'items' => $n, 'replaced' => 0]);
         }
         if ($run['Status'] === 'cancelled') { return importRefusal(409, 'run_closed', 'That reading has already ended.'); }
@@ -302,12 +302,14 @@ function importItemsStore(\mysqli $db, int $runId, array $pieces, array $options
 
         /* What is already there, held so nobody edits it while we decide. */
         $s = $db->prepare("SELECT `Id`, `PageStart`, `PageEnd`, `SongNumber`, `TitleKey`, `MachineTitle`, `MachineJson`, `State`, `Version`, `CheckFlags`,
-                `DraftJson` IS NOT NULL AS `HasDraft` FROM `tblImportItems` WHERE `SourceId` = ? AND `State` <> 'replaced' FOR UPDATE");
+                `DraftJson` IS NOT NULL AS `HasDraft`, `FromItemId` FROM `tblImportItems` WHERE `SourceId` = ? AND `State` <> 'replaced' FOR UPDATE");
         $s->bind_param('i', $sourceId);
         $s->execute();
         $older = $s->get_result()->fetch_all(MYSQLI_ASSOC);
         $s->close();
-        $untouched = static fn(array $o): bool => $o['State'] === 'waiting' && (int)$o['HasDraft'] === 0 && (int)$o['Version'] === 1;
+        /* A piece a person made by splitting or joining is never "untouched". */
+        $untouched = static fn(array $o): bool => $o['State'] === 'waiting' && $o['FromItemId'] === null
+            && (int)$o['HasDraft'] === 0 && (int)$o['Version'] === 1;
 
         $drafts = [];
         $summaries = [];

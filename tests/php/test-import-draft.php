@@ -89,6 +89,7 @@ $cases = [
     'repeated_line'       => $run(['flags' => ['repeated_line']]),
     'left_out'            => $run(['flags' => ['left_out']]),
     'not_read_again'      => $run(['flags' => ['not_read_again']]),
+    'number_differs'      => $run(['flags' => ['number_differs']]),
     'looks_repeated'      => $run([], ['others' => [$other]]),
     'matches_existing'    => $run([], [], ['songId' => 'TST-1']),
 ];

@@ -37,9 +37,9 @@ const IMPORT_CHECK_ODD_RE         = '/[\x{FFFD}|~^\\\\{}<>=*#@_]/u';
 
 const IMPORT_CHECK_FLAGS = ['no_title', 'no_words', 'very_short', 'very_long', 'number_missing', 'number_not_whole',
     'number_repeated', 'number_out_of_order', 'verse_gap', 'odd_characters', 'many_doubtful_words', 'sections_unsure',
-    'repeated_line', 'left_out', 'not_read_again', 'looks_repeated', 'matches_existing'];
+    'repeated_line', 'left_out', 'not_read_again', 'number_differs', 'looks_repeated', 'matches_existing'];
 /* Flags raised while reading or storing, which the check passes on. */
-const IMPORT_CHECK_CARRIED_FLAGS = ['sections_unsure', 'repeated_line', 'left_out', 'not_read_again'];
+const IMPORT_CHECK_CARRIED_FLAGS = ['sections_unsure', 'repeated_line', 'left_out', 'not_read_again', 'number_differs'];
 
 /* The credit lists a draft may carry: the keys of the editor's ED2_CREDIT_TABLES (a test keeps the two equal). */
 const IMPORT_DRAFT_CREDIT_ROLES = ['writers', 'composers', 'arrangers', 'adaptors', 'translators', 'artists'];

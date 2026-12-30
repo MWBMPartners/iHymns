@@ -1,4 +1,5 @@
 ## [unreleased] — alpha
+- feat(import): a person can split one inbox song into two, or join two that sit next to each other; edits carry over, the originals are kept and a later reading leaves the new pieces alone. No screen uses it yet (#1766).
 - fix(import): a section language that cannot be read is refused when an inbox song is edited or accepted and when the editor first saves a new song; accepting works out the public-domain year hint; an over-long title, name or tune name is refused instead of failing later; a missing other-titles table answers "needs a database update"; "already there" no longer overwrites the computer's own match (#1766).
 - feat(import): a person can accept, edit, turn down, set aside, mark "already there" and reopen an inbox song; the song, its history copy and the inbox item are saved together or not at all, and nothing is marked public domain. No screen uses it yet (#1766 step 3f).
 - refactor(editor): saving a drafted new song is one function, `songCreateFromDraft()`, shared by the editor and book import (#1766 step 3e).

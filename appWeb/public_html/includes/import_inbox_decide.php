@@ -14,7 +14,8 @@ declare(strict_types=1);
  * at and their user id, and writes one event row and one activity-log line (ids
  * only, never words). Rows are held in one order everywhere: source, songbook,
  * item, then songs. Permissions are the caller's job (`import_scanned_books`,
- * D-172). Split, join and corrections to existing songs are not here.
+ * D-172). Split and join are in import_inbox_split.php; corrections to existing
+ * songs are not built yet.
  *
  * Plan: docs/plans/book-import-inbox-1766.md section 4.7.
  */
@@ -212,7 +213,7 @@ function _importRecheck(\mysqli $db, array $item, array $draft): array
     return importItemCheck($draft + [
         'printedNumber' => $item['PrintedNumber'],
         'doubtful'      => $machine['doubtful'] ?? null,
-        'flags'         => array_merge($machine['flags'] ?? [], array_intersect($stored, ['not_read_again'])),
+        'flags'         => array_merge($machine['flags'] ?? [], array_intersect($stored, ['not_read_again', 'number_differs'])),
     ], [
         'previous' => $at === false ? null : $numberOf($rows[$at - 1] ?? null),
         'next'     => $at === false ? null : $numberOf($rows[$at + 1] ?? null),
