@@ -7,6 +7,10 @@
   song file, no longer writes `[object Object]` in place of the names of writers, composers and artists (#2296).
 - fix(editor): restoring an older version of a song in the old editor (`?legacy=1`) no longer
   blanks its CCLI number. Numbers already blanked are not repaired by this fix.
+- fix(api): lyrics sent in by another program are attached to a song found by title only when
+  the words are the same; otherwise a separate, unverified song is made and the answer says why.
+  A match by song id or ISRC is unchanged (#2461).
+- fix(api): a sent-in `source` label must be plain ASCII and may not be `ihymns` (#2461).
 - fix(editor): restoring an older version of a song, duplicating a song and saving a new draft no
   longer turn "First published year" into 1 (or a blank year into 0). Songs already changed this
   way are not repaired by this fix.

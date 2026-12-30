@@ -273,6 +273,10 @@ function lyricsIngest_parseTtml(string $ttml): array
 function lyricsIngest_writeToDb(\mysqli $db, string $songId, array $parsed, array $opts = []): array
 {
     $source        = (string)($opts['source'] ?? 'applemusic-ttml');
+    $refusal       = lyricsIngest_sourceRefusal($source);
+    if ($refusal !== null) {
+        throw new \RuntimeException($refusal);   /* D-192 */
+    }
     $sourceUrl     = isset($opts['sourceUrl']) ? (string)$opts['sourceUrl'] : null;
     $formatVersion = (string)($opts['formatVersion'] ?? 'ttml-1.0');
     $isPrimary     = !empty($opts['isPrimary']) ? 1 : 0;
@@ -427,11 +431,93 @@ function lyricsIngest_writeToDb(\mysqli $db, string $songId, array $parsed, arra
  * =========================================================================== */
 
 /**
+ * May an outside program file its lyrics under this `source` label? (D-192)
+ *
+ * ELI5: `ihymns` is the label on the words visitors see, so nothing sent in may
+ * use it.
+ *
+ * The database compares `tblLyrics.Source` ignoring capitals, accents, trailing
+ * spaces, full-width forms and invisible characters. Rather than list those, the
+ * label must be plain printable ASCII: within that set, only capitals and spaces
+ * can make two labels equal. The length limit matches the column.
+ *
+ * @return ?string  why it is refused, or null when it is allowed.
+ */
+function lyricsIngest_sourceRefusal(?string $source): ?string
+{
+    if ($source === null || $source === '') {
+        return null;   /* the caller applies the default label */
+    }
+    if (strlen($source) > 100 || preg_match('/\A[\x20-\x7E]+\z/', $source) !== 1) {
+        return "'source' must be at most 100 plain ASCII characters";
+    }
+    if (strtolower(trim($source)) === 'ihymns') {
+        return "'source' may not be 'ihymns': that label is reserved for the site's own words";
+    }
+    return null;
+}
+
+/**
+ * Words folded for an exact "are these the same words?" test (D-190): capitals,
+ * punctuation, spacing and line breaks are ignored; accents and vowel marks are
+ * NOT (the title fold drops them, which would make different words look equal).
+ * '' means "no words to compare".
+ */
+function lyricsIngest_wordsKey(string $text): string
+{
+    if (!mb_check_encoding($text, 'UTF-8')) {
+        return '';
+    }
+    if (class_exists('Normalizer')) {
+        $composed = \Normalizer::normalize($text, \Normalizer::FORM_C);
+        if (is_string($composed)) { $text = $composed; }
+    }
+    $text = mb_strtolower($text, 'UTF-8');
+    $text = (string)preg_replace('/[\'\x{2018}\x{2019}]+/u', '', $text);
+    $text = (string)preg_replace('/[\p{P}\p{S}\s]+/u', ' ', $text);
+    return trim($text);
+}
+
+/**
+ * The words a song shows today, or null when they cannot be read.
+ */
+function lyricsIngest_existingWords(\mysqli $db, string $songId): ?string
+{
+    try {
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'lyric_lines_read.php';
+        if (lyricLinesMirrorPresent($db)) {
+            return implode("\n", array_map(
+                static fn(array $r): string => (string)$r['text'],
+                lyricLinesFetchPrimary($db, $songId)
+            ));
+        }
+        /* Un-migrated install: the search text is the one copy every version has.
+           @deleted-visible: identity resolver — see lyricsIngest_resolveSong().
+           @disabled-visible: identity resolver — the same song, whatever its book. */
+        $st = $db->prepare('SELECT LyricsText FROM tblSongs WHERE SongId = ? LIMIT 1');
+        $st->bind_param('s', $songId);
+        $st->execute();
+        $row = $st->get_result()->fetch_row();
+        $st->close();
+        return (string)($row[0] ?? '');
+    } catch (\Throwable $e) {
+        /* @lock-check-ignore: not a lock check; "unreadable" never attaches. */
+        error_log('lyricsIngest_existingWords: ' . $e->getMessage());
+        return null;
+    }
+}
+
+/**
  * Resolve the payload to a tblSongs.SongId, creating a provisional song if
  * nothing matches. $lyricsText (joined line text) seeds a created song's
  * FULLTEXT search column.
  *
- * @return array{songId:string, matched:bool, created:bool}
+ * A title match alone never attaches (D-190): the existing song must also have
+ * the same words. Otherwise a separate, unverified song is created and
+ * `notAttachedReason` says why: 'words_differ', 'no_words', 'words_unreadable'
+ * or 'several_songs'.
+ *
+ * @return array{songId:string, matched:bool, created:bool, notAttachedReason?:?string}
  * @throws \RuntimeException on an explicit-but-missing songId, or no title to match/create.
  */
 function lyricsIngest_resolveSong(\mysqli $db, array $payload, string $lyricsText = ''): array
@@ -519,7 +605,8 @@ function lyricsIngest_resolveSong(\mysqli $db, array $payload, string $lyricsTex
     if ($title === '') {
         throw new \RuntimeException('cannot resolve a song without a songId, ISRC or title');
     }
-    $norm = ihymns_normalize_title($title);
+    $norm        = ihymns_normalize_title($title);
+    $notAttached = null;   /* why a same-title song did not receive the words */
     if ($norm !== '') {
         $candidates = [];
         /* Exact-title fast path. */
@@ -552,21 +639,39 @@ function lyricsIngest_resolveSong(\mysqli $db, array $payload, string $lyricsTex
             }
         }
         $matches = array_keys($matches);
+        $same    = [];
 
-        if (count($matches) === 1) {
-            return ['songId' => $matches[0], 'matched' => true, 'created' => false];
+        if (count($matches) > 0) {
+            /* D-190 — the title only narrows the field; the words decide. */
+            $incoming   = lyricsIngest_wordsKey($lyricsText);
+            $unreadable = false;
+            $anyWords   = false;
+            foreach ($matches as $id) {
+                $words = lyricsIngest_existingWords($db, (string)$id);
+                if ($words === null) { $unreadable = true; continue; }
+                $key = lyricsIngest_wordsKey($words);
+                if ($key === '') { continue; }
+                $anyWords = true;
+                if ($key === $incoming) { $same[] = (string)$id; }
+            }
+            if (count($same) === 1) {
+                return ['songId' => $same[0], 'matched' => true, 'created' => false];
+            }
+            $notAttached = count($same) > 1 ? 'several_songs'
+                : ($unreadable ? 'words_unreadable'
+                : (($incoming === '' || !$anyWords) ? 'no_words' : 'words_differ'));
         }
-        if (count($matches) > 1) {
+        if (count($same) > 1) {
             /* Artist tiebreak — pick the one whose artist intersects the
                payload's; if still ambiguous, create rather than guess wrong
                (the duplicate-songs page surfaces them for a human). */
             $artist = trim((string)($payload['artist'] ?? ''));
             if ($artist !== '') {
                 $artistNorm   = ihymns_normalize_title($artist);
-                $placeholders = implode(',', array_fill(0, count($matches), '?'));
-                $types        = str_repeat('s', count($matches));
+                $placeholders = implode(',', array_fill(0, count($same), '?'));
+                $types        = str_repeat('s', count($same));
                 $st = $db->prepare("SELECT SongId, Name FROM tblSongArtists WHERE SongId IN ($placeholders)");
-                $st->bind_param($types, ...$matches);
+                $st->bind_param($types, ...$same);
                 $st->execute();
                 $res = $st->get_result();
                 $artistHit = [];
@@ -587,7 +692,7 @@ function lyricsIngest_resolveSong(\mysqli $db, array $payload, string $lyricsTex
 
     /* 4. Create a provisional song. */
     $newId = lyricsIngest_createSong($db, $payload, $lyricsText);
-    return ['songId' => $newId, 'matched' => false, 'created' => true];
+    return ['songId' => $newId, 'matched' => false, 'created' => true, 'notAttachedReason' => $notAttached];
 }
 
 /**
