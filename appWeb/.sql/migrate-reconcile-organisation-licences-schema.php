@@ -365,7 +365,7 @@ if (!_migOrgLicSchema_tableExists($mysql, $tbl)) {
     _migOrgLicSchema_out("[SKIP] {$tbl} does not exist yet — run the \"Multiple licence types per organisation (#640)\" card first, then re-run this one.");
     _migOrgLicSchema_out('Reconcile tblOrganisationLicences schema (#2078) finished.');
     /* Don't close $mysql — see the closing note at the bottom of this file. */
-    exit(0);
+    return;   /* never exit(): that would end a whole "Apply all" run */
 }
 
 /* ==== LicenceType: add the tblLicenceTypes registry COMMENT ==== */

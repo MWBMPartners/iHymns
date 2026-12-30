@@ -80,16 +80,23 @@ try {
     }
 
     _migIdMedia_output("--- tblCreditPeople.MusicBrainzArtistMBID ---");
-    if (_migIdMedia_colExists($mysql, 'tblCreditPeople', 'MusicBrainzArtistMBID')) {
-        _migIdMedia_output("  [SKIP] column present.");
+    /* After migrate-musicians-rename (#1741) this name is a VIEW over tblMusicians,
+       which already has the column and its unique key; a view cannot be altered. */
+    $view = $mysql->query("SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblCreditPeople' AND TABLE_TYPE = 'VIEW'");
+    if ($view->num_rows > 0) {
+        _migIdMedia_output("  [SKIP] tblCreditPeople is now a view of tblMusicians.");
     } else {
-        $mysql->query("ALTER TABLE tblCreditPeople ADD COLUMN MusicBrainzArtistMBID VARCHAR(50) NULL DEFAULT NULL COMMENT 'MusicBrainz Artist MBID (#1090 P6)' AFTER Slug");
-        _migIdMedia_output("  [OK] Added tblCreditPeople.MusicBrainzArtistMBID.");
+        if (_migIdMedia_colExists($mysql, 'tblCreditPeople', 'MusicBrainzArtistMBID')) {
+            _migIdMedia_output("  [SKIP] column present.");
+        } else {
+            $mysql->query("ALTER TABLE tblCreditPeople ADD COLUMN MusicBrainzArtistMBID VARCHAR(50) NULL DEFAULT NULL COMMENT 'MusicBrainz Artist MBID (#1090 P6)' AFTER Slug");
+            _migIdMedia_output("  [OK] Added tblCreditPeople.MusicBrainzArtistMBID.");
+        }
+        if (!_migIdMedia_idxExists($mysql, 'tblCreditPeople', 'uq_MbArtist')) {
+            $mysql->query("ALTER TABLE tblCreditPeople ADD UNIQUE KEY uq_MbArtist (MusicBrainzArtistMBID)");
+            _migIdMedia_output("  [OK] Added unique key uq_MbArtist.");
+        } else { _migIdMedia_output("  [SKIP] uq_MbArtist present."); }
     }
-    if (!_migIdMedia_idxExists($mysql, 'tblCreditPeople', 'uq_MbArtist')) {
-        $mysql->query("ALTER TABLE tblCreditPeople ADD UNIQUE KEY uq_MbArtist (MusicBrainzArtistMBID)");
-        _migIdMedia_output("  [OK] Added unique key uq_MbArtist.");
-    } else { _migIdMedia_output("  [SKIP] uq_MbArtist present."); }
 
     _migIdMedia_output("");
     _migIdMedia_output("NOTE: app-side validation must back the now-unconstrained VARCHAR columns");

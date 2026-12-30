@@ -93,7 +93,7 @@ if (!$row) {
 if (($row['IS_NULLABLE'] ?? '') === 'YES') {
     _migNumNull_out('[skip] tblSongs.Number is already nullable. Nothing to do.');
     _migNumNull_out('tblSongs.Number nullable migration finished.');
-    exit(0);
+    return;   /* never exit(): that would end a whole "Apply all" run */
 }
 
 _migNumNull_out(sprintf(

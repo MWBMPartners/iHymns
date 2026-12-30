@@ -175,6 +175,20 @@ if (!$mysqli) {
     exit(1);
 }
 
+/* After migrate-musicians-rename (#1741) this name is a VIEW over tblMusicians,
+   which already has these columns, and a view cannot be altered. */
+$viewStmt = $mysqli->prepare(
+    "SELECT 1 FROM INFORMATION_SCHEMA.TABLES
+      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblCreditPeople' AND TABLE_TYPE = 'VIEW' LIMIT 1"
+);
+$viewStmt->execute();
+$isView = $viewStmt->get_result()->fetch_row() !== null;
+$viewStmt->close();
+if ($isView) {
+    _migCpName_out('[skip] tblCreditPeople is now a view of tblMusicians — nothing to do.');
+    return;
+}
+
 /* Parent table must exist. */
 $stmt = $mysqli->prepare(
     'SELECT 1 FROM INFORMATION_SCHEMA.TABLES

@@ -159,7 +159,7 @@ if (!$rows) {
         'Abbreviation values have been renamed since #673.'
     );
     _migBackfillLang_out('Legacy songbook Language backfill finished.');
-    exit(0);
+    return;   /* never exit(): that would end a whole "Apply all" run */
 }
 
 _migBackfillLang_out('Before:');

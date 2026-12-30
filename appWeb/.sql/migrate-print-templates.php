@@ -35,8 +35,8 @@ if (!$isCli && !defined('IHYMNS_SETUP_DASHBOARD')) {
     header('X-Content-Type-Options: nosniff');
     header('Cache-Control: no-store');
 }
-function _migPT_output(string $m): void { global $isCli; echo $m . ($isCli ? "\n" : "<br>\n"); if (!$isCli) flush(); }
-function _migPT_tableExists(\mysqli $db, string $t): bool
+function _migPrintTpl_output(string $m): void { global $isCli; echo $m . ($isCli ? "\n" : "<br>\n"); if (!$isCli) flush(); }
+function _migPrintTpl_tableExists(\mysqli $db, string $t): bool
 {
     $st = $db->prepare("SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? LIMIT 1");
     $st->bind_param('s', $t); $st->execute();
@@ -44,21 +44,21 @@ function _migPT_tableExists(\mysqli $db, string $t): bool
 }
 
 $credFile = dirname(__DIR__) . DIRECTORY_SEPARATOR . '.auth' . DIRECTORY_SEPARATOR . 'db_credentials.php';
-if (!file_exists($credFile)) { _migPT_output("ERROR: MySQL credentials not found. Run install.php first."); return; }
+if (!file_exists($credFile)) { _migPrintTpl_output("ERROR: MySQL credentials not found. Run install.php first."); return; }
 require_once $credFile;
 
-_migPT_output("");
-_migPT_output("=== iHymns — Print templates (#1350 Phase 2) ===");
+_migPrintTpl_output("");
+_migPrintTpl_output("=== iHymns — Print templates (#1350 Phase 2) ===");
 
 try {
     $mysql = new mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME);
     $mysql->set_charset('utf8mb4');
-} catch (\mysqli_sql_exception $e) { _migPT_output("ERROR: MySQL connection failed: " . $e->getMessage()); return; }
-_migPT_output("Connected to MySQL: " . DB_NAME);
+} catch (\mysqli_sql_exception $e) { _migPrintTpl_output("ERROR: MySQL connection failed: " . $e->getMessage()); return; }
+_migPrintTpl_output("Connected to MySQL: " . DB_NAME);
 
 try {
-    if (_migPT_tableExists($mysql, 'tblPrintTemplates')) {
-        _migPT_output("  [SKIP] tblPrintTemplates already present.");
+    if (_migPrintTpl_tableExists($mysql, 'tblPrintTemplates')) {
+        _migPrintTpl_output("  [SKIP] tblPrintTemplates already present.");
     } else {
         /* DDL is byte-identical to appWeb/.sql/schema.sql (rule #19). */
         $mysql->query(
@@ -83,9 +83,9 @@ try {
                     FOREIGN KEY (OwnerId) REFERENCES tblUsers(Id) ON DELETE CASCADE ON UPDATE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
         );
-        _migPT_output("  [OK] Created tblPrintTemplates.");
+        _migPrintTpl_output("  [OK] Created tblPrintTemplates.");
     }
-    _migPT_output("Migration complete.");
+    _migPrintTpl_output("Migration complete.");
 } catch (\mysqli_sql_exception $e) {
-    _migPT_output("ERROR: " . $e->getMessage());
+    _migPrintTpl_output("ERROR: " . $e->getMessage());
 }

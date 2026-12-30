@@ -38,8 +38,8 @@ if (!$isCli && !defined('IHYMNS_SETUP_DASHBOARD')) {
     header('X-Content-Type-Options: nosniff');
     header('Cache-Control: no-store');
 }
-function _migSR_output(string $m): void { global $isCli; echo $m . ($isCli ? "\n" : "<br>\n"); if (!$isCli) flush(); }
-function _migSR_tableExists(\mysqli $db, string $t): bool
+function _migSongRedir_output(string $m): void { global $isCli; echo $m . ($isCli ? "\n" : "<br>\n"); if (!$isCli) flush(); }
+function _migSongRedir_tableExists(\mysqli $db, string $t): bool
 {
     $stmt = $db->prepare(
         "SELECT 1 FROM INFORMATION_SCHEMA.TABLES
@@ -53,21 +53,21 @@ function _migSR_tableExists(\mysqli $db, string $t): bool
 }
 
 $credFile = dirname(__DIR__) . DIRECTORY_SEPARATOR . '.auth' . DIRECTORY_SEPARATOR . 'db_credentials.php';
-if (!file_exists($credFile)) { _migSR_output("ERROR: MySQL credentials not found. Run install.php first."); return; }
+if (!file_exists($credFile)) { _migSongRedir_output("ERROR: MySQL credentials not found. Run install.php first."); return; }
 require_once $credFile;
 
-_migSR_output("");
-_migSR_output("=== iHymns — Song permalink redirects (#1343) ===");
+_migSongRedir_output("");
+_migSongRedir_output("=== iHymns — Song permalink redirects (#1343) ===");
 
 try {
     $mysql = new mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME);
     $mysql->set_charset('utf8mb4');
-} catch (\mysqli_sql_exception $e) { _migSR_output("ERROR: MySQL connection failed: " . $e->getMessage()); return; }
-_migSR_output("Connected to MySQL: " . DB_NAME);
+} catch (\mysqli_sql_exception $e) { _migSongRedir_output("ERROR: MySQL connection failed: " . $e->getMessage()); return; }
+_migSongRedir_output("Connected to MySQL: " . DB_NAME);
 
 try {
-    if (_migSR_tableExists($mysql, 'tblSongRedirects')) {
-        _migSR_output("  [SKIP] tblSongRedirects already present.");
+    if (_migSongRedir_tableExists($mysql, 'tblSongRedirects')) {
+        _migSongRedir_output("  [SKIP] tblSongRedirects already present.");
     } else {
         $mysql->query(
             "CREATE TABLE tblSongRedirects (
@@ -88,9 +88,9 @@ try {
                     ON DELETE SET NULL ON UPDATE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
         );
-        _migSR_output("  [OK] Created tblSongRedirects.");
+        _migSongRedir_output("  [OK] Created tblSongRedirects.");
     }
-    _migSR_output("Migration complete.");
+    _migSongRedir_output("Migration complete.");
 } catch (\mysqli_sql_exception $e) {
-    _migSR_output("ERROR: " . $e->getMessage());
+    _migSongRedir_output("ERROR: " . $e->getMessage());
 }

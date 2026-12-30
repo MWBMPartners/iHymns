@@ -90,7 +90,7 @@ if (!$db) {
 if (!_migTagTitle_tableExists($db, 'tblSongTags')) {
     _migTagTitle_out('[skip] tblSongTags not found — nothing to normalise.');
     _migTagTitle_out('Tag Title-Case backfill finished.');
-    exit(0);
+    return;   /* never exit(): that would end a whole "Apply all" run */
 }
 
 /* Walk every row, compute canonical form, UPDATE only when different.

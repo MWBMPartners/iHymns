@@ -35,6 +35,11 @@ declare(strict_types=1);
  * @migration-adds tblUserGroups.CapSites
  * @migration-adds tblUserGroupMemberships.UserId
  *
+ * LINK NAMES: the foreign keys are fk_UGMembership_*, not fk_UGM_*. Upgraded databases still hold the
+ * old table tblUserGroupMembers with fk_Ugm_User / fk_Ugm_Group, and MySQL ignores capitals in these
+ * names, so the shorter names failed with "Duplicate foreign key constraint name". A failed earlier run
+ * left the new columns but no table; running the card again finishes the job.
+ *
  * SCHEMA MIRROR: every column, index and the table are byte-identical (whitespace aside) in appWeb/.sql/schema.sql.
  *
  * USAGE:
@@ -141,8 +146,8 @@ CREATE TABLE tblUserGroupMemberships (
     PRIMARY KEY (UserId, GroupId),
     INDEX idx_GroupId (GroupId),
     INDEX idx_EndsAt (EndsAt),
-    CONSTRAINT fk_UGM_User  FOREIGN KEY (UserId)  REFERENCES tblUsers(Id)      ON DELETE CASCADE ON UPDATE CASCADE,
-    CONSTRAINT fk_UGM_Group FOREIGN KEY (GroupId) REFERENCES tblUserGroups(Id) ON DELETE CASCADE ON UPDATE CASCADE
+    CONSTRAINT fk_UGMembership_User  FOREIGN KEY (UserId)  REFERENCES tblUsers(Id)      ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT fk_UGMembership_Group FOREIGN KEY (GroupId) REFERENCES tblUserGroups(Id) ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   COMMENT='Which people are in which user groups, with an optional end date (#2419, D-131). Replaces the one-group-per-person column tblUsers.GroupId, which is kept as a mirror of the first group.'
 SQL);

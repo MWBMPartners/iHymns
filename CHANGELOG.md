@@ -1,4 +1,5 @@
 ## [unreleased] — alpha
+- fix(migrations): upgraded databases can run the setup cards again. The several-groups card no longer fails on the old group table's link names, and "Apply all" without JavaScript now reaches the end: the old Credit People cards and the identifier card skip once that table is a view, four cards no longer end the run with `exit`, and two pairs of cards no longer declare the same function (#2494 lists what still differs).
 - fix(restore): restoring a database backup works again. The whole file is checked before anything changes, a snapshot is required (and put back if the restore fails), and a failed restore shows as an error (#2375).
 - fix(restore): after a restore everybody is signed out once, in the apps, on the website and in the admin pages (#2375, D-201).
 - fix(editor): a section and its lines keep their identity when sections are saved, deleted or moved. Before, the ids on screen could point at other words until a reload, so a later save or delete changed the wrong section (#2493).
