@@ -35,7 +35,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_relocate.php'; /* songRelocat
 function _lyricsQueueLoad(): void
 {
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'import_inbox_decide.php';
-    require_once __DIR__ . DIRECTORY_SEPARATOR . 'arrangement.php';
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'running_orders.php';
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'pd_confirm.php';
 }
 
@@ -166,100 +166,6 @@ function _lyricsQueuePdConfirmed(\mysqli $db, string $songId): ?bool
     return $status['ready'] ? $status['lyrics']['confirmed'] : null;
 }
 
-/**
- * ELI5: a running order says "play section 0, then 2". When approving moves the
- * sections, the numbers have to move with them.
- *
- * Each old position is turned into the section's id, and the id into its new
- * position (rule #51: by identity, never by place). A section the order uses
- * that the correction no longer has leaves nothing to point at, so that order
- * is emptied and the caller asks before going ahead. A new section is in no
- * running order.
- *
- * @param list<array<string,mixed>> $current the song's sections now
- * @param list<array<string,mixed>> $proposed the sections that will replace them
- * @return array{main:?array{order:?string,lost:bool}, named:array<int,array{order:string,lost:bool,was:string}>}
- */
-function _lyricsQueueRunningOrders(\mysqli $db, string $songId, array $current, array $proposed): array
-{
-    $plan = ['main' => null, 'named' => []];
-    $oldIds = array_column($current, 'id');
-    $newAt = [];
-    foreach (array_values($proposed) as $position => $section) {
-        if (isset($section['id'])) { $newAt[(int)$section['id']] = $position; }
-    }
-    /* The same sections in the same places, or more added after them: every number still fits. */
-    $unmoved = true;
-    foreach ($oldIds as $position => $id) {
-        if (($newAt[$id] ?? null) !== $position) { $unmoved = false; break; }
-    }
-    if ($unmoved) { return $plan; }
-
-    /* Null when the order cannot be carried over. */
-    $move = static function (mixed $json) use ($oldIds, $newAt): ?array {
-        $order = json_decode((string)$json, true);
-        if (!is_array($order)) { return null; }
-        $out = [];
-        foreach ($order as $position) {
-            $id = is_int($position) ? ($oldIds[$position] ?? null) : null;
-            if ($id === null || !isset($newAt[$id])) { return null; }
-            $out[] = $newAt[$id];
-        }
-        return $out;
-    };
-    /* What to write for one stored order, or null to leave it alone. */
-    $change = static function (mixed $json) use ($move): ?array {
-        if ($json === null || $json === '' || json_decode((string)$json, true) === []) { return null; }
-        $moved = $move($json);
-        if ($moved === null) { return ['order' => null, 'lost' => true]; }
-        return $moved === json_decode((string)$json, true) ? null : ['order' => json_encode($moved), 'lost' => false];
-    };
-
-    if (arrangementColumnExists($db)) {
-        /* @disabled-visible: staff review; the book may still be hidden.
-           @deleted-visible: the caller has already refused a removed song.
-           @pd-scope-exempt: staff review (review_lyrics_queue), never shown to readers. */
-        $s = $db->prepare('SELECT `ArrangementJson` FROM `tblSongs` WHERE `SongId` = ?');
-        $s->bind_param('s', $songId);
-        $s->execute();
-        $plan['main'] = $change($s->get_result()->fetch_row()[0] ?? null);
-        $s->close();
-    }
-    $table = $db->query("SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblSongArrangements'")->fetch_row();
-    if ($table !== null) {
-        $s = $db->prepare('SELECT `Id`, `ComponentOrderJson` FROM `tblSongArrangements` WHERE `SongId` = ? FOR UPDATE');
-        $s->bind_param('s', $songId);
-        $s->execute();
-        foreach ($s->get_result()->fetch_all(MYSQLI_ASSOC) as $row) {
-            $new = $change($row['ComponentOrderJson']);
-            if ($new === null) { continue; }
-            /* The column cannot be empty, and deleting the row would lose its name and key: an empty list. */
-            $plan['named'][(int)$row['Id']] = ['order' => $new['order'] ?? '[]', 'lost' => $new['lost'], 'was' => (string)$row['ComponentOrderJson']];
-        }
-        $s->close();
-    }
-    return $plan;
-}
-
-/** ELI5: write what _lyricsQueueRunningOrders() worked out. */
-function _lyricsQueueWriteRunningOrders(\mysqli $db, string $songId, array $plan): void
-{
-    if ($plan['main'] !== null) {
-        $order = $plan['main']['order'];
-        $s = $db->prepare('UPDATE `tblSongs` SET `ArrangementJson` = ? WHERE `SongId` = ?');
-        $s->bind_param('ss', $order, $songId);
-        $s->execute();
-        $s->close();
-    }
-    foreach ($plan['named'] as $id => $row) {
-        $order = $row['order'];
-        $s = $db->prepare('UPDATE `tblSongArrangements` SET `ComponentOrderJson` = CONVERT(? USING utf8mb4) WHERE `Id` = ?');
-        $s->bind_param('si', $order, $id);
-        $s->execute();
-        $s->close();
-    }
-}
-
 /** ELI5: what is waiting. No words are returned. */
 function lyricsQueueList(\mysqli $db, int $userId): array
 {
@@ -334,7 +240,8 @@ function _lyricsQueueAttached(array $components): array
  * @param ?string $note needed for `rejected` and `needs_edits`
  * @param array{proposalSha?:string,confirmDrop?:bool} $opts `proposalSha` from lyricsQueueGet() is always needed;
  *   `confirmDrop` says the person accepts that the attached details listed by `would_drop_details` will go.
- *   Approving, and that refusal, also answer `pdConfirmed` (D-198).
+ *   Approving, and that refusal, also answer `pdConfirmed` (D-198). Approving answers
+ *   `newSectionsNotInRunningOrder` when the song has a running order that plays none of them.
  */
 function lyricsQueueDecide(\mysqli $db, int $queueId, string $decision, ?string $note, int $userId, array $opts = []): array
 {
@@ -425,10 +332,13 @@ function lyricsQueueDecide(\mysqli $db, int $queueId, string $decision, ?string 
                 return importRefusal(409, 'song_changed', 'The song has changed since this correction was sent. It needs sending again.');
             }
             ed2_touchRevision($db, $songId, $userId, 'import-before', true, true);
+            /* A section with no lines is not a section: readers give it no number, so an emptied one
+               counts as removed. */
+            $proposed = runningOrderSections($proposal['components']);
             /* Worked out before the words are written, while the old positions still mean something. */
-            $orders = _lyricsQueueRunningOrders($db, $songId, $current, $proposal['components']);
+            $orders = runningOrdersPlan($db, $songId, $current, $proposed, 'clear');
             lyricLinesDroppedDataTally(null, true);
-            ed2_persistComponents($db, $songId, $proposal['components']);
+            ed2_persistComponents($db, $songId, $proposed);
             /* Attached to lines that went, plus anything now on fewer lines or sections than before. */
             $lost = lyricLinesDroppedDataTally()['counts'];
             $after = _lyricsQueueAttached(ed2_currentComponents($db, $songId));
@@ -443,7 +353,7 @@ function lyricsQueueDecide(\mysqli $db, int $queueId, string $decision, ?string 
                 return importRefusal(409, 'would_drop_details', 'Some details attached to the song would be lost. Confirm to go ahead.',
                     ['wouldDrop' => $lost, 'pdConfirmed' => _lyricsQueuePdConfirmed($db, $songId)]);
             }
-            _lyricsQueueWriteRunningOrders($db, $songId, $orders);
+            runningOrdersWrite($db, $songId, $orders);
             /* The song's copies hold its main running order but not the named ones, so the log keeps those. */
             $clearedOrders = array_map(static fn(array $n): string => $n['was'], $lostNamed);
             ed2_touchRevision($db, $songId, $userId, 'import-correction', true, true);
@@ -456,7 +366,11 @@ function lyricsQueueDecide(\mysqli $db, int $queueId, string $decision, ?string 
         $s->close();
         $body = ['queueId' => $queueId, 'songId' => $songId, 'decision' => $decision, 'alreadyDecided' => false, 'sentBy' => $sender];
         if ($decision === 'deferred') { return importAnswer(200, $body); }
-        if ($decision === 'approved') { $body['pdConfirmed'] = _lyricsQueuePdConfirmed($db, $songId); }
+        if ($decision === 'approved') {
+            $body['pdConfirmed'] = _lyricsQueuePdConfirmed($db, $songId);
+            /* Said, not changed: a new section is added to no running order. */
+            if ($orders['unlisted'] > 0) { $body['newSectionsNotInRunningOrder'] = $orders['unlisted']; }
+        }
 
         /* "archived", not "approved": a reader falls back to any approved version of a song. */
         $status = ['approved' => 'archived', 'rejected' => 'rejected', 'needs_edits' => 'draft'][$decision];

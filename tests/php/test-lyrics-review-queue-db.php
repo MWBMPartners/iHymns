@@ -171,6 +171,7 @@ $approve = static function (string $id, int $number, callable $change, array $o 
 $ordered('TST-0020', 20);
 [, , $r] = $approve('TST-0020', 20, static function (array $c): array {
     array_splice($c, 1, 0, [['type' => 'bridge', 'number' => 0, 'lines' => ['invented bridge']]]); return $c; });
+chk('the answer says the new section is in no running order', ($r['body']['newSectionsNotInRunningOrder'] ?? 0) === 1, json_encode($r));
 chk('a section added in the middle: the order still plays the same sections', $r['status'] === 200
     && $order('TST-0020') === [0, 2, 3, 2] && $named('TST-0020', 'Full') === [3, 2, 0] && $named('TST-0020', 'Short') === [0, 2], json_encode([$r, $order('TST-0020')]));
 
@@ -196,6 +197,42 @@ $db->query("DELETE FROM tblSongArrangements WHERE SongId = 'TST-0023'");
 [, , $r] = $approve('TST-0023', 23, static fn(array $c): array => [$c[0], $c[1]]);
 chk('an unused section removed: the order is kept and nothing is asked about it', !isset($r['body']['wouldDrop']['runningOrder'])
     && $r['status'] === 200 && $order('TST-0023') === [0, 1], json_encode($r));
+
+echo "\na section with no lines is not a section (#1766)\n";
+$ordered('TST-0030', 30);
+[, $q, $r] = $approve('TST-0030', 30, static function (array $c): array { $c[1]['lines'] = []; return $c; });
+chk('chorus emptied but kept: it counts as removed and approval asks', ($r['body']['reason'] ?? '') === 'would_drop_details'
+    && ($r['body']['wouldDrop']['runningOrder'] ?? 0) === 1 && $order('TST-0030') === [0, 1, 2, 1] && count($sections('TST-0030')) === 3, json_encode($r));
+$r = $decide($q, 'approved', $amy, null, ['confirmDrop' => true]);
+chk('confirmed: the section goes and the orders that used it are emptied', $r['status'] === 200 && count($sections('TST-0030')) === 2
+    && $order('TST-0030') === null && $named('TST-0030', 'Full') === [] && $named('TST-0030', 'Short') === [], json_encode([$r, $order('TST-0030')]));
+
+$ordered('TST-0031', 31);
+[, , $r] = $approve('TST-0031', 31, static function (array $c): array {
+    $c[0]['lines'] = ['invented verse one,'];
+    array_splice($c, 1, 0, [['type' => 'bridge', 'number' => 0, 'lines' => []]]); return $c; });
+chk('an empty section added in the middle is left out and moves nothing', $r['status'] === 200 && count($sections('TST-0031')) === 3
+    && $order('TST-0031') === [0, 1, 2, 1] && $named('TST-0031', 'Full') === [2, 1, 0]
+    && !isset($r['body']['newSectionsNotInRunningOrder']), json_encode([$r, $order('TST-0031')]));
+
+$ordered('TST-0032', 32);
+[, , $r] = $approve('TST-0032', 32, static function (array $c): array { $c[0]['lines'] = []; return $c; });
+chk('verse 1 emptied: approval asks', ($r['body']['reason'] ?? '') === 'would_drop_details'
+    && ($r['body']['wouldDrop']['runningOrder'] ?? 0) === 1 && ($r['body']['wouldDrop']['namedRunningOrders'] ?? 0) === 2
+    && $order('TST-0032') === [0, 1, 2, 1], json_encode($r));
+
+$db->query("INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, Language) VALUES ('TST-0033', 33, 'Song 33', 'TST', 'en')");
+$db->begin_transaction();
+ed2_persistComponents($db, 'TST-0033', [
+    ['type' => 'verse', 'number' => 1, 'lines' => []],
+    ['type' => 'chorus', 'number' => 0, 'lines' => ['invented chorus']],
+    ['type' => 'verse', 'number' => 2, 'lines' => ['invented verse two']],
+]);
+$db->commit();
+$db->query("UPDATE tblSongs SET ArrangementJson = '[1,2]' WHERE SongId = 'TST-0033'");
+[, , $r] = $approve('TST-0033', 33, static function (array $c): array { $c[1]['lines'] = ['invented chorus,']; unset($c[0]); return $c; });
+chk('an empty first section is dropped: the order still plays the same words', $r['status'] === 200
+    && count($sections('TST-0033')) === 2 && $order('TST-0033') === [1, 2], json_encode([$r, $order('TST-0033')]));
 
 echo "\na song confirmed public domain (D-198)\n";
 $ordered('TST-0024', 24);
