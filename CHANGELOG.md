@@ -2,6 +2,8 @@
 
 - fix(security): harden visitor address logging.
 - fix(security): show a general message after a crash.
+- fix(setup): decide first-install more carefully.
+- fix(security): debug output needs a signed-in administrator.
 - fix(editor): deleting, moving or pasting over sections no longer leaves ids on screen that point at
   other words, so a later save or delete no longer changes the wrong section. The main and named
   running orders now move with their sections; where a section cannot be matched, the orders that used
