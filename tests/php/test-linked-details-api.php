@@ -1,0 +1,171 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * iHymns — the API for details shared by linked songs (#2441, plan step 11)
+ *
+ * Copyright (c) 2026 iHymns. All rights reserved.
+ *
+ * ELI5: asks the real api.php to compare, preview, copy, undo, answer and join,
+ * and checks who is let in, what each refusal says, and the warning about songs
+ * confirmed out of copyright (D-194).
+ *
+ * DETAILED: real requests to a throw-away server and database. Without
+ * IHYMNS_TEST_DSN it prints SKIP: NOT RUN.
+ *
+ *   IHYMNS_TEST_DSN="host=127.0.0.1;port=43811;user=root;pass=" php tests/php/test-linked-details-api.php
+ */
+
+require_once __DIR__ . '/lib/live_http_harness.php';
+
+$pass = 0; $fail = 0;
+function chk(string $label, bool $cond, string $detail = ''): void
+{
+    global $pass, $fail;
+    if ($cond) { $pass++; } else { $fail++; }
+    echo ($cond ? '  PASS  ' : '  FAIL  ') . $label . ($cond || $detail === '' ? '' : " - $detail") . "\n";
+}
+$is = static function (string $label, mixed $want, mixed $got): void { chk($label, $got === $want, 'got ' . json_encode($got)); };
+
+$ctx = lh_boot('ihymns_t2441_api');
+if ($ctx === null) {
+    echo "  SKIP  no database - NOT RUN. Set IHYMNS_TEST_DSN; this is a gap, not a pass.\n";
+    exit(0);
+}
+register_shutdown_function(static function () use ($ctx): void { lh_stop($ctx); });
+$db = $ctx['db'];
+$one = static fn(string $sql): mixed => $db->query($sql)->fetch_row()[0] ?? null;
+
+$tokens = [];
+foreach ([7001 => 'editor', 7002 => 'user'] as $uid => $role) {
+    $tokens[$role] = bin2hex(random_bytes(32));
+    $db->query("INSERT INTO tblUsers (Id, Username, PasswordHash, Role, IsActive) VALUES ({$uid}, '{$role}', 'x', '{$role}', 1)");
+    $db->query("INSERT INTO tblApiTokens (Token, UserId, ExpiresAt) VALUES ('" . hash('sha256', $tokens[$role]) . "', {$uid}, NOW() + INTERVAL 1 DAY)");
+}
+$db->query("INSERT IGNORE INTO tblSongbooks (Abbreviation, Name, IsOfficial, SongCount) VALUES ('AA', 'A', 1, 0), ('BB', 'B', 1, 0), ('CC', 'C', 1, 0), ('DD', 'D', 1, 0)");
+foreach (['AA-1', 'BB-1', 'CC-1', 'DD-1'] as $id) {
+    [$book, $number] = explode('-', $id);
+    $db->query("INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, Language) VALUES ('{$id}', {$number}, 'Title {$id}', '{$book}', 'en')");
+}
+$db->query("INSERT INTO tblSongLinks (GroupId, SongId, Note) VALUES (1, 'AA-1', ''), (1, 'BB-1', ''), (1, 'CC-1', '')");
+$db->query("INSERT INTO tblSongWriters (SongId, Name) VALUES ('AA-1', 'Zed Last')");
+/* BB-1 is confirmed for words; CC-1 is only ticked, which is not a confirmation. */
+$db->query("UPDATE tblSongs SET LyricsPublicDomain = 1, LyricsPdConfirmedAt = NOW(), LyricsPdConfirmedBy = 7001 WHERE SongId = 'BB-1'");
+$db->query("UPDATE tblSongs SET MusicPublicDomain = 1 WHERE SongId = 'CC-1'");
+
+$get = static fn(string $query, string $role = 'editor'): array
+    => lh_call($ctx, 'alpha', 'admin_linked_details', ['bearer' => $tokens[$role] ?? null, 'query' => $query]);
+$post = static fn(string $action, array $body, ?string $role = 'editor'): array
+    => lh_call($ctx, 'alpha', $action, ['bearer' => $role === null ? null : $tokens[$role], 'body' => $body]);
+/* A browser: the sign-in cookie, and whatever Origin it is given. */
+$cookie = static function (string $action, array $body, string $origin) use ($ctx, $tokens): array {
+    $ch = curl_init($ctx['servers']['alpha'] . '/api.php?action=' . $action);
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_TIMEOUT => 20,
+        CURLOPT_POSTFIELDS => json_encode($body), CURLOPT_COOKIE => 'ihymns_auth=' . $tokens['editor'],
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'X-Requested-With: XMLHttpRequest', 'Origin: ' . $origin]]);
+    $raw = (string)curl_exec($ch);
+    return ['status' => (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE), 'data' => (array)json_decode($raw, true), 'raw' => $raw];
+};
+$answer = static fn(array $r): array => [$r['status'], $r['data']['reason'] ?? ''];
+$writers = static fn(string $id): int => (int)$one("SELECT COUNT(*) FROM tblSongWriters WHERE SongId = '{$id}'");
+
+echo "who is let in\n";
+$posts = ['admin_linked_details_preview', 'admin_linked_details_apply', 'admin_linked_details_undo', 'admin_linked_details_mark', 'admin_song_link_join'];
+foreach ($posts as $action) {
+    $is("{$action}: an ordinary user is refused", [403, 'forbidden'], $answer($post($action, [], 'user')));
+    $is("{$action}: so is nobody", 403, $post($action, [], null)['status']);
+    $is("{$action}: a GET is refused", 405, lh_call($ctx, 'alpha', $action, ['bearer' => $tokens['editor']])['status']);
+    $is("{$action}: a browser from another site is refused", [403, 'csrf'], $answer($cookie($action, [], 'https://elsewhere.test')));
+}
+$is('compare: an ordinary user is refused', [403, 'forbidden'], $answer($get('&song=AA-1', 'user')));
+$is('compare: a POST is refused', 405, $post('admin_linked_details', [])['status']);
+
+echo "\ncompare\n";
+$r = $get('&song=BB-1&source=AA-1');
+$d = $r['data'];
+chk('the group is found from any of its songs', $r['status'] === 200 && array_keys($d['songs'] ?? []) === ['AA-1', 'BB-1', 'CC-1'], $r['raw']);
+$is('with its group and the source asked for', [1, 'AA-1'], [$d['groupId'] ?? 0, $d['sourceId'] ?? '']);
+$is('confirmation is told per copy', [true, false], [$d['songs']['BB-1']['publicDomain']['words']['confirmed'] ?? null, $d['songs']['CC-1']['publicDomain']['music']['confirmed'] ?? null]);
+chk('the detail list is sent, without server names', ($d['fields'][0] ?? null) === ['key' => 'writers', 'label' => 'Writers', 'side' => 'words', 'mode' => 'people'] && !str_contains($r['raw'], 'ed2_'));
+chk('nothing internal is sent, and empty maps stay maps', !str_contains($r['raw'], 'titleKeys') && str_contains($r['raw'], '"unavailable":{}'));
+$is('no copies yet', [], $d['batches'] ?? null);
+$is('a song linked to nothing', [409, 'not_linked'], $answer($get('&song=DD-1')));
+$is('no song at all', [422, 'bad_request'], $answer($get('')));
+$is('a narrowed comparison', ['AA-1', 'CC-1'], array_keys($get('&song_ids=AA-1,CC-1')['data']['songs'] ?? []));
+
+echo "\npreview\n";
+$want = ['sourceId' => 'AA-1', 'choices' => ['BB-1' => ['writers' => 'fill'], 'CC-1' => ['writers' => 'fill']]];
+$before = $one('CHECKSUM TABLE tblSongWriters');
+$r = $post('admin_linked_details_preview', $want);
+$p = $r['data'];
+$is('it answers', [200, true, 2, []], [$r['status'], $p['ok'] ?? null, $p['changes'] ?? null, $p['blocked'] ?? null]);
+$is('it gives back what apply needs', ['AA-1', $want['choices'], ['AA-1', 'BB-1', 'CC-1']], [$p['sourceId'], $p['choices'], array_keys($p['fingerprints'])]);
+$is('only the confirmed copy is warned about', [['BB-1', true, false, ['writers']]],
+    array_map(static fn(array $w): array => [$w['songId'], $w['words'], $w['music'], $w['fields']], $p['warnings'] ?? []));
+chk('...in words that name it', str_contains($p['warnings'][0]['message'] ?? '', 'BB-1 is confirmed out of copyright (words)'));
+$is('a confirmed copy with nothing ticked is not warned about', [],
+    $post('admin_linked_details_preview', ['sourceId' => 'AA-1', 'songIds' => ['BB-1'], 'choices' => new stdClass()])['data']['warnings'] ?? null);
+$r = $post('admin_linked_details_preview', ['sourceId' => 'AA-1', 'choices' => ['BB-1' => ['title' => 'replace']]]);
+$is('something that cannot be done is listed', [200, 'title'], [$r['status'], $r['data']['blocked'][0]['field'] ?? '']);
+$is('no source named', [422, 'bad_request'], $answer($post('admin_linked_details_preview', ['songIds' => ['BB-1']])));
+$is('a song outside the group', [409, 'not_linked'], $answer($post('admin_linked_details_preview', ['sourceId' => 'AA-1', 'songIds' => ['DD-1']])));
+$is('a preview writes nothing', $before, $one('CHECKSUM TABLE tblSongWriters'));
+
+echo "\nanswer\n";
+$mark = ['sourceId' => 'AA-1', 'songId' => 'BB-1', 'kind' => 'words', 'answer' => 'same', 'fingerprints' => $p['fingerprints']];
+$is('saved', [200, true], [($r = $post('admin_linked_details_mark', $mark))['status'], $r['data']['ok'] ?? null]);
+$is('...once', 1, (int)$one('SELECT COUNT(*) FROM tblSongLinkAnswers'));
+$is('the old fingerprints are now out of date', [409, 'changed_since_preview'], $answer($post('admin_linked_details_mark', $mark)));
+$is('an answer that does not exist', [422, 'bad_answer'], $answer($post('admin_linked_details_mark', ['answer' => 'perhaps'] + $mark)));
+
+echo "\napply and undo\n";
+$is('a preview older than the answer is refused', [409, 'changed_since_preview'], $answer($post('admin_linked_details_apply', $p)));
+$p = $post('admin_linked_details_preview', $want)['data'];
+$r = $post('admin_linked_details_apply', ['sourceId' => $p['sourceId'], 'choices' => $p['choices'], 'fingerprints' => $p['fingerprints']]);
+$batch = (int)($r['data']['batchId'] ?? 0);
+$is('applied', [200, true], [$r['status'], $batch > 0]);
+$is('...to both copies', [1, 1], [$writers('BB-1'), $writers('CC-1')]);
+$is('the confirmation is kept', 1, (int)$one("SELECT COUNT(*) FROM tblSongs WHERE SongId = 'BB-1' AND LyricsPdConfirmedAt IS NOT NULL"));
+$is('the copy is listed for the group', [$batch], array_column($get('&song=AA-1')['data']['batches'] ?? [], 'id'));
+$r = $post('admin_linked_details_undo', ['batchId' => $batch]);
+$is('undone', [200, 'undone', 0, 0], [$r['status'], $r['data']['batchStatus'] ?? '', $writers('BB-1'), $writers('CC-1')]);
+$is('a second undo', [409, 'already_undone'], $answer($post('admin_linked_details_undo', ['batchId' => $batch])));
+$is('an unknown change', [404, 'not_found'], $answer($post('admin_linked_details_undo', ['batchId' => 999999])));
+$is('no change named', [422, 'bad_request'], $answer($post('admin_linked_details_undo', [])));
+$is('a browser from this site is let in', [409, 'already_undone'], $answer($cookie('admin_linked_details_undo', ['batchId' => $batch], $ctx['servers']['alpha'])));
+
+echo "\nseeing is not changing\n";
+$db->query("INSERT INTO tblAppSettings (SettingKey, SettingValue) VALUES ('entitlements_overrides', '" . $db->real_escape_string((string)json_encode(['bulk_edit_songs' => ['admin']])) . "')");
+foreach (['admin_linked_details_preview', 'admin_linked_details_apply', 'admin_linked_details_undo'] as $action) {
+    $is("{$action} needs bulk_edit_songs", [403, 'forbidden'], $answer($post($action, $want)));
+}
+$is('compare still works with edit_songs', 200, $get('&song=AA-1')['status']);
+
+echo "\njoin two groups\n";
+$db->query("DELETE FROM tblSongLinks");
+$db->query("INSERT INTO tblSongLinks (GroupId, SongId, Note) VALUES (1, 'AA-1', ''), (1, 'BB-1', ''), (2, 'CC-1', ''), (2, 'DD-1', '')");
+$groups = static fn(): int => (int)$one('SELECT COUNT(DISTINCT GroupId) FROM tblSongLinks');
+foreach ([['song_ids' => ['AA-1', 'CC-1']], ['song_ids' => ['AA-1', 'CC-1'], 'preview' => 'false']] as $body) {
+    $r = $post('admin_song_link_join', $body);
+    $is('anything but preview:false only shows the lists', [200, true, ['1' => ['AA-1', 'BB-1'], '2' => ['CC-1', 'DD-1']], 2], [$r['status'], $r['data']['preview'] ?? null, $r['data']['groups'] ?? null, $groups()]);
+}
+$r = $post('admin_song_link_join', ['song_ids' => ['AA-1', 'CC-1'], 'preview' => false]);
+$is('joined', [200, false, 1], [$r['status'], $r['data']['preview'] ?? null, $groups()]);
+$is('already one group', [409, 'not_two_groups'], $answer($post('admin_song_link_join', ['song_ids' => ['AA-1', 'CC-1']])));
+$is('too few songs', [400, 'bad_request'], $answer($post('admin_song_link_join', ['song_ids' => ['AA-1']])));
+$is('a song that is not there', [404, 'not_found'], $answer($post('admin_song_link_join', ['song_ids' => ['AA-1', 'ZZ-9']])));
+$db->query("DELETE FROM tblSongLinks WHERE SongId IN ('CC-1', 'DD-1')");
+$db->query("INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, Language) VALUES ('AA-2', 2, 'Other', 'AA', 'en')");
+$db->query("INSERT INTO tblSongLinks (GroupId, SongId, Note) VALUES (2, 'AA-2', ''), (2, 'CC-1', '')");
+$is('two songs of one songbook are not joined', [422, 'same_songbook'], $answer($post('admin_song_link_join', ['song_ids' => ['AA-1', 'AA-2'], 'preview' => false])));
+
+echo "\nbefore the database card is run\n";
+$db->query('RENAME TABLE tblSongDetailBatches TO zz_batches');
+$is('compare says so', [409, 'not_ready'], $answer($get('&song=AA-1')));
+$db->query("UPDATE tblAppSettings SET SettingValue = '{}' WHERE SettingKey = 'entitlements_overrides'");
+$is('preview says so', [409, 'not_ready'], $answer($post('admin_linked_details_preview', $want)));
+$db->query('RENAME TABLE zz_batches TO tblSongDetailBatches');
+
+echo "\n{$pass} passed, {$fail} failed\n";
+exit($fail ? 1 : 0);

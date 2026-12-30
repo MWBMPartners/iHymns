@@ -1147,6 +1147,17 @@ function linkedDetailsRequireWriters(): void
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_editor_core.php';
 }
 
+/** The ticks in a request, [songId][fieldKey], without the empty ones. Preview and apply read them the same way. */
+function linkedDetailsChoices(mixed $raw): array
+{
+    $choices = [];
+    foreach (is_array($raw) ? $raw : [] as $sid => $picked) {
+        $picked = array_filter(is_array($picked) ? $picked : [], static fn($c): bool => $c !== null && $c !== '' && $c !== false);
+        if ($picked !== []) { $choices[trim((string)$sid)] = $picked; }
+    }
+    return $choices;
+}
+
 /**
  * Copy the chosen details to linked copies. Everything asked for is written, or
  * nothing is. It opens its own transaction.
@@ -1167,11 +1178,7 @@ function linkedDetailsApply(\mysqli $db, array $request, ?int $userId): array
 
     $sourceId = is_string($request['sourceId'] ?? null) ? trim($request['sourceId']) : '';
     $shown    = is_array($request['fingerprints'] ?? null) ? $request['fingerprints'] : [];
-    $choices  = [];
-    foreach (is_array($request['choices'] ?? null) ? $request['choices'] : [] as $sid => $picked) {
-        $picked = array_filter(is_array($picked) ? $picked : [], static fn($c): bool => $c !== null && $c !== '' && $c !== false);
-        if ($picked !== []) { $choices[trim((string)$sid)] = $picked; }
-    }
+    $choices  = linkedDetailsChoices($request['choices'] ?? null);
     if ($sourceId === '' || $shown === []) { return $no(422, 'bad_request', 'The song to copy from, or what the preview showed, is missing.'); }
     if ($choices === []) { return $no(422, 'nothing_chosen', 'Nothing was chosen to copy.'); }
     if (count($choices) > LINKED_DETAILS_MAX_SONGS - 1) {
@@ -1480,4 +1487,160 @@ function linkedDetailsBatches(\mysqli $db, int $groupId): array
     }
     $st->close();
     return array_values($batches);
+}
+
+/* ---- what a screen or an app is sent (plan section 9) ----------------- */
+
+/** May the screens and the API be used: has the "linked song details" card been run? */
+function linkedDetailsReady(\mysqli $db): bool
+{
+    return linkedDetailsBatchesReady($db) && linkedDetailsAnswersReady($db);
+}
+
+/** The songs of one song's link group, removed songs left out. [] when it is in no group. */
+function linkedDetailsMembers(\mysqli $db, string $songId): array
+{
+    if ($db->query("SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblSongLinks'")->fetch_row() === null) { return []; }
+    /* @disabled-visible: admin surface (#1765) — staff compare a disabled songbook's copies too. */
+    $st = $db->prepare('SELECT s.`SongId` FROM `tblSongLinks` mine
+                          JOIN `tblSongLinks` l ON l.`GroupId` = mine.`GroupId`
+                          JOIN `tblSongs` s ON s.`SongId` = l.`SongId`
+                         WHERE mine.`SongId` = ? AND ' . songVisibleSql($db, 's') . ' ORDER BY s.`SongId`');
+    $st->bind_param('s', $songId);
+    $st->execute();
+    $ids = array_map('strval', array_column($st->get_result()->fetch_all(MYSQLI_NUM), 0));
+    $st->close();
+    return $ids;
+}
+
+/** A comparison without what only the server needs. Empty maps stay maps in JSON. */
+function linkedDetailsForClient(array $compared): array
+{
+    foreach ($compared['songs'] as $sid => $song) {
+        unset($compared['songs'][$sid]['titleKeys']);
+        $compared['songs'][$sid]['unavailable'] = (object)$song['unavailable'];
+    }
+    foreach (['differences', 'offerable'] as $key) { $compared[$key] = (object)$compared[$key]; }
+    return $compared;
+}
+
+/**
+ * One song's linked copies, compared, with the list of details and the copies
+ * made before. Reads only.
+ *
+ * @param list<string> $songIds Narrows the comparison to these; [] takes the whole group.
+ * @return array `ok`, then what linkedDetailsCompare() returns, plus `groupId`,
+ *   `fields` (key, label, side, mode) and `batches`. Its refusals, plus 409
+ *   `not_ready`; `too_many` also names the group's `members`.
+ */
+function linkedDetailsView(\mysqli $db, string $songId, ?string $sourceId, array $songIds = []): array
+{
+    $no = static fn(int $status, string $reason, string $error): array
+        => ['ok' => false, 'status' => $status, 'reason' => $reason, 'error' => $error];
+    if (!linkedDetailsReady($db)) {
+        return $no(409, 'not_ready', 'Run the "Linked song details" card on the database setup page first.');
+    }
+    $songId = trim($songId);
+    if ($songIds === []) {
+        if ($songId === '') { return $no(422, 'bad_request', 'Say which song.'); }
+        $songIds = linkedDetailsMembers($db, $songId);
+        if (count($songIds) < 2) { return $no(409, 'not_linked', 'This song is not linked to any other.'); }
+    }
+    $compared = linkedDetailsCompare($db, $songIds, $sourceId);
+    if (!$compared['ok']) {
+        return $compared + ($compared['reason'] === 'too_many' ? ['members' => $songIds] : []);
+    }
+    $groupId = (int)$compared['songs'][$compared['sourceId']]['groupId'];
+    $fields = array_map(static fn(array $f): array
+        => ['key' => $f['key'], 'label' => $f['label'], 'side' => $f['side'], 'mode' => $f['mode']], linkedDetailsFields());
+
+    return linkedDetailsForClient($compared) + ['groupId' => $groupId, 'fields' => $fields, 'batches' => linkedDetailsBatches($db, $groupId)];
+}
+
+/**
+ * The warning for copies a person has confirmed as out of copyright, when
+ * something is about to be copied onto them (D-194). The confirmation is kept;
+ * the person is asked to check it still holds. Pure.
+ *
+ * @param array<string,array> $songs As linkedDetailsCompare() returns them.
+ * @param array<string,array> $plan  As linkedDetailsPlan() returns it.
+ * @return list<array{songId:string,code:string,words:bool,music:bool,fields:list<string>,message:string}>
+ */
+function linkedDetailsPdWarnings(array $songs, array $plan): array
+{
+    $out = [];
+    foreach ($plan as $sid => $rows) {
+        $words = (bool)($songs[$sid]['publicDomain']['words']['confirmed'] ?? false);
+        $music = (bool)($songs[$sid]['publicDomain']['music']['confirmed'] ?? false);
+        $fields = array_keys(array_filter($rows, static fn(array $r): bool => in_array($r['action'], ['fill', 'add', 'replace'], true)));
+        if ((!$words && !$music) || $fields === []) { continue; }
+        $what = $words && $music ? 'words and music' : ($words ? 'words' : 'music');
+        $out[] = ['songId' => (string)$sid, 'code' => 'confirmed_public_domain', 'words' => $words, 'music' => $music, 'fields' => $fields,
+            'message' => "{$sid} is confirmed out of copyright ({$what}). It stays confirmed: check that this is still true with these details copied."];
+    }
+    return $out;
+}
+
+/**
+ * What applying would do. Writes nothing.
+ *
+ * @param array $request `sourceId`; `songIds` (the copies; the songs named in
+ *   `choices` are added); `choices` as for linkedDetailsApply(), or null to use
+ *   the starting ticks.
+ * @return array{ok:bool,status?:int,reason?:string,error?:string,sourceId?:string,fingerprints?:array<string,string>,plan?:object,choices?:object,changes?:int,blocked?:list<array>,warnings?:list<array>}
+ *   Send `sourceId`, `choices` and `fingerprints` back to apply as they are.
+ */
+function linkedDetailsPreview(\mysqli $db, array $request): array
+{
+    $no = static fn(int $status, string $reason, string $error): array
+        => ['ok' => false, 'status' => $status, 'reason' => $reason, 'error' => $error];
+    if (!linkedDetailsReady($db)) {
+        return $no(409, 'not_ready', 'Run the "Linked song details" card on the database setup page first.');
+    }
+    $sourceId = is_string($request['sourceId'] ?? null) ? trim($request['sourceId']) : '';
+    if ($sourceId === '') { return $no(422, 'bad_request', 'Say which song to copy from.'); }
+    $choices = is_array($request['choices'] ?? null) ? linkedDetailsChoices($request['choices']) : null;
+
+    $ids = [mb_strtolower($sourceId) => $sourceId];
+    $asked = is_array($request['songIds'] ?? null) ? array_filter($request['songIds'], 'is_string') : [];
+    foreach (array_merge($asked, array_map('strval', array_keys((array)$choices))) as $sid) {
+        if (trim($sid) !== '') { $ids += [mb_strtolower(trim($sid)) => trim($sid)]; }
+    }
+    $compared = linkedDetailsCompare($db, array_values($ids), $sourceId);
+    if (!$compared['ok']) { return $compared; }
+    $songs = $compared['songs'];
+    $sourceId = (string)$compared['sourceId'];
+
+    $known = [];
+    foreach (array_keys($songs) as $sid) { $known[mb_strtolower((string)$sid)] = (string)$sid; }
+    $picked = null;
+    if ($choices !== null) {
+        $picked = [];
+        foreach ($choices as $sid => $rows) { $picked[$known[mb_strtolower((string)$sid)] ?? $sid] = $rows; }
+    }
+    $targets = $songs;
+    unset($targets[$sourceId]);
+    $plan = linkedDetailsPlan($songs[$sourceId], array_values($targets), $picked);
+
+    $send = [];
+    $blocked = [];
+    $changes = 0;
+    foreach ($plan as $sid => $rows) {
+        foreach ($rows as $key => $row) {
+            if ($row['action'] === 'blocked') {
+                $blocked[] = ['songId' => (string)$sid, 'field' => (string)$key, 'why' => (string)$row['warning']];
+            } elseif ($row['action'] !== 'none') {
+                $send[$sid][$key] = $row['action'];
+                $changes++;
+            }
+        }
+    }
+    if (isset($picked[$sourceId])) {
+        foreach (array_keys($picked[$sourceId]) as $key) { $blocked[] = ['songId' => $sourceId, 'field' => (string)$key, 'why' => 'That is the song being copied from.']; }
+    }
+
+    return ['ok' => true, 'sourceId' => $sourceId,
+        'fingerprints' => array_map(static fn(array $s): string => $s['fingerprint'], $songs),
+        'plan' => (object)$plan, 'choices' => (object)$send, 'changes' => $changes, 'blocked' => $blocked,
+        'warnings' => linkedDetailsPdWarnings($songs, $plan)];
 }

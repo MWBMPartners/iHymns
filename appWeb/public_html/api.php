@@ -26678,6 +26678,126 @@ if ($action !== null) {
             break;
         }
 
+        /* -----------------------------------------------------------------
+         * #2441 — details shared by the copies of a hymn. One core,
+         * includes/linked_details.php, which checks no permission: it is
+         * checked here. Seeing and answering need edit_songs; previewing,
+         * applying and undoing need bulk_edit_songs. Refusals carry an HTTP
+         * status and a `reason` word.
+         * GET  admin_linked_details&song=ID[&source=ID][&song_ids=a,b]
+         * POST admin_linked_details_preview { sourceId, songIds?, choices? }
+         * POST admin_linked_details_apply   { sourceId, choices, fingerprints }
+         * POST admin_linked_details_undo    { batchId }
+         * POST admin_linked_details_mark    { sourceId, songId, kind, answer, fingerprints }
+         * ----------------------------------------------------------------- */
+        case 'admin_linked_details':
+        case 'admin_linked_details_preview':
+        case 'admin_linked_details_apply':
+        case 'admin_linked_details_undo':
+        case 'admin_linked_details_mark': {
+            $ldMethod = $action === 'admin_linked_details' ? 'GET' : 'POST';
+            if ($_SERVER['REQUEST_METHOD'] !== $ldMethod) {
+                sendJson(['error' => $ldMethod . ' method required.'], 405);
+                break;
+            }
+            $ldEntitlement = in_array($action, ['admin_linked_details', 'admin_linked_details_mark'], true) ? 'edit_songs' : 'bulk_edit_songs';
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement($ldEntitlement, $authUser['Role'] ?? null)) {
+                sendJson(['error' => "The {$ldEntitlement} entitlement is required.", 'reason' => 'forbidden'], 403);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'linked_details.php';
+            /* A cookie alone must also pass the same-origin check; a bearer header cannot be sent by another site. */
+            if ($ldMethod === 'POST' && apiTokenBearerHeaderValue() === null && !validateCsrfRequest(null)) {
+                sendJson(['error' => 'Cross-origin request rejected.', 'reason' => 'csrf'], 403);
+                break;
+            }
+            $ldUser = (int)($authUser['Id'] ?? 0) ?: null;
+            $ldBody = $ldMethod === 'POST' ? json_decode((string)file_get_contents('php://input'), true) : [];
+            if (!is_array($ldBody)) { $ldBody = []; }
+            $ldText = static fn(string $key): string => is_string($ldBody[$key] ?? null) ? trim($ldBody[$key]) : '';
+
+            try {
+                $db = getDbMysqli();
+                switch ($action) {
+                    case 'admin_linked_details':
+                        $ldIds = is_string($_GET['song_ids'] ?? null) ? array_values(array_filter(array_map('trim', explode(',', $_GET['song_ids'])))) : [];
+                        $ld = linkedDetailsView($db, is_string($_GET['song'] ?? null) ? $_GET['song'] : '',
+                            is_string($_GET['source'] ?? null) ? $_GET['source'] : null, $ldIds);
+                        break;
+                    case 'admin_linked_details_preview':
+                        $ld = linkedDetailsPreview($db, $ldBody);
+                        break;
+                    case 'admin_linked_details_apply':
+                        $ld = linkedDetailsApply($db, $ldBody, $ldUser);
+                        break;
+                    case 'admin_linked_details_undo':
+                        $ldBatch = (int)(is_scalar($ldBody['batchId'] ?? null) ? $ldBody['batchId'] : 0);
+                        $ld = $ldBatch > 0 ? linkedDetailsUndo($db, $ldBatch, $ldUser)
+                            : ['ok' => false, 'status' => 422, 'reason' => 'bad_request', 'error' => 'batchId is required.'];
+                        break;
+                    default:
+                        $ldShown = is_array($ldBody['fingerprints'] ?? null) ? $ldBody['fingerprints'] : [];
+                        $ld = linkedDetailsSetAnswer($db, $ldText('sourceId'), $ldText('songId'), $ldText('kind'), $ldText('answer'), $ldUser, $ldShown);
+                        break;
+                }
+                $ldStatus = (int)($ld['status'] ?? 200);
+                if (!$ld['ok']) { unset($ld['status']); }
+                sendJson($ld, $ld['ok'] ? 200 : $ldStatus);
+            } catch (\Throwable $e) {
+                logActivityError('api.' . $action, 'song', $ldText('sourceId'), $e);
+                error_log('[' . $action . '] ' . $e->getMessage());
+                sendJson(['error' => 'Failed.'], 500);
+            }
+            break;
+        }
+
+        /* #2441 — join two counterpart groups into one. POST { song_ids, preview? }.
+           Nothing is written unless `preview` is exactly false, so a person sees
+           both lists first. */
+        case 'admin_song_link_join': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('edit_songs', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The edit_songs entitlement is required.', 'reason' => 'forbidden'], 403);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_link_admin.php';
+            if (apiTokenBearerHeaderValue() === null && !validateCsrfRequest(null)) {
+                sendJson(['error' => 'Cross-origin request rejected.', 'reason' => 'csrf'], 403);
+                break;
+            }
+            $body = json_decode((string)file_get_contents('php://input'), true);
+            $ids = is_array($body) ? ($body['song_ids'] ?? []) : [];
+            if (is_string($ids)) { $ids = explode(',', $ids); }
+            $ids = array_values(array_filter((array)$ids, 'is_string'));
+            $preview = !is_array($body) || ($body['preview'] ?? null) !== false;
+            try {
+                $res = songLinkJoinGroups(getDbMysqli(), $ids, (int)($authUser['Id'] ?? 0) ?: null, $preview);
+                if (!$res['ok']) {
+                    $reason = $res['reason'] ?? [400 => 'bad_request', 404 => 'not_found', 409 => 'not_two_groups'][$res['status']] ?? 'refused';
+                    sendJson(['error' => $res['error'], 'reason' => $reason], (int)$res['status']);
+                    break;
+                }
+                if (!$preview) {
+                    logActivity('admin.song.link_join', 'song', (string)($ids[0] ?? ''),
+                        ['group' => $res['groupId'], 'groups' => $res['groups'], 'added' => $res['added']], 'success', (int)($authUser['Id'] ?? 0) ?: null);
+                }
+                $res['groups'] = (object)$res['groups'];
+                sendJson($res);
+            } catch (\Throwable $e) {
+                logActivityError('api.admin.song.link_join', 'song', (string)($ids[0] ?? ''), $e);
+                error_log('[admin_song_link_join] ' . $e->getMessage());
+                sendJson(['error' => 'Join failed.'], 500);
+            }
+            break;
+        }
+
         /* POST body: { song_id } */
         case 'admin_song_restore': {
             if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
