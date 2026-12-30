@@ -10,7 +10,7 @@ iHymns uses a four-tier role hierarchy. Each role inherits the capabilities of a
 
 | Role | Level | Label | Capabilities |
 |---|---|---|---|
-| `global_admin` | 4 | Global Admin | All powers. Auto-assigned to first registered user. Can assign any role to any user, including promoting others to Global Admin. |
+| `global_admin` | 4 | Global Admin | All powers. The first one is created at `/manage/setup`. Can assign any role to any user, including promoting others to Global Admin. |
 | `admin` | 3 | Admin | Manage users (create, assign roles up to `admin`). Cannot assign or demote `global_admin`. Full access to admin panel. |
 | `editor` | 2 | Curator / Editor | Edit songs via `/manage/editor/`. Can view admin panel but cannot manage users. |
 | `user` | 1 | User | Save setlists centrally. Cross-device setlist sync. Submit song requests. No admin panel access. |
@@ -132,7 +132,8 @@ User fills form → POST auth_register
     ├── Validate username (3+ chars, alphanumeric)
     ├── Validate password (8+ chars)
     ├── Check username uniqueness
-    ├── Check if first user → assign global_admin, else user
+    ├── No accounts yet → refuse (503); the first is made at /manage/setup
+    ├── Role is user
     ├── Hash password (BCRYPT, cost 12)
     ├── Create user record (assigned to 'Public' group by default)
     ├── Generate bearer token (64 hex, 30-day expiry)

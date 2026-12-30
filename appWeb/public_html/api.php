@@ -3542,18 +3542,7 @@ if ($action !== null) {
             $stmt->close();
             $regMode = (string)($row[0] ?? '') ?: 'open';
 
-            /* Check if any users exist (first user always allowed for initial
-               setup). This read decides REGISTRATION MODE only — it is not the
-               genesis-role decision, which is taken under FOR UPDATE inside a
-               transaction further down (#1388). Do not merge the two: this one
-               runs before input validation and holds no lock. */
-            $stmt = $db->prepare('SELECT COUNT(*) FROM tblUsers');
-            $stmt->execute();
-            $row = $stmt->get_result()->fetch_row();
-            $stmt->close();
-            $userCount = (int)($row[0] ?? 0);
-
-            if ($userCount > 0 && $regMode === 'admin_only') {
+            if ($regMode === 'admin_only') {
                 /* Only admins can create accounts — check if requester is admin */
                 $authUser = getAuthenticatedUser();
                 if (!$authUser || !in_array($authUser['Role'], ['admin', 'global_admin'])) {
@@ -3735,32 +3724,24 @@ if ($action !== null) {
                empty string when the optional email was omitted. (#898) */
             $emailToStore = $regEmail;
 
-            /* Auto-assign 'global_admin' to the very first registered user; all
-               subsequent public registrations get 'user'.
-
-               TRANSACTION + FOR UPDATE (#1388). The count and the INSERT must be
-               atomic. Previously they were two bare statements, so two
-               registrations racing on a virgin install could BOTH read 0 and
-               both be created as global_admin — an unauthenticated path to the
-               highest privilege in the system. The window only exists before the
-               first user exists, which is precisely when a fresh deploy's URL is
-               being shared around.
-
-               ELI5: "am I the first person here?" has to be asked and answered
-               without anyone else slipping in between.
-
-               $userCount above is NOT reusable for this: it was read earlier,
-               unlocked, and only decides whether admin_only registration mode
-               applies. FOR UPDATE gap-locks the empty table so the loser of the
-               race blocks, re-reads 1, and gets 'user'.
+            /* Sign-up never makes the first account: only /manage/setup does.
+               With no accounts yet, refuse outright. Creating a plain user
+               instead would close the setup page with no administrator. The
+               count is taken under FOR UPDATE, in the same transaction as the
+               INSERT, so it cannot change in between.
                https://dev.mysql.com/doc/refman/8.0/en/innodb-locking-reads.html */
+            $role = 'user';
             $db->begin_transaction();
             try {
                 $stmt = $db->prepare('SELECT COUNT(*) FROM tblUsers FOR UPDATE');
                 $stmt->execute();
                 $row = $stmt->get_result()->fetch_row();
                 $stmt->close();
-                $role = ((int)($row[0] ?? 0) === 0) ? 'global_admin' : 'user';
+                if ((int)($row[0] ?? 0) === 0) {
+                    $db->rollback();
+                    sendJson(['error' => 'Accounts cannot be created right now. Please try again later.'], 503);
+                    break;
+                }
 
                 $stmt = $db->prepare('INSERT INTO tblUsers (Username, Email, PasswordHash, DisplayName, Role) VALUES (?, ?, ?, ?, ?)');
                 $stmt->bind_param('sssss', $username, $emailToStore, $hash, $displayTrimmed, $role);
@@ -6476,7 +6457,12 @@ if ($action !== null) {
                way as auth_login/auth_apple above (never required, best-
                effort, never blocks sign-in). */
             $deviceMeta = apiTokenDeviceMetaFromBody($body);
-            $loginResult = completeEmailLogin($verified['email'], $verified['userId'], $deviceMeta['deviceName'], $deviceMeta['platform'], $deviceMeta['appVersion'], $deviceMeta['deviceInstallId']);   /* H1: the install id travels with this sign-in too */
+            try {
+                $loginResult = completeEmailLogin($verified['email'], $verified['userId'], $deviceMeta['deviceName'], $deviceMeta['platform'], $deviceMeta['appVersion'], $deviceMeta['deviceInstallId']);   /* H1: the install id travels with this sign-in too */
+            } catch (EmailLoginNoAccountsYet $_none) {
+                sendJson(['error' => 'Accounts cannot be created right now. Please try again later.'], 503);
+                break;
+            }
 
             /* Cross-subdomain auth cookie (#390) — completeEmailLogin()
                issues a 30-day token in tblApiTokens; mirror that lifetime
@@ -30666,12 +30652,10 @@ function _authAppleInsertLink(\mysqli $db, int $userId, string $sub, array $clai
  * iHymns user (mirroring `_completeEmailLoginTxn()`, manage/includes/auth.php
  * ~1624) and link it to the verified Apple `sub`.
  *
- * Role is HARD-CODED to 'user' — deliberately NOT the first-user→global_admin
- * bootstrap `_completeEmailLoginTxn()` uses. A fresh-install race where the
- * very first account arrives via a public, replayable-looking endpoint must
- * never mint an admin; the web installer owns that bootstrap.
+ * Role is HARD-CODED to 'user', and with no accounts yet it refuses: the
+ * first account is made only by /manage/setup.
  *
- * @return array{ok:true,userId:int,flow:'created',user:array}|array{retry:true}
+ * @return array{ok:true,userId:int,flow:'created',user:array}|array{ok:false,status:int,message:string}|array{retry:true}
  */
 function _authAppleCreateAndLink(\mysqli $db, string $sub, array $claims, ?array $fullName): array
 {
@@ -30711,6 +30695,16 @@ function _authAppleCreateAndLink(\mysqli $db, string $sub, array $claims, ?array
     }
     if ($displayName === '') {
         $displayName = ucfirst($baseUsername);
+    }
+
+    /* Never the first account: a plain user here would close /manage/setup
+       with no administrator. The wrapper rolls back on a refusal. */
+    $stmt = $db->prepare('SELECT COUNT(*) FROM tblUsers FOR UPDATE');
+    $stmt->execute();
+    $countRow = $stmt->get_result()->fetch_row();
+    $stmt->close();
+    if ((int)($countRow[0] ?? 0) === 0) {
+        return ['ok' => false, 'status' => 503, 'message' => 'Accounts cannot be created right now. Please try again later.'];
     }
 
     $emailVerifiedInt = $emailVerifiedClaim ? 1 : 0;
