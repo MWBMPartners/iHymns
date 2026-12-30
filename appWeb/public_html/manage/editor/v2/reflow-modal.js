@@ -10,6 +10,7 @@
  *  mountReflowModal(triggerBtn, { store, api, songId, toast }) -> teardown fn
  * ========================================================================== */
 
+import { showServerRunningOrder } from './running-order.js';
 import { reflowParseText, REFLOW_TYPES } from './reflow.js';
 
 export function mountReflowModal(triggerBtn, opts) {
@@ -155,6 +156,7 @@ export function mountReflowModal(triggerBtn, opts) {
             const res = await api.replaceComponents(songId, payload, mode);
             const comps = (res.components || []).map((c, i) =>
                 Object.assign({ _key: 'c' + i + '_' + (c.id || 'x') }, c));
+            showServerRunningOrder(store, res, toast);   // #2489
             store.set('components', comps);   // re-renders Structure + Preview
             if (bsModal) { bsModal.hide(); }
             inputEl.value = '';

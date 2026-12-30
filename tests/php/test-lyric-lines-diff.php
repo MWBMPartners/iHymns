@@ -308,6 +308,13 @@ assertEq(
     'fromComponents: global SortOrder spans components; unknown type → null slug'
 );
 
+/* Two sections with the same words: each keeps its OWN lines when they swap places or one goes. */
+$same = [ex(1, 'sing it', 'chorus', 0) + ['ComponentId' => 10], ex(2, 'sing it', 'chorus', 0) + ['ComponentId' => 11]];
+$second = de('sing it', 'chorus', 0) + ['ComponentId' => 11];
+$first = de('sing it', 'chorus', 0) + ['ComponentId' => 10];
+assertEq(lyricLinesDiff($same, [$second, $first])['matchedIds'], [2, 1], 'same words, sections swapped: each keeps its own line');
+assertEq(lyricLinesDiff($same, [$second]), ['matchedIds' => [2], 'deleteIds' => [1]], 'same words, first section deleted: the other keeps its own line');
+
 /* -------------------------------------------------------------------- */
 echo "\n";
 echo "  ----------------------------------------\n";

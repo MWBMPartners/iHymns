@@ -28,6 +28,7 @@
  * ========================================================================== */
 
 import { buildEnrichmentPanel } from './enrichment-panel.js';
+import { followSections, showServerRunningOrder } from './running-order.js';
 
 const COMPONENT_TYPES = ['verse', 'chorus', 'refrain', 'bridge', 'pre-chorus', 'tag', 'coda', 'intro', 'outro', 'interlude'];
 const SAVE_DEBOUNCE_MS = 500;
@@ -132,7 +133,9 @@ export function mountStructureTab(container, opts) {
                 languages: comp.languages || null,
             };
             const res = await api.upsertComponent(songId, payload);
-            if (!comp.id && res.componentId) { comp.id = res.componentId; }
+            /* Always take the id the server stored under: a section deleted elsewhere comes back with a new one. */
+            if (res.componentId) { comp.id = res.componentId; }
+            showServerRunningOrder(store, res, toast);   // #2489
             return true;
         } catch (e) {
             toast('Could not save section: ' + e.message, 'danger');
@@ -298,9 +301,10 @@ export function mountStructureTab(container, opts) {
         if (target < 0 || target >= comps.length) { return; }
         const tmp = comps[index]; comps[index] = comps[target]; comps[target] = tmp;
         comps.forEach((c, i) => { c.sortOrder = i; });
+        followSections(store, store.get('components'), comps);   // #2489
         store.set('components', comps);   // re-renders
         try {
-            await api.reorderComponents(songId, comps.filter((c) => c.id).map((c) => c.id));
+            showServerRunningOrder(store, await api.reorderComponents(songId, comps.filter((c) => c.id).map((c) => c.id)), toast);
         } catch (e) { toast('Could not reorder: ' + e.message, 'danger'); }
     }
 
@@ -319,9 +323,10 @@ export function mountStructureTab(container, opts) {
         pendingSaves.delete(key);
         const comps = store.get('components').filter((c) => c !== comp);
         comps.forEach((c, i) => { c.sortOrder = i; });
+        followSections(store, store.get('components'), comps);   // #2489
         store.set('components', comps);   // re-renders immediately
         if (comp.id) {
-            try { await api.deleteComponent(songId, comp.id); }
+            try { showServerRunningOrder(store, await api.deleteComponent(songId, comp.id), toast); }
             catch (e) { toast('Could not delete section: ' + e.message, 'danger'); }
         }
     }

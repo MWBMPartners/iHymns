@@ -12,6 +12,7 @@ with none of the behind-the-scenes technical detail.
 
 ## 0.5250.0 — 29 December 2026
 
+- **Editing verses is safer** — In the song editor, deleting or moving a verse or chorus no longer makes your next change land on the wrong one, and a custom verse order now moves with the verses.
 - **ProPresenter slides show their words again** — Songs and songbooks exported
   for ProPresenter 7 and newer now open with the lyrics on the slides instead of
   empty ones. If you exported before, please export again.

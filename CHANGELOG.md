@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+- fix(editor): deleting, moving or pasting over sections no longer leaves ids on screen that point at
+  other words, so a later save or delete no longer changes the wrong section. The main and named
+  running orders now move with their sections; where a section cannot be matched, the orders that used
+  it are cleared, their old values logged and the person told (#2493, #2489).
 - fix(backup): restoring a database backup works. It stopped with a "Cannot redeclare function"
   error before changing anything, and with `skip_snapshot=1` in the address it left tables empty. The
   whole file is now checked first, a snapshot is required (and put back if the restore fails),

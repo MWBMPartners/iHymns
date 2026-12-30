@@ -322,7 +322,7 @@ return [
            duplicate_song endpoint (manage/editor/api2.php) now writes it via
            INSERT...SELECT when copying a song's alt titles, so it is no longer
            reader-with-no-writer. Removing the entry keeps the count exact. */
-        'tblSongArrangements'      => '#1066 one-pass dormant — ?include=arrangements read side shipped, write side is future feature work',
+        /* 'tblSongArrangements' entry RETIRED #2489: includes/running_orders.php now updates it. */
         'tblSongRoyaltyIds'        => '#1066 one-pass dormant — ?include=royaltyIds read side shipped, write side is future feature work',
         'tblSongScriptureRefs'     => '#1066 one-pass dormant — ?include=scriptureRefs read side shipped, write side is future feature work',
         'tblVocalParts'            => '#1066 one-pass dormant — ?include=vocalParts read side shipped, write side is future feature work',
