@@ -1,4 +1,5 @@
 ## [unreleased] — alpha
+- fix(links): the history of details copied between linked songs stays with the songs after two groups are joined, and no longer appears under an unrelated group that was given the same number (#2441)
 - fix(api): applying linked song details needs the `previewKey` the preview returned and is refused if it is not what was shown, so the public-domain warning cannot be skipped (#2441)
 - fix(import): joining two inbox songs no longer guesses whether a title was a sung line: the later title, and any title the computer read that is no longer shown, are listed as left out for a person to judge; a split heading always goes back into the words (#1766, D-195).
 - feat(api): linked song details have API actions (`admin_linked_details`, `_preview`, `_apply`, `_undo`, `_mark`) and two link groups can be joined (`admin_song_link_join`). A preview warns when a copy confirmed out of copyright would be changed; the confirmation is kept (#2441, D-194). No screen yet.

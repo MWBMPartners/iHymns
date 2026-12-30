@@ -359,6 +359,28 @@ $seen = array_map(static fn(array $s): string => $s['fingerprint'], $c['songs'])
 $r = linkedDetailsSetAnswer($db, 'AA-2', 'BB-2', 'words', 'same', 7001, $seen);
 $is('saving an answer returns the new fingerprints', array_map(static fn(array $s): string => $s['fingerprint'], linkedDetailsCompare($db, ['AA-2', 'BB-2'])['songs']), $r['fingerprints'] ?? null);
 
+/* History belongs to the songs, not to the group number they had at the time. */
+require_once $web . '/includes/song_link_admin.php';
+[$a, $b] = $pair(40, 40);
+[$c, $d] = $pair(41, 41);
+foreach ([[$a, $b], [$c, $d]] as [$from, $to]) {
+    $db->query("INSERT INTO tblSongWriters (SongId, Name) VALUES ('{$from}', 'Zz One')");
+}
+$low = (int)($copy($a, $b, ['writers' => 'fill'])['batchId'] ?? 0);
+$high = (int)($copy($c, $d, ['writers' => 'fill'])['batchId'] ?? 0);
+$listed = static fn(int $group): array => array_column(linkedDetailsBatches($db, $group), 'id');
+$db->query("DELETE FROM tblSongLinks WHERE SongId IN ('{$b}', '{$c}')");
+$db->query("INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, Language) VALUES ('CC-40', 40, 'Qq CC-40', 'CC', 'en'), ('ZZ-41', 41, 'Qq ZZ-41', 'ZZ', 'en')");
+$db->query("INSERT INTO tblSongLinks (GroupId, SongId, Note) VALUES (40, 'CC-40', ''), (41, 'ZZ-41', '')");
+$joined = songLinkJoinGroups($db, [$a, $d], null, false);
+$is('history survives a join, from both groups', [40, [$high, $low]], [$joined['groupId'] ?? 0, $listed(40)]);
+/* The number 40 is given to two other songs: they see none of it. */
+$db->query('DELETE FROM tblSongLinks WHERE GroupId = 40');
+[$e, $f] = $pair(42, 40);
+$is('a reused group number shows no other group\'s history', [$low > 0 && $high > 0, []], [true, $listed(40)]);
+$db->query("INSERT INTO tblSongLinks (GroupId, SongId, Note) VALUES (43, '{$b}', ''), (43, 'CC-40', '') ON DUPLICATE KEY UPDATE GroupId = 43");
+$is('a copy changed still lists it, under whatever group it is in', [$low], $listed(43));
+
 $had = (int)$one("SELECT COUNT(*) FROM tblSongDetailBatchItems WHERE SongId = 'CC-1'");
 $merged = duplicateSongMergeExecute($db, 'AA-1', 'CC-1', true, null);
 chk('merging a duplicate takes its batch items with it', ($merged['ok'] ?? false) && $had > 0

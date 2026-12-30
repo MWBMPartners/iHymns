@@ -1458,8 +1458,12 @@ function linkedDetailsPlaceExists(\mysqli $db, int $placeId): bool
 }
 
 /**
- * The copies made within one link group, newest first, for the screen that
- * offers to undo them. Reads only.
+ * The copies made among the songs of one link group, newest first, for the
+ * screen that offers to undo them. Reads only.
+ *
+ * A batch is listed when its source, or any song it changed, is in the group
+ * NOW. The group number stored on a batch is not used: joining groups changes a
+ * song's number, and a number freed by a group is given to the next one.
  *
  * @return list<array{id:int,sourceSongId:?string,status:string,createdBy:?int,createdByName:?string,createdAt:string,undoneBy:?int,undoneByName:?string,undoneAt:?string,songs:array<string,array<string,string>>}>
  *   `songs`: [songId][fieldKey] => '' (not undone yet), `restored`, `changed`,
@@ -1467,14 +1471,18 @@ function linkedDetailsPlaceExists(\mysqli $db, int $placeId): bool
  */
 function linkedDetailsBatches(\mysqli $db, int $groupId): array
 {
-    if ($groupId <= 0 || !linkedDetailsBatchesReady($db)) { return []; }
+    if ($groupId <= 0 || !linkedDetailsBatchesReady($db)
+        || $db->query("SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblSongLinks'")->fetch_row() === null) { return []; }
     $st = $db->prepare("SELECT b.`Id`, b.`SourceSongId`, b.`Status`, b.`CreatedBy`, COALESCE(NULLIF(c.`DisplayName`, ''), c.`Username`), b.`CreatedAt`, b.`UndoneBy`, COALESCE(NULLIF(u.`DisplayName`, ''), u.`Username`), b.`UndoneAt`
                           FROM `tblSongDetailBatches` b
                           LEFT JOIN `tblUsers` c ON c.`Id` = b.`CreatedBy`
                           LEFT JOIN `tblUsers` u ON u.`Id` = b.`UndoneBy`
-                         WHERE b.`GroupId` = ? AND b.`Kind` = 'details'
+                         WHERE b.`Kind` = 'details'
+                           AND (EXISTS (SELECT 1 FROM `tblSongLinks` l WHERE l.`GroupId` = ? AND l.`SongId` = b.`SourceSongId`)
+                             OR EXISTS (SELECT 1 FROM `tblSongDetailBatchItems` i JOIN `tblSongLinks` l ON l.`SongId` = i.`SongId`
+                                         WHERE i.`BatchId` = b.`Id` AND l.`GroupId` = ?))
                          ORDER BY b.`Id` DESC LIMIT 50");
-    $st->bind_param('i', $groupId);
+    $st->bind_param('ii', $groupId, $groupId);
     $st->execute();
     $batches = [];
     foreach ($st->get_result()->fetch_all(MYSQLI_NUM) as [$id, $source, $status, $by, $byName, $at, $undoneBy, $undoneByName, $undoneAt]) {
