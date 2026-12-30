@@ -239,3 +239,4 @@ machine-detectable:
 | [D-193](193-counterpart-links-never-join-two-songs-of-one-songbook.md) | 2026-12-30 | Two songs of one songbook are never linked as counterparts | In force (#2441) |
 | [D-194](194-copying-details-warns-on-confirmed-public-domain-songs.md) | 2026-12-30 | Copying details onto a confirmed public-domain song warns and keeps it confirmed | In force, not built (#2441) |
 | [D-195](195-joining-imported-songs-always-lists-the-title.md) | 2026-12-30 | Joining imported songs never guesses: the title is always listed | In force (#1766) |
+| [D-196](196-same-named-presentations-are-never-guessed.md) | 2026-12-30 | Same-named presentations in one upload are never guessed | In force (#2441) |

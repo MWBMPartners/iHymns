@@ -7803,7 +7803,7 @@ function _bulkImport_processProbundle(string $bytes, ?string $filenameHint = nul
  *     anything, only WALKS the plain PHP tree it returns.
  *   - `_bulkImport_proplaylistBuildPlan()` (and the pure helpers it calls)
  *     turn that tree into a flat, ORDERED "plan" of {header|placeholder|
- *     song-embedded|song-unresolved|skipped} entries — 100% pure, no
+ *     song-embedded|song-ambiguous|song-unresolved|skipped} entries — 100% pure, no
  *     database, no ZIP bytes — so the item -> song/header/slot MAPPING
  *     decision is unit-testable against the three committed real fixtures
  *     with no MySQL at all (`tests/php/test-pp7-proplaylist-import.php`).
@@ -7863,6 +7863,9 @@ function _bulkImport_processProbundle(string $bytes, ?string $filenameHint = nul
  *     path only) becomes a placeholder slot + warning, never a failed import.
  *     It is NOT matched to a catalogue song: the only thing to go on is the
  *     title, and a title alone does not make two songs the same (D-188).
+ *   - Two or more `.pro` files with the file name an item refers to (any
+ *     folder, any capitals) -> a placeholder slot + warning naming them. They
+ *     still import as songs; nothing is attached from them (D-196).
  *
  * DE-DUPE (task brief: "so a bundle re-import or a song already present
  * doesn't mint duplicates"): every embedded `.pro` entry goes through the
@@ -7928,29 +7931,38 @@ if (!function_exists('_bulkImport_proplaylistName')) {
 
 if (!function_exists('_bulkImport_proplaylistMatchEntry')) {
     /**
-     * Resolve a `PlaylistItem.Presentation.documentPath` (the decoder's
-     * `pp7DecodeUrl()` shape — `{absoluteString, localRoot, localPath}`) to
-     * one of the bundle's own `.pro` entry NAMES, by URL-DECODED BASENAME —
-     * the plan §5.1 point 3 rule, byte-verified against the three committed
-     * real `.proplaylist` fixtures during this task. Pure — no DB, no ZIP
-     * bytes (works on entry NAMES only; the caller extracts bytes only for
-     * whichever ONE entry this resolves to).
+     * The `.pro` entry a playlist item means, or null when none OR MORE THAN
+     * ONE has that file name (D-196: never guess). Pure, no DB, no ZIP bytes.
      *
-     * Tries `absoluteString` first (a percent-encoded `file://` URL on every
-     * real fixture — `rawurldecode()` undoes the percent-encoding before
-     * `basename()`), then falls back to `localPath` (already a plain
-     * relative path, no decoding needed) — the SAME two-field fallback
-     * order `propresenter7_decode.php`'s own media-ref resolution note
-     * documents for the identical "match by decoded basename" problem one
-     * layer down (`.probundle` media refs, deferred to P4). Matched
-     * case-insensitively (`strcasecmp`) — no real fixture uses mixed case,
-     * but a case-sensitive match would silently fail one that did.
-     *
-     * @param array          $documentPath  `pp7DecodePlaylistItemPresentation()['documentPath']`
+     * @param array             $documentPath  `pp7DecodePlaylistItemPresentation()['documentPath']`
      * @param array<int,string> $proEntryNames `pp7ReadPlaylistBundle()['proEntries']`
-     * @return string|null the matched entry name, or null (referenced but not embedded)
      */
     function _bulkImport_proplaylistMatchEntry(array $documentPath, array $proEntryNames): ?string
+    {
+        $all = _bulkImport_proplaylistMatchEntries($documentPath, $proEntryNames);
+        return count($all) === 1 ? $all[0] : null;
+    }
+}
+
+if (!function_exists('_bulkImport_proplaylistNameKey')) {
+    /** What "the same file name" means: no folders, any capitals. */
+    function _bulkImport_proplaylistNameKey(string $path): string
+    {
+        return mb_strtolower(_bulkImport_pp7Basename($path), 'UTF-8');
+    }
+}
+
+if (!function_exists('_bulkImport_proplaylistMatchEntries')) {
+    /**
+     * EVERY `.pro` entry that has the file name a playlist item refers to,
+     * including entries with identical full names (the list keeps both).
+     * Tries `absoluteString` (percent-encoded) first, then `localPath`; the
+     * folders in either are deliberately not used to choose (D-196).
+     *
+     * @param array<int,string> $proEntryNames
+     * @return list<string> matching entry names; empty when not embedded
+     */
+    function _bulkImport_proplaylistMatchEntries(array $documentPath, array $proEntryNames): array
     {
         $candidates = [];
         if (!empty($documentPath['absoluteString'])) {
@@ -7961,18 +7973,17 @@ if (!function_exists('_bulkImport_proplaylistMatchEntry')) {
         }
 
         foreach ($candidates as $raw) {
-            $decoded = rawurldecode($raw);
-            $base    = basename(str_replace('\\', '/', $decoded));
-            if ($base === '') {
+            $key = _bulkImport_proplaylistNameKey(rawurldecode($raw));
+            if ($key === '') {
                 continue;
             }
-            foreach ($proEntryNames as $entryName) {
-                if (strcasecmp(basename($entryName), $base) === 0) {
-                    return $entryName;
-                }
+            $found = array_values(array_filter($proEntryNames,
+                static fn(string $n): bool => _bulkImport_proplaylistNameKey($n) === $key));
+            if ($found !== []) {
+                return $found;
             }
         }
-        return null;
+        return [];
     }
 }
 
@@ -8105,11 +8116,14 @@ if (!function_exists('_bulkImport_proplaylistBuildPlan')) {
 
                 case 'presentation':
                     $docPath = (array)($item['presentation']['documentPath'] ?? []);
-                    $matched = _bulkImport_proplaylistMatchEntry($docPath, $proEntryNames);
-                    if ($matched !== null) {
+                    $matched = _bulkImport_proplaylistMatchEntries($docPath, $proEntryNames);
+                    if (count($matched) > 1) {
+                        /* D-196 — several files share the name: never guess. */
+                        $plan[] = ['kind' => 'song-ambiguous', 'itemName' => $itemName, 'entryNames' => $matched];
+                    } elseif ($matched !== []) {
                         $plan[] = [
                             'kind'            => 'song-embedded',
-                            'entryName'       => $matched,
+                            'entryName'       => $matched[0],
                             'itemName'        => $itemName,
                             'arrangementName' => $item['presentation']['arrangementName'] ?? null,
                         ];
@@ -8488,6 +8502,7 @@ function _bulkImport_processProplaylist(int $userId, string $bytes, ?string $fil
     $songbooksCreated  = [];
     $songbooksExisting = [];
     $cache             = [];
+    $sameNamedDone     = [];
     $slotSeq           = 0;
 
     /* #1968 P4 — media ingest context: index the bundle's media entry OBJECTS
@@ -8546,6 +8561,62 @@ function _bulkImport_processProplaylist(int $userId, string $bytes, ?string $fil
                 } else {
                     $songsFailed += $res['failed'];
                     $errors[] = ['entry' => _bulkImport_pp7Basename($entry['entryName']), 'error' => $res['error'] ?? 'import failed'];
+                }
+                break;
+
+            case 'song-ambiguous':
+                /* D-196 — no slot points at a song and nothing is attached. The
+                   files themselves still import as songs, once per name. */
+                $names = array_map('_bulkImport_pp7Basename', $entry['entryNames']);
+                $label = $entry['itemName'] !== '' ? $entry['itemName'] : pathinfo($names[0], PATHINFO_FILENAME);
+                $slots[] = [
+                    'id'    => 'u' . (++$slotSeq),
+                    'label' => $label,
+                    'type'  => 'song',
+                    'note'  => 'more than one file in the upload has this name; see the import report',
+                ];
+                $warnings[] = "\"{$label}\" is a placeholder in the set list: " . count($names)
+                    . ' files in the upload share the name (' . implode(', ', $names)
+                    . '), so it is not known which one was meant; no media was attached from them';
+
+                $key = _bulkImport_proplaylistNameKey($entry['entryNames'][0]);
+                if (isset($sameNamedDone[$key])) {
+                    break;
+                }
+                $sameNamedDone[$key] = true;
+                /* The entry list, not the by-name map: identical full names are two files. */
+                foreach ($zipEntries as $e) {
+                    if (!in_array($e['name'], $entry['entryNames'], true)) {
+                        continue;
+                    }
+                    $file = _bulkImport_pp7Basename($e['name']);
+                    try {
+                        $inner = _bulkImport_processPro7(pp7ZipReadEntry($bytes, $e), $file);
+                    } catch (\Throwable $ex) {
+                        $inner = ['ok' => false, 'error' => 'could not extract from bundle: ' . str_replace($e['name'], $file, $ex->getMessage())];
+                    }
+                    if (!($inner['ok'] ?? false)) {
+                        $songsFailed++;
+                        $errors[] = ['entry' => $file, 'error' => $inner['error'] ?? 'ProPresenter 7+ parse failed'];
+                        continue;
+                    }
+                    $songsCreated += (int)($inner['songs_created'] ?? 0);
+                    $songsSkipped += (int)($inner['songs_skipped_existing'] ?? 0);
+                    $songsFailed  += (int)($inner['songs_failed'] ?? 0);
+                    foreach ((array)($inner['songbooks_created'] ?? []) as $abbr) {
+                        $songbooksCreated[$abbr] = true;
+                    }
+                    foreach ((array)($inner['songbooks_existing'] ?? []) as $abbr) {
+                        if (!isset($songbooksCreated[$abbr])) {
+                            $songbooksExisting[$abbr] = true;
+                        }
+                    }
+                    foreach ((array)($inner['errors'] ?? []) as $err) {
+                        $errors[] = ['entry' => $file, 'error' => $err['error'] ?? 'import failed'];
+                    }
+                    foreach ((array)($inner['warnings'] ?? []) as $w) {
+                        $warnings[] = [$file, (string)$w];
+                    }
                 }
                 break;
 
