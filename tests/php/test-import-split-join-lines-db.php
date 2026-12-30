@@ -7,7 +7,8 @@ declare(strict_types=1);
  * Copyright (c) 2026 MWBM Partners Ltd.
  *
  * ELI5: a line that was read must still be in some song's words or title, or be
- * listed as left out. Songs that repeat lines are the hard case. All words here
+ * listed as left out. A join does not guess whether a title was sung: it lists it
+ * (D-195). Songs that repeat lines are the hard case. All words here
  * are invented. Without IHYMNS_TEST_DSN this prints SKIP.
  */
 
@@ -93,16 +94,76 @@ foreach ([
         && in_array('left_out', (array)json_decode((string)$row($new)['CheckFlags'], true), true), json_encode($leftOut($new)));
 }
 [, [$a, $b]] = $book([$kite, ['the boat is sailing', ['the boat is sailing', 'along the stream']]]);
-chk('a song named by its first line lists nothing', $leftOut($join($a, $b)) === []);
+chk('a song named by its first line has that title listed too', $leftOut($join($a, $b)) === ['the boat is sailing']);
+
+echo "\nwhat the computer read as a title\n";
+[, [$a, $b]] = $book([$kite, ['Ring the little bell', ['and lights us there']]]);
+importItemEdit($db, $a, 1, ['title' => 'A New Kite Name'] + _importItemDraft($row($a)), $uid);
+importItemEdit($db, $b, 1, ['title' => 'A New Bell Name'] + _importItemDraft($row($b)), $uid);
+$new = $join($a, $b);
+$got = $leftOut($new);
+sort($got);
+chk('both halves renamed: the later name and both read titles are listed', $got === ['A New Bell Name', 'Ring the little bell', 'The Paper Kite']
+    && in_array('left_out', (array)json_decode((string)$row($new)['CheckFlags'], true), true), json_encode($got));
+[, [$a, $b]] = $book([$kite, ['Ring the little bell', ['and lights us there']]]);
+importItemEdit($db, $b, 1, ['title' => ''] + _importItemDraft($row($b)), $uid);
+chk('a cleared later title: the read one is listed', $leftOut($join($a, $b)) === ['Ring the little bell']);
+[, [$a, $b]] = $book([$kite, ['Ring the little bell', ['and lights us there']]]);
+importItemEdit($db, $a, 1, ['title' => ''] + _importItemDraft($row($a)), $uid);
+$new = $join($a, $b);
+chk('a later title that becomes the joined one is not listed', _importItemDraft($row($new))['title'] === 'Ring the little bell'
+    && $leftOut($new) === ['The Paper Kite'], json_encode($leftOut($new)));
+[, [$a, $b]] = $book([$kite, ['The Paper Kite', ['and lights us there']]]);
+importItemEdit($db, $a, 1, ['title' => ''] + _importItemDraft($row($a)), $uid);
+chk('a cleared earlier title is listed even when the later one reads the same', $leftOut($join($a, $b)) === ['The Paper Kite']);
+[, [$h]] = $book([['The Paper Kite', [...$kite[1], 'HALLELUJAH!', 'and lights us there']]]);
+[$a, $b] = importItemSplit($db, $h, 1, 0, 2, $uid)['body']['newItemIds'];
+$new = $join($a, $b);
+chk('an untouched split heading goes back and is not listed', in_array('HALLELUJAH!', $words(_importItemDraft($row($new))), true)
+    && $leftOut($new) === [], json_encode([$words(_importItemDraft($row($new))), $leftOut($new)]));
 
 echo "\nmany invented songs\n";
+/* Counted strictly: what an item holds before a step must be in what comes out of
+   it, and a left-out entry carried over from an earlier step does not count again. */
 $seed = 17661;
 mt_srand($seed);
 $pool = ['HALLELUJAH', 'Hallelujah!', 'SING OUT AGAIN', 'Sing out again', 'RING THE BELL', 'Ring the bell', 'the kite is up', 'and down again'];
 $pick = static fn(array $from) => $from[mt_rand(0, count($from) - 1)];
+/* The lines an item stands for: its words, its title, the title the computer read,
+   and a heading a split took off it. One line written in two of those is one. */
+$atRisk = static function (int $id) use ($row, $words): array {
+    $item = $row($id);
+    $d = _importItemDraft($item);
+    $h = _importSplitHeading($item);
+    $isHeading = static fn(string $t): bool => $h !== null && ($t === $h['title'] || $t === $h['line']);
+    $title = (string)$d['title'];
+    $machine = (string)$item['MachineTitle'];
+    return [...$words($d), ...($h === null ? [] : [$h['line']]), ...($isHeading($title) ? [] : [$title]),
+        ...($machine === $title || $isHeading($machine) ? [] : [$machine])];
+};
+$short = static function (array $want, array $have) use ($tally): array {
+    $have = $tally($have);
+    return array_keys(array_filter($tally($want), static fn(int $c, $k): bool => $c > ($have[$k] ?? 0), ARRAY_FILTER_USE_BOTH));
+};
+/* A person changes the name or a line. */
+$edit = static function (int $id) use ($db, $uid, $row, $pick, $pool): ?string {
+    $d = _importItemDraft($row($id));
+    $s = mt_rand(0, count($d['components']) - 1);
+    $lines = $d['components'][$s]['lines'];
+    $l = mt_rand(0, count($lines) - 1);
+    $kind = $pick(['rename', 'clear', 'respell', 'add', 'delete']);
+    if ($kind === 'rename') { $d['title'] = $pick($pool); }
+    if ($kind === 'clear') { $d['title'] = ''; }
+    if ($kind === 'respell') { $d['title'] = mb_strtoupper((string)$d['title']) === (string)$d['title'] ? mb_strtolower((string)$d['title']) : mb_strtoupper((string)$d['title']); }
+    if ($kind === 'add') { array_splice($lines, $l, 0, [$pick($pool)]); }
+    if ($kind === 'delete') { if (count($lines) < 2) { return null; } array_splice($lines, $l, 1); }
+    $d['components'][$s] = array_diff_key(['lines' => $lines] + $d['components'][$s], ['chords' => 1, 'notes' => 1, 'languages' => 1]);
+    return importItemEdit($db, $id, (int)$row($id)['Version'], $d, $uid)['status'] === 200 ? $kind : null;
+};
 $trials = 250;
 $splits = 0;
 $joins = 0;
+$edits = [];
 $bad = [];
 for ($t = 0; $t < $trials && count($bad) < 3; $t++) {
     $pieces = [];
@@ -118,55 +179,53 @@ for ($t = 0; $t < $trials && count($bad) < 3; $t++) {
         $pieces[] = [mt_rand(0, 3) === 0 ? $pick($pool) : (string)preg_replace('/^\d+\. /', '', $first), $lines];
     }
     [$src, $ids] = $book($pieces);
-    $owned = [];
-    foreach ($ids as $i => $id) { $owned[$id] = $tally($pieces[$i][1]); }
     $log = [];
-    $check = static function () use (&$owned, &$bad, &$log, $missing, $pieces, $t): bool {
-        foreach ($owned as $id => $lines) {
-            if (($lost = $missing($lines, $id)) !== []) { $bad[] = ['trial' => $t, 'lost' => $lost, 'ops' => $log, 'pieces' => $pieces]; return false; }
-        }
-        return true;
-    };
-    if (!$check()) { continue; }
-    for ($op = 0; $op < 6; $op++) {
+    /* As read: every line of the page is in the words, the title or the left-out list. */
+    foreach ($ids as $i => $id) {
+        if (($lost = $missing($tally($pieces[$i][1]), $id)) !== []) { $bad[] = ['trial' => $t, 'lost' => $lost, 'pieces' => $pieces]; continue 2; }
+    }
+    for ($op = 0; $op < 8; $op++) {
         $order = array_map('intval', array_column($db->query("SELECT Id FROM tblImportItems WHERE SourceId = {$src}
             AND State <> 'replaced' ORDER BY SortOrder, Id")->fetch_all(MYSQLI_ASSOC), 'Id'));
-        if (count($order) > 1 && mt_rand(0, 1) === 0) {
+        $what = mt_rand(0, 2);
+        if ($what === 2) {
+            $id = $pick($order);
+            if (($kind = $edit($id)) !== null) { $edits[$kind] = ($edits[$kind] ?? 0) + 1; $log[] = "{$kind} {$id}"; }
+            continue;
+        }
+        if (count($order) > 1 && $what === 0) {
             $at = mt_rand(0, count($order) - 2);
             [$a, $b] = [$order[$at], $order[$at + 1]];
+            $want = [...$atRisk($a), ...$atRisk($b)];
+            $old = [$row($a), $row($b)];
+            $inherited = count($leftOut($a));
+            if ($old[0]['MachineText'] !== $old[1]['MachineText'] || $old[0]['MachineJson'] !== $old[1]['MachineJson']) { $inherited += count($leftOut($b)); }
             $new = $join($a, $b);
             if ($new === 0) { continue; }
             $joins++;
             $log[] = "join {$a} {$b} = {$new}";
-            $sum = $owned[$a];
-            foreach ($owned[$b] as $k => $c) { $sum[$k] = ($sum[$k] ?? 0) + $c; }
-            unset($owned[$a], $owned[$b]);
-            $owned[$new] = $sum;
+            $d = _importItemDraft($row($new));
+            $added = array_slice($leftOut($new), $inherited);
+            $lost = $short($want, [...$words($d), (string)$d['title'], ...$added]);
+            if ($added !== [] && !in_array('left_out', (array)json_decode((string)$row($new)['CheckFlags'], true), true)) { $lost[] = '(no left_out flag)'; }
         } else {
             $id = $pick($order);
             $sections = _importItemDraft($row($id))['components'];
             $s = mt_rand(0, count($sections) - 1);
             $l = mt_rand(0, count($sections[$s]['lines']) - 1);
+            $want = $atRisk($id);
             $r = importItemSplit($db, $id, (int)$row($id)['Version'], $s, $l, $uid);
             if ($r['status'] !== 200) { continue; }
             $splits++;
             [$a, $b] = $r['body']['newItemIds'];
             $log[] = "split {$id} at {$s}/{$l} = {$a} {$b}";
-            /* The second half owns the lines from the cut on; the first owns the rest. */
-            $tail = [...array_slice($sections[$s]['lines'], $l), ...$words(['components' => array_slice($sections, $s + 1)])];
-            $second = [];
-            $first = $owned[$id];
-            foreach ($tally($tail) as $k => $c) {
-                $take = min($c, $first[$k] ?? 0);
-                if ($take > 0) { $second[$k] = $take; $first[$k] -= $take; }
-            }
-            unset($owned[$id]);
-            $owned[$a] = array_filter($first);
-            $owned[$b] = $second;
+            $lost = $short($want, [...$atRisk($a), ...$atRisk($b)]);
         }
-        if (!$check()) { break; }
+        if ($lost !== []) { $bad[] = ['trial' => $t, 'lost' => $lost, 'ops' => $log, 'pieces' => $pieces]; break; }
     }
 }
+ksort($edits);
 chk("no line is lost unlisted ({$trials} books, {$splits} splits, {$joins} joins, seed {$seed})", $bad === [] && $splits > 100 && $joins > 100, json_encode($bad[0] ?? []));
+chk('every kind of edit happened (' . json_encode($edits) . ')', count($edits) === 5 && min($edits) > 20);
 
 importTestDone();

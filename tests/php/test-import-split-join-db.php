@@ -135,8 +135,9 @@ $r = importItemJoin($db, $d, 1, $c, 2, $uid); /* given the other way round */
 $new = (int)($r['body']['itemId'] ?? 0);
 $got = $draft($new);
 chk('the earlier title and number win, whichever id is given first', $r['status'] === 200 && $got['title'] === 'The Paper Kite' && $got['number'] === 1, json_encode($r));
-chk('a later "title" that was a line goes back into the words', $words($got) === ['the invented kite is rising', 'above the sleepy lane', 'and over every window',
-    'it dances home again', 'and then the rain came down', 'upon the garden wall', 'and every little puddle', 'was singing to us all'], json_encode($words($got)));
+chk('a later "title" that was a line is listed, not guessed back into the words', $words($got) === ['the invented kite is rising', 'above the sleepy lane', 'and over every window',
+    'it dances home again', 'upon the garden wall', 'and every little puddle', 'was singing to us all']
+    && json_decode((string)$row($new)['MachineJson'], true)['leftOut'] === ['and then the rain came down'] && in_array('left_out', $flags($new), true), json_encode($words($got)));
 chk('different numbers are flagged, also after an edit', in_array('number_differs', $flags($new), true)
     && importItemEdit($db, $new, 1, $got, $uid)['status'] === 200 && in_array('number_differs', $flags($new), true), json_encode($flags($new)));
 chk('both originals are kept, the machine words together', $row($c)['State'] === 'replaced' && $row($d)['State'] === 'replaced'
@@ -180,21 +181,18 @@ $leftOut = static fn(int $id): array => json_decode((string)$row($id)['MachineJs
 $wall = ['upon the garden wall', 'and every little puddle', 'was singing to us all'];
 $rain = 'and then the rain came down';
 
-[$got] = $joinPair('invented-same-title', $song($rain, $kite), $song($rain, $wall));
-chk('a sung title equal to the earlier title goes back into the words', in_array($rain, $words($got), true), json_encode($words($got)));
-[$got] = $joinPair('invented-starts', $song('The Paper Kite', $kite), $song($rain, ['upon the garden wall', "{$rain} again", 'was singing']));
-chk('a later line that only starts with the title does not count', in_array($rain, $words($got), true), json_encode($words($got)));
-[$got] = $joinPair('invented-repeats', $song('The Paper Kite', $kite), $song($rain, ['upon the garden wall', $rain, 'was singing']));
-chk('nor does a repeat of it further down', count(array_keys($words($got), $rain, true)) === 2, json_encode($words($got)));
-[$got] = $joinPair('invented-first-line', $song('The Paper Kite', $kite), $song($rain, ["{$rain},", 'upon the wall', 'was singing']));
-chk('a title that is the first line is not doubled', count(preg_grep('/rain came/', $words($got))) === 1, json_encode($words($got)));
-[$got, $id] = $joinPair('invented-head', $song('The Paper Kite', $kite), $song('The Paper Kite', $wall));
-chk('a repeated running head is listed as left out', in_array('The Paper Kite', $leftOut($id), true) && in_array('left_out', $flags($id), true), json_encode($leftOut($id)));
+foreach ([
+    'the same title as the earlier song' => [$rain, $wall],
+    'a title no line has' => ['The Paper Kite', $wall],
+    'a title that is the first line' => [$rain, ["{$rain},", 'upon the wall', 'was singing']],
+    'a title that is a line further down' => [$rain, ['upon the garden wall', $rain, 'was singing']],
+] as $label => [$title, $lines]) {
+    [$got, $id] = $joinPair('invented-title-' . md5($label), $song($label === 'the same title as the earlier song' ? $rain : 'The Paper Kite', $kite), $song($title, $lines));
+    chk("{$label} is listed", in_array($title, $leftOut($id), true) && in_array('left_out', $flags($id), true), json_encode($leftOut($id)));
+}
 
-[$got] = $joinPair('invented-chorus', $song('The Paper Kite', $kite), $song($rain, ['Chorus', 'upon the garden wall', 'and every puddle']));
-$put = array_values(array_filter($got['components'], static fn(array $c): bool => in_array($rain, $c['lines'], true)));
-chk('a line put back is its own section, never in a chorus', ($put[0]['type'] ?? '') === 'verse' && ($put[0]['lines'] ?? []) === [$rain]
-    && in_array('chorus', array_column($got['components'], 'type'), true), json_encode($got['components']));
+[$got] = $joinPair('invented-head-chorus', $song('The Paper Kite', $kite), $song('The Kettle', ['Chorus', 'upon the garden wall', 'and every puddle']));
+chk('a chorus in the later piece stays a chorus', in_array('chorus', array_column($got['components'], 'type'), true), json_encode($got['components']));
 
 /* A heading taken by a split comes back on joining. */
 $hs = $source('invented-heading-back');
@@ -207,6 +205,8 @@ chk('a split that took a heading asks a person to look', in_array('sections_unsu
 importItemEdit($db, $h2, 1, $draft($h2), $uid);
 chk('and still does after an edit', in_array('sections_unsure', $flags($h2), true), json_encode($flags($h2)));
 $id = (int)importItemJoin($db, $h1, 1, $h2, 2, $uid)['body']['itemId'];
+$put = array_values(array_filter($draft($id)['components'], static fn(array $c): bool => in_array('12 THE LANTERN HYMN', $c['lines'], true)));
+chk('a line put back is its own section, never in a chorus', ($put[0]['type'] ?? '') === 'verse' && ($put[0]['lines'] ?? []) === ['12 THE LANTERN HYMN'], json_encode($draft($id)['components']));
 chk('the heading goes back into the words on joining', in_array('12 THE LANTERN HYMN', $words($draft($id)), true)
     && !in_array('THE LANTERN HYMN', $leftOut($id), true), json_encode([$words($draft($id)), $leftOut($id)]));
 [$h] = $read($source('invented-heading-verse'), [$song('The Paper Kite', $kite)]);

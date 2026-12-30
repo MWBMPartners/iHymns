@@ -284,70 +284,39 @@ function importItemSplit(\mysqli $db, int $itemId, int $version, int $section, i
     return _importLogDecision('split', $itemId, $userId, $answer, ['newItemIds' => $answer['body']['newItemIds'] ?? []]);
 }
 
-/** ELI5: how many of these lines read as `$key`, verse numbers and "Chorus" marks aside? */
-function _importCountLine(array $lines, string $key): int
-{
-    $count = 0;
-    foreach ($lines as $line) {
-        $line = trim((string)$line);
-        $line = _importDraftMarker($line)[2] ?? $line;
-        $count += ihymns_normalize_title((string)preg_replace('/^[\d\s.,)\]#]+/u', '', $line)) === $key ? 1 : 0;
-    }
-    return $count;
-}
-
 /**
  * ELI5: two songs' edited copies made into one. The earlier one's title and
  * number win; nothing the later one had is dropped without being listed.
  *
- * @param bool       $machineTitle the later title is still what the computer read
+ * DETAILED: a join never guesses whether a title was a sung line; it lists it
+ * and a person judges (D-195).
+ *
+ * @param string     $earlyMachine the title the computer read for the earlier piece
+ * @param string     $lateMachine  and for the later one
  * @param array|null $heading      the heading a split took off the later piece
- * @param string     $machineText  everything the computer read for the later piece
  * @return array{draft:array,leftOut:list<string>,numberDiffers:bool}
  */
-function _importJoinDrafts(array $early, array $late, bool $machineTitle, ?array $heading, string $machineText): array
+function _importJoinDrafts(array $early, array $late, string $earlyMachine, string $lateMachine, ?array $heading): array
 {
     $leftOut = [];
     $earlyTitle = trim((string)($early['title'] ?? ''));
     $lateTitle = trim((string)($late['title'] ?? ''));
+    $joinedTitle = $earlyTitle !== '' ? $earlyTitle : $lateTitle;
+    $earlyMachine = trim($earlyMachine);
+    $lateMachine = trim($lateMachine);
     $sections = array_map(static fn(array $s): array => array_diff_key($s, ['id' => true]), array_values((array)($late['components'] ?? [])));
 
-    /* Lines to put back before the later words. A heading goes back when it is not
-       the first line there, and also while the title is still the one the split gave:
-       a song may sing the same line twice running. */
-    $firstKey = ihymns_normalize_title((string)($sections[0]['lines'][0] ?? ''));
-    $key = ihymns_normalize_title($lateTitle);
-    $headingTitle = $heading !== null && $key === ihymns_normalize_title($heading['title']);
-    $back = [];
-    if ($heading !== null) {
-        if ($headingTitle || ihymns_normalize_title($heading['line']) !== $firstKey) {
-            $back[] = $heading['line'];
-        } else {
-            /* Renamed, and the words start the same way: it may be a second copy, so list it. */
-            $leftOut[] = $heading['line'];
-        }
-    }
-
-    /* Is the later "title" really a line of the song? It is already there only
-       when it is the first line, or the heading put back above. */
-    if ($key !== '' && !$headingTitle) {
-        if ($key !== $firstKey) {
-            if ($machineTitle && _importDraftIsSung($lateTitle)) {
-                /* A line the computer took for a title: back into the words. */
-                $back[] = $lateTitle;
-            } elseif ($earlyTitle !== '') {
-                $leftOut[] = $lateTitle;
-            }
-        } else {
-            /* The reader may have read the line twice and taken one as the title. */
-            $lines = array_merge($back, ...array_column($sections, 'lines'));
-            if ($earlyTitle !== '' && _importCountLine(explode("\n", $machineText), $key) > _importCountLine($lines, $key)) {
-                $leftOut[] = $lateTitle;
-            }
-        }
-    }
-    /* A section of its own each, so a line never lands inside a chorus. */
-    array_unshift($sections, ...array_map(static fn(string $l): array => ['type' => 'verse', 'number' => 0, 'lines' => [$l]], $back));
+    /* The later title is listed unless it becomes the joined title, or is exactly the
+       heading put back into the words below. */
+    $isHeading = static fn(string $t): bool => $heading !== null && ($t === $heading['title'] || $t === $heading['line']);
+    if ($earlyTitle !== '' && $lateTitle !== '' && !$isHeading($lateTitle)) { $leftOut[] = $lateTitle; }
+    /* What the computer read as a title may be nowhere else once a person changed it. */
+    if ($lateMachine !== '' && $lateMachine !== $lateTitle && !$isHeading($lateMachine)) { $leftOut[] = $lateMachine; }
+    /* With no earlier title the joined one is the later piece's: the same words read
+       twice, so the earlier reading is still listed. */
+    if ($earlyMachine !== '' && ($earlyTitle === '' || $earlyMachine !== $joinedTitle)) { $leftOut[] = $earlyMachine; }
+    /* A section of its own, so the line never lands inside a chorus. */
+    if ($heading !== null) { array_unshift($sections, ['type' => 'verse', 'number' => 0, 'lines' => [$heading['line']]]); }
 
     $language = (string)($early['language'] ?? 'und');
     $lateLanguage = (string)($late['language'] ?? 'und');
@@ -361,7 +330,7 @@ function _importJoinDrafts(array $early, array $late, bool $machineTitle, ?array
     $earlyNumber = $early['number'] ?? null;
     $lateNumber = $late['number'] ?? null;
     $draft = [
-        'title'      => $earlyTitle !== '' ? $earlyTitle : $lateTitle,
+        'title'      => $joinedTitle,
         'number'     => $earlyNumber ?? $lateNumber,
         'language'   => $language,
         'components' => array_merge(array_values((array)($early['components'] ?? [])), $sections),
@@ -446,8 +415,7 @@ function importItemJoin(\mysqli $db, int $itemId, int $version, int $otherId, in
         if ($at === false || $otherAt === false || abs($at - $otherAt) !== 1) { return $notNext; }
         [$early, $late] = $at < $otherAt ? [$item, $other] : [$other, $item];
 
-        $lateDraft = _importItemDraft($late);
-        $joined = _importJoinDrafts(_importItemDraft($early), $lateDraft, ($lateDraft['title'] ?? '') === $late['MachineTitle'], _importSplitHeading($late), (string)$late['MachineText']);
+        $joined = _importJoinDrafts(_importItemDraft($early), _importItemDraft($late), (string)$early['MachineTitle'], (string)$late['MachineTitle'], _importSplitHeading($late));
         $draft = $joined['draft'];
         if (count($draft['components']) > IMPORT_MAX_SECTIONS || count($draft['altTitles'] ?? []) > IMPORT_MAX_ALT_TITLES) {
             return importRefusal(422, 'too_big', 'Together these two have too many sections or other titles for one song.');
