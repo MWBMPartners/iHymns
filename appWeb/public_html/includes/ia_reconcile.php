@@ -454,7 +454,10 @@ function _iaRecAssembleCandidates(array $lines, array $pageGuess, array $boundar
         $bodyExcerpt = mb_substr($bodyText, 0, 1000, 'UTF-8');
 
         $nonBlankCount = 0;
-        foreach ($segmentLines as $l) { if (trim($l) !== '') { $nonBlankCount++; } }
+        $pageEnd = $pageGuess[$start] ?? null;
+        foreach ($segmentLines as $k => $l) {
+            if (trim($l) !== '') { $nonBlankCount++; $pageEnd = $pageGuess[$start + $k] ?? $pageEnd; }
+        }
 
         $candidates[] = [
             'index'          => $b,
@@ -465,6 +468,10 @@ function _iaRecAssembleCandidates(array $lines, array $pageGuess, array $boundar
             'bodyExcerpt'    => $bodyExcerpt,
             'lineStart'      => $start,
             'lineEnd'        => $end,
+            /* For the import inbox (#1766 step 3); everything else ignores these. */
+            'bodyLines'      => $segmentLines,
+            'pageEnd'        => $pageEnd,
+            'doubtful'       => null, /* plain text carries no sureness figure */
             '_nonBlankCount' => $nonBlankCount,
             '_lineCount'     => count($segmentLines),
         ];
@@ -481,17 +488,26 @@ function _iaRecAssembleCandidates(array $lines, array $pageGuess, array $boundar
  * > IA_REC_MAX_BODY_LINES total lines; caps at IA_REC_MAX_CANDIDATES.
  *
  * @param list<array> $candidates
+ * @param array{short:int,long:int,overLimit:int,pages:list<int>}|null $dropped filled with what was left out
  * @return list<array> the public candidate shape (internal fields stripped).
  */
-function _iaRecApplySanityBounds(array $candidates): array
+function _iaRecApplySanityBounds(array $candidates, ?array &$dropped = null): array
 {
     $out = [];
+    $dropped = ['short' => 0, 'long' => 0, 'overLimit' => 0, 'pages' => []];
     foreach ($candidates as $c) {
-        if ($c['_nonBlankCount'] < IA_REC_MIN_BODY_LINES) { continue; }
-        if ($c['_lineCount'] > IA_REC_MAX_BODY_LINES) { continue; }
+        $why = $c['_nonBlankCount'] < IA_REC_MIN_BODY_LINES ? 'short'
+            : ($c['_lineCount'] > IA_REC_MAX_BODY_LINES ? 'long'
+            : (count($out) >= IA_REC_MAX_CANDIDATES ? 'overLimit' : null));
+        if ($why !== null) {
+            $dropped[$why]++;
+            if (($c['pageGuess'] ?? null) !== null && !in_array($c['pageGuess'], $dropped['pages'], true)) {
+                $dropped['pages'][] = $c['pageGuess'];
+            }
+            continue;
+        }
         unset($c['_nonBlankCount'], $c['_lineCount']);
         $out[] = $c;
-        if (count($out) >= IA_REC_MAX_CANDIDATES) { break; }
     }
     foreach ($out as $i => &$c) { $c['index'] = $i; }
     unset($c);
@@ -523,13 +539,31 @@ function iaRecRunSha(string $text, string $splitter): string
 function iaRecSplitBook(string $identifier, array $metadata, string $text): array
 {
     $xml = iaFetchWordBoxes($identifier, $metadata);
-    $candidates = $xml !== null ? iaLayoutSegment($xml) : [];
+    $dropped = null;
+    $candidates = $xml !== null ? iaLayoutSegment($xml, $dropped) : [];
     if ($candidates) {
-        return ['candidates' => $candidates, 'wordPositions' => true,
+        return ['candidates' => $candidates, 'wordPositions' => true, 'dropped' => $dropped,
                 'runSha' => iaRecRunSha($text, IA_LAYOUT_SPLITTER)];
     }
-    return ['candidates' => iaRecSegmentOcr($text), 'wordPositions' => false,
+    $candidates = iaRecSegmentOcr($text, [], $dropped);
+    return ['candidates' => $candidates, 'wordPositions' => false, 'dropped' => $dropped,
             'runSha' => iaRecRunSha($text, IA_REC_TEXT_SPLITTER)];
+}
+
+/**
+ * ELI5: take the full words back out before an answer leaves the server.
+ * WHY (#1766): the splitters now return every line for the import inbox. The
+ * comparison page and its API answer must not start sending whole books.
+ *
+ * @param list<array> $candidates
+ * @return list<array>
+ */
+function iaRecWithoutFullWords(array $candidates): array
+{
+    return array_map(static function (array $c): array {
+        unset($c['bodyLines'], $c['pageEnd'], $c['doubtful']);
+        return $c;
+    }, $candidates);
 }
 
 /**
@@ -543,8 +577,9 @@ function iaRecSplitBook(string $identifier, array $metadata, string $text): arra
  * @param array $opts reserved for future tuning (unused in Phase 1).
  * @return list<array{index:int,headingNumber:?string,pageGuess:?int,rawTitle:string,firstLine:string,bodyExcerpt:string,lineStart:int,lineEnd:int}>
  */
-function iaRecSegmentOcr(string $text, array $opts = []): array
+function iaRecSegmentOcr(string $text, array $opts = [], ?array &$dropped = null): array
 {
+    $dropped = ['short' => 0, 'long' => 0, 'overLimit' => 0, 'pages' => []];
     $prepared = _iaRecPrepareText($text);
     $lines = $prepared['lines'];
     $pageGuess = $prepared['pageGuess'];
@@ -578,7 +613,7 @@ function iaRecSegmentOcr(string $text, array $opts = []): array
     }
 
     $raw = _iaRecAssembleCandidates($lines, $pageGuess, $allBoundaries, $numberedInfoByLine);
-    return _iaRecApplySanityBounds($raw);
+    return _iaRecApplySanityBounds($raw, $dropped);
 }
 
 /* =========================================================================

@@ -35,6 +35,9 @@ const IA_LAYOUT_MAX_COORD   = 20000;
 const IA_LAYOUT_MAX_LETTERS = 100;
 const IA_LAYOUT_MAX_CHOICES = 6; /* numbers weighed beside one title */
 
+/* A word the scan marks below this, out of 100, is doubtful (#1766 step 3). */
+const IA_LAYOUT_DOUBT_BELOW = 60;
+
 /** ELI5: "left,bottom,right,top" as four sensible numbers. @return list<int> */
 function _iaLayoutBox(string $coords): array
 {
@@ -50,8 +53,9 @@ function _iaLayoutBox(string $coords): array
  * @return list<array{index:int,headingNumber:?string,pageGuess:?int,rawTitle:string,firstLine:string,bodyExcerpt:string,lineStart:int,lineEnd:int}>
  *         Empty when the XML cannot be read.
  */
-function iaLayoutSegment(string $xml): array
+function iaLayoutSegment(string $xml, ?array &$dropped = null): array
 {
+    $dropped = null;
     [$rows, $vocab] = _iaLayoutReadRows($xml);
     if (!$rows) {
         return [];
@@ -73,7 +77,7 @@ function iaLayoutSegment(string $xml): array
         $heads = _iaLayoutNumberTitles($rows, $titles, $lone);
     }
 
-    return _iaLayoutAssemble($rows, $heads, $vocab);
+    return _iaLayoutAssemble($rows, $heads, $vocab, $dropped);
 }
 
 /**
@@ -117,6 +121,7 @@ function _iaLayoutReadRows(string $xml): array
        it whole would re-read the same letters for every word nested inside. */
     $box  = null;
     $text = '';
+    $sure = null;
     libxml_clear_errors();
     while ($reader->read()) {
         $type = $reader->nodeType;
@@ -127,6 +132,8 @@ function _iaLayoutReadRows(string $xml): array
             } elseif ($reader->name === 'WORD') {
                 $box  = $reader->isEmptyElement ? null : _iaLayoutBox((string)$reader->getAttribute('coords'));
                 $text = '';
+                $sure = $reader->getAttribute('x-confidence');
+                $sure = is_numeric($sure) ? (float)$sure : null;
             }
         } elseif ($box !== null && ($type === \XMLReader::TEXT || $type === \XMLReader::CDATA)) {
             if (strlen($text) <= IA_LAYOUT_MAX_LETTERS * 4) {
@@ -136,7 +143,7 @@ function _iaLayoutReadRows(string $xml): array
             $text = trim($text);
             if ($text !== '' && count($box) === 4 && mb_strlen($text, 'UTF-8') <= IA_LAYOUT_MAX_LETTERS) {
                 $words[] = ['x0' => $box[0], 'x1' => $box[2], 'y' => ($box[1] + $box[3]) / 2,
-                            'h' => abs($box[1] - $box[3]), 't' => $text];
+                            'h' => abs($box[1] - $box[3]), 't' => $text, 'c' => $sure];
             }
             $box = null;
         }
@@ -199,7 +206,7 @@ function _iaLayoutIsText(array $words): bool
  * ELI5: one page's words → rows, with specks removed and two columns read left
  * then right.
  *
- * @return list<array{text:string,h:int}>
+ * @return list<array{text:string,h:int,doubt:?list<string>}> `doubt` is null when the scan gives no figure
  */
 function _iaLayoutPageRows(array $words): array
 {
@@ -241,8 +248,16 @@ function _iaLayoutPageRows(array $words): array
         }
         $heights = array_column($list, 'h');
         sort($heights);
+        $marked = array_filter($list, static fn(array $w): bool => isset($w['c']));
         foreach (_iaLayoutSplitTitles(implode(' ', array_column($list, 't'))) as $text) {
-            $out[] = ['text' => $text, 'h' => $heights[intdiv(count($heights), 2)]];
+            $doubt = null;
+            if ($marked) {
+                $doubt = [];
+                foreach ($marked as $w) {
+                    if ($w['c'] < IA_LAYOUT_DOUBT_BELOW && str_contains($text, $w['t'])) { $doubt[] = $w['t']; }
+                }
+            }
+            $out[] = ['text' => $text, 'h' => $heights[intdiv(count($heights), 2)], 'doubt' => $doubt];
         }
     };
     $endBand = static function () use (&$left, &$right, $emit): void {
@@ -586,7 +601,7 @@ function _iaLayoutJoinSyllables(string $line, array $vocab): string
  *
  * @param array<int,array{title:string,number:?int}> $heads keyed by row index, in book order
  */
-function _iaLayoutAssemble(array $rows, array $heads, array $vocab): array
+function _iaLayoutAssemble(array $rows, array $heads, array $vocab, ?array &$dropped = null): array
 {
     $skip = _iaLayoutSkipPages($rows);
     $starts = array_keys($heads);
@@ -594,9 +609,13 @@ function _iaLayoutAssemble(array $rows, array $heads, array $vocab): array
     foreach ($starts as $b => $start) {
         $end = $starts[$b + 1] ?? count($rows);
         $body = [];
+        $pageEnd = $rows[$start]['page'];
+        $doubtful = null;
         for ($k = $start; $k < $end; $k++) {
             if (!isset($skip[$rows[$k]['page']]) && preg_match(IA_LAYOUT_CARRY_ON_RE, $rows[$k]['text']) !== 1) {
                 $body[] = _iaLayoutJoinSyllables($rows[$k]['text'], $vocab);
+                $pageEnd = $rows[$k]['page'];
+                if (isset($rows[$k]['doubt'])) { $doubtful = array_merge($doubtful ?? [], $rows[$k]['doubt']); }
             }
         }
 
@@ -632,9 +651,13 @@ function _iaLayoutAssemble(array $rows, array $heads, array $vocab): array
             'bodyExcerpt'    => mb_substr(implode("\n", $body), 0, 1000, 'UTF-8'),
             'lineStart'      => $start,
             'lineEnd'        => $end,
+            /* For the import inbox (#1766 step 3); everything else ignores these. */
+            'bodyLines'      => $body,
+            'pageEnd'        => $pageEnd,
+            'doubtful'       => $doubtful,
             '_nonBlankCount' => count($body),
             '_lineCount'     => count($body),
         ];
     }
-    return _iaRecApplySanityBounds($out);
+    return _iaRecApplySanityBounds($out, $dropped);
 }

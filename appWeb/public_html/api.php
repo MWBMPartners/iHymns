@@ -27731,7 +27731,7 @@ if ($action !== null) {
                     'fetchedAt'    => $fulltext['fetchedAt'],
                     'persisted'    => $persisted,
                     'summary'      => $reportResult['summary'],
-                    'candidates'   => $reportResult['candidates'],
+                    'candidates'   => iaRecWithoutFullWords($reportResult['candidates']),
                 ]);
             } catch (\Throwable $e) {
                 logActivityError('api.admin.ia_reconcile.run', 'songbook', $songbookAbbr, $e);

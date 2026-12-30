@@ -310,9 +310,10 @@ if ($clientBad) { echo "       unexpected requirer(s): " . implode(', ', $client
 $reconcileBad = [];
 foreach ($reconcileRequirers as $f) {
     $rel = relPath($repoRoot, $f);
-    if (!in_array($rel, ['manage/ia-reconcile.php', 'api.php'], true)) { $reconcileBad[] = $rel; }
+    /* #1766: the book import inbox's draft builder reuses the splitters' line tests. No fetch. */
+    if (!in_array($rel, ['manage/ia-reconcile.php', 'api.php', 'includes/import_draft.php'], true)) { $reconcileBad[] = $rel; }
 }
-check('ia_reconcile.php is required ONLY from manage/ia-reconcile.php and api.php within public_html', $reconcileBad === []);
+check('ia_reconcile.php is required ONLY from manage/ia-reconcile.php, api.php and includes/import_draft.php within public_html', $reconcileBad === []);
 if ($reconcileBad) { echo "       unexpected requirer(s): " . implode(', ', $reconcileBad) . "\n"; }
 
 /* Also check the tests/ tree itself doesn't smuggle a requirer in from
