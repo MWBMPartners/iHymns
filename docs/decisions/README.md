@@ -253,4 +253,5 @@ machine-detectable:
 | [D-207](207-the-stages-become-github-milestones-and-one-project-board.md) | 2026-12-30 | The stages become GitHub milestones and a GitHub project, kept up to date | In force, being set up |
 | [D-208](208-the-owner-moves-the-new-version-to-the-public-site.md) | 2026-12-30 | The owner moves the full new version to the public site by pull request | In force |
 | [D-209](209-the-owner-reviews-the-after-launch-ideas.md) | 2026-12-30 | The owner reviews the ideas placed after launch | In force, review owed |
-| [D-210](210-three-large-features-stay-before-launch.md) | 2026-12-30 | Three large features stay before launch | In force |
+| [D-210](210-three-large-features-stay-before-launch.md) | 2026-12-30 | Three large features stay before launch | Superseded in part by D-211 (timed lyrics only) |
+| [D-211](211-timed-lyrics-moves-to-after-launch.md) | 2026-12-30 | Lyrics that follow the music in time move to after launch | In force |

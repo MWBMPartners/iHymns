@@ -1,10 +1,18 @@
 # After-launch ideas, for the owner to review
 
-**Date:** 2026-12-30 · **Status:** not yet confirmed by the owner (D-209) · **Count:** 116
+**Date:** 2026-12-30 · **Status:** not yet confirmed by the owner (D-209) · **Count to review:** 114
 
 These ideas are placed in the milestone "8. After launch: ideas and improvements" for now. Asked whether that is right, the owner answered: "I'll review them first".
 
 To move one, name its number and the stage it belongs to. The "what it gives" lines are a short summary written by the assistant from the issue text, not checked against the code.
+
+## Already confirmed as after launch (nothing to review)
+
+The owner moved lyrics that follow the music in time to after launch (D-211):
+
+- [#1082](https://github.com/MWBMPartners/iHymns/issues/1082): the words light up in time with the music.
+- [#1117](https://github.com/MWBMPartners/iHymns/issues/1117): the same, working in the app with no signal.
+- [#1127](https://github.com/MWBMPartners/iHymns/issues/1127): timing worked out automatically for many more songs.
 
 ## Access and licences (4)
 
@@ -43,11 +51,10 @@ To move one, name its number and the stage it belongs to. The "what it gives" li
 | [#1134](https://github.com/MWBMPartners/iHymns/issues/1134) | Identity-reconciliation batch resolve endpoint | Other systems could match their song lists to iHymns in one request. |
 | [#1456](https://github.com/MWBMPartners/iHymns/issues/1456) | Apple: Phase-2 server-synced usage stats (cross-device, #1448-dependent) | "Your Activity" in the Apple app would follow you between devices. |
 
-## App features (9)
+## App features (8)
 
 | Issue | Title | What it would give a user |
 |---|---|---|
-| [#1117](https://github.com/MWBMPartners/iHymns/issues/1117) | Offline timed-lyrics bundle in the native cache | Lyrics that follow the music would work in the app with no signal. |
 | [#1411](https://github.com/MWBMPartners/iHymns/issues/1411) | Backend (FUTURE, paid tiers): iap_verify + App Store Server Notifications v2 | Paid plans bought in the Apple app would be recognised on your account. |
 | [#1431](https://github.com/MWBMPartners/iHymns/issues/1431) | Apple P3: CarPlay audio (+ stretch: stationary lyric display) | Listen to your favourite hymns and set lists in the car. |
 | [#1432](https://github.com/MWBMPartners/iHymns/issues/1432) | Apple P3: SharePlay group hymn-sing (FaceTime GroupActivities) | Sing through a hymn together over FaceTime. |
@@ -141,7 +148,7 @@ To move one, name its number and the stage it belongs to. The "what it gives" li
 |---|---|---|
 | [#1468](https://github.com/MWBMPartners/iHymns/issues/1468) | Provider-key rotation UI (guided workflow / opt-in auto-rotate) — parked; owner chose manual §9 for now | An administrator could change service passwords and keys from the admin pages. |
 
-## Songs and editor (36)
+## Songs and editor (35)
 
 | Issue | Title | What it would give a user |
 |---|---|---|
@@ -159,7 +166,6 @@ To move one, name its number and the stage it belongs to. The "what it gives" li
 | [#1114](https://github.com/MWBMPartners/iHymns/issues/1114) | Lectionary mapping (RCL → readings → hymns via scripture index) | Hymns suggested for this Sunday's readings. |
 | [#1118](https://github.com/MWBMPartners/iHymns/issues/1118) | Rehearsal mode — audio-synced highlight + A/B loop + slow tempo | Practise a hymn with highlighted words, a repeating section and a slower speed. |
 | [#1119](https://github.com/MWBMPartners/iHymns/issues/1119) | Hymn-story / author-context devotional layer | Read the story behind a hymn and its writers. |
-| [#1127](https://github.com/MWBMPartners/iHymns/issues/1127) | Forced-alignment service — auto-generate timing from a vocal stem | Lyrics that follow the music, timed automatically for many more songs. |
 | [#1128](https://github.com/MWBMPartners/iHymns/issues/1128) | Hymnary.org + CCLI SongSelect enrichment | Richer song details such as metre, tune and licence number. |
 | [#1155](https://github.com/MWBMPartners/iHymns/issues/1155) | Link sheet music to the right level — tune / work / song / arrangement (FRBR score-attach model) | Sheet music attached to the right thing, so one score serves every copy of a tune. |
 | [#1221](https://github.com/MWBMPartners/iHymns/issues/1221) | Duplicate detection — deferred signal/UX enhancements (for consideration) | Better spotting of duplicate songs. |

@@ -13,3 +13,5 @@
 **Supersedes:** Nothing.
 
 **Related:** Issues #2386, #2398, #1082.
+
+**Superseded by:** D-211 (timed lyrics only; the other two features stay before launch)

@@ -77,7 +77,7 @@ issue	milestone	reason_if_unsure	status	priority	area	add_parent	proposed_close
 1079	8. After launch: ideas and improvements		Todo	Low	Access and licences	1066	
 1080	1. Backend		Todo	Normal	Import and export	1066	
 1081	1. Backend		Todo	Normal	Songs and editor	1066	
-1082	1. Backend	Owner: keep before launch (D-210)	Todo	Normal	Import and export	1066	
+1082	8. After launch: ideas and improvements	Owner: moved to after launch (D-211)	Todo	Normal	Import and export	1066	
 1084	1. Backend		Todo	Normal	Database and backups	1066	
 1085	8. After launch: ideas and improvements		Blocked	Low	Database and backups	1066	
 1086	8. After launch: ideas and improvements		Blocked	Low	Database and backups	1066	
@@ -102,13 +102,13 @@ issue	milestone	reason_if_unsure	status	priority	area	add_parent	proposed_close
 1114	8. After launch: ideas and improvements		Todo	Low	Songs and editor		
 1115	6. Android and Fire OS	Apple half is done; what is left is Android or Fire TV	Todo	Low	App features		
 1116	6. Android and Fire OS	Apple half is done; what is left is Android or Fire TV	Todo	Low	Live services and set lists		
-1117	8. After launch: ideas and improvements		Todo	Low	App features		
+1117	8. After launch: ideas and improvements	Part of timed lyrics, confirmed after launch (D-211)	Todo	Low	App features		
 1118	8. After launch: ideas and improvements		Todo	Low	Songs and editor		
 1119	8. After launch: ideas and improvements		Todo	Low	Songs and editor		
 1120	1. Backend		Todo	Normal	Access and licences		
 1121	8. After launch: ideas and improvements		Todo	Low	Access and licences		
 1123	8. After launch: ideas and improvements		Todo	Low	Access and licences		
-1127	8. After launch: ideas and improvements		Todo	Low	Songs and editor		
+1127	8. After launch: ideas and improvements	Part of timed lyrics, confirmed after launch (D-211)	Todo	Low	Songs and editor		
 1128	8. After launch: ideas and improvements		Todo	Low	Songs and editor		
 1131	8. After launch: ideas and improvements		Todo	Low	Admin and reports		
 1132	8. After launch: ideas and improvements		Todo	Low	Admin and reports		

@@ -1,6 +1,6 @@
 # Roadmap: GitHub milestones and project board
 
-**Date:** 2026-12-30 · **Status:** plan, not applied · **Decisions:** D-199, D-028, D-202, D-207 to D-210 · **Issues:** #2299, #410, #1159, #1881
+**Date:** 2026-12-30 · **Status:** plan, not applied · **Decisions:** D-199, D-028, D-202, D-207 to D-211 · **Issues:** #2299, #410, #1159, #1881
 **Who does what:** Sonnet (medium effort) applies it; Opus checks the result. Every issue's place is in `roadmap-assignments.tsv` beside this file.
 
 ## 1. Milestones
@@ -9,16 +9,16 @@ One milestone for each stage. No dates: no decision gives any. Full text is in t
 
 | Milestone | Issues | Done means |
 |---|---|---|
-| 1. Backend | 156 | No known fault that loses data, exposes data or gives wrong results is open; every action and API call is logged (D-203); backup and restore are proved. |
+| 1. Backend | 155 | No known fault that loses data, exposes data or gives wrong results is open; every action and API call is logged (D-203); backup and restore are proved. |
 | 2. Web app and admin | 96 | Old Song Editor gone everywhere; approved website and admin work live; live site on the same version as the test sites. |
 | 3. Apple app up to standard | 126 | Approved app work built and checked; everyday tasks work without the website. |
 | 4. Real-use testing and TestFlight | 19 | A TestFlight build used in a real service; serious faults found are fixed. |
 | 5. Full launch | 20 | Website announced and the app on the App Store, with the owner's approval. |
 | 6. Android and Fire OS | 30 | On Google Play, serving only confirmed public-domain songs to people without a licence (D-017). |
 | 7. Other platforms | 9 | Each platform released, or dropped by the owner. |
-| 8. After launch: ideas and improvements | 116 | Never closes. An issue moves to a stage only when the owner approves it. |
+| 8. After launch: ideas and improvements | 117 | Never closes. An issue moves to a stage only when the owner approves it. |
 
-The owner has not yet confirmed which ideas belong in milestone 8 and will review them first (D-209); the list is `roadmap-ideas-for-review.md`. Opening songs by being at church (#2386), the full usage-statistics programme (#2398) and timed lyrics (#1082) stay before launch (D-210).
+The owner has not yet confirmed which ideas belong in milestone 8 and will review them first (D-209); the list is `roadmap-ideas-for-review.md`. Opening songs by being at church (#2386), the full usage-statistics programme (#2398) stay before launch (D-210). Timed lyrics (#1082, with #1117 and #1127) are after launch, confirmed by the owner (D-211).
 
 **The five old milestones** (1 to 5) keep their closed issues as history. Their 103 open issues move to a stage, then they are closed, not deleted.
 
