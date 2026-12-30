@@ -21,6 +21,8 @@
 
 ## [1.8.0] — 2026-12-24
 
+- fix(webhooks): partner events were stored with the time bound as a whole number, so a strict
+  database refused every one and nothing was sent.
 - change(account): changing your email address now asks you to confirm it is you (your current
   password, or a code sent to your current address). Your account keeps the current address until
   you open the link sent to the new one, while signed in, and confirm. A notice goes to the current
