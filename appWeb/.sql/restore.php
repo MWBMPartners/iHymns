@@ -11,6 +11,18 @@ declare(strict_types=1);
  * filename (basename only; the directory is fixed to the backup dir
  * for safety).
  *
+ * In order (#2375, docs/plans/backup-restore-2375.md):
+ *   1. check the whole file, changing nothing (Preview and Pre-flight stop here);
+ *   2. take a snapshot of the database as it is and check that too: without one,
+ *      nothing is changed (only the command line can skip it);
+ *   3. remove every view and table, then load the file, with link checking off;
+ *   4. check the row counts; report any row pointing at a missing row;
+ *   5. if 3 or 4 failed, put the snapshot back the same way;
+ *   6. after a successful restore, sign everyone out (D-201).
+ * A refused or failed restore throws (the command line exits with 1), so the
+ * Setup page shows an error and records one.
+ * The reading and loading functions are in lib/db-dump.php.
+ *
  * USAGE:
  *   CLI:   php appWeb/.sql/restore.php --file=ihymns-backup-20260418-102030.sql.gz --confirm
  *   Web:   /manage/setup-database.php?action=restore&file=<name>&confirm=1
@@ -26,17 +38,34 @@ if (!$isCli && !defined('IHYMNS_SETUP_DASHBOARD')) {
     header('Cache-Control: no-store');
 }
 
-function output(string $msg): void {
-    global $isCli;
-    echo $msg . ($isCli ? "\n" : "<br>\n");
-    if (!$isCli) flush();
+if (!function_exists('output')) {
+    function output(string $msg): void {
+        global $isCli;
+        echo $msg . ($isCli ? "\n" : "<br>\n");
+        if (!$isCli) flush();
+    }
 }
+
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'lib' . DIRECTORY_SEPARATOR . 'db-dump.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'lib' . DIRECTORY_SEPARATOR . 'restore-signout.php';
+
+/* Words from the backup file or the database, ready to print. On the Setup page the output is
+   HTML, so they are escaped there. A refusal's message is not: the page escapes that itself. */
+$_shown = static fn(string $text): string => $isCli ? $text : htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+
+/* Every refusal and failure ends here. Say nothing was changed only when that is so. */
+$_restoreFail = static function (string $message) use ($isCli): never {
+    if ($isCli) {
+        output('ERROR: ' . $message);
+        exit(1);
+    }
+    throw new \RuntimeException($message);
+};
 
 /* ---- Load credentials ---- */
 $credentialsFile = dirname(__DIR__) . DIRECTORY_SEPARATOR . '.auth' . DIRECTORY_SEPARATOR . 'db_credentials.php';
 if (!file_exists($credentialsFile)) {
-    output('ERROR: Credentials file not found.');
-    return;
+    $_restoreFail('Credentials file not found.');
 }
 require_once $credentialsFile;
 
@@ -56,21 +85,18 @@ if ($isCli) {
    backup directory. A basename check also blocks "../" traversal. */
 $requestedFile = basename(trim($requestedFile));
 if ($requestedFile === '' || !preg_match('/^ihymns-backup-[0-9-]+\.sql(?:\.gz)?$/', $requestedFile)) {
-    output('ERROR: No (or invalid) backup filename specified.');
-    output('Expected form: ihymns-backup-YYYYMMDD-HHMMSS.sql(.gz)');
-    return;
+    $_restoreFail('No (or invalid) backup filename specified. Expected form: ihymns-backup-YYYYMMDD-HHMMSS.sql(.gz)');
 }
 
 $source = $backupDir . DIRECTORY_SEPARATOR . $requestedFile;
 if (!file_exists($source)) {
-    output('ERROR: Backup file not found: ' . $requestedFile);
-    return;
+    $_restoreFail('Backup file not found: ' . $requestedFile);
 }
 
 /* ---- Mode flags (confirm / preflight / skip-snapshot) ----
- * preflight: parse the dump and print a summary without touching the DB.
+ * preflight: check the file and print a summary without changing anything.
  * confirm:   actually run the restore (ignored without confirm flag).
- * skip-snapshot: opt out of the automatic pre-restore backup (default on).
+ * skip-snapshot: command line only. Without a snapshot there is no way back.
  */
 $confirmed = false;
 $preflight = false;
@@ -82,84 +108,76 @@ if ($isCli) {
         if ($arg === '--skip-snapshot') $skipSnapshot = true;
     }
 } else {
-    $confirmed    = (($_GET['confirm']       ?? '') === '1');
-    $preflight    = (($_GET['preflight']     ?? '') === '1');
-    $skipSnapshot = (($_GET['skip_snapshot'] ?? '') === '1');
+    $confirmed = (($_GET['confirm']   ?? '') === '1');
+    $preflight = (($_GET['preflight'] ?? '') === '1');
 }
 
-$size = filesize($source);
-output('Source: ' . $requestedFile . ' (' . number_format((int)$size) . ' bytes)');
+output('Source: ' . $requestedFile . ' (' . number_format((int)filesize($source)) . ' bytes)');
 output('');
 
-/* ---- Read + decompress ---- */
-output('Reading backup…');
-$content = (str_ends_with($requestedFile, '.gz'))
-    ? gzdecode((string)file_get_contents($source))
-    : (string)file_get_contents($source);
+/* A large database takes a while; do not stop half way because the browser gave up. */
+@set_time_limit(0);
+ignore_user_abort(true);
 
-if ($content === false || $content === '') {
-    output('ERROR: Could not read or decompress ' . $requestedFile);
-    return;
+/* ---- 1. Check the whole file first, changing nothing ---- */
+output('Checking the backup file…');
+try {
+    $backup = ihymnsDumpCheck($source);
+} catch (IhymnsDumpError $e) {
+    $_restoreFail($e->getMessage() . ' Nothing has been changed.');
+}
+if ($backup['tables'] === []) {
+    $_restoreFail('The file holds no tables. Nothing has been changed.');
 }
 
-/* ---- Pre-flight summary — counts + timestamp, no side effects ---- */
-$stats = [
-    'createTables' => 0,
-    'dropTables'   => 0,
-    'inserts'      => 0,
-    'insertRows'   => 0,
-    'tables'       => [],
-    'takenAt'      => '',
-];
-foreach (explode("\n", $content) as $line) {
-    $trim = ltrim($line);
-    if ($trim === '' || str_starts_with($trim, '--') || str_starts_with($trim, '#')) {
-        if (preg_match('/taken at[:\s]+(.+?)\s*$/i', $trim, $m)) {
-            $stats['takenAt'] = trim($m[1]);
-        }
-        continue;
-    }
-    $upper = strtoupper(substr($trim, 0, 30));
-    if (str_starts_with($upper, 'CREATE TABLE')) {
-        $stats['createTables']++;
-        if (preg_match('/CREATE TABLE(?:\s+IF NOT EXISTS)?\s+`?([A-Za-z0-9_]+)`?/i', $trim, $m)) {
-            $stats['tables'][$m[1]] = ($stats['tables'][$m[1]] ?? 0);
-        }
-    } elseif (str_starts_with($upper, 'DROP TABLE')) {
-        $stats['dropTables']++;
-    } elseif (str_starts_with($upper, 'INSERT INTO')) {
-        $stats['inserts']++;
-        if (preg_match('/INSERT INTO\s+`?([A-Za-z0-9_]+)`?/i', $trim, $m)) {
-            $tbl = $m[1];
-            /* Count VALUES tuples — one opening paren per row for the
-               common mysqldump format. This is a rough estimate; exact
-               counts aren't needed for the summary. */
-            $rowCount = substr_count($line, '),(') + 1;
-            $stats['insertRows'] += $rowCount;
-            $stats['tables'][$tbl] = ($stats['tables'][$tbl] ?? 0) + $rowCount;
-        }
-    }
+mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+$_restoreConnect = static function (): \mysqli {
+    $connection = new mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME, (int)DB_PORT);
+    $connection->set_charset(defined('DB_CHARSET') ? DB_CHARSET : 'utf8mb4');
+    return $connection;
+};
+try {
+    $mysql = $_restoreConnect();
+    $live = ihymnsDumpObjects($mysql);
+    $maxPacket = (int)$mysql->query('SELECT @@max_allowed_packet')->fetch_row()[0];
+    $mysql->close();
+} catch (\Throwable $e) {
+    $_restoreFail('Connection failed: ' . $e->getMessage() . ' Nothing has been changed.');
 }
+$newer = array_values(array_diff(
+    array_merge($live['tables'], $live['views']),
+    array_map('strval', array_keys($backup['tables'])),
+    $backup['views']
+));
 
-output('Pre-flight summary:');
-output('  CREATE TABLE statements ........ ' . $stats['createTables']);
-output('  DROP TABLE statements .......... ' . $stats['dropTables']);
-output('  INSERT statements .............. ' . $stats['inserts']);
-output('  Estimated rows to restore ...... ' . number_format($stats['insertRows']));
-if ($stats['takenAt'] !== '') {
-    output('  Backup timestamp ............... ' . $stats['takenAt']);
+output('  [OK] the file is complete');
+if ($backup['takenAt'] !== '') {
+    output('  Backup taken ................... ' . $_shown($backup['takenAt']));
 }
-if (!empty($stats['tables'])) {
-    arsort($stats['tables']);
-    output('  Top tables by row count:');
-    $shown = 0;
-    foreach ($stats['tables'] as $tbl => $rows) {
-        if ($shown >= 8) break;
-        output('    ' . str_pad($tbl, 30) . number_format((int)$rows));
-        $shown++;
-    }
+output('  Tables ......................... ' . count($backup['tables']));
+output('  Views .......................... ' . count($backup['views']));
+output('  Rows ........................... ' . number_format(array_sum($backup['tables'])));
+$top = $backup['tables'];
+arsort($top);
+output('  Most rows:');
+foreach (array_slice($top, 0, 8, true) as $tbl => $rows) {
+    output('    ' . $_shown(str_pad((string)$tbl, 30)) . number_format($rows));
+}
+if ($newer !== []) {
+    output('  In the database now but NOT in this backup (a restore removes them):');
+    output('    ' . $_shown(implode(', ', $newer)));
+}
+if ($backup['format'] < 2) {
+    output('  This is an older kind of backup: a time inside the autumn clock-change hour may');
+    output('  come back one hour out, and two decimal-number columns keep about six digits.');
 }
 output('');
+
+if ($backup['longest'] + 1024 > $maxPacket) {
+    $_restoreFail('The database server only accepts instructions up to ' . number_format($maxPacket)
+        . ' bytes, and this file has one of ' . number_format($backup['longest'])
+        . ' bytes (server setting max_allowed_packet). Nothing has been changed.');
+}
 
 if ($preflight) {
     output('PRE-FLIGHT ONLY — nothing has been restored.');
@@ -172,133 +190,134 @@ if (!$confirmed) {
     return;
 }
 
-/* ---- Pre-restore auto-snapshot ----
- * Before touching the live database, capture its current state. If
- * the restore fails partway, the admin can restore from this snapshot
- * to recover. Skipped when --skip-snapshot is passed or backup.php is
- * unavailable for any reason. */
-if (!$skipSnapshot) {
+/* ---- 2. Snapshot of the database as it is, checked like any other file ----
+ * backup.php runs inside its own function so that its variables cannot
+ * replace ours. */
+$snapshot = null;
+if ($skipSnapshot) {
+    output('Snapshot skipped (--skip-snapshot): a failed restore cannot be undone.');
+} else {
     output('Taking pre-restore snapshot of current state…');
-    $snapshotDir = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'data_share' . DIRECTORY_SEPARATOR . 'backups';
-    $beforeCount = is_dir($snapshotDir) ? count(glob($snapshotDir . '/ihymns-backup-*.sql*') ?: []) : 0;
-    try {
+    $_takeSnapshot = static function () use ($source): ?string {
+        // The backup being restored is never removed by the snapshot's retention step.
+        $_keepBackup = $source;
+        $_noPrune = true;
         include __DIR__ . DIRECTORY_SEPARATOR . 'backup.php';
+        return (!empty($backupOk) && isset($filepath) && is_file($filepath)) ? $filepath : null;
+    };
+    $why = 'the backup did not finish.';
+    try {
+        $snapshot = $_takeSnapshot();
+        if ($snapshot !== null) {
+            $snapshotHolds = ihymnsDumpCheck($snapshot);
+        }
     } catch (\Throwable $e) {
-        output('  [WARN] snapshot failed: ' . $e->getMessage());
-        output('         Continuing anyway — the incoming backup still loads below.');
+        $why = $e->getMessage();
+        $snapshot = null;
     }
-    $afterCount = is_dir($snapshotDir) ? count(glob($snapshotDir . '/ihymns-backup-*.sql*') ?: []) : 0;
-    if ($afterCount > $beforeCount) {
-        output('  [OK] pre-restore snapshot created');
+    if ($snapshot === null) {
+        $_restoreFail('No snapshot could be taken: ' . $why . ' Nothing has been changed.');
     }
-    output('');
+    /* The snapshot is the way back, so it has to be loadable too. */
+    if ($snapshotHolds['longest'] + 1024 > $maxPacket) {
+        $_restoreFail('The snapshot of the database as it is now (' . basename($snapshot) . ') has an instruction of '
+            . number_format($snapshotHolds['longest']) . ' bytes, more than the ' . number_format($maxPacket)
+            . ' bytes the database server accepts (server setting max_allowed_packet), so it could not be put back. '
+            . 'Nothing has been changed.');
+    }
+    output('  [OK] pre-restore snapshot: ' . basename($snapshot));
 }
-
-/* ---- Connect + execute ---- */
-mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
-try {
-    $mysql = new mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME, (int)DB_PORT);
-    $mysql->set_charset(defined('DB_CHARSET') ? DB_CHARSET : 'utf8mb4');
-} catch (\Throwable $e) {
-    output('ERROR: Connection failed: ' . $e->getMessage());
-    return;
-}
-
-output('Running restore… (this may take a moment)');
 output('');
 
-$mysql->query('SET FOREIGN_KEY_CHECKS = 0');
-
-/* Split the dump into individual statements and classify each as DDL
- * or data. DDL (CREATE/DROP/ALTER) auto-commits in MySQL and can't be
- * rolled back, so we run it outside a transaction. INSERTs are wrapped
- * in a single transaction — any failure rolls the data-load back to a
- * clean state while leaving the new schema in place.
- *
- * The splitter is intentionally simple: it handles single-quote, double-
- * quote and backtick-quoted strings plus line comments (-- / #) and
- * block comments (/* ... * /). Good enough for mysqldump output. */
-$statements = [];
-$buf = '';
-$inS = false; $inD = false; $inB = false; $inLine = false; $inBlock = false;
-$len = strlen($content);
-for ($i = 0; $i < $len; $i++) {
-    $ch = $content[$i];
-    $nx = $content[$i + 1] ?? '';
-    if ($inLine) {
-        if ($ch === "\n") { $inLine = false; }
-        continue;
-    }
-    if ($inBlock) {
-        if ($ch === '*' && $nx === '/') { $inBlock = false; $i++; }
-        continue;
-    }
-    if (!$inS && !$inD && !$inB) {
-        if ($ch === '-' && $nx === '-') { $inLine = true; $i++; continue; }
-        if ($ch === '#') { $inLine = true; continue; }
-        if ($ch === '/' && $nx === '*') { $inBlock = true; $i++; continue; }
-    }
-    if ($inS) { if ($ch === "'" && $content[$i - 1] !== '\\') { $inS = false; } $buf .= $ch; continue; }
-    if ($inD) { if ($ch === '"' && $content[$i - 1] !== '\\') { $inD = false; } $buf .= $ch; continue; }
-    if ($inB) { if ($ch === '`') { $inB = false; } $buf .= $ch; continue; }
-    if ($ch === "'") { $inS = true; $buf .= $ch; continue; }
-    if ($ch === '"') { $inD = true; $buf .= $ch; continue; }
-    if ($ch === '`') { $inB = true; $buf .= $ch; continue; }
-    if ($ch === ';') {
-        $stmt = trim($buf);
-        if ($stmt !== '') { $statements[] = $stmt; }
-        $buf = '';
-        continue;
-    }
-    $buf .= $ch;
-}
-if (trim($buf) !== '') { $statements[] = trim($buf); }
-
-$ddlDone = 0; $dataDone = 0; $totalData = 0;
-foreach ($statements as $s) {
-    if (stripos(ltrim($s), 'INSERT') === 0) { $totalData++; }
-}
-
-/* Run DDL (plus any non-INSERT DML) first, outside a transaction. */
-try {
-    foreach ($statements as $s) {
-        if (stripos(ltrim($s), 'INSERT') === 0) { continue; }
-        if (!$mysql->query($s)) {
-            throw new \RuntimeException($mysql->error . ' | near: ' . substr($s, 0, 80));
+/* ---- 3 + 4. Load, then count ---- */
+$_loadAndCount = static function (string $path, array $expected) use ($_restoreConnect): \mysqli {
+    $connection = $_restoreConnect();
+    $inserted = ihymnsDumpLoad($connection, $path);
+    foreach ($expected as $table => $rows) {
+        if (($inserted[$table] ?? -1) !== $rows) {
+            throw new \RuntimeException('table ' . $table . ': ' . number_format($inserted[$table] ?? 0)
+                . ' rows loaded, ' . number_format($rows) . ' in the file');
         }
-        $ddlDone++;
     }
-    output('  [OK] schema + ' . $ddlDone . ' setup statements');
-} catch (\Throwable $e) {
-    output('  [FAIL schema] ' . $e->getMessage());
-    output('');
-    output('Schema-phase failure — database state may be inconsistent.');
-    output('Restore the pre-restore snapshot to recover.');
-    $mysql->query('SET FOREIGN_KEY_CHECKS = 1');
-    $mysql->close();
-    return;
-}
+    return $connection;
+};
 
-/* Run every INSERT inside one transaction — all-or-nothing on data. */
+output('Running restore… (this may take a moment)');
+$problem = null;
 try {
-    $mysql->begin_transaction();
-    foreach ($statements as $s) {
-        if (stripos(ltrim($s), 'INSERT') !== 0) { continue; }
-        if (!$mysql->query($s)) {
-            throw new \RuntimeException($mysql->error . ' | near: ' . substr($s, 0, 80));
-        }
-        $dataDone++;
-    }
-    $mysql->commit();
-    output('  [OK] data — ' . $dataDone . ' / ' . $totalData . ' INSERT statements committed');
+    $mysql = $_loadAndCount($source, $backup['tables']);
+} catch (IhymnsDumpUntouched $e) {
+    $_restoreFail('The restore could not start: ' . $e->getMessage() . ' Nothing has been changed.');
 } catch (\Throwable $e) {
-    try { $mysql->rollback(); } catch (\Throwable $_) {}
-    output('  [FAIL data] ' . $e->getMessage());
-    output('  [ROLLBACK] data changes reverted — schema changes remain.');
-    output('  Restore the pre-restore snapshot to fully recover previous state.');
+    $problem = $e->getMessage();
 }
 
+/* ---- 5. Failed: put the snapshot back by the same code ---- */
+if ($problem !== null) {
+    output('  [FAIL] ' . $_shown($problem));
+    if ($snapshot === null) {
+        $_restoreFail('The restore failed (' . $problem . '). The database is now incomplete, and no snapshot was taken.');
+    }
+    output('  Putting the database back as it was…');
+    try {
+        $_loadAndCount($snapshot, $snapshotHolds['tables'])->close();
+    } catch (\Throwable $e) {
+        $_restoreFail('The restore failed (' . $problem . '), and the database could not be put back (' . $e->getMessage()
+            . '). The database is incomplete. Keep people off the site and restore ' . basename($snapshot) . '.');
+    }
+    $_restoreFail('The restore failed (' . $problem . '). The database has been put back as it was just before (snapshot '
+        . basename($snapshot) . ').');
+}
+
+output('  [OK] ' . number_format(array_sum($backup['tables'])) . ' rows in ' . count($backup['tables']) . ' tables');
+try {
+    foreach (ihymnsDumpCountDifferences($mysql, $backup['tables']) as $tbl => $found) {
+        output('  [NOTE] ' . $_shown((string)$tbl) . ' now has ' . number_format($found) . ' rows, not the ' . number_format($backup['tables'][$tbl])
+            . ' loaded: the site may have been in use.');
+    }
+    foreach (ihymnsDumpBrokenLinks($mysql) as $link => $rows) {
+        output('  [NOTE] ' . $_shown((string)$link) . ': ' . number_format($rows) . ' row(s) point at a row that is not there.');
+    }
+} catch (\Throwable $e) {
+    output('  [NOTE] the restored data could not be checked further: ' . $_shown($e->getMessage()));
+}
+$mysql->close();
+
+/* A clean connection again: the one above was set up for loading. */
+$mysql = $_restoreConnect();
 $mysql->query('SET FOREIGN_KEY_CHECKS = 1');
+
+/* #2300 W10: a restored copy may hold waiting 30-day deletions whose cancellations (people signing in
+   again) were made after the copy was taken. So every waiting deletion moves 30 days from now and its
+   reminder mark is cleared. Best effort: a problem here never changes the restore result. */
+try {
+    if (!function_exists('accountDeletionPushAllBack')) {
+        $_incDir = defined('IHYMNS_INCLUDES_DIR') ? IHYMNS_INCLUDES_DIR : dirname(__DIR__) . '/public_html/includes';
+        /* A site without the 30-day deletion feature has no such file. */
+        if (is_file($_incDir . '/account_deletion.php')) {
+            require_once $_incDir . '/account_deletion.php';
+        }
+    }
+    if (function_exists('accountDeletionPushAllBack')) {
+        $_adMoved = accountDeletionPushAllBack($mysql);
+        if ($_adMoved > 0) {
+            output('  [OK] ' . $_adMoved . ' waiting account deletion(s) moved to 30 days from now');
+        }
+        output('  [NOTE] If the backup was older than today, press "Move all waiting deletions back by 30 days" on /manage/configuration.');
+    }
+} catch (\Throwable $e) {
+    output('  [NOTE] waiting account deletions were not moved: ' . $_shown($e->getMessage()));
+}
+
+/* #2375, D-201: the file holds the sign-ins of the day it was made, so a device signed out since then
+   would work again. Everybody is signed out once. Not best effort: if it cannot be done, say so. */
+try {
+    ihymnsRestoreSignEveryoneOut($mysql, defined('IHYMNS_INCLUDES_DIR') ? IHYMNS_INCLUDES_DIR : dirname(__DIR__) . '/public_html/includes');
+    output('  [OK] everyone has been signed out, including you: sign in again.');
+} catch (\Throwable $e) {
+    $_restoreFail('The database was restored, but not everybody could be signed out (' . $e->getMessage()
+        . '). Restore the same file again, or use "Sign out everywhere" for each account.');
+}
 
 output('');
 output('Re-check /manage/setup-database to verify table counts.');
