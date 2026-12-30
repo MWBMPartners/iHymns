@@ -353,6 +353,7 @@ git clone https://github.com/MWBMPartners/iHymns.wiki.git
 | [`.claude/project-rules.md`](.claude/project-rules.md) | Naming, data-access layers, error handling, i18n, test discipline. |
 | [`Project_Plan.md`](Project_Plan.md) | Architecture, milestones, tech stack. |
 | [`PROJECT_STATUS.md`](PROJECT_STATUS.md) | Current progress tracker. |
+| [Project board](https://github.com/orgs/MWBMPartners/projects/18) | Every open issue by stage and status (visible to organisation members). The stages are the GitHub milestones. |
 | [`CHANGELOG.md`](CHANGELOG.md) | All changes by version. |
 | [`DEV_NOTES.md`](DEV_NOTES.md) | Deployment, secrets, architecture decisions. |
 | [`wiki/`](wiki/) | **Comprehensive developer & user documentation** — API reference, database & migrations, deployment, security, PWA features, setlists & arrangements. Tracked in this repository; also published as the GitHub wiki. |

@@ -250,3 +250,7 @@ machine-detectable:
 | [D-204](204-live-service-checks-are-logged-as-a-summary.md) | 2026-12-30 | Frequent live-service checks are logged as a summary line | In force, not built |
 | [D-205](205-plain-file-fetches-are-not-logged.md) | 2026-12-30 | Fetching plain files is not recorded in the activity log | In force |
 | [D-206](206-two-small-hardening-fixes-go-live-now.md) | 2026-12-30 | Two small hardening fixes go to all live sites now | In force, being built |
+| [D-207](207-the-stages-become-github-milestones-and-one-project-board.md) | 2026-12-30 | The stages become GitHub milestones and a GitHub project, kept up to date | In force, being set up |
+| [D-208](208-the-owner-moves-the-new-version-to-the-public-site.md) | 2026-12-30 | The owner moves the full new version to the public site by pull request | In force |
+| [D-209](209-the-owner-reviews-the-after-launch-ideas.md) | 2026-12-30 | The owner reviews the ideas placed after launch | In force, review owed |
+| [D-210](210-three-large-features-stay-before-launch.md) | 2026-12-30 | Three large features stay before launch | In force |

@@ -1,0 +1,573 @@
+issue	milestone	reason_if_unsure	status	priority	area	add_parent	proposed_close
+28	6. Android and Fire OS		Todo	Low	App features	258	
+180	3. Apple app up to standard		Todo	Normal	App features	895	Text says ALL COMPLETE for the old app, which was restarted in #895; overtaken
+181	3. Apple app up to standard		Todo	Normal	Live services and set lists	895	Text describes the old app, restarted in #895; probably overtaken, check
+182	3. Apple app up to standard		Todo	Normal	Design and accessibility	895	Text says ALL COMPLETE for the old app, which was restarted in #895; overtaken
+190	3. Apple app up to standard		Todo	Normal	App features	895	Text says ALL COMPLETE for the old app, which was restarted in #895; overtaken
+191	6. Android and Fire OS		Todo	Low	App features	258	
+192	6. Android and Fire OS		Todo	Low	App features	258	
+193	6. Android and Fire OS		Todo	Low	App features	258	
+194	6. Android and Fire OS		Todo	Low	App features	258	
+195	6. Android and Fire OS		Todo	Low	App features	258	
+196	6. Android and Fire OS		Todo	Low	App features	258	
+197	6. Android and Fire OS		Todo	Low	App features	258	
+198	6. Android and Fire OS		Todo	Low	App features	258	
+199	6. Android and Fire OS		Todo	Low	App features	258	
+200	6. Android and Fire OS		Todo	Low	Design and accessibility	258	
+201	6. Android and Fire OS		Todo	Low	App features	258	
+202	6. Android and Fire OS		Todo	Low	App features	258	
+258	6. Android and Fire OS		Todo	Low	App features		
+309	8. After launch: ideas and improvements	Sign-in through SIGNula.id: later (D-042)	Todo	Low	Accounts and sign-in		
+315	8. After launch: ideas and improvements		Todo	Low	Admin and reports		
+316	8. After launch: ideas and improvements		Todo	Low	Songs and editor		
+320	8. After launch: ideas and improvements		Todo	Low	Songs and editor		
+324	8. After launch: ideas and improvements		Todo	Low	Admin and reports		
+327	3. Apple app up to standard		Todo	Normal	App features	895	
+328	6. Android and Fire OS		Todo	Low	App features	258	
+330	6. Android and Fire OS		Todo	Low	Accounts and sign-in	258	
+332	6. Android and Fire OS		Todo	Low	Live services and set lists	258	
+334	6. Android and Fire OS		Todo	Low	Accounts and sign-in	258	
+335	3. Apple app up to standard		Todo	Normal	App features	895	
+336	6. Android and Fire OS		Todo	Low	App features	258	
+341	8. After launch: ideas and improvements	Advertising: no decision	Todo	Low	Admin and reports		
+410	1. Backend		Todo	Normal	Docs and tracker		Done when this plan is applied (it asks for the project board)
+412	8. After launch: ideas and improvements		Todo	Low	Import and export		
+463	7. Other platforms		Todo	Low	App features		
+464	7. Other platforms		Todo	Low	App features		
+465	6. Android and Fire OS	Fire OS stays inside Android (D-202)	Todo	Low	App features		
+466	7. Other platforms		Todo	Low	App features		
+467	7. Other platforms		Todo	Low	App features		
+468	7. Other platforms	Not on the current platform list (Hisense VIDAA, Vizio, Xumo); kept with the other TVs	Todo	Low	App features		
+469	7. Other platforms		Todo	Low	App features		
+470	7. Other platforms		Todo	Low	App features		
+471	7. Other platforms	Not on the current platform list (Hisense VIDAA, Vizio, Xumo); kept with the other TVs	Todo	Low	App features		
+472	7. Other platforms	Not on the current platform list (Hisense VIDAA, Vizio, Xumo); kept with the other TVs	Todo	Low	App features		
+488	2. Web app and admin		Todo	Normal	Songs and editor		
+511	1. Backend		Todo	Normal	Admin and reports		
+517	1. Backend		Todo	Normal	Database and backups		
+744	8. After launch: ideas and improvements	Translating the interface: D-093 only prepares wording for now	Todo	Low	Design and accessibility		
+881	1. Backend		Todo	Normal	Import and export		
+888	8. After launch: ideas and improvements		Todo	Low	Import and export		
+895	3. Apple app up to standard		Todo	High	App features		
+944	8. After launch: ideas and improvements		Todo	Low	Songs and editor		
+945	2. Web app and admin	Admin reports: step 1 is privacy work and needed; the rest could move to after launch	Todo	Normal	Admin and reports	2398	Overlaps #2398, the newer programme
+946	2. Web app and admin		Todo	Normal	Access and licences	2419	
+1023	8. After launch: ideas and improvements		Todo	Low	Admin and reports		
+1024	8. After launch: ideas and improvements		Todo	Low	Admin and reports		
+1025	1. Backend		Todo	Normal	Build, release and tests		
+1026	1. Backend		Todo	Normal	Build, release and tests		
+1032	8. After launch: ideas and improvements		Todo	Low	Accounts and sign-in		Probably overtaken by the account sync rewrite (#2180)
+1033	8. After launch: ideas and improvements		Todo	Low	Accounts and sign-in		
+1034	1. Backend		Todo	Normal	Admin and reports		
+1035	8. After launch: ideas and improvements		Todo	Low	Admin and reports		
+1036	1. Backend		Todo	Normal	Admin and reports		
+1039	8. After launch: ideas and improvements		Todo	Low	Songs and editor		
+1040	1. Backend	Overlaps the public-domain confirmation work (#2280); check whether still needed	Todo	Normal	Access and licences		
+1042	1. Backend		Todo	Normal	Songs and editor		
+1048	1. Backend		Todo	Normal	Database and backups		
+1049	1. Backend		Todo	Normal	Database and backups		
+1050	1. Backend		Todo	Normal	Database and backups		
+1060	8. After launch: ideas and improvements		Blocked	Low	Import and export	881	
+1061	8. After launch: ideas and improvements		Blocked	Low	Import and export	881	
+1066	1. Backend		Todo	Normal	Database and backups		
+1073	1. Backend		Todo	High	Database and backups	1066	
+1074	2. Web app and admin	Started and partly live, so counted as a gap to finish	Todo	Normal	Admin and reports	1066	
+1075	2. Web app and admin	Started and partly live, so counted as a gap to finish	Todo	Normal	Admin and reports	1066	
+1078	8. After launch: ideas and improvements		Todo	Low	Database and backups	1066	
+1079	8. After launch: ideas and improvements		Todo	Low	Access and licences	1066	
+1080	1. Backend		Todo	Normal	Import and export	1066	
+1081	1. Backend		Todo	Normal	Songs and editor	1066	
+1082	1. Backend	Owner: keep before launch (D-210)	Todo	Normal	Import and export	1066	
+1084	1. Backend		Todo	Normal	Database and backups	1066	
+1085	8. After launch: ideas and improvements		Blocked	Low	Database and backups	1066	
+1086	8. After launch: ideas and improvements		Blocked	Low	Database and backups	1066	
+1087	8. After launch: ideas and improvements		Blocked	Low	Import and export	1090	
+1089	2. Web app and admin	Started and partly live, so counted as a gap to finish	Todo	Normal	Songs and editor	1090	
+1090	8. After launch: ideas and improvements		Todo	Low	Songs and editor		
+1096	1. Backend	Parser exists but nothing calls it, so counted as a gap	Todo	Normal	Import and export	1090	
+1097	8. After launch: ideas and improvements		Blocked	Low	Import and export	1090	
+1098	2. Web app and admin	Started and partly live, so counted as a gap to finish	Todo	Normal	Songs and editor	1090	
+1100	2. Web app and admin	Started and partly live, so counted as a gap to finish	Todo	Normal	Songs and editor	1090	
+1101	2. Web app and admin	Started and partly live, so counted as a gap to finish	Todo	Normal	Songs and editor	1090	
+1102	2. Web app and admin	Started and partly live, so counted as a gap to finish	Todo	Normal	Access and licences	1090	
+1103	8. After launch: ideas and improvements		Todo	Low	Songs and editor	1090	
+1104	3. Apple app up to standard	Needs Apple and Android work; sits in the earlier stage	Todo	Normal	App features	1090	
+1105	8. After launch: ideas and improvements	May overlap "Report a mistake" in #2291	Todo	Low	Songs and editor	1090	
+1106	8. After launch: ideas and improvements		Todo	Low	Admin and reports	1090	
+1107	8. After launch: ideas and improvements		Todo	Low	Songs and editor	1090	
+1108	8. After launch: ideas and improvements		Todo	Low	Songs and editor	1090	
+1109	8. After launch: ideas and improvements		Todo	Low	Import and export	1090	
+1112	8. After launch: ideas and improvements	Scripture references: table exists with no way to fill it; new feature, so after launch	Todo	Low	Songs and editor		
+1113	8. After launch: ideas and improvements		Todo	Low	Songs and editor		
+1114	8. After launch: ideas and improvements		Todo	Low	Songs and editor		
+1115	6. Android and Fire OS	Apple half is done; what is left is Android or Fire TV	Todo	Low	App features		
+1116	6. Android and Fire OS	Apple half is done; what is left is Android or Fire TV	Todo	Low	Live services and set lists		
+1117	8. After launch: ideas and improvements		Todo	Low	App features		
+1118	8. After launch: ideas and improvements		Todo	Low	Songs and editor		
+1119	8. After launch: ideas and improvements		Todo	Low	Songs and editor		
+1120	1. Backend		Todo	Normal	Access and licences		
+1121	8. After launch: ideas and improvements		Todo	Low	Access and licences		
+1123	8. After launch: ideas and improvements		Todo	Low	Access and licences		
+1127	8. After launch: ideas and improvements		Todo	Low	Songs and editor		
+1128	8. After launch: ideas and improvements		Todo	Low	Songs and editor		
+1131	8. After launch: ideas and improvements		Todo	Low	Admin and reports		
+1132	8. After launch: ideas and improvements		Todo	Low	Admin and reports		
+1133	8. After launch: ideas and improvements		Todo	Low	Admin and reports		
+1134	8. After launch: ideas and improvements		Todo	Low	Admin and reports		
+1136	8. After launch: ideas and improvements		Todo	Low	Docs and tracker		
+1144	8. After launch: ideas and improvements		Todo	Low	Database and backups		
+1145	8. After launch: ideas and improvements		Todo	Low	Database and backups		
+1147	2. Web app and admin		Todo	Normal	Design and accessibility		
+1150	5. Full launch		Todo	Normal	Design and accessibility	1874	
+1151	5. Full launch		Todo	Normal	Design and accessibility	1874	
+1153	8. After launch: ideas and improvements		Todo	Low	Import and export		
+1154	8. After launch: ideas and improvements		Todo	Low	Import and export		
+1155	8. After launch: ideas and improvements		Todo	Low	Songs and editor		
+1156	8. After launch: ideas and improvements		Todo	Low	Import and export		
+1158	8. After launch: ideas and improvements		Todo	Low	Docs and tracker		
+1159	5. Full launch		Todo	Normal	Docs and tracker	1874	Mostly overtaken by this plan and #1878
+1167	8. After launch: ideas and improvements	Needs design; colour contrast itself is in #1542	Todo	Low	Design and accessibility		
+1169	2. Web app and admin		Todo	Normal	Access and licences	2419	
+1175	1. Backend		Todo	Low	Database and backups		
+1180	2. Web app and admin		Todo	Normal	Songs and editor		
+1186	8. After launch: ideas and improvements		Todo	Low	Design and accessibility		
+1221	8. After launch: ideas and improvements		Todo	Low	Songs and editor		
+1243	2. Web app and admin	Started and partly live, so counted as a gap to finish	Todo	Normal	Songs and editor		
+1258	1. Backend		Todo	Low	Songs and editor		
+1260	8. After launch: ideas and improvements	Clean-up of repeated refrains: may join #2295	Todo	Low	Songs and editor		
+1269	8. After launch: ideas and improvements		Todo	Low	Live services and set lists		
+1272	8. After launch: ideas and improvements		Todo	Low	Design and accessibility		
+1274	8. After launch: ideas and improvements		Todo	Low	Live services and set lists		
+1275	8. After launch: ideas and improvements		Todo	Low	Live services and set lists		
+1323	2. Web app and admin		Todo	Normal	Live services and set lists	2423	
+1327	8. After launch: ideas and improvements		Todo	Low	Accounts and sign-in		
+1339	4. Real-use testing and TestFlight		Waiting on owner	High	Live services and set lists	2423	
+1346	8. After launch: ideas and improvements		Todo	Low	Songs and editor		
+1371	1. Backend		Waiting on owner	Low	Build, release and tests		Duplicate of #2212 (the comment on #2212 says so). Keep #2212
+1376	8. After launch: ideas and improvements		Todo	Low	Songs and editor		
+1386	1. Backend		Todo	Urgent	Security		
+1404	8. After launch: ideas and improvements	Old Apple phase list, no recent decision; left for after launch	Todo	Low	Accounts and sign-in		
+1411	8. After launch: ideas and improvements	Old Apple phase list, no recent decision; left for after launch	Todo	Low	App features		
+1413	3. Apple app up to standard		Todo	Normal	App features	895	
+1414	3. Apple app up to standard		Todo	Normal	App features	895	
+1416	3. Apple app up to standard		Todo	Normal	App features	895	
+1417	3. Apple app up to standard		Todo	Normal	App features	895	
+1418	3. Apple app up to standard		Todo	Normal	App features	895	
+1419	3. Apple app up to standard		Todo	Normal	App features	895	
+1430	3. Apple app up to standard	D-091 approves the Vision worship scene, built after other Apple work	Todo	Normal	App features	895	
+1431	8. After launch: ideas and improvements	Old Apple phase list, no recent decision; left for after launch	Todo	Low	App features	895	
+1432	8. After launch: ideas and improvements	Old Apple phase list, no recent decision; left for after launch	Todo	Low	App features	895	
+1433	8. After launch: ideas and improvements	Old Apple phase list, no recent decision; left for after launch	Todo	Low	App features	895	
+1434	8. After launch: ideas and improvements	Old Apple phase list, no recent decision; left for after launch	Todo	Low	App features	895	
+1435	1. Backend		Todo	Normal	Docs and tracker		
+1456	8. After launch: ideas and improvements		Todo	Low	Admin and reports		
+1458	4. Real-use testing and TestFlight		Todo	Low	Design and accessibility		
+1459	3. Apple app up to standard		Waiting on owner	Low	Admin and reports		
+1461	8. After launch: ideas and improvements		Todo	Low	Songs and editor		
+1463	8. After launch: ideas and improvements		Todo	Low	App features		
+1467	8. After launch: ideas and improvements		Todo	Low	Build, release and tests		
+1468	8. After launch: ideas and improvements		Todo	Low	Security		
+1474	4. Real-use testing and TestFlight		Todo	High	Build, release and tests	2105	
+1506	4. Real-use testing and TestFlight		Todo	Normal	Admin and reports		
+1519	8. After launch: ideas and improvements		Todo	Low	Design and accessibility		
+1526	3. Apple app up to standard		Todo	Low	Build, release and tests		
+1527	8. After launch: ideas and improvements		Todo	Low	Build, release and tests		
+1530	3. Apple app up to standard		Todo	Low	Security		
+1536	1. Backend		Todo	Low	Security		
+1542	2. Web app and admin		Todo	Normal	Design and accessibility		
+1543	2. Web app and admin		Todo	Normal	Design and accessibility		
+1544	8. After launch: ideas and improvements	Translating the interface: D-093 only prepares wording for now	Todo	Low	App features		
+1545	5. Full launch		Todo	High	Design and accessibility	1874	Overlaps #1876; keep one
+1551	3. Apple app up to standard		Todo	Normal	Live services and set lists		
+1552	3. Apple app up to standard		Todo	Normal	Live services and set lists		
+1557	3. Apple app up to standard		Todo	Low	Live services and set lists		
+1558	3. Apple app up to standard		Todo	Low	Build, release and tests		
+1560	3. Apple app up to standard		Todo	Low	Live services and set lists		
+1561	3. Apple app up to standard		Built	Normal	Live services and set lists		
+1562	3. Apple app up to standard		Todo	Normal	Design and accessibility		
+1571	1. Backend		Todo	Low	Import and export		
+1573	1. Backend		Todo	Low	Import and export		
+1588	1. Backend		Todo	Low	Docs and tracker		
+1591	3. Apple app up to standard		Todo	Low	Build, release and tests		
+1601	2. Web app and admin		In Progress	High	Songs and editor		
+1604	8. After launch: ideas and improvements		Todo	Low	Docs and tracker		
+1605	1. Backend		Todo	Low	Security		
+1616	1. Backend		Waiting on owner	Low	Database and backups		
+1625	5. Full launch		Todo	Normal	Docs and tracker		
+1642	1. Backend		Waiting on owner	Normal	Database and backups		Probably out of date: the missing script was fixed in #1762; needs one run of "Apply all" on the test site
+1655	1. Backend		Waiting on owner	Normal	Database and backups		
+1659	1. Backend		Todo	Normal	Accounts and sign-in		
+1663	3. Apple app up to standard		Built	Normal	Accounts and sign-in	1659	Done for set lists (same code); check favourites, then close
+1672	8. After launch: ideas and improvements		Todo	Low	Build, release and tests		
+1681	1. Backend		Todo	Low	Admin and reports		
+1683	3. Apple app up to standard		Built	Normal	Accounts and sign-in	1659	Done: the Apple app sends "deleted" and "since" on alpha (SetlistsEndpoints.swift)
+1684	6. Android and Fire OS		Todo	Low	Accounts and sign-in	1659	
+1685	1. Backend		Todo	Normal	Admin and reports		
+1686	1. Backend		Todo	Normal	Live services and set lists		
+1698	1. Backend		Todo	High	Accounts and sign-in		
+1702	8. After launch: ideas and improvements		Todo	Low	Build, release and tests		
+1712	5. Full launch		Todo	Normal	Security	1874	
+1714	1. Backend		Todo	Low	Admin and reports		
+1715	5. Full launch		Todo	Normal	Docs and tracker		
+1719	1. Backend		Todo	Low	Database and backups		
+1721	1. Backend		Built	Low	Docs and tracker		Look-back record of finished work; an earlier sweep declined to close it, so check why first
+1723	6. Android and Fire OS		Todo	High	App features	2293	
+1726	8. After launch: ideas and improvements		Waiting on owner	Low	Songs and editor		
+1738	8. After launch: ideas and improvements		Waiting on owner	Low	Songs and editor		
+1756	6. Android and Fire OS		Todo	Low	App features	2293	
+1757	3. Apple app up to standard	Needs Apple and Android work; sits in the earlier stage	Todo	Normal	App features		
+1758	3. Apple app up to standard	Needs Apple and Android work; sits in the earlier stage	Todo	Normal	App features		
+1759	3. Apple app up to standard		Todo	Normal	App features		
+1760	8. After launch: ideas and improvements		Todo	Low	Songs and editor		
+1766	1. Backend		In Progress	High	Import and export		
+1767	2. Web app and admin		Todo	Normal	Import and export		
+1768	8. After launch: ideas and improvements	Paid notation licence check: no decision to do it before launch; D-155/D-160 already hide files without access	Todo	Low	Access and licences		
+1769	1. Backend		Todo	Normal	Access and licences	2419	Overlaps #2419, the newer programme
+1772	1. Backend	Must be settled before content locking is switched on; recheck against the newer lock work (D-176 to D-179)	Todo	Low	Access and licences		
+1773	1. Backend	Must be settled before content locking is switched on; recheck against the newer lock work (D-176 to D-179)	Todo	Low	Access and licences		
+1774	1. Backend	Must be settled before content locking is switched on; recheck against the newer lock work (D-176 to D-179)	Todo	Low	Access and licences		
+1775	1. Backend	Must be settled before content locking is switched on; recheck against the newer lock work (D-176 to D-179)	Todo	High	Access and licences		
+1776	1. Backend	Must be settled before content locking is switched on; recheck against the newer lock work (D-176 to D-179)	Todo	High	Access and licences		
+1777	1. Backend	Must be settled before content locking is switched on; recheck against the newer lock work (D-176 to D-179)	Todo	Low	Access and licences		
+1779	2. Web app and admin	Must be settled before content locking is switched on; recheck against the newer lock work (D-176 to D-179)	Todo	Low	Access and licences	2419	
+1780	8. After launch: ideas and improvements		Todo	Low	Database and backups		
+1787	2. Web app and admin		Todo	Normal	Songs and editor		All four sub-issues are closed; check the text for left-overs
+1793	8. After launch: ideas and improvements		Todo	Low	Songs and editor		
+1794	8. After launch: ideas and improvements		Todo	Low	Docs and tracker		Old ranked list; overtaken by the milestones
+1797	8. After launch: ideas and improvements		Todo	Low	Live services and set lists		
+1801	8. After launch: ideas and improvements		Todo	Low	Songs and editor		
+1803	4. Real-use testing and TestFlight	Live check of a built tool	Waiting on owner	Normal	Import and export	1766	
+1804	8. After launch: ideas and improvements	Left-over polish on finished print work	Todo	Low	Import and export		
+1805	8. After launch: ideas and improvements	Left-over polish on finished print work	Todo	Low	Import and export		
+1807	8. After launch: ideas and improvements		Todo	Low	Songs and editor		
+1809	1. Backend		Built	Low	Docs and tracker		Goes when 1.9.0 ships: the old editor API file is removed on the working branch
+1844	8. After launch: ideas and improvements		Todo	Low	Database and backups		
+1848	8. After launch: ideas and improvements		Todo	Low	Songs and editor		
+1860	1. Backend		Todo	Normal	Songs and editor		
+1863	2. Web app and admin		Todo	Normal	Songs and editor		
+1871	2. Web app and admin		Todo	Normal	Songs and editor		
+1872	1. Backend		Todo	Normal	Songs and editor		
+1873	1. Backend		Todo	Normal	Database and backups		
+1874	5. Full launch		Todo	High	Docs and tracker		
+1875	5. Full launch		Todo	Normal	Build, release and tests		
+1876	5. Full launch		Todo	Normal	Design and accessibility		
+1877	5. Full launch		Todo	Normal	Security		
+1878	5. Full launch		Todo	Normal	Docs and tracker		
+1879	5. Full launch		Todo	Normal	Docs and tracker		
+1880	5. Full launch		Todo	Normal	Docs and tracker		
+1881	5. Full launch		Todo	Normal	Docs and tracker		Done for milestones and board when this plan is applied; the wiki part remains
+1892	6. Android and Fire OS		Todo	Low	Build, release and tests	2293	
+1895	8. After launch: ideas and improvements		Todo	Low	Songs and editor		
+1902	2. Web app and admin		Todo	Normal	Import and export		
+1903	8. After launch: ideas and improvements	Only the synonym part is left	Todo	Low	Songs and editor		
+1906	1. Backend		Todo	High	Security		
+1908	1. Backend		Todo	Normal	Songs and editor		
+1910	8. After launch: ideas and improvements		Todo	Low	Songs and editor		
+1913	1. Backend		Todo	Normal	Songs and editor		
+1914	1. Backend		Todo	Normal	Songs and editor		
+1915	1. Backend		Todo	Normal	Songs and editor		
+1917	3. Apple app up to standard		Todo	Normal	App features		
+1919	1. Backend		Built	High	Import and export		
+1923	3. Apple app up to standard		Todo	Normal	Accounts and sign-in		Duplicate of #1683 (Apple, done) and #1684 (Android, open)
+1924	8. After launch: ideas and improvements		Todo	Low	Accounts and sign-in		
+1926	8. After launch: ideas and improvements		Todo	Low	Import and export		
+1928	6. Android and Fire OS	Apple half is done; what is left is Android	Todo	Low	Security		
+1931	8. After launch: ideas and improvements		Todo	Low	Songs and editor		
+1932	8. After launch: ideas and improvements		Todo	Low	Songs and editor		
+1933	1. Backend		Todo	Normal	Admin and reports		
+1934	1. Backend		Todo	Normal	Admin and reports		
+1935	8. After launch: ideas and improvements		Todo	Low	Songs and editor		
+1939	3. Apple app up to standard		Todo	Normal	Build, release and tests		
+1952	1. Backend		Todo	Low	Security		
+1954	1. Backend		Todo	Normal	Songs and editor		
+1968	1. Backend		Todo	Normal	Import and export		
+1975	3. Apple app up to standard		Todo	Normal	Accounts and sign-in		
+1978	8. After launch: ideas and improvements		Todo	Low	Import and export		
+1979	8. After launch: ideas and improvements		Todo	Low	Import and export		
+1981	8. After launch: ideas and improvements		Todo	Low	Import and export		
+1982	8. After launch: ideas and improvements		Todo	Low	Import and export		
+1985	6. Android and Fire OS		Todo	Low	App features		
+1994	8. After launch: ideas and improvements		Todo	Low	Import and export		
+1998	1. Backend		Todo	Normal	Admin and reports		
+2007	8. After launch: ideas and improvements		Todo	Low	Design and accessibility		
+2023	1. Backend	Goes away, or is only proved, when the live site gets the full promotion (#2097)	Built	Normal	Admin and reports		
+2027	2. Web app and admin		Todo	Normal	Design and accessibility		
+2036	2. Web app and admin		Built	Normal	Design and accessibility		Goes when 1.9.0 ships: the old editor is removed on the working branch (D-173)
+2038	2. Web app and admin		Built	Normal	Design and accessibility		Goes when 1.9.0 ships: the old editor is removed on the working branch (D-173)
+2045	2. Web app and admin		Todo	Low	Songs and editor		
+2046	2. Web app and admin		Todo	Low	Design and accessibility		
+2062	8. After launch: ideas and improvements		Todo	Low	Import and export		
+2063	1. Backend		Waiting on owner	Normal	Database and backups		
+2064	8. After launch: ideas and improvements		Todo	Low	Database and backups		
+2066	1. Backend		Todo	Low	Import and export	2296	
+2067	8. After launch: ideas and improvements		Todo	Low	Import and export		
+2068	1. Backend		Todo	Low	Import and export	2296	
+2073	2. Web app and admin		Todo	Low	Songs and editor		
+2078	1. Backend		Waiting on owner	Normal	Database and backups		
+2079	2. Web app and admin		Todo	Low	Live services and set lists		
+2080	2. Web app and admin		Built	High	Live services and set lists		
+2081	2. Web app and admin		Todo	Low	Live services and set lists		
+2083	1. Backend		Todo	Low	Docs and tracker		
+2084	2. Web app and admin		Todo	Low	Admin and reports		
+2085	1. Backend		Todo	Low	Docs and tracker		
+2089	2. Web app and admin		Built	Low	Songs and editor		Done: 3f980473 on alpha, whose message says "Closes #2089"
+2096	1. Backend		Waiting on owner	High	Security		
+2097	2. Web app and admin	Live site is still 0.5250.0 plus hotfixes; the owner promotes it by pull request (D-208)	Waiting on owner	Urgent	Build, release and tests		NOT done: the live site is still far behind
+2100	3. Apple app up to standard		Built	Normal	Build, release and tests	2105	Done: icons for every Apple platform are on alpha (b353c45a); same work as #2274
+2101	4. Real-use testing and TestFlight		Todo	High	Build, release and tests	2105	
+2102	3. Apple app up to standard		Todo	High	App features	2105	
+2103	3. Apple app up to standard		Todo	High	Access and licences	2105	
+2104	3. Apple app up to standard		Todo	Normal	App features	2105	
+2105	4. Real-use testing and TestFlight		Todo	High	Build, release and tests		
+2106	1. Backend		Todo	Normal	Songs and editor		
+2108	1. Backend	Goes away, or is only proved, when the live site gets the full promotion (#2097)	Blocked	Normal	Build, release and tests		
+2112	1. Backend	Goes away, or is only proved, when the live site gets the full promotion (#2097)	Waiting on owner	Normal	Import and export		
+2113	1. Backend		Waiting on owner	Urgent	Security		
+2117	3. Apple app up to standard		Todo	High	App features		
+2118	3. Apple app up to standard		Todo	High	App features	2117	Probably fixed by #2283 (keeps your place when folding); needs a device check
+2119	3. Apple app up to standard		Todo	Normal	Design and accessibility	2117	
+2120	3. Apple app up to standard		Todo	Normal	App features	2117	
+2121	3. Apple app up to standard		Todo	Normal	App features	2117	Probably overtaken by #2283 (built)
+2122	3. Apple app up to standard		Todo	Low	App features	2117	
+2123	4. Real-use testing and TestFlight		Todo	Normal	Docs and tracker		
+2125	1. Backend		Built	Normal	Build, release and tests		Done: on alpha in f3937ed8 (#2284)
+2126	1. Backend		Todo	Low	Build, release and tests		
+2131	1. Backend		Todo	Normal	Songs and editor		
+2132	1. Backend		Todo	Normal	Songs and editor		
+2133	1. Backend		Built	High	Songs and editor		
+2134	1. Backend		Built	High	Songs and editor		
+2136	3. Apple app up to standard		Todo	Normal	Songs and editor		
+2137	1. Backend		Todo	Normal	Songs and editor		Main work finished on 2026-10-05; remaining parts have their own issues
+2138	1. Backend		Waiting on owner	Normal	Build, release and tests		
+2143	1. Backend		Waiting on owner	Normal	Build, release and tests		
+2144	4. Real-use testing and TestFlight		Todo	Low	Docs and tracker		
+2145	2. Web app and admin		Built	Normal	Admin and reports		Done: on alpha in f3937ed8 (#2284)
+2146	1. Backend		Todo	Normal	Accounts and sign-in		
+2147	1. Backend		Todo	Normal	Database and backups		
+2148	1. Backend		Todo	Normal	Database and backups		
+2149	1. Backend		Todo	Normal	Database and backups		
+2150	1. Backend		Todo	Normal	Songs and editor		
+2151	1. Backend		Todo	Normal	Docs and tracker		
+2175	2. Web app and admin		Built	Low	Songs and editor		Built and merged in #2197; the last comment waits for a live check
+2176	2. Web app and admin		Built	Low	Accounts and sign-in		Built and merged in #2201; the last comment waits for a live check
+2177	2. Web app and admin		Built	Low	Accounts and sign-in		Decided and merged in #2201
+2179	1. Backend		Todo	Normal	Build, release and tests		
+2180	2. Web app and admin		Todo	Normal	Accounts and sign-in		
+2183	1. Backend		Built	Low	Accounts and sign-in		Done: title says shipped; a look-back record
+2184	2. Web app and admin		Built	Normal	Accounts and sign-in		Done: #2197 and #2201 merged
+2185	3. Apple app up to standard		Built	Normal	Accounts and sign-in		Done: #2205 and #2206 merged; device checks sit in stage 4
+2186	1. Backend		Todo	Low	Accounts and sign-in		
+2187	1. Backend		Built	Low	Docs and tracker		Done as a record; the optional owner step (required check) could move to #2212
+2202	2. Web app and admin		Built	Normal	Design and accessibility		Done: 951cbe9e on alpha
+2203	2. Web app and admin		Todo	Normal	Design and accessibility		
+2212	1. Backend		Waiting on owner	High	Build, release and tests		Keep; #1371 is the duplicate. Decided in D-001, ruleset still unchanged on 2026-12-30
+2220	4. Real-use testing and TestFlight		Waiting on owner	Normal	App features	2105	
+2221	4. Real-use testing and TestFlight		Todo	Normal	Docs and tracker		
+2222	1. Backend		Todo	Normal	Build, release and tests		
+2223	1. Backend		Todo	High	Security		
+2224	4. Real-use testing and TestFlight		Built	Normal	App features	2105	Done, or needs one look at a built app: WKCompanionAppBundleIdentifier is set in the Xcode project on alpha
+2227	1. Backend		Todo	Normal	Docs and tracker		Probably settled by rule A10 of the machine rules; owner to confirm
+2228	1. Backend		Todo	Normal	Docs and tracker		
+2229	1. Backend		Todo	High	Security		
+2259	1. Backend		Todo	High	Security		
+2260	1. Backend		Todo	High	Security		
+2270	5. Full launch		Todo	High	Build, release and tests		
+2271	1. Backend		Built	Normal	Docs and tracker		Done: .llm-rules/ is in the repo and matches the machine version 3.8.0
+2272	1. Backend		Built	Normal	Build, release and tests		Done apart from optional Kotlin clean-up: tools/local-check.sh on alpha (ac311ba1, 4e53126c)
+2273	4. Real-use testing and TestFlight		Todo	High	Build, release and tests	2105	
+2274	3. Apple app up to standard		Built	Normal	Build, release and tests	2105	Done: b353c45a on alpha; later icon art follows the new brand (#2298)
+2275	5. Full launch		Blocked	High	Build, release and tests	2105	
+2276	5. Full launch		Todo	High	Build, release and tests	2105	
+2277	4. Real-use testing and TestFlight		Waiting on owner	High	Build, release and tests	2105	
+2278	4. Real-use testing and TestFlight		Todo	High	Build, release and tests	2105	
+2279	4. Real-use testing and TestFlight		Waiting on owner	High	Build, release and tests	2105	
+2280	3. Apple app up to standard		Built	High	Access and licences		
+2281	3. Apple app up to standard		Built	Normal	Build, release and tests	2105	Done: fix a2f4852c is on alpha and beta, with a guard
+2282	3. Apple app up to standard		Built	Normal	Build, release and tests	2105	Done: fix 9c9fcfe7 is on alpha and beta
+2283	3. Apple app up to standard		Built	High	App features	2117	
+2285	2. Web app and admin		Built	Normal	Songs and editor		
+2286	2. Web app and admin		In Progress	High	Songs and editor		
+2287	2. Web app and admin		Built	Normal	Songs and editor	2286	
+2288	2. Web app and admin		Built	Normal	Songs and editor	2286	
+2289	2. Web app and admin		Built	Normal	Design and accessibility	2286	
+2290	2. Web app and admin		Built	Normal	Design and accessibility	2286	
+2291	2. Web app and admin		Todo	High	Songs and editor		
+2292	3. Apple app up to standard		Todo	High	App features	2382	
+2293	6. Android and Fire OS		Todo	Low	App features		
+2294	2. Web app and admin		Todo	High	Admin and reports		
+2295	2. Web app and admin		Todo	High	Songs and editor		
+2296	1. Backend		In Progress	High	Import and export		
+2297	2. Web app and admin		Todo	High	Design and accessibility		
+2298	2. Web app and admin		In Progress	High	Design and accessibility		
+2299	5. Full launch	Covers every stage; closes at launch, replaced by the board	Todo	Normal	Docs and tracker		
+2300	3. Apple app up to standard	Web part is built; what remains is mostly Apple	In Progress	High	Accounts and sign-in		
+2305	3. Apple app up to standard	Web part is built; what remains is mostly Apple	In Progress	High	Live services and set lists		
+2306	2. Web app and admin		Todo	Low	Songs and editor	2286	
+2307	2. Web app and admin		Todo	Normal	Design and accessibility		
+2308	2. Web app and admin		Built	High	Design and accessibility	2307	
+2309	2. Web app and admin		Built	High	Design and accessibility	2307	
+2310	8. After launch: ideas and improvements	Parked by D-039	Todo	Low	Design and accessibility	2307	
+2311	2. Web app and admin		Built	High	Design and accessibility	2307	
+2312	2. Web app and admin		Built	High	Design and accessibility	2307	
+2313	2. Web app and admin		Todo	Normal	Design and accessibility	2307	
+2314	4. Real-use testing and TestFlight		Todo	High	Design and accessibility	2307	
+2315	3. Apple app up to standard		Todo	Normal	App features		
+2316	3. Apple app up to standard		Todo	Low	App features		
+2317	3. Apple app up to standard		Todo	Normal	Security		
+2318	3. Apple app up to standard		Todo	Normal	Security		
+2319	4. Real-use testing and TestFlight	Throwaway virtual machine work; does not block launch	Todo	Normal	Security		
+2320	3. Apple app up to standard		Todo	Normal	Design and accessibility		
+2321	3. Apple app up to standard		Todo	Normal	Design and accessibility	2320	
+2322	3. Apple app up to standard		Todo	Normal	Design and accessibility	2320	
+2323	3. Apple app up to standard		Todo	Normal	Design and accessibility	2320	
+2324	3. Apple app up to standard		Todo	Normal	App features	2320	
+2325	3. Apple app up to standard		Todo	Normal	Design and accessibility	2320	
+2326	3. Apple app up to standard		Todo	Normal	App features	2320	
+2327	3. Apple app up to standard		Todo	Normal	Design and accessibility	2320	
+2328	3. Apple app up to standard		Todo	Normal	Design and accessibility	2320	
+2329	3. Apple app up to standard		Todo	Normal	Design and accessibility	2320	
+2330	4. Real-use testing and TestFlight		Todo	High	Design and accessibility	2320	
+2331	3. Apple app up to standard		In Progress	High	App features		
+2332	3. Apple app up to standard		Built	Normal	App features	2331	
+2333	3. Apple app up to standard		Built	Normal	Accounts and sign-in	2331	
+2334	3. Apple app up to standard		Built	Normal	Accounts and sign-in	2331	
+2335	3. Apple app up to standard		Todo	Normal	Accounts and sign-in	2331	
+2336	3. Apple app up to standard		Todo	Normal	App features	2331	
+2337	3. Apple app up to standard		Built	Normal	App features	2331	
+2338	3. Apple app up to standard		Built	Normal	App features	2331	
+2339	3. Apple app up to standard		Built	Normal	App features	2331	
+2340	3. Apple app up to standard		Built	Normal	App features	2331	
+2341	3. Apple app up to standard		Built	Normal	App features	2331	
+2342	3. Apple app up to standard		Built	Normal	App features	2331	
+2343	3. Apple app up to standard		Built	Normal	App features	2331	
+2344	3. Apple app up to standard		Built	Normal	App features	2331	
+2345	3. Apple app up to standard		Built	Normal	App features	2331	
+2346	3. Apple app up to standard		Built	Normal	App features	2331	
+2347	3. Apple app up to standard		Built	Normal	App features	2331	
+2348	3. Apple app up to standard		Todo	Normal	App features	2331	
+2349	3. Apple app up to standard		Built	Normal	Design and accessibility	2331	
+2350	3. Apple app up to standard		Todo	Normal	App features	2331	
+2351	3. Apple app up to standard		Todo	Normal	App features	2331	
+2352	5. Full launch		Blocked	Normal	App features	2331	
+2353	6. Android and Fire OS		Todo	Low	App features	2331	
+2354	3. Apple app up to standard		Todo	Normal	Build, release and tests		
+2355	3. Apple app up to standard		Todo	Normal	Live services and set lists	2331	
+2357	3. Apple app up to standard		Todo	Normal	App features	2331	
+2358	8. After launch: ideas and improvements	Waiting on Apple; homeOS comes later (D-014)	Blocked	Low	App features		
+2361	2. Web app and admin		Todo	High	Accounts and sign-in	2300	
+2362	3. Apple app up to standard		Built	Normal	Accounts and sign-in	2300	
+2363	1. Backend		Built	Normal	Accounts and sign-in	2300	
+2364	2. Web app and admin		Todo	Low	Accounts and sign-in	2300	
+2365	3. Apple app up to standard		Todo	Low	Build, release and tests		
+2366	2. Web app and admin		Todo	Low	Live services and set lists		
+2367	1. Backend		Todo	High	Accounts and sign-in	2300	
+2368	3. Apple app up to standard		Todo	Normal	Accounts and sign-in	2300	
+2369	3. Apple app up to standard		Todo	Normal	Accounts and sign-in	2300	
+2370	1. Backend		Todo	High	Accounts and sign-in	2300	
+2371	2. Web app and admin	D-101: Apple first, Google on the website next, Google in the apps later	Todo	High	Accounts and sign-in	2300	
+2372	3. Apple app up to standard		Todo	Low	Accounts and sign-in	2382	
+2373	2. Web app and admin		Todo	Low	Design and accessibility		
+2374	3. Apple app up to standard		Todo	Low	Accounts and sign-in	2382	
+2375	1. Backend		Built	High	Database and backups		Probably done: #2498, #2499 and #2500 merged on 2026-12-30; left-overs are #2496 and #2491
+2376	3. Apple app up to standard		Todo	High	App features	2382	
+2377	2. Web app and admin		Todo	High	Songs and editor		
+2378	3. Apple app up to standard		Todo	Low	Accounts and sign-in	2382	
+2379	3. Apple app up to standard		Todo	Low	Live services and set lists	2382	
+2380	3. Apple app up to standard		In Progress	High	Design and accessibility	2382	
+2381	3. Apple app up to standard		Built	Low	App features	2382	
+2382	3. Apple app up to standard		Todo	High	Design and accessibility		
+2383	3. Apple app up to standard		Todo	Low	App features	2382	
+2384	3. Apple app up to standard		Todo	Low	App features	2382	
+2385	3. Apple app up to standard		Todo	Low	App features	2382	
+2386	2. Web app and admin	Owner: keep before launch (D-210)	Todo	Low	Access and licences		
+2387	3. Apple app up to standard		Todo	Low	Accounts and sign-in	2300	
+2388	3. Apple app up to standard		Todo	Low	App features	2382	
+2389	3. Apple app up to standard		Todo	Low	App features	2382	
+2390	3. Apple app up to standard		Todo	Low	App features	2382	
+2391	1. Backend		Todo	High	Accounts and sign-in		
+2392	3. Apple app up to standard		Todo	Low	Accounts and sign-in	2300	
+2393	3. Apple app up to standard		Todo	Low	App features		
+2394	3. Apple app up to standard		Todo	Low	Design and accessibility	2382	
+2395	2. Web app and admin		Built	Normal	Accounts and sign-in		
+2396	3. Apple app up to standard		In Progress	High	App features		
+2397	3. Apple app up to standard		Todo	Normal	App features	2382	
+2398	2. Web app and admin	Owner: keep before launch (D-210)	In Progress	High	Admin and reports		
+2399	1. Backend	Goes away, or is only proved, when the live site gets the full promotion (#2097)	Blocked	Urgent	Access and licences		
+2400	2. Web app and admin		Todo	Low	Accounts and sign-in		
+2401	1. Backend		Built	Normal	Admin and reports	2398	
+2402	1. Backend		Todo	High	Accounts and sign-in		
+2403	3. Apple app up to standard		Built	Normal	Design and accessibility	2382	
+2404	3. Apple app up to standard		Built	Normal	Design and accessibility	2382	
+2405	2. Web app and admin		Todo	High	Admin and reports	2398	
+2406	2. Web app and admin		Built	High	Admin and reports	2398	
+2407	1. Backend		Todo	High	Admin and reports	2398	
+2409	1. Backend		Todo	Low	Admin and reports	2398	
+2410	3. Apple app up to standard		Built	Normal	App features		
+2411	3. Apple app up to standard		Todo	Normal	App features		
+2412	1. Backend		Todo	Normal	Admin and reports	2398	
+2413	1. Backend		Todo	Normal	Admin and reports	2398	
+2414	1. Backend		Built	Low	Admin and reports	2398	
+2415	2. Web app and admin		Todo	Low	Songs and editor		
+2416	3. Apple app up to standard		In Progress	High	App features		
+2417	2. Web app and admin		Todo	Low	Songs and editor		
+2418	3. Apple app up to standard		In Progress	High	Access and licences		
+2419	2. Web app and admin		In Progress	High	Access and licences		
+2420	1. Backend		Todo	High	Songs and editor		
+2423	2. Web app and admin		In Progress	High	Live services and set lists		
+2424	3. Apple app up to standard		Todo	Low	Design and accessibility	2382	
+2425	3. Apple app up to standard		Todo	Low	Design and accessibility	2382	
+2426	2. Web app and admin		Todo	Low	Access and licences	2419	
+2430	2. Web app and admin		Todo	Low	Access and licences	2419	
+2431	2. Web app and admin		Todo	Low	Admin and reports	2419	
+2432	2. Web app and admin		Todo	Low	Access and licences		
+2433	2. Web app and admin		Built	High	App features		
+2434	2. Web app and admin		Built	Normal	Admin and reports		
+2435	2. Web app and admin		Built	High	Live services and set lists	2423	
+2436	2. Web app and admin		Todo	High	Live services and set lists	2423	
+2437	2. Web app and admin		Todo	Normal	Songs and editor	1601	
+2438	2. Web app and admin		Todo	Normal	Songs and editor	1601	
+2439	1. Backend		In Progress	High	Import and export		
+2441	1. Backend		In Progress	High	Songs and editor		
+2443	3. Apple app up to standard		Todo	High	App features		
+2447	2. Web app and admin	Goes away, or is only proved, when the live site gets the full promotion (#2097)	Blocked	Normal	Songs and editor	1601	Goes when the live site is promoted; the old editor is then gone
+2448	1. Backend		Todo	Low	Access and licences		
+2452	1. Backend		Todo	Low	Import and export	2296	
+2453	2. Web app and admin		Todo	Low	Songs and editor	1601	
+2454	1. Backend		In Progress	High	Access and licences	2439	
+2455	1. Backend		Blocked	Normal	Songs and editor	1601	
+2456	1. Backend		Blocked	Normal	Songs and editor	1601	
+2457	1. Backend		Todo	Normal	Database and backups	1766	
+2458	1. Backend		Todo	Normal	Songs and editor	1766	
+2459	1. Backend		Todo	High	Import and export	1766	
+2460	8. After launch: ideas and improvements	Scripture references: table exists with no way to fill it; new feature, so after launch	Todo	Low	Songs and editor		
+2462	1. Backend		Todo	Normal	Import and export	2441	
+2463	2. Web app and admin		Todo	Normal	Songs and editor	2441	
+2470	1. Backend		Todo	High	Import and export	2441	
+2471	2. Web app and admin		Todo	Low	Songs and editor	2441	
+2472	1. Backend		Todo	Low	Songs and editor	2441	
+2473	2. Web app and admin		Todo	Normal	Songs and editor	2441	
+2474	1. Backend		Todo	Normal	Songs and editor	2441	
+2475	1. Backend		Todo	Normal	Import and export	1766	
+2476	1. Backend		Todo	Normal	Import and export	1766	
+2477	1. Backend		Todo	Normal	Build, release and tests		
+2478	1. Backend		Todo	Normal	Import and export	1766	
+2479	1. Backend		Todo	Normal	Import and export	2439	
+2480	1. Backend		Todo	Low	Songs and editor	2441	
+2481	1. Backend		Todo	Low	Songs and editor	2441	
+2482	1. Backend		Todo	Normal	Import and export	1766	
+2483	1. Backend		Todo	Normal	Import and export	2441	
+2484	1. Backend		Todo	Normal	Songs and editor	2441	
+2485	1. Backend		Todo	Low	Import and export	2296	
+2486	2. Web app and admin		In Progress	High	Import and export	2296	
+2487	1. Backend		Todo	Normal	Import and export	2486	
+2488	1. Backend		Todo	Low	Import and export	2441	
+2489	2. Web app and admin		Built	High	Songs and editor		
+2490	1. Backend		Todo	Low	Import and export	1766	
+2491	1. Backend		Todo	Urgent	Database and backups	2375	
+2492	8. After launch: ideas and improvements	Starts after launch (D-202)	Blocked	Low	Build, release and tests		
+2493	2. Web app and admin		Built	Urgent	Songs and editor		
+2494	1. Backend		Todo	High	Database and backups		
+2495	1. Backend		Todo	Low	Import and export	1766	
+2496	1. Backend		Todo	Low	Database and backups	2375	
+2497	1. Backend		In Progress	High	Admin and reports		
+2501	1. Backend		Todo	Urgent	Build, release and tests		

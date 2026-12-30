@@ -135,9 +135,23 @@ and one agent asked to "find bugs" defaults to whichever lens it thought of firs
   useful result; a padded list is not.
 
 ### 3. GitHub Milestones + Project board
-- Assign new issues to the right Milestone; move closed ones out of "in progress".
-- Keep the Project board columns reflecting actual status.
-- If a milestone's scope changed, update its description.
+
+One milestone for each stage (D-207); the board is [organisation project 18](https://github.com/orgs/MWBMPartners/projects/18).
+Plan: `docs/plans/roadmap-milestones-and-project.md`.
+
+| When | Do |
+|---|---|
+| Issue filed | `gh issue create ... --milestone "<stage>"`, then set Priority and Area. Unapproved ideas go to milestone 8 |
+| Work starts | Status: In Progress |
+| Code committed on the working branch | Status: Built |
+| Needs the owner / something else | Status: Waiting on owner / Blocked, with a comment saying what is needed |
+| Finished (today's rules: on alpha, checked) | Close the issue with the commit. The board sets Done |
+| Owner approves an idea, or changes the order | Change the milestone in the same sitting as the decision record |
+| End of each session, and before a pull request | `python3 tools/roadmap-sync.py check` lists what is out of step; fix it |
+| A stage has no open issues left | Check it against "Done means", ask the owner, then close the milestone |
+
+Never set a card's Status to **Done** by hand or by script: the board then closes the issue.
+If a milestone's scope changes, update its description (in the script too).
 
 ### 4. GitHub Wiki (`iHymns.wiki/`)
 - Update the affected Wiki page(s) when behaviour, architecture, API, schema,
