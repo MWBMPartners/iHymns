@@ -1,6 +1,6 @@
 # A shared title is a question, not an answer (#2441)
 
-**Status:** design, 30 December 2026. Nothing here is built. Every song in this file is invented.
+**Status:** steps 1 to 9 are built, and both choices in step 10 (D-189; ade41521 for sent lyrics). Still open: the rest of step 11 (help and the Find Duplicates wiki page) and section 9. Designed 30 December 2026. Every song in this file is invented.
 **Who does what:** Sonnet builds at medium effort, one step at a time. Opus reviews at high effort, then Codex.
 **Rests on:** D-188 (same title is not the same song), D-187 (nothing arrives ticked), D-183 (no reliance on scores until tested on real data), D-163, D-034, D-157, D-185. Project rules 17, 22, 25, 34, 35, 51.
 
