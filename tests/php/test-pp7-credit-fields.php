@@ -39,6 +39,10 @@ try {
     $db->query("INSERT INTO `tblSongTranslators` (`SongId`, `Name`) VALUES ('CP-1', 'Tam Five')");
 
     $db->query("INSERT INTO `tblSongs` (`SongId`, `SongbookAbbr`, `Number`, `Title`) VALUES ('CP-350', 'CP', 350, 'Far Song')");
+    /* #2486: every detail a ProPresenter Album tag can read. */
+    $db->query("UPDATE `tblSongbooks` SET `DisplayAbbr` = 'C_P', `Publisher` = 'Zed Press', `PublicationYear` = '1986-2003' WHERE `Abbreviation` = 'CP'");
+    $db->query("UPDATE `tblSongs` SET `Subtitle` = 'A second name', `FirstPublishedYear` = 1901, `CopyrightYears` = '1999',"
+        . " `CopyrightHolder` = 'Quill House', `Ccli` = '12345' WHERE `SongId` = 'CP-1'");
 
     $check = static function (array $song, string $route) use ($fields): void {
         $missing = array_values(array_filter($fields, static fn(string $k): bool => !array_key_exists($k, $song)));
@@ -71,6 +75,26 @@ try {
     $load = json_decode((string)curl_exec($ch), true);
     ok(($load['songbookMaxNumber'] ?? null) === 350, "editor load_song: the songbook's highest number");
     ok(($load['musicDetails'] ?? null) === ['songKey' => 'G', 'tuneMeter' => '87.87', 'tuneName' => 'ZED TUNE'], 'editor load_song: key and metre');
+
+
+    /* #2486: every Album tag gets a value on the public export reads and in the editor. */
+    $routes = [
+        'song_export'     => $byId(lh_call($ctx, 'production', 'song_export', ['body' => ['ids' => ['CP-1']]])),
+        'songbook_export' => $byId(lh_call($ctx, 'production', 'songbook_export', ['query' => '&abbr=CP'])),
+    ];
+    $file = tempnam(sys_get_temp_dir(), 'pp7album');
+    file_put_contents($file, json_encode(['routes' => $routes, 'load' => $load]));
+    $missing = json_decode((string)shell_exec('node ' . escapeshellarg(dirname(__DIR__) . '/lib/pp7-album-tags.js') . ' ' . escapeshellarg($file)), true);
+    unlink($file);
+    ok(is_array($missing), 'the Album tag check ran (needs Node)');
+    foreach (['editor', 'song_export', 'songbook_export'] as $route) {
+        ok(($missing[$route] ?? null) === [], "{$route}: every Album tag has a value"
+            . (empty($missing[$route]) ? '' : ': empty ' . implode(', ', $missing[$route])));
+    }
+    ok(($load['songbookName'] ?? '') !== '', 'editor load_song: the songbook name');
+    $data = lh_call($ctx, 'production', 'song_data', ['query' => '&id=CP-1'])['data']['song'] ?? [];
+    ok([$data['songbookDisplayAbbr'] ?? null, $data['songbookPublisher'] ?? null, $data['songbookYear'] ?? null]
+        === ['C_P', 'Zed Press', '1986-2003'], 'song_data: the songbook details');
 
 } finally {
     lh_stop($ctx);

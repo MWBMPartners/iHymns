@@ -68,6 +68,10 @@ for (const checked of [true, false]) {
         /* An unsaved change of tune or book is not given the saved one's details. */
         const [moved] = await allowedScreenSongs([Object.assign({}, screen, { tuneName: 'OTHER', tuneMeter: '87.87', songbook: 'QQ', songbookName: 'Q Book', songbookMaxNumber: 5 })]);
         assert.deepEqual([moved.tuneMeter, moved.songbookName, moved.songbookMaxNumber], ['', 'Q Book', 5]);
+        /* #2486 — the Album tags' songbook details are refreshed the same way, and only for the same book. */
+        assert.ok(!('songbookPublisher' in moved));
+        const [fresh] = await allowedScreenSongs([Object.assign({}, screen, { songbookPublisher: 'Old Press', songbookYear: '1900' })]);
+        assert.deepEqual([fresh.songbookPublisher, fresh.songbookYear], [theirs.songbookPublisher || '', theirs.songbookYear || '']);
     });
 }
 

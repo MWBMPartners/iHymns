@@ -130,8 +130,9 @@ function exportUnreadableSong(string $id): array
 }
 
 /**
- * Add each song's written key (`songKey`), its tune's metre (`tuneMeter`) and its songbook's
- * highest number (`songbookMaxNumber`) for an export file. Export reads only. Run BEFORE
+ * Add each song's written key (`songKey`), its tune's metre (`tuneMeter`), its songbook's
+ * highest number (`songbookMaxNumber`) and the songbook details the ProPresenter Album tags
+ * read (`songbookDisplayAbbr`, `songbookPublisher`, `songbookYear`) for an export file. Export reads only. Run BEFORE
  * exportPartition(), which takes the key and metre off a song whose words only may be had
  * (they are music).
  */
@@ -151,6 +152,16 @@ function exportAttachSongKeys(\mysqli $db, array $songs): array
         }
     } catch (\Throwable $e) {
         error_log('[exportAttachSongKeys] ' . $e->getMessage());   /* names fall back to the caller's width */
+    }
+    try {
+        $books = \SongData::songbookExportDetails($db, array_map(static fn($s) => (string)($s['songbook'] ?? ''), $songs));
+        foreach ($songs as $i => $s) {
+            if (empty($s['exportMissing']) && empty($s['exportUnreadable'])) {
+                $songs[$i] += $books[(string)($s['songbook'] ?? '')] ?? [];
+            }
+        }
+    } catch (\Throwable $e) {
+        error_log('[exportAttachSongKeys] ' . $e->getMessage());   /* those Album tags write nothing */
     }
     try {
         /* @deleted-visible: adds a detail to songs already read and allowed; returns no song of its own.

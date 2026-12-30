@@ -122,6 +122,9 @@ function withSavedDetails(song, saved) {
     if ((saved.songbook || '') === (copy.songbook || '')) {
         if (saved.songbookName) { copy.songbookName = saved.songbookName; }
         if (saved.songbookMaxNumber) { copy.songbookMaxNumber = saved.songbookMaxNumber; }
+        ['songbookDisplayAbbr', 'songbookPublisher', 'songbookYear'].forEach((key) => {
+            if (saved[key] || key in copy) { copy[key] = saved[key] || ''; }   /* #2486 */
+        });
     }
     if (saved.tuneMeter || 'tuneMeter' in copy) {
         copy.tuneMeter = (saved.tuneName || '') === (copy.tuneName || '') ? (saved.tuneMeter || '') : '';

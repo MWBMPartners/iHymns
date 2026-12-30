@@ -714,7 +714,8 @@ $pdSuggestForJs = [
          independent of the query string appended to each src. -->
     <script src="vendor/protobuf.min.js?v=<?= filemtime(__DIR__ . '/vendor/protobuf.min.js') ?>"></script>
     <script src="protos/pp7-proto-static.js?v=<?= filemtime(__DIR__ . '/protos/pp7-proto-static.js') ?>"></script>
-    <!-- The looks and remembered choices the exporter reads (#2296). -->
+    <!-- The Album box text (#2486), then the looks and remembered choices the exporter reads (#2296). -->
+    <script src="pp7-album-text.js?v=<?= filemtime(__DIR__ . '/pp7-album-text.js') ?>"></script>
     <script src="pp7-looks.js?v=<?= filemtime(__DIR__ . '/pp7-looks.js') ?>"></script>
     <script src="propresenter-export.js?v=<?= filemtime(__DIR__ . '/propresenter-export.js') ?>"></script>
     <script src="format-export.js?v=<?= filemtime(__DIR__ . '/format-export.js') ?>"></script>
@@ -799,7 +800,7 @@ $pdSuggestForJs = [
            is separate from the song scalars. structure-tab.js's per-component
            enrichment panel (enrichment-panel.js) reads + writes these two
            slices directly. */
-        const store = createStore({ song: {}, components: [], credits: {}, tags: [], links: [], media: [], lineTranslations: [], lineAnnotations: [], vocalParts: null, songbookRightsDefaults: null, pdConfirmation: null, pendingDuplicate: false, copyrightHolders: [], songbookMaxNumber: 0, songbookIsOfficial: false, musicDetails: null });
+        const store = createStore({ song: {}, components: [], credits: {}, tags: [], links: [], media: [], lineTranslations: [], lineAnnotations: [], vocalParts: null, songbookRightsDefaults: null, pdConfirmation: null, pendingDuplicate: false, copyrightHolders: [], songbookMaxNumber: 0, songbookDetails: null, songbookIsOfficial: false, musicDetails: null });
         let teardowns = [];
         /* #1846 — flush functions registered by whichever mounted tabs hold a
            pending DEBOUNCED save (metadata / structure / credits / links /
@@ -1232,6 +1233,14 @@ $pdSuggestForJs = [
                 store.set('credits', data.credits || {});
                 store.set('copyrightHolders', data.copyrightHolders || []);
                 store.set('songbookMaxNumber', data.songbookMaxNumber || 0);
+                /* #2486 — kept with the book they were read for, so a book changed on screen does not borrow them. */
+                store.set('songbookDetails', {
+                    abbr: (data.song || {}).SongbookAbbr || '',
+                    songbookName: data.songbookName || '',
+                    songbookDisplayAbbr: data.songbookDisplayAbbr || '',
+                    songbookPublisher: data.songbookPublisher || '',
+                    songbookYear: data.songbookYear || '',
+                });
                 store.set('songbookIsOfficial', !!data.songbookIsOfficial);
                 store.set('musicDetails', data.musicDetails || null);
                 store.set('tags', data.tags || []);

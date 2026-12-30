@@ -91,6 +91,9 @@ function runningOrder(json) {
     components:[{type, number, lines[], chords[]|null}], arrangement:[int]|null}. */
 function buildExportSong(store) {
     const s = store.get('song') || {};
+    /* The songbook's details, only while the song is still in the book they were read for (#2486). */
+    const loaded = store.get('songbookDetails');
+    const book = loaded && loaded.abbr === (s.SongbookAbbr || '') ? loaded : {};
     const credits = store.get('credits') || {};
     const names = (role) => (Array.isArray(credits[role]) ? credits[role] : [])
         .map((c) => c.name).filter(Boolean);
@@ -121,7 +124,11 @@ function buildExportSong(store) {
         title:        s.Title || '',
         number:       (s.Number != null && s.Number !== '') ? s.Number : '',
         songbook:     s.SongbookAbbr || '',
-        songbookName: s.SongbookName || s.SongbookAbbr || '',   // load_song omits SongbookName → fall back to abbr
+        /* No abbreviation in place of a name we do not have: the Album box would call it the book. */
+        songbookName: book.songbookName || '',
+        songbookDisplayAbbr: book.songbookDisplayAbbr || '',
+        songbookPublisher: book.songbookPublisher || '',
+        songbookYear: book.songbookYear || '',
         songbookMaxNumber: store.get('songbookMaxNumber') || 0,
         language:     s.Language || '',
         copyright:    s.Copyright || '',
@@ -366,7 +373,7 @@ export function mountExportMenu(menuEl, opts) {
     optWrap.append(optLabel, optInput);
     optLi.appendChild(optWrap);
     menuEl.appendChild(optLi);
-    mountPp7Options(menuEl);
+    mountPp7Options(menuEl, { song: () => ((store.get('song') || {}).Title ? buildExportSong(store) : null) });
 
     return function teardown() {
         cleanups.forEach((fn) => fn());

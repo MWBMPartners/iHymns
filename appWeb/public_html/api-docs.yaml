@@ -24781,7 +24781,8 @@ paths:
         `lineTranslations`/`lineAnnotations` (#1235 P3, empty on an
         un-migrated install). The SAME snapshot builder a revision restore
         re-hydrates from, so `load_song` and a restored revision look
-        identical. It also answers `songbookMaxNumber` and `musicDetails`
+        identical. It also answers `songbookName`, `songbookDisplayAbbr`,
+        `songbookPublisher` and `songbookYear` (each left out when empty), `songbookMaxNumber` and `musicDetails`
         (`songKey`, `tuneMeter`, and the `tuneName` the metre belongs to), which
         only an export from the editor uses (#2296).
       parameters:
@@ -29098,6 +29099,18 @@ components:
           type: integer
           description: The highest song number in this song's songbook (#2296), for padding export file names alike. Sent with a single song and by the export reads; left out when the book has no numbered songs.
           example: 350
+        songbookDisplayAbbr:
+          type: string
+          description: The songbook's display abbreviation (#2486), left out when none is set. Sent with a single song and by the export reads, for the ProPresenter Album text.
+          example: Psalty
+        songbookPublisher:
+          type: string
+          description: The songbook's publisher (#2486), left out when none is stored. Sent as `songbookDisplayAbbr` is.
+          example: Praise Trust
+        songbookYear:
+          type: string
+          description: The songbook's year or edition, free text (#2486), left out when none is stored. Sent as `songbookDisplayAbbr` is.
+          example: "1986-2003"
         songKey:
           type: string
           description: The written key (e.g. G, F#m), left out when none is stored. Sent by the export reads only (`song_export`, `songbook_export`); removed with the music for a words-only song.

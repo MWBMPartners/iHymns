@@ -1124,7 +1124,10 @@ try {
         $songbookIsOfficial = (bool)($ob->get_result()->fetch_row()[0] ?? false);
         $ob->close();
 
-        ed2_respond(array_merge(['ok' => true], $snapshot, [
+        /* #2486 — the song's book as the export's Album tags read it (name and the rest). */
+        $bookDetails = \SongData::songbookExportDetails($db, [$songbookAbbr])[$songbookAbbr] ?? [];
+
+        ed2_respond(array_merge(['ok' => true], $snapshot, $bookDetails, [
             'songbookIsOfficial' => $songbookIsOfficial,
             'media'            => $media,
             'lineTranslations' => $enrichment['translations'],
@@ -4006,7 +4009,7 @@ try {
             $meta  = SongMediaStorage::validateUpload($tmpPath, $kind, $size);
             $bytes = file_get_contents($tmpPath);
             if ($bytes === false) { throw new \RuntimeException('Could not read upload tempfile.'); }
-            $staged = SongMediaStorage::stage($bytes, $kind, $meta['extension']);
+            $staged = SongMediaStorage::stage($bytes, $kind, $meta['extension'], $db);
 
             $cleanName = basename($origName);
             $cleanName = preg_replace('/[\x00-\x1f\x7f]/', '', $cleanName) ?? 'upload';
@@ -4046,6 +4049,7 @@ try {
                 $db->rollback();
                 throw $e;
             }
+            SongMediaStorage::release($db, $staged);   /* the row is in; ed2_respond() exits, so no finally */
 
             /* #1862 — a new media row can flip HasAudio/HasSheetMusic; recompute
                the derived UNION post-commit (own failure boundary, never throws —
@@ -4066,6 +4070,7 @@ try {
         } catch (\Throwable $e) {
             /* Remove a file this upload made, unless a song uses it (files are shared). */
             SongMediaStorage::discardStaged($db, $staged);
+            SongMediaStorage::release($db, $staged);
             /* mysqli_sql_exception is a RuntimeException: its text names tables, so keep it out of the reply. */
             $userFacing = !($e instanceof \mysqli_sql_exception)
                 && ($e instanceof \RuntimeException || $e instanceof \InvalidArgumentException);

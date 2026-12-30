@@ -5199,6 +5199,12 @@ class SongData
         $book = (string)($row['songbook'] ?? '');
         $maxNumbers = self::songbookMaxNumbers($this->db, [$book]);   /* #2296 */
         if (isset($maxNumbers[$book])) { $row['songbookMaxNumber'] = $maxNumbers[$book]; }
+        /* #2486 — the songbook details the ProPresenter Album tags read. `+` keeps the name already read. */
+        try {
+            $row += self::songbookExportDetails($this->db, [$book])[$book] ?? [];
+        } catch (\Throwable $e) {
+            error_log('[SongData::getSongById] songbook details: ' . $e->getMessage());
+        }
         /* #1355 — de-duplicate each people-credit list case-insensitively (order
            preserved, first occurrence wins). A person credited twice in the same
            role (a duplicate tblSong<Role> row) must surface ONCE — both in each row
@@ -5996,6 +6002,45 @@ class SongData
         }
         $stmt->close();
         return $max;
+    }
+
+    /**
+     * The songbook details the ProPresenter Album tags read (#2486): display abbreviation,
+     * publisher and year, under the names an exported song carries them. An empty one is left
+     * out. `songbookName` is included for the editor's load, which has no name of its own.
+     * A column an install does not have yet is simply not read.
+     *
+     * @param list<string> $abbrs
+     * @return array<string,array<string,string>> per abbreviation
+     */
+    public static function songbookExportDetails(\mysqli $db, array $abbrs): array
+    {
+        $abbrs = array_values(array_unique(array_filter($abbrs, static fn($a): bool => is_string($a) && $a !== '')));
+        if ($abbrs === []) { return []; }
+        $columns = ['Name' => 'songbookName', 'DisplayAbbr' => 'songbookDisplayAbbr',
+            'Publisher' => 'songbookPublisher', 'PublicationYear' => 'songbookYear'];
+        $res = $db->query("SELECT `COLUMN_NAME` FROM `INFORMATION_SCHEMA`.`COLUMNS`
+            WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'tblSongbooks'");
+        $present = array_column($res->fetch_all(MYSQLI_ASSOC), 'COLUMN_NAME');
+        $res->free();
+        $select = [];
+        foreach ($columns as $column => $key) {
+            if (in_array($column, $present, true)) { $select[] = "`{$column}` AS `{$key}`"; }
+        }
+        /* @disabled-visible: details of the book a song already read and allowed belongs to. */
+        $stmt = $db->prepare('SELECT `Abbreviation`, ' . implode(', ', $select) . ' FROM `tblSongbooks` WHERE `Abbreviation` IN ('
+            . implode(',', array_fill(0, count($abbrs), '?')) . ')');
+        $stmt->bind_param(str_repeat('s', count($abbrs)), ...$abbrs);
+        $stmt->execute();
+        $res = $stmt->get_result();
+        $out = [];
+        while ($row = $res->fetch_assoc()) {
+            $book = (string)$row['Abbreviation'];
+            unset($row['Abbreviation']);
+            $out[$book] = array_filter(array_map(static fn($v): string => trim((string)$v), $row), static fn(string $v): bool => $v !== '');
+        }
+        $stmt->close();
+        return $out;
     }
 
     /** Holder names in order, per song; [] on an install without the table. */
