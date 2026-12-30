@@ -7750,7 +7750,7 @@ function _bulkImport_processProbundle(string $bytes, ?string $filenameHint = nul
                 $targetSongId = $resolved !== null ? (string)$resolved['songId'] : null;
                 /* D-188 — a shared title or song number does not make it the same song. */
                 $notSame = $resolved === null ? null
-                    : _bulkImport_notSameReason($resolved['why'] ?? '', $resolved['removed'] ?? false, $targetSongId);
+                    : _bulkImport_notSameReason($resolved['why'], $resolved['removed'], $targetSongId);
                 if ($notSame !== null) {
                     $agg['warnings'][] = _bulkImport_mediaNotAttached($name, $notSame);
                     continue;
@@ -7845,16 +7845,9 @@ function _bulkImport_processProbundle(string $bytes, ?string $filenameHint = nul
  *     `_bulkImport_proplaylistFlattenItems()`'s doc-block for why only
  *     nested nodes, never the top-level one, get this treatment).
  *   - A `presentation` item whose `.pro` is NOT in the bundle (referenced by
- *     path only) resolves against the EXISTING catalogue by exact
- *     normalised title (`_bulkImport_proplaylistResolveExistingSong()` —
- *     CCLI is NOT available for this resolution: a `PlaylistItem.
- *     Presentation` carries no CCLI field at all, only a document path +
- *     arrangement — the task brief's "title/CCLI if possible" reduces to
- *     "title" for exactly this reason, recorded here rather than silently
- *     dropped) — a hit becomes a normal `SongsJson` entry (with a warning
- *     naming the fallback); a miss becomes a placeholder slot + warning,
- *     never a failed import (plan §5.1 point 3's explicit "do NOT fail the
- *     whole import").
+ *     path only) becomes a placeholder slot + warning, never a failed import.
+ *     It is NOT matched to a catalogue song: the only thing to go on is the
+ *     title, and a title alone does not make two songs the same (D-188).
  *
  * DE-DUPE (task brief: "so a bundle re-import or a song already present
  * doesn't mint duplicates"): every embedded `.pro` entry goes through the
@@ -7872,10 +7865,8 @@ function _bulkImport_processProbundle(string $bytes, ?string $filenameHint = nul
  *       does NOT know which EXISTING SongId it matched (`_bulkImport_saveSong()`
  *       never reports that) — `_bulkImport_proplaylistResolveSkippedSong()`
  *       re-resolves the real existing row (by literal SongId first, then by
- *       the SAME `_bulkImport_findDuplicateCandidates()` title matcher
- *       `_bulkImport_saveSong()` itself used to decide to skip) so the set
- *       list still ends up pointing at the REAL pre-existing song, not a
- *       fresh-but-unused id.
+ *       what the save step recorded), and uses it only when the words show
+ *       it is the same song (D-188); otherwise a placeholder is used.
  *
  * @see .claude/propresenter-interop-1968-plan.md   §5.1 (import -> set list)
  * @see includes/propresenter7_playlist.php          pp7ReadPlaylistBundle() — the decoder this builds on
@@ -8049,8 +8040,7 @@ if (!function_exists('_bulkImport_proplaylistBuildPlan')) {
      *     entry actually IN the bundle.
      *   - `{kind:'song-unresolved', itemName, documentPath}` — a
      *     `presentation` item whose `.pro` is NOT in the bundle (referenced
-     *     by path only) — the CALLER resolves this against the existing
-     *     catalogue (a DB operation, hence not done here).
+     *     by path only) — the CALLER puts a placeholder in the set list.
      *   - `{kind:'skipped', itemType, label}` — `cue` / `planning_center` /
      *     an unrecognised item type / a hidden item — out of P3 scope, or
      *     the leader had it hidden in ProPresenter. The caller turns this
@@ -8136,84 +8126,6 @@ if (!function_exists('_bulkImport_proplaylistBuildPlan')) {
     }
 }
 
-if (!function_exists('_bulkImport_proplaylistResolveExistingSong')) {
-    /**
-     * Resolve a playlist item's NAME against the EXISTING catalogue by EXACT
-     * normalised title — the fallback for a `presentation` item whose `.pro`
-     * is referenced but not embedded in the bundle (plan §5.1 point 3).
-     *
-     * CCLI is deliberately NOT attempted: `PlaylistItem.Presentation` (see
-     * `propresenter7_playlist.php`'s field table) carries only
-     * `document_path` / `arrangement` / `arrangement_name` — no CCLI field
-     * exists on this message at all, so there is nothing to match on beyond
-     * the item's own display name. Recorded here rather than silently
-     * narrowing the task brief's "title/CCLI if possible" without comment.
-     *
-     * Gated on `searchFoldReady()` (the SAME gate `includes/search_fold.php`
-     * itself uses) rather than a raw `NormalizedTitle` read — an un-migrated
-     * install has neither the column nor its FULLTEXT index, and this
-     * function degrades to "no match" (the caller falls back to a
-     * placeholder + warning) rather than throwing under STRICT mysqli or
-     * scanning the whole `tblSongs` table (rule #17's "never materialise the
-     * whole corpus", applied to a lookup instead of a bulk read).
-     *
-     * Uses `ihymns_normalize_title()` directly — the EXACT fold
-     * `NormalizedTitle` itself is populated with (rule #22: keep the two
-     * normalisers distinct; this is the EXACT dedup fold, not the fuzzy
-     * compare fold `song_similarity.php` owns) — so a stored row and this
-     * lookup can never skew.
-     *
-     * #1694/#1765 VISIBILITY: unlike `_bulkImport_proplaylistResolveSkippedSong()`
-     * below (which must see hidden/disabled rows to correctly re-resolve a
-     * `_bulkImport_saveSong()` dedupe decision that itself sees them), this
-     * function is picking a NEW public-catalogue link to embed in a curator's
-     * imported set list — `songVisibleSql()` (soft-delete) AND
-     * `songServableSql()` (disabled-songbook) are embedded so a playlist
-     * import can never silently link a set list to a soft-deleted song or one
-     * living in a disabled songbook; both degrade to `1=1` un-migrated
-     * (test-song-visibility-guard.php / test-songbook-visibility-guard.php).
-     *
-     * @param \mysqli $db
-     * @param string  $title the playlist item's own display name
-     * @return array{songId:string,title:string,songbookAbbr:string,number:int}|null
-     */
-    function _bulkImport_proplaylistResolveExistingSong(\mysqli $db, string $title): ?array
-    {
-        $title = trim($title);
-        if ($title === '') {
-            return null;
-        }
-        require_once __DIR__ . DIRECTORY_SEPARATOR . 'search_fold.php';
-        if (!searchFoldReady($db)) {
-            return null;
-        }
-        require_once __DIR__ . DIRECTORY_SEPARATOR . 'title_normalize.php';
-        require_once __DIR__ . DIRECTORY_SEPARATOR . 'songbook_visibility.php';
-        $norm = mb_substr(ihymns_normalize_title($title), 0, 500); // matches searchFoldSyncSong()'s own cap
-        if ($norm === '') {
-            return null;
-        }
-        $stmt = $db->prepare(
-            'SELECT SongId, Title, SongbookAbbr, Number FROM tblSongs
-              WHERE NormalizedTitle = ? AND ' . songVisibleSql($db, '') . ' AND ' . songServableSql($db, '') . '
-              LIMIT 1'
-        );
-        $stmt->bind_param('s', $norm);
-        $stmt->execute();
-        $row = $stmt->get_result()->fetch_assoc();
-        $stmt->close();
-        if ($row === null) {
-            return null;
-        }
-        return [
-            'songId'       => (string)$row['SongId'],
-            'title'        => (string)$row['Title'],
-            'songbookAbbr' => (string)$row['SongbookAbbr'],
-            'number'       => $row['Number'] !== null ? (int)$row['Number'] : 0,
-        ];
-    }
-}
-
 if (!function_exists('_bulkImport_proplaylistResolveSkippedSong')) {
     /**
      * Re-resolve the REAL existing SongId a 'skipped' `_bulkImport_processPro7()`
@@ -8222,13 +8134,15 @@ if (!function_exists('_bulkImport_proplaylistResolveSkippedSong')) {
      * reports only `'skipped'`, never WHICH row it matched.
      *
      * The save step records what it matched (`_bulkImport_lastSkip()`), and that
-     * is used when it is for this book and title. Without it: the attempted song
-     * ID if a song holds it, else the first song with the same title.
+     * is used when it is for this book (in any capitals: the save step records
+     * the code in capitals) and title. Without it: the attempted song ID if a
+     * song holds it, else the first song with the same title, and `why` is
+     * always 'unknown' (D-188: nothing shows it is the same song).
      *
-     * @return array{songId:string,title:string,songbookAbbr:string,number:int,why?:string,removed?:bool}|null
-     *         `why` and `removed` are what the save step found; a caller must
-     *         ask `_bulkImport_notSameReason()` before treating it as the same
-     *         song. null when nothing is found (the row vanished since the save).
+     * @return array{songId:string,title:string,songbookAbbr:string,number:int,why:string,removed:bool}|null
+     *         a caller must ask `_bulkImport_notSameReason()` before treating it
+     *         as the same song. null when nothing is found (the row vanished
+     *         since the save); a caller must treat that as 'unknown' too.
      */
     function _bulkImport_proplaylistResolveSkippedSong(
         \mysqli $db,
@@ -8237,7 +8151,7 @@ if (!function_exists('_bulkImport_proplaylistResolveSkippedSong')) {
         string $attemptedSongId
     ): ?array {
         $last = _bulkImport_lastSkip();
-        if ($last !== null && ($last['book'] !== $songbookAbbr
+        if ($last !== null && (strcasecmp($last['book'], $songbookAbbr) !== 0
             || _bulkImport_normalizeTitle($last['title']) !== _bulkImport_normalizeTitle($title))) {
             $last = null;
         }
@@ -8264,12 +8178,13 @@ if (!function_exists('_bulkImport_proplaylistResolveSkippedSong')) {
                     'title'        => (string)$row['Title'],
                     'songbookAbbr' => (string)$row['SongbookAbbr'],
                     'number'       => $row['Number'] !== null ? (int)$row['Number'] : 0,
-                    'why'          => $last['why'] ?? '',
+                    'why'          => $last['why'] ?? 'unknown',
                     'removed'      => $last['removed'] ?? false,
                 ];
             }
         }
-        if ($songbookAbbr === '' || $title === '') {
+        /* The matched song has gone: never put another in its place. */
+        if ($last !== null || $songbookAbbr === '' || $title === '') {
             return null;
         }
         $cands = _bulkImport_findDuplicateCandidates($db, $songbookAbbr, $title);
@@ -8282,6 +8197,8 @@ if (!function_exists('_bulkImport_proplaylistResolveSkippedSong')) {
             'title'        => (string)$c['Title'],
             'songbookAbbr' => $songbookAbbr,
             'number'       => $c['Number'] !== null ? (int)$c['Number'] : 0,
+            'why'          => 'unknown',
+            'removed'      => false,
         ];
     }
 }
@@ -8354,18 +8271,24 @@ if (!function_exists('_bulkImport_proplaylistResolveEmbedded')) {
         $songbookAbbr = (string)($inner['songbook_abbr'] ?? '');
         $number       = (int)($inner['number'] ?? 0);
 
+        /* Neither added nor already there: the id it tried is not this song. */
+        if ((int)($inner['songs_created'] ?? 0) !== 1 && (int)($inner['songs_skipped_existing'] ?? 0) !== 1) {
+            return $cache[$entryName] = $fail($inner['errors'][0]['error'] ?? 'song could not be saved');
+        }
+
         /* DE-DUPE point (2) — see this section's file-level doc-block. */
         $why     = '';
         $removed = false;
         if ((int)($inner['songs_skipped_existing'] ?? 0) === 1) {
+            $why = 'unknown';
             $resolved = _bulkImport_proplaylistResolveSkippedSong($db, $songbookAbbr, $title, $songId);
             if ($resolved !== null) {
                 $songId       = $resolved['songId'];
                 $title        = $resolved['title'];
                 $songbookAbbr = $resolved['songbookAbbr'];
                 $number       = $resolved['number'];
-                $why          = $resolved['why'] ?? '';
-                $removed      = $resolved['removed'] ?? false;
+                $why          = $resolved['why'];
+                $removed      = $resolved['removed'];
             }
         }
 
@@ -8612,27 +8535,15 @@ function _bulkImport_processProplaylist(int $userId, string $bytes, ?string $fil
                 break;
 
             case 'song-unresolved':
-                $resolved = _bulkImport_proplaylistResolveExistingSong($db, (string)$entry['itemName']);
-                if ($resolved !== null) {
-                    $songs[] = [
-                        'id'       => $resolved['songId'],
-                        'title'    => $resolved['title'],
-                        'songbook' => $resolved['songbookAbbr'],
-                        'number'   => $resolved['number'],
-                    ];
-                    $warnings[] = "\"{$entry['itemName']}\" referenced a presentation not found in the bundle"
-                        . " — matched to existing song {$resolved['songId']} by title";
-                } else {
-                    $label = $entry['itemName'] !== '' ? $entry['itemName'] : 'Missing song';
-                    $slots[] = [
-                        'id'    => 'u' . (++$slotSeq),
-                        'label' => $label,
-                        'type'  => 'song',
-                        'note'  => 'referenced presentation not found in the bundle',
-                    ];
-                    $warnings[] = "\"{$label}\" referenced a presentation not found in the bundle"
-                        . ' — added as a placeholder (no matching song by title)';
-                }
+                /* D-188 — a title alone never picks an existing song. */
+                $label = $entry['itemName'] !== '' ? $entry['itemName'] : 'Missing song';
+                $slots[] = [
+                    'id'    => 'u' . (++$slotSeq),
+                    'label' => $label,
+                    'type'  => 'song',
+                    'note'  => 'referenced presentation not found in the bundle',
+                ];
+                $warnings[] = "\"{$label}\" referenced a presentation not found in the bundle — added as a placeholder";
                 break;
         }
     }

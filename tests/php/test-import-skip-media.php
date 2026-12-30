@@ -263,6 +263,101 @@ try {
     $check('a different hymn holding the song ID gets no media and no set-list slot', $on === 0 && !$inSetlist('PP7-0001'), (string)$on);
     _bulkImport_dedupeMode('off');
 
+    /* A songbook whose code is not all capitals: the save step records it in
+       capitals, the caller holds the stored spelling. File names point at it. */
+    $miscName = str_replace('(SDAH)', '(Misc)', $songName);
+    $miscEntries = [$miscName => $longPro] + array_diff_key($entries, [$songName => 1]);
+    $miscBundle = $zip($miscEntries);
+    $miscList = $list;
+    foreach ($miscList as $n => $bytes) {
+        $miscList[$n] = str_replace('Embedded%20Song%20One.pro', 'Embedded%20[Misc]%20S.pro', $bytes);
+    }
+    unset($miscList[$proNames[0]]);
+    $miscList['Embedded [Misc] S.pro'] = $longPro;
+    $miscList = $zip($miscList);
+    $db->query("INSERT IGNORE INTO `tblSongbooks` (`Abbreviation`, `Name`) VALUES ('Misc', 'Miscellany')");
+    $mediaOn = static fn(): array => array_column($db->query('SELECT DISTINCT `SongId` FROM `tblSongMedia`')->fetch_all(MYSQLI_ASSOC), 'SongId');
+    $setlist = static fn(): string => (string)($db->query('SELECT CONCAT_WS(\' \', `SongsJson`, `SlotsJson`) FROM `tblUserSetlists` ORDER BY `Id` DESC LIMIT 1')->fetch_row()[0] ?? '');
+    $run = static fn(string $kind): array => $kind === 'bundle'
+        ? _bulkImport_processProbundle($miscBundle, 'upload.probundle', $userId)
+        : _bulkImport_processProplaylist($userId, $miscList, 'upload.proplaylist');
+
+    foreach (['bundle', 'playlist'] as $kind) {
+        $reset('Misc');
+        $db->query('DELETE FROM `tblUserSetlists`');
+        $r = $run($kind);
+        $said = (string)json_encode($r['warnings'] ?? []);
+        $check("Misc {$kind}, words not comparable: left out", ($r['songs_skipped_existing'] ?? 0) === 1 && ($r['songs_created'] ?? -1) === ($kind === 'playlist' ? 1 : 0), (string)json_encode($r)); /* the playlist's other song is new */
+        $check("Misc {$kind}, words not comparable: nothing is attached", $media() === 0, (string)json_encode($mediaOn()));
+        $check("Misc {$kind}, words not comparable: said", str_contains($said, 'could not be compared'), $said);
+        if ($kind === 'playlist') {
+            $check('Misc playlist: the set list holds a placeholder, not the song', !str_contains($setlist(), 'MISC-0050') && str_contains($setlist(), 'was not added'), $setlist());
+        }
+
+        /* Two songs share the title; the save step matches the second. */
+        $db->query('DELETE FROM `tblSongs`');
+        $db->query('DELETE FROM `tblUserSetlists`');
+        _bulkImport_dedupeMode('off');
+        foreach ([10 => ['Zephyr pennies in the quarry', 'Nimble drums beneath the pier', 'Walnut kettles and a scarlet lorry', 'Tinsel rivers disappear',
+                         'Puffin ledgers count the thunder', 'Velvet ladders climb the rain', 'Biscuit comets tumble under', 'Jasper engines ring again'], 50 => $full] as $num => $lines) {
+            _bulkImport_saveSong($db, _bulkImport_assembleSong(['title' => $title, 'components' => [['type' => 'verse', 'number' => 1, 'lines' => $lines]]], 'Misc', 'Miscellany', $num));
+        }
+        _bulkImport_dedupeMode('skip-title');
+        $r = $run($kind);
+        $check("Misc {$kind}, two share the title: media goes only to the matched one", $mediaOn() === ['MISC-0050'], (string)json_encode([$mediaOn(), $r]));
+        if ($kind === 'playlist') {
+            $check('Misc playlist, two share the title: so does the set list', str_contains($setlist(), 'MISC-0050') && !str_contains($setlist(), 'MISC-0010'), $setlist());
+        }
+    }
+
+    /* No record of what was matched, on every path a caller takes. */
+    $db->query('DELETE FROM `tblSongs`');
+    _bulkImport_dedupeMode('off');
+    _bulkImport_saveSong($db, _bulkImport_assembleSong(['title' => $title, 'components' => []], 'Misc', 'Miscellany', 900));
+    foreach (['MISC-0900', 'MISC-0901', ''] as $attempted) {
+        $hit = _bulkImport_proplaylistResolveSkippedSong($db, 'Misc', $title, $attempted);
+        $check('no record, asked for "' . $attempted . '": the answer is unknown', ($hit['why'] ?? null) === 'unknown', (string)json_encode($hit));
+    }
+
+    /* A preview's repeat inside one upload is "skipped" with no record. */
+    $twice = $zip(['(Misc) one.pro' => $longPro, '(Misc) two.pro' => $longPro] + array_diff_key($entries, [$songName => 1]));
+    $twiceList = $list;
+    foreach ($proNames as $n) { $twiceList[$n] = $longPro; }
+    $db->query("UPDATE `tblSongs` SET `SongbookAbbr` = 'PP7', `SongId` = 'PP7-0900' WHERE `SongId` = 'MISC-0900'");
+    $twiceList = $zip($twiceList);
+    foreach (['bundle' => 'MISC-0900', 'playlist' => 'PP7-0900'] as $kind => $held) {
+        $db->query('DELETE FROM `tblSongs`');
+        $db->query('DELETE FROM `tblUserSetlists`');
+        _bulkImport_dedupeMode('off');
+        _bulkImport_saveSong($db, _bulkImport_assembleSong(['title' => $title, 'components' => []], $kind === 'bundle' ? 'Misc' : 'PP7', 'x', 900));
+        _bulkImport_dryRun(true);
+        $r = $kind === 'bundle' ? _bulkImport_processProbundle($twice, 'upload.probundle', $userId)
+            : _bulkImport_processProplaylist($userId, $twiceList, 'upload.proplaylist');
+        _bulkImport_dryRun(false);
+        $check("no record, {$kind}: the repeat is skipped", ($r['songs_skipped_existing'] ?? 0) === 1, (string)json_encode($r));
+        $check("no record, {$kind}: nothing is attached to the song with that title", !in_array($held, $mediaOn(), true), (string)json_encode($mediaOn()));
+    }
+
+    /* A song that failed to save was matched with nothing. */
+    $db->query('DELETE FROM `tblSongs`');
+    $db->query('DELETE FROM `tblUserSetlists`');
+    $db->query("CREATE TRIGGER `t2441_refuse` BEFORE INSERT ON `tblSongs` FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'refused'");
+    foreach (['bundle', 'playlist'] as $kind) {
+        $r = $run($kind);
+        $check("failed save, {$kind}: counted and nothing attached", ($r['songs_failed'] ?? 0) >= 1 && $media() === 0, (string)json_encode($r));
+    }
+    $check('failed save, playlist: the set list does not name the song', !str_contains($setlist(), 'MISC-'), $setlist());
+    $db->query('DROP TRIGGER `t2441_refuse`');
+
+    /* A presentation the file does not hold is never matched by its title. */
+    $db->query('DELETE FROM `tblUserSetlists`');
+    _bulkImport_dedupeMode('off');
+    $item = 'Embedded Song One';
+    _bulkImport_saveSong($db, _bulkImport_assembleSong(['title' => $item, 'components' => [['type' => 'verse', 'number' => 1, 'lines' => $full]]], 'Misc', 'Miscellany', 7));
+    $r = _bulkImport_processProplaylist($userId, $zip(array_diff_key($list, array_flip($proNames))), 'upload.proplaylist');
+    $check('not in the file: a placeholder, not the song with that title', !str_contains($setlist(), 'MISC-0007') && str_contains($setlist(), $item)
+        && str_contains((string)json_encode($r['warnings'] ?? []), 'placeholder'), $setlist() . ' ' . json_encode($r['warnings'] ?? []));
+
 } catch (\Throwable $e) {
     $check('no unexpected error', false, $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine());
 } finally {
