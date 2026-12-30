@@ -5202,7 +5202,7 @@ class SongData
         /* #2486 — the songbook details the ProPresenter Album tags read. `+` keeps the name already read. */
         try {
             $row += self::songbookExportDetails($this->db, [$book])[$book] ?? [];
-        } catch (\Throwable $e) {
+        } catch (\Throwable $e) {   /* @lock-check-ignore: songbook display details only; no song is hidden or shown by them. */
             error_log('[SongData::getSongById] songbook details: ' . $e->getMessage());
         }
         /* #1355 — de-duplicate each people-credit list case-insensitively (order
