@@ -24643,10 +24643,13 @@ if ($action !== null) {
             $force     = !empty($body['force']);
             $userId    = (int)($authUser['Id'] ?? 0) ?: null;
 
+            /* #2441 — a 409 `words_lost` lists the words in `lost`; this accepts losing them. */
+            $confirmWordsLost = filter_var($body['confirmWordsLost'] ?? false, FILTER_VALIDATE_BOOLEAN);
+
             try {
-                $verdict = duplicateSongMergeExecute($db, $survivor, $duplicate, $force, $userId);
+                $verdict = duplicateSongMergeExecute($db, $survivor, $duplicate, $force, $userId, $confirmWordsLost);
                 if (!$verdict['ok']) {
-                    sendJson(['error' => $verdict['error']], $verdict['status']);
+                    sendJson(['error' => $verdict['error']] + array_intersect_key($verdict, ['reason' => 1, 'lost' => 1]), $verdict['status']);
                     break;
                 }
                 logActivity('api.admin.song.merge', 'song', $verdict['survivorId'], [

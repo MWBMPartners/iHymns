@@ -1,5 +1,8 @@
 ## [unreleased] — alpha
 
+- fix(admin): merging duplicate songs no longer deletes people's private notes and highlights on the
+  removed song. All of them move to the kept song; a note on a line that goes becomes a note on the
+  whole song (#2507).
 - fix(editor): deleting, moving or pasting over sections no longer leaves ids on screen that point at
   other words, so a later save or delete no longer changes the wrong section. The main and named
   running orders now move with their sections; where a section cannot be matched, the orders that used
@@ -13,6 +16,10 @@
 - fix(admin): Find Duplicates ticks no song; the curator picks what to Link or Merge. Both need at least
   two ticked songs (the one kept in a Merge included), and the server refuses a link or merge that does
   not name two (#2441).
+- fix(admin): merging duplicate songs no longer deletes words without asking. A kept song with no
+  words takes the merged song's words, running orders and sections; words that would be deleted are
+  listed and need a second yes (`words_lost`, `confirmWordsLost`); empty sections are not carried
+  over; dismissed pairs stay honoured after a merge (#2441).
 - fix(editor): exporting one song from the old editor (`?legacy=1`), as a ProPresenter or any other
   song file, no longer writes `[object Object]` in place of the names of writers, composers and artists (#2296).
 - fix(editor): restoring an older version of a song, duplicating a song and saving a new draft no

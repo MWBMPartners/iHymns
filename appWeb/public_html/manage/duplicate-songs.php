@@ -122,10 +122,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
            reused verbatim by api.php's admin_song_merge. Every status code
            and error string below is byte-identical to what this block
            always returned (rule #35 — status is the contract). */
-        $verdict = duplicateSongMergeExecute($db, $survivor, $duplicate, $force, $mergeBy);
+        /* #2441 — a yes to deleting the words listed in `lost`. */
+        $confirmWordsLost = ($_POST['confirmWordsLost'] ?? '') === '1';
+        $verdict = duplicateSongMergeExecute($db, $survivor, $duplicate, $force, $mergeBy, $confirmWordsLost);
         if (!$verdict['ok']) {
             http_response_code($verdict['status']);
-            echo json_encode(['error' => $verdict['error']]);
+            echo json_encode(['error' => $verdict['error']] + array_intersect_key($verdict, ['reason' => 1, 'lost' => 1]));
             exit;
         }
 
@@ -1008,20 +1010,39 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             var dups = picked.filter(function (id) { return id !== survivor; });
             if (!confirm('Merge ' + dups.length + ' song(s) into ' + survivor + '? This re-points all references and deletes the other song(s). This cannot be undone.')) { return; }
             btn.disabled = true;
+            function mergeOne(dup, confirmWordsLost) {
+                var params = { action: 'merge', survivor_id: survivor, duplicate_id: dup, csrf_token: CSRF };
+                if (force) { params.force = '1'; }
+                if (confirmWordsLost) { params.confirmWordsLost = '1'; }
+                return fetch('/manage/duplicate-songs', { method: 'POST', body: new URLSearchParams(params), credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+                    .then(function (r) { return r.json().then(function (j) { return { ok: r.ok && !!j.success, reason: j.reason, error: j.error, lost: j.lost || [] }; }); });
+            }
+            var merged = 0, left = 0;
             var chain = Promise.resolve();
             dups.forEach(function (dup) {
-                chain = chain.then(function () {
-                    var params = { action: 'merge', survivor_id: survivor, duplicate_id: dup, csrf_token: CSRF };
-                    if (force) { params.force = '1'; }
-                    var body = new URLSearchParams(params);
-                    return fetch('/manage/duplicate-songs', { method: 'POST', body: body, credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
-                        .then(function (r) { return r.json().then(function (j) { if (!r.ok || !j.success) { throw new Error(j.error || 'Merge failed'); } }); });
+                chain = chain.then(function () { return mergeOne(dup, false); }).then(function (res) {
+                    /* Words that would be deleted: list them and ask once more (#2441). */
+                    if (!res.ok && res.reason === 'words_lost') {
+                        if (!confirm(dup + ' has words that ' + survivor + ' does not. Merging deletes ' + dup + ' and cannot be undone.\n\nThese words would be deleted:\n' + res.lost.join('\n') + '\n\nMerge them anyway?')) { left++; return null; }
+                        return mergeOne(dup, true);
+                    }
+                    return res;
+                }).then(function (res) {
+                    if (res === null) { return; }
+                    if (!res.ok) { throw new Error(res.error || 'Merge failed'); }
+                    merged++;
                 });
             });
             chain.then(function () {
-                toast('Merged into ' + survivor + '.', true);
-                var card = btn.closest('.dup-cluster');
-                if (card) { card.remove(); }
+                if (!left) {
+                    toast('Merged into ' + survivor + '.', true);
+                    var card = btn.closest('.dup-cluster');
+                    if (card) { card.remove(); }
+                    return;
+                }
+                if (!merged) { btn.disabled = false; return; }
+                toast('Merged ' + merged + ' song(s) into ' + survivor + '; ' + left + ' left as they were. Reloading…', true);
+                setTimeout(function () { location.reload(); }, 1500);
             }).catch(function (e) { btn.disabled = false; toast(e.message || 'Merge failed.', false); });
         });
     });
