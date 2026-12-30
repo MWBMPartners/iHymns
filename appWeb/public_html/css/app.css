@@ -5565,3 +5565,17 @@ body.has-service-strip .main-content {
 .d-none + .settings-item-badge--after-card {
     display: none;
 }
+
+/* ── Tag builder (#2486): a row of parts put in order, with buttons or by dragging ── */
+.tag-builder-part { background: var(--bs-body-bg); }
+.tag-builder-name { min-width: 8rem; font-weight: 600; }
+/* The handle shows only once the drag library has loaded; the buttons always work. */
+.tag-builder-handle { display: none; cursor: grab; user-select: none; touch-action: none; padding: 0 .25rem; }
+.tag-builder-draggable .tag-builder-handle { display: inline-block; }
+.tag-builder-btn { min-width: 2.25rem; }
+@media (pointer: coarse) {
+    .tag-builder-btn,
+    .tag-builder-handle { min-width: 44px; min-height: 44px; }
+    .tag-builder-draggable .tag-builder-handle { display: inline-flex; align-items: center; justify-content: center; }
+    .tag-builder-style { min-height: 44px; }
+}
