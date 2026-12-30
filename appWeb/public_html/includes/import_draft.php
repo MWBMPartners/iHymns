@@ -27,6 +27,7 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'ia_reconcile.php';    /* the splitters' line tests */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'title_normalize.php'; /* ihymns_normalize_title() */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_create.php';     /* songDraftNormalise() */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_similarity.php'; /* ihymns_sim_compare() */
 
 /* Limits for the automatic check. It only raises flags; a person decides. */
 const IMPORT_CHECK_MIN_LINES      = 4;     /* fewer is very short */
@@ -37,7 +38,10 @@ const IMPORT_CHECK_ODD_RE         = '/[\x{FFFD}|~^\\\\{}<>=*#@_]/u';
 
 const IMPORT_CHECK_FLAGS = ['no_title', 'no_words', 'very_short', 'very_long', 'number_missing', 'number_not_whole',
     'number_repeated', 'number_out_of_order', 'verse_gap', 'odd_characters', 'many_doubtful_words', 'sections_unsure',
-    'repeated_line', 'left_out', 'not_read_again', 'number_differs', 'looks_repeated', 'matches_existing'];
+    'repeated_line', 'left_out', 'not_read_again', 'number_differs', 'looks_repeated', 'title_repeated', 'matches_existing',
+    'match_is_partial', 'same_title_different_words', 'match_has_no_words'];
+/* Flags that come from comparing with the book's songs; an edit keeps them. */
+const IMPORT_MATCH_FLAGS = ['match_is_partial', 'same_title_different_words', 'match_has_no_words'];
 /* Flags raised while reading or storing, which the check passes on. */
 const IMPORT_CHECK_CARRIED_FLAGS = ['sections_unsure', 'repeated_line', 'left_out', 'not_read_again', 'number_differs'];
 
@@ -381,8 +385,9 @@ function importItemCheck(array $item, array $neighbours, ?array $match): array
     }
     foreach ($neighbours['others'] ?? [] as $other) {
         if ($number !== null && ($other['number'] ?? null) === $number) { $flags[] = 'number_repeated'; }
-        if (($textKey !== '' && ($other['textKey'] ?? '') === $textKey)
-            || ($titleKey !== '' && ($other['titleKey'] ?? '') === $titleKey)) { $flags[] = 'looks_repeated'; }
+        /* The same words are a repeat; the same title alone only a question (D-188). */
+        if ($textKey !== '' && ($other['textKey'] ?? '') === $textKey) { $flags[] = 'looks_repeated'; }
+        elseif ($titleKey !== '' && ($other['titleKey'] ?? '') === $titleKey) { $flags[] = 'title_repeated'; }
     }
     if ($verses !== [] && $verses !== range(1, count($verses))) { $flags[] = 'verse_gap'; }
     if ($odd) { $flags[] = 'odd_characters'; }
@@ -390,8 +395,87 @@ function importItemCheck(array $item, array $neighbours, ?array $match): array
     $words = $textKey === '' ? 0 : count(explode(' ', $textKey));
     if ($doubtful >= IMPORT_CHECK_MIN_DOUBTFUL && $doubtful >= $words * IMPORT_CHECK_DOUBTFUL_SHARE) { $flags[] = 'many_doubtful_words'; }
     array_push($flags, ...array_values(array_intersect(IMPORT_CHECK_CARRIED_FLAGS, (array)($item['flags'] ?? []))));
-    if ($match !== null) { $flags[] = 'matches_existing'; }
+    if ($match !== null) {
+        $flags[] = 'matches_existing';
+        array_push($flags, ...array_values(array_intersect(IMPORT_MATCH_FLAGS, (array)($match['flags'] ?? []))));
+    }
 
     $flags = array_values(array_unique($flags));
     return ['result' => $flags === [] ? 'clean' : 'look', 'flags' => $flags];
+}
+
+/**
+ * ELI5: does this piece look like a song the book already has? The words decide,
+ * never the title on its own (D-188). Only a suggestion; a person decides.
+ *
+ * DETAILED: the table in docs/plans/title-and-words-matching-2441.md section 3.
+ * A stored song is chosen in this order: identical text, the same words,
+ * altered words (with the same title or number), only part of the other, same
+ * title and no words stored, same title and words not comparable, same title
+ * and different words; then the same number; then the song id. "Different
+ * words" is never `new_song`, because a bad scan can look like another hymn.
+ * Writers and a tune name are passed on only when a person has confirmed them:
+ * the lines the computer read are hints.
+ *
+ * @param array<string,mixed> $draft a draft as importDraftFromMachine() gives it
+ * @param array<string,array> $existingSongs song id => the songMatchLoad() shape, plus `number`
+ * @return array{action:?string,songId:?string,score:?float,flags:list<string>,
+ *               matches:list<array{songId:string,words:string,why:string,people:list<array{role:string,name:string}>}>}
+ *   `action` is null when no stored song matches by title, first line or words.
+ */
+function importMatchOutcome(array $draft, array $existingSongs): array
+{
+    $confirmed = static fn($c): ?string => is_array($c) && ($c['confirmed'] ?? false) === true
+        && is_string($c['name'] ?? null) && trim($c['name']) !== '' ? trim($c['name']) : null;
+    $mine = ['title' => (string)($draft['title'] ?? ''), 'lines' => [], 'firstLine' => '', 'chorusLine' => '',
+        'tuneName' => (string)$confirmed($draft['tune'] ?? null)];
+    foreach ((array)($draft['components'] ?? []) as $section) {
+        $lines = array_values(array_filter(array_map(static fn($l): string => trim((string)$l), (array)($section['lines'] ?? [])),
+            static fn(string $l): bool => $l !== ''));
+        if ($lines === []) { continue; }
+        if ($mine['firstLine'] === '') { $mine['firstLine'] = $lines[0]; }
+        if ($mine['chorusLine'] === '' && in_array($section['type'] ?? '', ['chorus', 'refrain'], true)) { $mine['chorusLine'] = $lines[0]; }
+        array_push($mine['lines'], ...$lines);
+    }
+    foreach (IMPORT_DRAFT_CREDIT_ROLES as $role) {
+        $mine[$role] = array_values(array_filter(array_map($confirmed, (array)($draft['credits'][$role] ?? []))));
+    }
+    $textKey = importDraftTextKey($draft);
+    $number = $draft['number'] ?? null;
+
+    $compared = [];
+    foreach ($existingSongs as $songId => $song) {
+        $songId = (string)$songId;
+        $cmp = ihymns_sim_compare($mine, $song);
+        $sameNumber = $number !== null && ($song['number'] ?? null) !== null && (int)$song['number'] === (int)$number;
+        $rank = match (true) {
+            $textKey !== '' && importDraftTextKey(['components' => [['lines' => $song['lines'] ?? []]]]) === $textKey => 0,
+            $cmp['wordsWhy'] === 'partial' => 3,
+            $cmp['words'] === 'same' => 1,
+            $cmp['words'] === 'altered' && ($cmp['sameTitle'] || $sameNumber) => 2,
+            !$cmp['sameTitle'] => 9,
+            ($song['lines'] ?? []) === [] => 4,
+            $cmp['words'] === 'different' => 6,
+            default => 5,
+        };
+        $compared[] = ['rank' => $rank, 'other' => $sameNumber ? 0 : 1, 'songId' => $songId, 'cmp' => $cmp];
+    }
+    usort($compared, static fn(array $a, array $b): int => [$a['rank'], $a['other'], $a['songId']] <=> [$b['rank'], $b['other'], $b['songId']]);
+
+    $matches = array_map(static fn(array $c): array => ['songId' => $c['songId'], 'words' => $c['cmp']['words'],
+        'why' => $c['cmp']['wordsWhy'], 'people' => $c['cmp']['people']], array_slice($compared, 0, 5));
+    $best = $compared[0] ?? null;
+    if ($best === null || $best['rank'] === 9) {
+        return ['action' => null, 'songId' => null, 'score' => null, 'flags' => [], 'matches' => $matches];
+    }
+    [$action, $flags] = match ($best['rank']) {
+        0 => ['already_there', []],
+        1, 2 => ['correction', []],
+        3 => ['unsure', ['match_is_partial']],
+        4 => ['unsure', ['match_has_no_words']],
+        5 => ['unsure', []],
+        6 => ['unsure', ['same_title_different_words']],
+    };
+    return ['action' => $action, 'songId' => $best['songId'], 'score' => $best['rank'] === 0 ? 1.0 : round((float)$best['cmp']['score'], 3),
+        'flags' => $flags, 'matches' => $matches];
 }

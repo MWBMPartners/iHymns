@@ -218,7 +218,7 @@ function _importRecheck(\mysqli $db, array $item, array $draft): array
         'previous' => $at === false ? null : $numberOf($rows[$at - 1] ?? null),
         'next'     => $at === false ? null : $numberOf($rows[$at + 1] ?? null),
         'others'   => $others,
-    ], $item['MatchSongId'] === null ? null : ['songId' => $item['MatchSongId']]);
+    ], $item['MatchSongId'] === null ? null : ['songId' => $item['MatchSongId'], 'flags' => array_intersect($stored, IMPORT_MATCH_FLAGS)]);
 }
 
 /** ELI5: save a person's edited copy. The machine's words are never touched. */

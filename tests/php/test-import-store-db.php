@@ -110,7 +110,10 @@ importSourceSetTarget($db, $src, $book);
 $third = (int)$start(5)['body']['runId'];
 importItemsStore($db, $third, [$piece('The Paper Kite', 1, 7), $piece('Quite Another Thing Altogether', 9, 8, 'barrow')]);
 $got = $db->query("SELECT ProposedAction, MatchSongId FROM tblImportItems WHERE RunId = {$third} ORDER BY SortOrder")->fetch_all(MYSQLI_ASSOC);
-chk('a known title is suggested as a correction, a new one as new', $got === [['ProposedAction' => 'correction', 'MatchSongId' => 'TST-1'], ['ProposedAction' => 'new_song', 'MatchSongId' => null]], json_encode($got));
+chk('a known title with no words stored is unsure, a new one new', $got === [['ProposedAction' => 'unsure', 'MatchSongId' => 'TST-1'], ['ProposedAction' => 'new_song', 'MatchSongId' => null]], json_encode($got));
+$item = $db->query("SELECT CheckFlags, MetaJson FROM tblImportItems WHERE RunId = {$third} ORDER BY SortOrder LIMIT 1")->fetch_assoc();
+chk('…flagged, with the compared song kept', str_contains($item['CheckFlags'], 'match_has_no_words')
+    && (json_decode((string)$item['MetaJson'], true)['matches'][0]['songId'] ?? '') === 'TST-1', json_encode($item));
 chk('the existing song is untouched', $count('tblSongs') === 1 && $count('tblLyricLines') === 0);
 
 require_once $web . '/includes/lyric_lines_sync.php';
@@ -119,6 +122,53 @@ lyricLinesWriteComponents($db, 'TST-1', [['type' => 'verse', 'number' => 1, 'lin
 $fourth = (int)$start(7)['body']['runId'];
 importItemsStore($db, $fourth, [$piece('The Paper Kite', 1, 9)]);
 chk('the same words as we have are suggested as already there', $count('tblImportItems', "RunId = {$fourth} AND ProposedAction = 'already_there' AND MatchSongId = 'TST-1'") === 1);
+
+/* Invented words: each set gives lines no other set shares. */
+$verseOf = static function (string $set, int $lines): array {
+    $out = [];
+    for ($i = 0; $i < $lines; $i++) { $out[] = "{$set}a{$i} {$set}b{$i} {$set}c{$i} {$set}d{$i} {$set}e{$i} {$set}f{$i}"; }
+    return $out;
+};
+$morning = static fn(array $lines, int $number, int $page): array => ['headingNumber' => (string)$number, 'rawTitle' => 'Morning Light',
+    'pageGuess' => $page, 'pageEnd' => $page, 'bodyLines' => ["{$number}. Morning Light", ...$lines]];
+$put = static function (string $id, int $number, array $lines) use ($db): void {
+    $db->query("INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, Language) VALUES ('{$id}', {$number}, 'Morning Light', 'TST', 'und')");
+    lyricLinesWriteComponents($db, $id, [['type' => 'verse', 'number' => 1, 'lines' => $lines]]);
+};
+$put('TST-2', 2, $verseOf('dusk', 8));
+$fifth = (int)$start(8)['body']['runId'];
+importItemsStore($db, $fifth, [$morning($verseOf('noon', 8), 30, 11)]);
+chk('a different hymn with the same title is never a correction', $count('tblImportItems', "RunId = {$fifth} AND ProposedAction = 'unsure' AND CheckFlags LIKE '%same_title_different_words%'") === 1);
+$put('TST-3', 3, array_merge($verseOf('dawn', 8), $verseOf('eve', 16)));
+$sixth = (int)$start(9)['body']['runId'];
+importItemsStore($db, $sixth, [$morning($verseOf('dawn', 6), 31, 12)]);
+chk('part of a stored song is never a correction', $count('tblImportItems', "RunId = {$sixth} AND ProposedAction = 'unsure' AND MatchSongId = 'TST-3' AND CheckFlags LIKE '%match_is_partial%'") === 1,
+    json_encode($db->query("SELECT ProposedAction, MatchSongId, CheckFlags FROM tblImportItems WHERE RunId = {$sixth}")->fetch_assoc()));
+/* Two songs share the title; only the second has these words, and its first line was misread. */
+$put('TST-4', 4, $verseOf('moss', 8));
+$seventh = (int)$start(10)['body']['runId'];
+importItemsStore($db, $seventh, [$morning(['smudged opening words here', ...array_slice($verseOf('moss', 8), 1)], 32, 13)]);
+chk('the second song of that title is found by its words', $count('tblImportItems', "RunId = {$seventh} AND ProposedAction = 'correction' AND MatchSongId = 'TST-4'") === 1,
+    json_encode($db->query("SELECT ProposedAction, MatchSongId, MetaJson FROM tblImportItems WHERE RunId = {$seventh}")->fetch_assoc()));
+$edited = $db->query("SELECT Id, Version FROM tblImportItems WHERE RunId = {$sixth}")->fetch_assoc();
+require_once $web . '/includes/import_inbox_decide.php';
+$draft = ['title' => 'Morning Light', 'number' => 31, 'language' => 'und', 'components' => [['type' => 'verse', 'number' => 1, 'lines' => $verseOf('dawn', 6)]]];
+$answer = importItemEdit($db, (int)$edited['Id'], (int)$edited['Version'], $draft, $uid);
+chk('an edit keeps the warning about the match', in_array('match_is_partial', $answer['body']['check']['flags'] ?? [], true), json_encode($answer));
+
+$sourceBook = (int)$db->query("SELECT SourceId FROM tblImportRuns WHERE Id = {$sixth}")->fetch_row()[0];
+$draftsFor = static fn(int $n): array => array_map(static fn(int $i): array => importDraftFromMachine($morning($verseOf('noon', 8), $i + 1, 1)), range(0, $n - 1));
+$asked = static function (int $n) use ($db, $sourceBook, $draftsFor): int {
+    $drafts = $draftsFor($n);
+    $queries = static fn(): int => (int)$db->query("SHOW SESSION STATUS LIKE 'Questions'")->fetch_row()[1];
+    $before = $queries();
+    _importPropose($db, $sourceBook, $drafts);
+    return $queries() - $before;
+};
+$asked(1);   /* the first call also asks which tables are there */
+$ten = $asked(10);
+$hundred = $asked(100);
+chk('the number of queries is the same for 10 and 100 pieces', $ten === $hundred, "{$ten} / {$hundred}");
 
 importCheckRecord($db, $src, 'withdrawn', ['reason' => 'wrong book'], $uid);
 chk('after the check is taken back nothing more is stored', $start(6)['body']['reason'] === 'not_checked');

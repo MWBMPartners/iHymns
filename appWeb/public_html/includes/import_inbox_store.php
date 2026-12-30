@@ -24,6 +24,7 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'import_inbox.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'import_draft.php'; /* also loads the splitters and the scorer */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_match_index.php';   /* songMatchLoad() */
 
 const IMPORT_CLAIM_MINUTES     = 15;
 const IMPORT_PAGES_PER_CALL    = 20;
@@ -31,6 +32,8 @@ const IMPORT_PIECES_PER_RUN    = 2000;
 /* A new piece that shares only a title or number with an older one must also
    share this much of its words before it may retire it. */
 const IMPORT_SAME_WORDS_SHARE  = 0.5;
+/* How many stored songs one piece is compared with (#2441). */
+const IMPORT_MATCH_CANDIDATES  = 20;
 /* A new piece with fewer words than this share of an older item's is much
    shorter, and retires nothing. */
 const IMPORT_MUCH_SHORTER_SHARE = 0.75;
@@ -225,12 +228,18 @@ function _importPagesOverlap(?int $aFrom, ?int $aTo, ?int $bFrom, ?int $bTo): bo
 /**
  * ELI5: what should probably happen to each piece. Only a suggestion; a person decides.
  *
+ * DETAILED: each piece is compared, words and all (importMatchOutcome()), with
+ * every song of the target book that shares its title, first line or number, and
+ * with the old title scorer's strong choice (a misread title), up to
+ * IMPORT_MATCH_CANDIDATES. The songs are loaded once for the whole run, so the
+ * number of queries does not grow with the number of pieces.
+ *
  * @param list<array> $drafts
- * @return list<array{action:string,songId:?string,score:?float}>
+ * @return list<array{action:string,songId:?string,score:?float,flags:list<string>,matches:list<array>}>
  */
 function _importPropose(\mysqli $db, int $sourceId, array $drafts): array
 {
-    $none = ['action' => 'unsure', 'songId' => null, 'score' => null];
+    $none = ['action' => 'unsure', 'songId' => null, 'score' => null, 'flags' => [], 'matches' => []];
     /* @disabled-visible: staff import (#1766) — a hidden book is the normal target of a new import. */
     $s = $db->prepare('SELECT b.`Abbreviation` FROM `tblImportSources` s JOIN `tblSongbooks` b ON b.`Id` = s.`TargetSongbookId` WHERE s.`Id` = ?');
     $s->bind_param('i', $sourceId);
@@ -238,25 +247,71 @@ function _importPropose(\mysqli $db, int $sourceId, array $drafts): array
     $book = $s->get_result()->fetch_row();
     $s->close();
     if ($book === null || $drafts === []) { return array_fill(0, count($drafts), $none); }
+    $abbr = (string)$book[0];
 
-    $candidates = array_map(static fn(array $d): array => [
-        'rawTitle'  => $d['title'],
-        'firstLine' => (string)($d['components'][0]['lines'][0] ?? ''),
-    ], $drafts);
-    $scored = iaRecScoreCandidates($candidates, iaRecSongFeatures($db, (string)$book[0]))['candidates'];
+    $firstLineOf = static fn(array $d): string => (string)($d['components'][0]['lines'][0] ?? '');
+    $candidates = array_map(static fn(array $d): array => ['rawTitle' => $d['title'], 'firstLine' => $firstLineOf($d)], $drafts);
+    $features = iaRecSongFeatures($db, $abbr);
+    $scored = iaRecScoreCandidates($candidates, $features)['candidates'];
+
+    /* The book's songs, found by exact title, loose title, first line and number. */
+    $exact = $title = $first = $byNumber = $numberOf = [];
+    foreach ($features as $f) {
+        $id = (string)$f['songId'];
+        $numberOf[$id] = $f['number'];
+        if ($f['normExact'] !== '') { $exact[$f['normExact']][] = $id; }
+        if ($f['normTitle'] !== '') { $title[$f['normTitle']][] = $id; }
+        if ($f['normFirstLine'] !== '') { $first[$f['normFirstLine']][] = $id; }
+        if ($f['number'] !== null) { $byNumber[$f['number']][] = $id; }
+    }
+    $s = $db->prepare("SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblSongAlternativeTitles'");
+    $s->execute();
+    $hasOther = $s->get_result()->fetch_row() !== null;
+    $s->close();
+    if ($hasOther) {
+        /* Removed songs are not in $numberOf, so their other titles are passed over. */
+        /* @disabled-visible: staff import (#1766) — a hidden book is the normal target of a new import. */
+        /* @pd-scope-exempt: staff import matching; nothing here is served to the public. */
+        $s = $db->prepare('SELECT a.`SongId`, a.`Title` FROM `tblSongAlternativeTitles` a JOIN `tblSongs` s ON s.`SongId` = a.`SongId`
+            WHERE s.`SongbookAbbr` = ? AND ' . songVisibleSql($db, 's'));
+        $s->bind_param('s', $abbr);
+        $s->execute();
+        foreach ($s->get_result()->fetch_all(MYSQLI_NUM) as [$id, $other]) {
+            $exact[ihymns_normalize_title((string)$other)][] = (string)$id;
+            $title[ihymns_sim_normalise((string)$other)][] = (string)$id;
+        }
+        $s->close();
+    }
+    unset($exact[''], $title['']);
+
+    $wanted = [];
+    foreach ($drafts as $i => $d) {
+        $best = in_array($scored[$i]['verdict'], ['exact', 'strong'], true) ? [(string)$scored[$i]['bestSongId']] : [];
+        $wanted[$i] = array_slice(array_values(array_unique(array_merge(
+            $exact[ihymns_normalize_title((string)$d['title'])] ?? [],
+            $best,
+            $title[ihymns_sim_normalise((string)$d['title'])] ?? [],
+            $first[ihymns_sim_normalise($firstLineOf($d))] ?? [],
+            $d['number'] === null ? [] : ($byNumber[$d['number']] ?? []),
+        ))), 0, IMPORT_MATCH_CANDIDATES);
+    }
+    $songs = [];
+    foreach (array_chunk(array_values(array_unique(array_merge([], ...$wanted))), SONG_MATCH_BATCH) as $chunk) {
+        $songs += songMatchLoad($db, $chunk);
+    }
+    foreach ($songs as $id => $song) { $songs[$id]['number'] = $numberOf[(string)$id] ?? null; }
 
     $out = [];
-    foreach ($scored as $i => $c) {
-        $songId = $c['bestSongId'];
-        $action = 'unsure';
-        if ($c['verdict'] === 'gap') {
-            $action = 'new_song';
-            $songId = null;
-        } elseif ($songId !== null && in_array($c['verdict'], ['exact', 'strong'], true)) {
-            $have = importDraftTextKey(['components' => lyricLinesAssembleComponents($db, $songId)]);
-            $action = $have !== '' && $have === importDraftTextKey($drafts[$i]) ? 'already_there' : 'correction';
+    foreach ($drafts as $i => $d) {
+        $found = importMatchOutcome($d, array_intersect_key($songs, array_flip($wanted[$i])));
+        if ($found['action'] === null) {
+            /* Nothing matches by title, first line or words. */
+            $gap = $scored[$i]['verdict'] === 'gap';
+            $songId = $gap ? null : $scored[$i]['bestSongId'];
+            $found = ['action' => $gap ? 'new_song' : 'unsure', 'songId' => $songId,
+                'score' => $songId === null ? null : (float)$scored[$i]['bestScore']] + $found;
         }
-        $out[] = ['action' => $action, 'songId' => $songId, 'score' => $songId === null ? null : (float)$c['bestScore']];
+        $out[] = $found;
     }
     return $out;
 }
@@ -365,13 +420,14 @@ function importItemsStore(\mysqli $db, int $runId, array $pieces, array $options
             $machine = json_encode(['sections' => $d['components'], 'hints' => $d['hints'], 'flags' => $d['flags'], 'doubtful' => $d['doubtful'], 'leftOut' => $d['leftOut']], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
             $titleKey = mb_substr($summaries[$i]['titleKey'], 0, 500);
             $flags = json_encode($check['flags'], JSON_THROW_ON_ERROR);
-            ['action' => $action, 'songId' => $match, 'score' => $score] = $proposals[$i];
+            ['action' => $action, 'songId' => $match, 'score' => $score, 'matches' => $matches] = $proposals[$i];
+            $itemMeta = $matches === [] ? null : json_encode(['matches' => $matches], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
             $s = $db->prepare('INSERT INTO `tblImportItems` (`SourceId`, `RunId`, `PieceKey`, `SortOrder`, `PrintedNumber`, `SongNumber`,
                     `PageStart`, `PageEnd`, `MachineTitle`, `MachineFirstLine`, `MachineText`, `MachineJson`, `TitleKey`, `CheckResult`,
-                    `CheckFlags`, `ProposedAction`, `MatchSongId`, `MatchScore`)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CONVERT(? USING utf8mb4), ?, ?, CONVERT(? USING utf8mb4), ?, ?, ?)');
-            $s->bind_param('iisisiiisssssssssd', $sourceId, $runId, $key, $sort, $printed, $number, $pageStart, $pageEnd, $title,
-                $firstLine, $text, $machine, $titleKey, $check['result'], $flags, $action, $match, $score);
+                    `CheckFlags`, `ProposedAction`, `MatchSongId`, `MatchScore`, `MetaJson`)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CONVERT(? USING utf8mb4), ?, ?, CONVERT(? USING utf8mb4), ?, ?, ?, CONVERT(? USING utf8mb4))');
+            $s->bind_param('iisisiiisssssssssds', $sourceId, $runId, $key, $sort, $printed, $number, $pageStart, $pageEnd, $title,
+                $firstLine, $text, $machine, $titleKey, $check['result'], $flags, $action, $match, $score, $itemMeta);
             $s->execute();
             $added[] = [(int)$db->insert_id, $check['flags']];
             $s->close();

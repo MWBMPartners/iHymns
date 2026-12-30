@@ -372,7 +372,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             <div class="d-flex flex-wrap gap-3 mb-4">
                 <?php foreach ([
                     ['Candidates', $totalCandidates, 'text-bg-secondary'],
-                    ['Exact', $counts['exact'] ?? 0, 'text-bg-success-subtle'],
+                    ['Same title or first line', $counts['exact'] ?? 0, 'text-bg-success-subtle'],
                     ['Strong', $counts['strong'] ?? 0, 'text-bg-success-subtle'],
                     ['Review', $counts['review'] ?? 0, 'text-bg-warning-subtle'],
                     ['Gaps', $counts['gap'] ?? 0, 'text-bg-danger-subtle'],
@@ -432,7 +432,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                                     <?= htmlspecialchars($scoreText, ENT_QUOTES, 'UTF-8') ?>
                                 </td>
                                 <td data-col-priority="primary">
-                                    <span class="badge <?= $badgeCls ?>"><?= htmlspecialchars((string)$c['verdict'], ENT_QUOTES, 'UTF-8') ?></span>
+                                    <span class="badge <?= $badgeCls ?>"><?= htmlspecialchars($c['verdict'] === 'exact' ? 'Same title or first line' : (string)$c['verdict'], ENT_QUOTES, 'UTF-8') ?></span>
                                 </td>
                             </tr>
                         <?php endforeach; ?>

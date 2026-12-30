@@ -269,7 +269,7 @@ function importItemSplit(\mysqli $db, int $itemId, int $version, int $section, i
             'MachineFirstLine' => $item['MachineFirstLine'], 'MetaJson' => $meta($parentHeading),
             /* The first half keeps the title and number, so it keeps the match too. */
             'MatchSongId' => $item['MatchSongId'], 'MatchScore' => $item['MatchScore'],
-            'CheckFlags' => _importFlagsJson(_importCarried($item, $parentHeading === null ? ['not_read_again'] : ['not_read_again', 'sections_unsure']))], $first);
+            'CheckFlags' => _importFlagsJson(_importCarried($item, [...IMPORT_MATCH_FLAGS, 'not_read_again', ...($parentHeading === null ? [] : ['sections_unsure'])]))], $first);
         $secondId = _importInsertPiece($db, $common + ['PieceKey' => _importPieceKey($item, '/2'), 'SortOrder' => $secondSort,
             'PrintedNumber' => $second['printed'], 'MachineTitle' => $second['draft']['title'],
             'MachineFirstLine' => mb_substr((string)($second['draft']['components'][0]['lines'][0] ?? ''), 0, 500),
@@ -434,6 +434,7 @@ function importItemJoin(\mysqli $db, int $itemId, int $version, int $otherId, in
         $flags = [..._importCarried($early, ['not_read_again', 'number_differs']), ..._importCarried($late, ['not_read_again', 'number_differs']),
             ...($heading === null ? [] : _importCarried($early, ['sections_unsure'])), ...($numberDiffers ? ['number_differs'] : [])];
         $matched = $early['MatchSongId'] !== null ? $early : $late;
+        array_push($flags, ..._importCarried($matched, IMPORT_MATCH_FLAGS));
         $newId = _importInsertPiece($db, [
             'SourceId' => $sourceId, 'RunId' => (int)$early['RunId'], 'PieceKey' => _importPieceKey($early, '+'), 'SortOrder' => $sort,
             'PrintedNumber' => $early['PrintedNumber'] ?? $late['PrintedNumber'],

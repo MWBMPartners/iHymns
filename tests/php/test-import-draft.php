@@ -90,9 +90,16 @@ $cases = [
     'left_out'            => $run(['flags' => ['left_out']]),
     'not_read_again'      => $run(['flags' => ['not_read_again']]),
     'number_differs'      => $run(['flags' => ['number_differs']]),
-    'looks_repeated'      => $run([], ['others' => [$other]]),
+    'looks_repeated'      => $run([], ['others' => [['textKey' => importDraftTextKey($good)] + $other]]),
+    'title_repeated'      => $run([], ['others' => [$other]]),
     'matches_existing'    => $run([], [], ['songId' => 'TST-1']),
+    'match_is_partial'    => $run([], [], ['songId' => 'TST-1', 'flags' => ['match_is_partial']]),
+    'same_title_different_words' => $run([], [], ['songId' => 'TST-1', 'flags' => ['same_title_different_words']]),
+    'match_has_no_words'  => $run([], [], ['songId' => 'TST-1', 'flags' => ['match_has_no_words']]),
 ];
+$same = $run([], ['others' => [['number' => 1, 'textKey' => importDraftTextKey($good), 'titleKey' => 'invented']]]);
+chk('the same words are a repeat, not only a repeated title', $same['flags'] === ['looks_repeated'], json_encode($same));
+chk('the same title with other words is only a repeated title', !in_array('looks_repeated', $cases['title_repeated']['flags'], true));
 chk('there is a case for every flag', array_keys($cases) === IMPORT_CHECK_FLAGS);
 foreach ($cases as $flag => $got) {
     chk("flag {$flag}", $got['result'] === 'look' && in_array($flag, $got['flags'], true), json_encode($got));
@@ -126,5 +133,51 @@ foreach (['0 come and see the kite', '0, come and see the kite', '00 come and se
     $d = $of('7', 'Kite', ['7. Kite', "1. {$rise},", $misread, 'above the sleepy lane']);
     chk("\"{$misread}\" stays whole as sung words", $words($d) === ["{$rise},", $misread, 'above the sleepy lane'] && $d['leftOut'] === [], json_encode($d));
 }
+
+echo "\nwhat a piece is compared with (#2441)\n";
+/* Invented words: each set gives lines no other set shares. */
+$verseOf = static function (string $set, int $lines): array {
+    $out = [];
+    for ($i = 0; $i < $lines; $i++) { $out[] = "{$set}a{$i} {$set}b{$i} {$set}c{$i} {$set}d{$i} {$set}e{$i} {$set}f{$i}"; }
+    return $out;
+};
+$stored = static fn(string $title, array $lines, ?int $number = null): array => ['title' => $title, 'altTitles' => [], 'lines' => $lines,
+    'firstLine' => $lines[0] ?? '', 'chorusLine' => '', 'writers' => [], 'composers' => [], 'arrangers' => [], 'adaptors' => [], 'translators' => [],
+    'tuneId' => 0, 'tuneName' => '', 'iswc' => '', 'ccli' => '', 'isrc' => '', 'number' => $number];
+$piece = static fn(string $title, array $lines, ?int $number = null): array => ['title' => $title, 'number' => $number,
+    'components' => [['type' => 'verse', 'number' => 1, 'lines' => $lines]], 'hints' => ['writers' => [], 'tunes' => []]];
+$morning = $verseOf('dawn', 8);
+$misread = array_merge(array_slice($morning, 0, 5), $verseOf('smudge', 3));
+$row = static function (array $draft, array $songs): array {
+    $o = importMatchOutcome($draft, $songs);
+    return [$o['action'], $o['songId'], $o['flags']];
+};
+$table = [
+    'identical text is already there, whatever its title' => [$piece('Another Name', $morning), ['TST-1' => $stored('Morning Light', $morning)], ['already_there', 'TST-1', []]],
+    'the same words are a correction' => [$piece('Morning Light', array_merge($morning, [$morning[0]])), ['TST-1' => $stored('Morning Light', $morning)], ['correction', 'TST-1', []]],
+    'altered words with the same title are a correction' => [$piece('Morning Light', $misread), ['TST-1' => $stored('Morning Light', $morning)], ['correction', 'TST-1', []]],
+    'altered words with the same number are a correction' => [$piece('Dawn', $misread, 4), ['TST-1' => $stored('Morning Light', $morning, 4)], ['correction', 'TST-1', []]],
+    'altered words with neither is not decided here' => [$piece('Dawn', $misread, 4), ['TST-1' => $stored('Morning Light', $morning, 5)], [null, null, []]],
+    'part of a song is never a correction' => [$piece('Morning Light', array_slice($morning, 0, 6)), ['TST-1' => $stored('Morning Light', array_merge($morning, $verseOf('noon', 16)))], ['unsure', 'TST-1', ['match_is_partial']]],
+    'the same title with different words' => [$piece('Morning Light', $verseOf('dusk', 8)), ['TST-1' => $stored('Morning Light', $morning)], ['unsure', 'TST-1', ['same_title_different_words']]],
+    'the same title and no words stored' => [$piece('Morning Light', $morning), ['TST-1' => $stored('Morning Light', [])], ['unsure', 'TST-1', ['match_has_no_words']]],
+    'the same title and too few words to compare' => [$piece('Morning Light', ['two words']), ['TST-1' => $stored('Morning Light', ['other two'])], ['unsure', 'TST-1', []]],
+    'nothing shared' => [$piece('Kettle', $verseOf('dusk', 8)), ['TST-1' => $stored('Morning Light', $morning)], [null, null, []]],
+];
+foreach ($table as $label => [$draft, $songs, $want]) {
+    $got = $row($draft, $songs);
+    chk($label, $got === $want, json_encode($got));
+}
+chk('the misread copy really is "altered", not "same"', ihymns_sim_compare(['title' => 'x', 'lines' => $misread], $stored('y', $morning))['words'] === 'altered');
+$two = ['TST-1' => $stored('Morning Light', $verseOf('dusk', 8), 1), 'TST-2' => $stored('Morning Light', $morning, 2)];
+$o = importMatchOutcome($piece('Morning Light', array_merge($morning, [$morning[0]])), $two);
+chk('of two songs named Morning Light, the one with the matching words is chosen', [$o['action'], $o['songId']] === ['correction', 'TST-2'], json_encode($o));
+chk('both are saved for the reviewer, best first', array_column($o['matches'], 'songId') === ['TST-2', 'TST-1'] && array_column($o['matches'], 'words') === ['same', 'different'], json_encode($o['matches']));
+$six = [];
+for ($i = 1; $i <= 7; $i++) { $six["TST-{$i}"] = $stored('Morning Light', $morning); }
+chk('at most five are saved', count(importMatchOutcome($piece('Morning Light', $morning), $six)['matches']) === 5);
+$credited = ['writers' => ['Ann Example']] + $stored('Morning Light', $morning);
+chk('a credit line the computer read is not compared', importMatchOutcome(['hints' => ['writers' => ['Ann Example']]] + $piece('Morning Light', $morning), ['TST-1' => $credited])['matches'][0]['people'] === []);
+chk('a confirmed writer is', importMatchOutcome(['credits' => ['writers' => [['name' => 'Ann Example', 'confirmed' => true]]]] + $piece('Morning Light', $morning), ['TST-1' => $credited])['matches'][0]['people'] === [['role' => 'writer', 'name' => 'Ann Example']]);
 
 importTestDone();
