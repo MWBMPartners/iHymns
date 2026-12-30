@@ -1,5 +1,9 @@
 ## [unreleased] — alpha
 
+- fix(editor): deleting, moving or pasting over sections no longer leaves ids on screen that point at
+  other words, so a later save or delete no longer changes the wrong section. The main and named
+  running orders now move with their sections; where a section cannot be matched, the orders that used
+  it are cleared, their old values logged and the person told (#2493, #2489).
 - fix(backup): restoring a database backup works. It stopped with a "Cannot redeclare function"
   error before changing anything, and with `skip_snapshot=1` in the address it left tables empty. The
   whole file is now checked first, a snapshot is required (and put back if the restore fails),
@@ -23,6 +27,8 @@
 
 ## [1.8.0] — 2026-12-24
 
+- fix(webhooks): partner events were stored with the time bound as a whole number, so a strict
+  database refused every one and nothing was sent.
 - change(account): changing your email address now asks you to confirm it is you (your current
   password, or a code sent to your current address). Your account keeps the current address until
   you open the link sent to the new one, while signed in, and confirm. A notice goes to the current

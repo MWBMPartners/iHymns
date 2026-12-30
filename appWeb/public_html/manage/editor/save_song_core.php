@@ -53,6 +53,7 @@ require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_
    require_once is idempotent; the move branch keeps its own local require as a
    statement of intent. */
 require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_relocate.php';
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'running_orders.php';   /* #2489 — running orders move with their sections */
 require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_soft_delete.php';   /* #1694 — songVisibleSql() for the SongCount recomputes */
 require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'songbook_count.php';   /* #1742 — songbookRecomputeSongCount(), the ONE shared recompute */
 require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'ilyrics_id.php';   /* #1860 go-live — ilidStampNewRow(), called unconditionally after the UPSERT below */
@@ -835,6 +836,7 @@ function editorSaveSongCore(): array
                down, search "chords: KEY-PRESENT-ONLY") because `lyricLinesWriteComponents()`
                gives it something strictly better: an IDENTITY-based reclaim. */
             $ll_syncReady = lyricLinesSyncReady($db);
+            $runningOrders = ['main' => null, 'named' => []];
             $carryChords  = [];   // "type\x1fnumber\x1flineCount" => FIFO list, legacy (un-migrated) branch ONLY — see #2087 note above
             $carryLangs   = [];
             /* #2072 — deliberately NO $carryNotes FIFO here (an independent review
@@ -1134,6 +1136,8 @@ function editorSaveSongCore(): array
                         'label'         => $cLabel,
                         'sourceWorkId'  => $cSourceWorkId,
                     ];
+                    /* A section the client names keeps its own row (lyricLinesWriteComponents()). */
+                    if (!empty($comp['id'])) { $writeCompEntry['id'] = (int)$comp['id']; }
                     /* #2072 — notes: KEY-PRESENT-ONLY, no hand-carry (an independent
                        review caught the carried version before ship — see the
                        doc-comment on $carryChords's declaration above for the full
@@ -1187,7 +1191,15 @@ function editorSaveSongCore(): array
                     }
                     $writeComps[] = $writeCompEntry;
                 }
+                /* #2489 — the named running orders follow their sections (the main one is the client's
+                   own, sent with the save). Worked out before the sections are written. */
+                require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'lyric_lines_read.php';
+                $oldSections = lyricLinesEditableComponents($db, $songId);
+                [$matched, $sameWords] = runningOrderMatch($oldSections, $writeComps);
+                $runningOrders = runningOrdersPlan($db, $songId, $oldSections, $matched, 'clear', $sameWords);
+                $runningOrders['main'] = null;
                 lyricLinesWriteComponents($db, $songId, $writeComps);
+                runningOrdersWrite($db, $songId, $runningOrders);
             } else {
             /* lines-json-fallback (#1235 P4): un-migrated install (no tblLyricLines
                mirror) — the legacy component write. tblSongComponents was removed from
@@ -1727,6 +1739,11 @@ function editorSaveSongCore(): array
                change was needed for the v1 editor. Both are OMITTED on a normal
                save, so the wire shape is byte-identical for the common case. */
             $respBody = ['ok' => true, 'songId' => $songId, 'action' => $action];
+            /* #2489 — only when a named running order changed or had to be emptied. */
+            $was = runningOrdersWas($runningOrders);
+            if ($was !== [] && function_exists('logActivity')) { logActivity('song.running_order.changed', 'song', $songId, ['by' => 'save_song', 'was' => $was]); }
+            $orderNote = runningOrdersClearedNote($runningOrders);
+            if ($orderNote !== null) { $respBody['runningOrderNote'] = $orderNote; }
             if ($assignedId !== null) {
                 $respBody['assignedId'] = $assignedId;
                 $respBody['previousId'] = $previousId;
