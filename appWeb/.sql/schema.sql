@@ -6218,6 +6218,210 @@ CREATE TABLE IF NOT EXISTS tblSongDetailDifferences (
 
 
 -- =====================================================================
+-- Book import inbox (#1766, step 3a). Mirrors migrate-import-inbox.php.
+-- =====================================================================
+CREATE TABLE IF NOT EXISTS tblImportSources (
+    Id                 INT UNSIGNED  AUTO_INCREMENT PRIMARY KEY,
+    Kind               VARCHAR(20)   NOT NULL COMMENT 'ia | pdf | images (app-validated)',
+    SourceKey          VARCHAR(190)  NOT NULL COMMENT 'What makes it the same source again: the archive.org identifier, the sha256 of the PDF, or a random key for a set of images',
+    PartLabel          VARCHAR(100)  NOT NULL DEFAULT '' COMMENT 'Volume or part when one book is made of several sources',
+    Title              VARCHAR(500)  NOT NULL DEFAULT '',
+    Creator            VARCHAR(500)  NULL DEFAULT NULL,
+    Publisher          VARCHAR(500)  NULL DEFAULT NULL,
+    PublishedText      VARCHAR(100)  NULL DEFAULT NULL COMMENT 'The date as printed or as listed',
+    SourceUrl          VARCHAR(1000) NULL DEFAULT NULL COMMENT 'Staff only, never shown to the public',
+    OriginalFileName   VARCHAR(255)  NULL DEFAULT NULL,
+    OriginalSha256     CHAR(64)      NULL DEFAULT NULL,
+    PageCount          INT UNSIGNED  NULL DEFAULT NULL,
+    Language           VARCHAR(35)   NULL DEFAULT NULL COMMENT 'Suggested language for new songs, NULL = not known',
+    TargetSongbookId   INT UNSIGNED  NULL DEFAULT NULL COMMENT 'The songbook, meaning the exact edition, these songs belong to',
+    HoldsBookHidden    TINYINT(1)    NOT NULL DEFAULT 0 COMMENT '1 = the book was hidden when linked and stays hidden until every item is decided',
+    Status             VARCHAR(20)   NOT NULL DEFAULT 'open' COMMENT 'open | finished | archived (app-validated)',
+    CreatedBy          INT UNSIGNED  NULL DEFAULT NULL,
+    Version            INT UNSIGNED  NOT NULL DEFAULT 1 COMMENT 'Goes up on every change, so two people cannot overwrite each other',
+    MetaJson           JSON          NULL DEFAULT NULL,
+    CreatedAt          TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UpdatedAt          TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_Import_Source (Kind, SourceKey),
+    INDEX idx_Target (TargetSongbookId, HoldsBookHidden),
+    INDEX idx_Status (Status, UpdatedAt),
+    CONSTRAINT fk_ImportSource_Songbook FOREIGN KEY (TargetSongbookId) REFERENCES tblSongbooks (Id) ON DELETE SET NULL ON UPDATE CASCADE,
+    CONSTRAINT fk_ImportSource_CreatedBy FOREIGN KEY (CreatedBy) REFERENCES tblUsers (Id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  COMMENT='One scanned book, PDF or set of images in the import inbox (#1766).';
+
+CREATE TABLE IF NOT EXISTS tblImportChecks (
+    Id             INT UNSIGNED      AUTO_INCREMENT PRIMARY KEY,
+    SourceId       INT UNSIGNED      NOT NULL,
+    Kind           VARCHAR(20)       NOT NULL COMMENT 'checked | override | withdrawn (app-validated). The newest row decides',
+    EvidenceType   VARCHAR(30)       NULL DEFAULT NULL COMMENT 'ia_copyright_field | publication_year (app-validated)',
+    EvidenceText   VARCHAR(1000)     NULL DEFAULT NULL COMMENT 'The words or date relied on, copied as they were that day',
+    PublishedYear  SMALLINT UNSIGNED NULL DEFAULT NULL,
+    CutoffYear     SMALLINT UNSIGNED NULL DEFAULT NULL COMMENT 'Latest year the rule allowed on that day',
+    PersonTicked   TINYINT(1)        NOT NULL DEFAULT 0 COMMENT '1 = the person ticked: I have checked',
+    Reason         TEXT              NULL DEFAULT NULL COMMENT 'Required for override and withdrawn',
+    MadeBy         INT UNSIGNED      NULL DEFAULT NULL,
+    MadeAt         DATETIME          NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_Source (SourceId, Id),
+    CONSTRAINT fk_ImportCheck_Source FOREIGN KEY (SourceId) REFERENCES tblImportSources (Id) ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT fk_ImportCheck_MadeBy FOREIGN KEY (MadeBy) REFERENCES tblUsers (Id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  COMMENT='Who decided a source may be imported, and why. Rows are only ever added (#1766).';
+
+CREATE TABLE IF NOT EXISTS tblImportRuns (
+    Id             INT UNSIGNED  AUTO_INCREMENT PRIMARY KEY,
+    SourceId       INT UNSIGNED  NOT NULL,
+    Route          VARCHAR(20)   NOT NULL COMMENT 'archive | pdf_text | helper_mac | helper_windows | browser | cloud (app-validated)',
+    Engine         VARCHAR(100)  NOT NULL DEFAULT '' COMMENT 'Name and version of the text recognition used',
+    Splitter       VARCHAR(40)   NOT NULL DEFAULT '' COMMENT 'Name and version of the song splitter used',
+    ClientRef      CHAR(36)      NOT NULL COMMENT 'Random id chosen by the caller, so asking twice starts one run',
+    Status         VARCHAR(20)   NOT NULL DEFAULT 'queued' COMMENT 'queued | running | finished | failed | cancelled (app-validated)',
+    PageFrom       INT UNSIGNED  NULL DEFAULT NULL,
+    PageTo         INT UNSIGNED  NULL DEFAULT NULL,
+    PagesDone      INT UNSIGNED  NOT NULL DEFAULT 0,
+    StartedBy      INT UNSIGNED  NULL DEFAULT NULL,
+    ClaimKeyHash   CHAR(64)      NULL DEFAULT NULL COMMENT 'sha256 of the key held by the helper doing this run',
+    ClaimedUntil   DATETIME      NULL DEFAULT NULL COMMENT 'UTC. After this another helper may take the run over',
+    ErrorText      VARCHAR(500)  NULL DEFAULT NULL,
+    CostMinor      INT UNSIGNED  NULL DEFAULT NULL COMMENT 'Paid recognition only: cost in the smallest unit of the currency',
+    CostCurrency   CHAR(3)       NULL DEFAULT NULL,
+    FinishedAt     DATETIME      NULL DEFAULT NULL,
+    MetaJson       JSON          NULL DEFAULT NULL,
+    CreatedAt      TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UpdatedAt      TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_Import_Run (SourceId, ClientRef),
+    INDEX idx_Status (Status, ClaimedUntil),
+    CONSTRAINT fk_ImportRun_Source FOREIGN KEY (SourceId) REFERENCES tblImportSources (Id) ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT fk_ImportRun_StartedBy FOREIGN KEY (StartedBy) REFERENCES tblUsers (Id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  COMMENT='One reading of a source by one route. Also the job list for the helper apps (#1766).';
+
+CREATE TABLE IF NOT EXISTS tblImportFiles (
+    Id             INT UNSIGNED    AUTO_INCREMENT PRIMARY KEY,
+    SourceId       INT UNSIGNED    NOT NULL,
+    Kind           VARCHAR(20)     NOT NULL COMMENT 'page_picture | musicxml (app-validated)',
+    UploadSha256   CHAR(64)        NOT NULL COMMENT 'Fingerprint of the bytes as sent, so sending twice stores once',
+    Sha256         CHAR(64)        NOT NULL COMMENT 'Fingerprint of the bytes as stored',
+    StorageBackend VARCHAR(20)     NOT NULL DEFAULT 'filesystem' COMMENT 'filesystem (app-validated)',
+    StoragePath    VARCHAR(255)    NOT NULL COMMENT 'Relative to appWeb/uploads/imports, never an address',
+    MimeType       VARCHAR(127)    NOT NULL,
+    SizeBytes      BIGINT UNSIGNED NOT NULL,
+    Width          INT UNSIGNED    NULL DEFAULT NULL,
+    Height         INT UNSIGNED    NULL DEFAULT NULL,
+    ItemId         INT UNSIGNED    NULL DEFAULT NULL COMMENT 'Soft reference to tblImportItems.Id for a file that belongs to one song',
+    SongMediaId    INT UNSIGNED    NULL DEFAULT NULL COMMENT 'Soft reference to tblSongMedia.Id once attached to a song',
+    IsExperimental TINYINT(1)      NOT NULL DEFAULT 0 COMMENT '1 = computer-read music that a person must check',
+    AddedBy        INT UNSIGNED    NULL DEFAULT NULL,
+    MetaJson       JSON            NULL DEFAULT NULL,
+    CreatedAt      TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_Import_File (SourceId, Kind, UploadSha256),
+    INDEX idx_Item (ItemId),
+    CONSTRAINT fk_ImportFile_Source FOREIGN KEY (SourceId) REFERENCES tblImportSources (Id) ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT fk_ImportFile_AddedBy FOREIGN KEY (AddedBy) REFERENCES tblUsers (Id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  COMMENT='Page pictures and music files kept for the import inbox (#1766).';
+
+CREATE TABLE IF NOT EXISTS tblImportPages (
+    Id           INT UNSIGNED  AUTO_INCREMENT PRIMARY KEY,
+    SourceId     INT UNSIGNED  NOT NULL,
+    PageNumber   INT UNSIGNED  NOT NULL COMMENT 'Position in the scan, counting from 1',
+    PrintedLabel VARCHAR(20)   NULL DEFAULT NULL COMMENT 'The page number printed on the page, if known',
+    FileId       INT UNSIGNED  NULL DEFAULT NULL COMMENT 'The stored picture, NULL until there is one',
+    RemoteRef    VARCHAR(500)  NULL DEFAULT NULL COMMENT 'How the server can fetch the picture from the Archive. Never a free address',
+    MetaJson     JSON          NULL DEFAULT NULL,
+    CreatedAt    TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UpdatedAt    TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_Import_Page (SourceId, PageNumber),
+    INDEX idx_File (FileId),
+    CONSTRAINT fk_ImportPage_Source FOREIGN KEY (SourceId) REFERENCES tblImportSources (Id) ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT fk_ImportPage_File FOREIGN KEY (FileId) REFERENCES tblImportFiles (Id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  COMMENT='One page of a source (#1766).';
+
+CREATE TABLE IF NOT EXISTS tblImportPageTexts (
+    Id          INT UNSIGNED  AUTO_INCREMENT PRIMARY KEY,
+    PageId      INT UNSIGNED  NOT NULL,
+    RunId       INT UNSIGNED  NOT NULL,
+    PageText    MEDIUMTEXT    NOT NULL COMMENT 'Machine words, never edited',
+    WordsJson   MEDIUMTEXT    NULL DEFAULT NULL COMMENT 'List of [word, left, top, width, height, sureness 0-100 or null], positions in ten-thousandths of the page',
+    Confidence  DECIMAL(4,3)  NULL DEFAULT NULL COMMENT 'Average sureness from 0 to 1, NULL = not given',
+    Sha256      CHAR(64)      NOT NULL COMMENT 'sha256 of PageText, a zero byte, then WordsJson',
+    CreatedAt   TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_Import_PageText (PageId, RunId),
+    INDEX idx_Run (RunId),
+    CONSTRAINT fk_ImportPageText_Page FOREIGN KEY (PageId) REFERENCES tblImportPages (Id) ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT fk_ImportPageText_Run FOREIGN KEY (RunId) REFERENCES tblImportRuns (Id) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  COMMENT='What one run read on one page. Reading again adds a row and keeps the old one (#1766).';
+
+CREATE TABLE IF NOT EXISTS tblImportItems (
+    Id               INT UNSIGNED  AUTO_INCREMENT PRIMARY KEY,
+    SourceId         INT UNSIGNED  NOT NULL,
+    RunId            INT UNSIGNED  NOT NULL,
+    PieceKey         VARCHAR(40)   NOT NULL COMMENT 'Place within the run, for example 12, or 12/1 and 12/2 after a split',
+    SortOrder        INT UNSIGNED  NOT NULL COMMENT 'Book order, in steps of 1000 so split pieces fit between',
+    PrintedNumber    VARCHAR(20)   NULL DEFAULT NULL COMMENT 'As printed, for example 123a',
+    SongNumber       INT UNSIGNED  NULL DEFAULT NULL COMMENT 'The whole number, NULL when the printed form is not one',
+    PageStart        INT UNSIGNED  NULL DEFAULT NULL,
+    PageEnd          INT UNSIGNED  NULL DEFAULT NULL,
+    MachineTitle     VARCHAR(500)  NOT NULL DEFAULT '',
+    MachineFirstLine VARCHAR(500)  NOT NULL DEFAULT '',
+    MachineText      MEDIUMTEXT    NOT NULL COMMENT 'All the words of this piece as read, never edited',
+    MachineJson      JSON          NULL DEFAULT NULL COMMENT 'Guessed sections, writer and tune hints, doubtful words',
+    TitleKey         VARCHAR(500)  NOT NULL DEFAULT '' COMMENT 'ihymns_normalize_title() of the title in use',
+    DraftJson        JSON          NULL DEFAULT NULL COMMENT 'The edited version, NULL until a person edits',
+    CheckResult      VARCHAR(20)   NOT NULL DEFAULT 'not_checked' COMMENT 'not_checked | clean | look (app-validated)',
+    CheckFlags       JSON          NULL DEFAULT NULL COMMENT 'List of flag words from the automatic check',
+    Confidence       DECIMAL(4,3)  NULL DEFAULT NULL,
+    ProposedAction   VARCHAR(20)   NOT NULL DEFAULT 'unsure' COMMENT 'new_song | correction | already_there | unsure (app-validated)',
+    MatchSongId      VARCHAR(20)   NULL DEFAULT NULL COMMENT 'The existing song this looks like',
+    MatchScore       DECIMAL(4,3)  NULL DEFAULT NULL,
+    State            VARCHAR(20)   NOT NULL DEFAULT 'waiting' COMMENT 'waiting | set_aside | accepted | correction_sent | corrected | already_there | rejected | replaced (app-validated)',
+    DecidedBy        INT UNSIGNED  NULL DEFAULT NULL,
+    DecidedAt        DATETIME      NULL DEFAULT NULL,
+    DecisionNote     TEXT          NULL DEFAULT NULL,
+    SongId           VARCHAR(20)   NULL DEFAULT NULL COMMENT 'The song made from this item, or the song corrected by it',
+    LyricsId         INT UNSIGNED  NULL DEFAULT NULL COMMENT 'The proposed version in the lyrics review queue',
+    BaseFingerprint  CHAR(64)      NULL DEFAULT NULL COMMENT 'Fingerprint of the song when the correction was sent',
+    FromItemId       INT UNSIGNED  NULL DEFAULT NULL COMMENT 'The piece this was split or joined from',
+    Version          INT UNSIGNED  NOT NULL DEFAULT 1 COMMENT 'Goes up on every change by a person',
+    MetaJson         JSON          NULL DEFAULT NULL,
+    CreatedAt        TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UpdatedAt        TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_Import_Item (RunId, PieceKey),
+    INDEX idx_Source_State (SourceId, State, SortOrder),
+    INDEX idx_Source_Number (SourceId, SongNumber),
+    INDEX idx_Match (MatchSongId),
+    INDEX idx_Song (SongId),
+    CONSTRAINT fk_ImportItem_Source FOREIGN KEY (SourceId) REFERENCES tblImportSources (Id) ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT fk_ImportItem_Run FOREIGN KEY (RunId) REFERENCES tblImportRuns (Id) ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT fk_ImportItem_Match FOREIGN KEY (MatchSongId) REFERENCES tblSongs (SongId) ON DELETE SET NULL ON UPDATE CASCADE,
+    CONSTRAINT fk_ImportItem_Song FOREIGN KEY (SongId) REFERENCES tblSongs (SongId) ON DELETE SET NULL ON UPDATE CASCADE,
+    CONSTRAINT fk_ImportItem_Lyrics FOREIGN KEY (LyricsId) REFERENCES tblLyrics (Id) ON DELETE SET NULL ON UPDATE CASCADE,
+    CONSTRAINT fk_ImportItem_From FOREIGN KEY (FromItemId) REFERENCES tblImportItems (Id) ON DELETE SET NULL ON UPDATE CASCADE,
+    CONSTRAINT fk_ImportItem_DecidedBy FOREIGN KEY (DecidedBy) REFERENCES tblUsers (Id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  COMMENT='One song found in a source, waiting for a person (#1766).';
+
+CREATE TABLE IF NOT EXISTS tblImportItemEvents (
+    Id          BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    ItemId      INT UNSIGNED  NOT NULL,
+    Action      VARCHAR(30)   NOT NULL COMMENT 'edited | accepted | correction_sent | corrected | correction_refused | already_there | rejected | set_aside | reopened | split | joined | replaced (app-validated)',
+    FromState   VARCHAR(20)   NOT NULL DEFAULT '',
+    ToState     VARCHAR(20)   NOT NULL DEFAULT '',
+    BeforeJson  JSON          NULL DEFAULT NULL COMMENT 'The draft before this change, so an edit can be taken back',
+    SongIdText  VARCHAR(20)   NULL DEFAULT NULL COMMENT 'The song id on that day, kept even if the song is later removed',
+    Note        TEXT          NULL DEFAULT NULL,
+    MadeBy      INT UNSIGNED  NULL DEFAULT NULL,
+    MadeAt      DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_Item (ItemId, Id),
+    CONSTRAINT fk_ImportEvent_Item FOREIGN KEY (ItemId) REFERENCES tblImportItems (Id) ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT fk_ImportEvent_MadeBy FOREIGN KEY (MadeBy) REFERENCES tblUsers (Id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  COMMENT='What happened to each item, by whom, with the earlier draft (#1766). Rows are only ever added.';
+
+
+-- =====================================================================
 -- DEFERRED FOREIGN KEYS (#1708)
 --
 -- ELI5: these links point at tables that are created further down this

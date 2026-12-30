@@ -156,7 +156,7 @@ foreach ($tables as $name => $t) {
     }
 }
 /* Spellings that match a learned suffix but are plainly not a person (checked by hand, each with the reason). */
-$notAPerson = [];
+$notAPerson = ['tblimportruns.pageto' => 'the last page number a run reads (#1766), not a person'];
 $unlinked = array_values(array_diff($unlinked, array_keys($notAPerson)));
 foreach (['tblmusicianduplicatesdismissed.dismissedby', 'tblsonglinksuggestionsdismissed.dismissedby', 'tblcataloguesongs.addedby'] as $mustFind) {
     chk("the derivation finds $mustFind (the review's three misses)", in_array($mustFind, $unlinked, true));

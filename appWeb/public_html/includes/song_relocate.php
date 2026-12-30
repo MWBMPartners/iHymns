@@ -410,6 +410,8 @@ const SONG_RELOCATE_EXPECTED_SONGID_FKS = [
     ['tblSongDetailBatches',           'SourceSongId',   'fk_DetailBatch_Song',     null],
     ['tblSongDetailBatchItems',        'SongId',         'fk_DetailItem_Song',      null],
     ['tblSongDetailDifferences',       'SongId',         'fk_DetailDiff_Song',      null],
+    ['tblImportItems',                 'MatchSongId',    'fk_ImportItem_Match',     null],
+    ['tblImportItems',                 'SongId',         'fk_ImportItem_Song',      null],
 ];
 
 /**

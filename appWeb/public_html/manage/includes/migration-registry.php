@@ -5626,4 +5626,25 @@ return [
                 || !_migProbe_columnExists($db, 'tblSongLinks', 'MusicMatch');
         },
     ],
+    /* #1766 step 3a: the book import inbox. Additive, idempotent, pure DDL (rule #41). Multi-object probe
+       (rule #19): pending until all eight tables exist, so a half-finished run stays pending. */
+    'import-inbox' => [
+        'script' => 'migrate-import-inbox.php',
+        'card' => [
+            'title'  => 'Book import inbox (#1766)',
+            'body'   => 'Adds eight tables that hold scanned books while a person checks their songs.'
+                      . ' <strong>Nothing already stored is changed.</strong> Additive and idempotent. Safe to re-run.',
+            'button' => 'Run Book Import Inbox Migration',
+        ],
+        'probe' => static function (\mysqli $db): bool {
+            return !_migProbe_tableExists($db, 'tblImportSources')
+                || !_migProbe_tableExists($db, 'tblImportChecks')
+                || !_migProbe_tableExists($db, 'tblImportRuns')
+                || !_migProbe_tableExists($db, 'tblImportFiles')
+                || !_migProbe_tableExists($db, 'tblImportPages')
+                || !_migProbe_tableExists($db, 'tblImportPageTexts')
+                || !_migProbe_tableExists($db, 'tblImportItems')
+                || !_migProbe_tableExists($db, 'tblImportItemEvents');
+        },
+    ],
 ];
