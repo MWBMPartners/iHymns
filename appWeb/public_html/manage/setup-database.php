@@ -3149,8 +3149,8 @@ if ($hasCredentials && defined('DB_HOST')) {
                             </form>
                             <p class="text-muted small mb-2">
                                 <i class="bi bi-info-circle me-1"></i>
-                                Restore always takes a pre-restore snapshot first. Data INSERTs
-                                are transactional — a failure rolls data back automatically.
+                                Restore checks the whole file first, then takes a snapshot of the
+                                database. If the restore fails, the snapshot is put back.
                             </p>
 
                             <!-- Manually delete ONE selected backup (#1509). Global-Admin
