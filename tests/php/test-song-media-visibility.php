@@ -148,7 +148,13 @@ function smvScanTree(string $root, string $needleRegex): array
 
 $readNeedle  = '/FROM\s+tblSongMedia\b/i';
 $writeNeedle = '/INSERT\s+INTO\s+tblSongMedia\b/i';
-$readers = smvScanTree($pub, $readNeedle);
+/* "Is this stored file still used?" (SongMediaStorage::deleteIfUnused) returns no
+   row data and MUST count hidden rows, or a shared file would be deleted. Only
+   that exact shape is set aside; any other read in the same file still counts. */
+$usageProbe = '/SELECT\s+1\s+FROM\s+tblSongMedia\s+WHERE\s+StoragePath\s*=\s*\?/i';
+$readers = array_values(array_filter(smvScanTree($pub, $readNeedle), static function (string $path) use ($readNeedle, $usageProbe): bool {
+    return preg_match($readNeedle, (string)preg_replace($usageProbe, '', smvPhpCode((string)file_get_contents($path)))) === 1;
+}));
 
 /* A tblSongMedia WRITER (INSERT INTO tblSongMedia) is a different category: its
    own `FROM tblSongMedia` reads are DEDUP/existence probes that MUST see EVERY

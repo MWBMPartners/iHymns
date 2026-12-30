@@ -7491,6 +7491,13 @@ function _bulkImport_pp7IngestMedia(
         return $counts;
     }
 
+    /* A preview writes nothing: no file, no row. Say what was found. */
+    if (_bulkImport_dryRun()) {
+        $found = count(array_filter($mediaRefs, static fn(array $r): bool => _bulkImport_pp7ResolveMediaRef($r, $mediaEntriesByBasename) !== null));
+        $warnings[] = "preview only: {$found} of " . count($mediaRefs) . ' media reference(s) match a file in the upload; no media was stored';
+        return $counts;
+    }
+
     foreach ($mediaRefs as $ref) {
         $entry = _bulkImport_pp7ResolveMediaRef($ref, $mediaEntriesByBasename);
         if ($entry === null) {
@@ -7522,7 +7529,15 @@ function _bulkImport_pp7IngestMedia(
             if ($tmpPath === false || file_put_contents($tmpPath, $bytes) === false) {
                 throw new \RuntimeException('could not stage media bytes to a tempfile');
             }
-            $meta = SongMediaStorage::validateUpload($tmpPath, $kind, $size);
+            try {
+                $meta = SongMediaStorage::validateUpload($tmpPath, $kind, $size);
+            } catch (\RuntimeException $e) {
+                /* The one error here written for people to read (wrong type, too large). */
+                $counts['skipped']++;
+                $warnings[] = 'a bundled media file could not be imported (' . $e->getMessage() . '): '
+                            . _bulkImport_pp7Basename((string)($entry['name'] ?? ''));
+                continue;
+            }
 
             /* Step 5 — dedupe by content: re-importing the same bundle (even over
                a dedupe-'skipped' song) never double-stores. */
@@ -7590,11 +7605,11 @@ function _bulkImport_pp7IngestMedia(
             $counts['ingested']++;
         } catch (\Throwable $e) {
             $counts['skipped']++;
-            /* Unlink a staged FS orphan if the DB write never landed. */
-            if (is_array($staged) && ($staged['backend'] ?? '') === 'filesystem' && !empty($staged['path'])) {
-                try { SongMediaStorage::deleteStorage(['StorageBackend' => 'filesystem', 'StoragePath' => $staged['path']]); } catch (\Throwable $_e) {}
-            }
-            $warnings[] = 'a bundled media file could not be imported (' . $e->getMessage() . '): '
+            /* Remove a file this call made, unless a song uses it (files are shared). */
+            SongMediaStorage::discardStaged($db, $staged);
+            /* The raw text can name tables or server folders: log it, do not show it. */
+            error_log('[pp7 import] media not saved for ' . $songId . ': ' . $e->getMessage());
+            $warnings[] = 'a bundled media file could not be imported (it could not be saved): '
                         . _bulkImport_pp7Basename((string)($entry['name'] ?? ''));
         } finally {
             if ($tmpPath !== null && is_file($tmpPath)) { @unlink($tmpPath); }
@@ -7796,8 +7811,8 @@ function _bulkImport_processProbundle(string $bytes, ?string $filenameHint = nul
  *     the plan, import each embedded `.pro` entry via the UNCHANGED
  *     `_bulkImport_processPro7()` (adds zero new song-writing logic of its
  *     own, same posture as `_bulkImport_processProbundle()`'s own doc-block),
- *     resolve a referenced-but-not-embedded presentation against the
- *     existing catalogue by title, and write ONE `tblUserSetlists` row
+ *     keep a referenced-but-not-embedded presentation as a placeholder (never
+ *     matched by title, D-188), and write ONE `tblUserSetlists` row
  *     through the SAME sanitisers (`setlistCollabSanitiseSongs()` /
  *     `setlistTemplateSanitisePlan()` / `setlistTemplateEncodePlan()`) the
  *     app's own multi-device sync endpoint (`user_setlists_sync` in
@@ -8367,8 +8382,8 @@ if (!function_exists('_bulkImport_proplaylistMintSetlistId')) {
 
 /**
  * THE DB-touching orchestrator: decode a `.proplaylist`, import every
- * embedded song, resolve every referenced-but-not-embedded one against the
- * catalogue, and write ONE `tblUserSetlists` row for `$userId`. See this
+ * embedded song, keep every referenced-but-not-embedded one as a placeholder,
+ * and write ONE `tblUserSetlists` row for `$userId`. See this
  * section's file-level doc-block for the full design (mapping rules,
  * de-dupe, why a plain INSERT rather than a forked "create setlist" core).
  *

@@ -4064,11 +4064,11 @@ try {
                 'StorageBackend' => $staged['backend'], 'UploadedAt' => date('Y-m-d H:i:s'),
             ])]);
         } catch (\Throwable $e) {
-            /* Unlink a staged FS file if the DB write never landed (no orphans). */
-            if (is_array($staged) && ($staged['backend'] ?? '') === 'filesystem' && !empty($staged['path'])) {
-                SongMediaStorage::deleteStorage(['StorageBackend' => 'filesystem', 'StoragePath' => $staged['path']]);
-            }
-            $userFacing = $e instanceof \RuntimeException || $e instanceof \InvalidArgumentException;
+            /* Remove a file this upload made, unless a song uses it (files are shared). */
+            SongMediaStorage::discardStaged($db, $staged);
+            /* mysqli_sql_exception is a RuntimeException: its text names tables, so keep it out of the reply. */
+            $userFacing = !($e instanceof \mysqli_sql_exception)
+                && ($e instanceof \RuntimeException || $e instanceof \InvalidArgumentException);
             error_log('[editor-v2-api media_upload] ' . $e->getMessage());
             ed2_respond([
                 'ok'           => false,
@@ -4184,10 +4184,7 @@ try {
         }
         /* Remove bytes only after the row is gone (orphan file recoverable;
            an orphan row after a "delete me" is worse). */
-        SongMediaStorage::deleteStorage([
-            'StorageBackend' => (string)$mrow['StorageBackend'],
-            'StoragePath'    => (string)($mrow['StoragePath'] ?? ''),
-        ]);
+        SongMediaStorage::deleteIfUnused($db, $mrow);   /* kept while another song uses the same file */
         /* #1862 — a removed media row can flip HasAudio/HasSheetMusic; recompute
            the derived UNION post-commit, same posture as the media_upload hook
            above (own failure boundary, never throws). Tree-derived wiring guard:

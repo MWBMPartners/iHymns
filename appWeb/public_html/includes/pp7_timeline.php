@@ -149,6 +149,10 @@ if (!function_exists('pp7TimelineStore')) {
         if ($songId === '') {
             return 0;
         }
+        /* A preview writes nothing. */
+        if (function_exists('_bulkImport_dryRun') && _bulkImport_dryRun()) {
+            return 0;
+        }
         if (!pp7TimelineImportEnabled($db) || !pp7TimelineTableExists($db)) {
             return 0;
         }

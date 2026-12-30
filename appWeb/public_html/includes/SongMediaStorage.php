@@ -190,7 +190,11 @@ class SongMediaStorage
      * Returns a single shape regardless of backend so the caller's
      * INSERT prepares once: ['backend','path','content'].
      *
-     * @return array{backend:string, path:?string, content:?string, sha256:string}
+     * The file name comes from the content, so two songs with the same
+     * bytes share one file. 'created' says whether THIS call made it; see
+     * discardStaged().
+     *
+     * @return array{backend:string, path:?string, content:?string, sha256:string, created:bool}
      * @throws \RuntimeException on any FS error.
      */
     public static function stage(string $bytes, string $kind, string $extension): array
@@ -204,6 +208,7 @@ class SongMediaStorage
                 'path'    => null,
                 'content' => $bytes,
                 'sha256'  => $sha256,
+                'created' => false,
             ];
         }
 
@@ -215,8 +220,14 @@ class SongMediaStorage
         if (!is_dir($dir) && !@mkdir($dir, 0750, true) && !is_dir($dir)) {
             throw new \RuntimeException("Could not create media dir: {$dir}");
         }
-        if (file_put_contents($abs, $bytes) === false) {
-            throw new \RuntimeException("Could not write media file: {$abs}");
+        clearstatcache(true, $abs);
+        $created = !is_file($abs);
+        /* Do not rewrite a good shared file: a write that fails half way would damage it. */
+        if ($created || hash_file('sha256', $abs) !== $sha256) {
+            if (file_put_contents($abs, $bytes) !== strlen($bytes)) {
+                if ($created) { @unlink($abs); }
+                throw new \RuntimeException("Could not write media file: {$abs}");
+            }
         }
         @chmod($abs, 0640);
 
@@ -225,6 +236,7 @@ class SongMediaStorage
             'path'    => $rel,
             'content' => null,
             'sha256'  => $sha256,
+            'created' => $created,
         ];
     }
 
@@ -311,24 +323,42 @@ class SongMediaStorage
     }
 
     /**
-     * Delete the underlying storage for a row. Caller still has to
-     * DELETE the row itself — this only removes the bytes (relevant
-     * for FS only; DB content goes with the row).
+     * Remove a row's file, but only when no tblSongMedia row still uses it
+     * (files are shared between songs). Call AFTER the row is deleted or
+     * rolled back. DB content goes with the row, so only FS rows matter.
+     * If the check cannot be made, the file is kept.
      *
-     * Best-effort: missing-file is treated as success (the row's
-     * gone whether or not the file ever made it).
+     * @return bool True when the file was removed.
      */
-    public static function deleteStorage(array $row): bool
+    public static function deleteIfUnused(\mysqli $db, array $row): bool
     {
-        $backend = (string) ($row['StorageBackend'] ?? '');
-        if ($backend !== 'filesystem') return true;
+        if ((string) ($row['StorageBackend'] ?? '') !== 'filesystem') return false;
         $path = (string) ($row['StoragePath'] ?? '');
-        if ($path === '') return true;
-        $abs = self::fsRoot() . DIRECTORY_SEPARATOR . $path;
-        if (is_file($abs)) {
-            @unlink($abs);
+        if ($path === '') return false;
+        try {
+            $stmt = $db->prepare('SELECT 1 FROM tblSongMedia WHERE StoragePath = ? LIMIT 1');
+            $stmt->bind_param('s', $path);
+            $stmt->execute();
+            $used = $stmt->get_result()->fetch_row() !== null;
+            $stmt->close();
+        } catch (\Throwable $e) {
+            error_log('[song-media] file kept, could not check who uses it: ' . $e->getMessage());
+            return false;
         }
-        return true;
+        $abs = self::fsRoot() . DIRECTORY_SEPARATOR . $path;
+        return !$used && is_file($abs) && @unlink($abs);
+    }
+
+    /**
+     * Clean up after a save that failed: remove a staged file only if THIS
+     * call made it and nothing uses it.
+     *
+     * @param array|null $staged What stage() returned (null if it never did).
+     */
+    public static function discardStaged(\mysqli $db, ?array $staged): void
+    {
+        if (empty($staged['created'])) return;
+        self::deleteIfUnused($db, ['StorageBackend' => $staged['backend'], 'StoragePath' => $staged['path']]);
     }
 
     /**
