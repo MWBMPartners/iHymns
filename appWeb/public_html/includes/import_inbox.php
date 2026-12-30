@@ -297,3 +297,89 @@ function importSourceIsOpen(\mysqli $db, int $sourceId): bool
         return false;
     }
 }
+
+/**
+ * ELI5: may this songbook be switched on? Not while an import into it still has
+ * songs waiting for a person (#1766 step 3h, plan section 4.9).
+ *
+ * Every source aimed at the book that holds it hidden, and is not archived, must
+ * have: an open book check, a finished reading and none running, and no item
+ * unchecked, waiting, or sent as a correction and not yet answered. An item a
+ * later reading replaced is not counted: nobody can decide it.
+ *
+ * Call it INSIDE your own transaction, BEFORE locking the songbook row (the
+ * lock order is source, songbook, item). It holds the sources until you finish.
+ * With no inbox tables the answer is yes. A failed read throws: the caller must
+ * refuse.
+ *
+ * @return array{status:int, body:array<string,mixed>} 200 with `holding` (how many sources held the
+ *         book hidden), or 409 `import_not_finished` with `counts`.
+ */
+function importInboxBookMayOpen(\mysqli $db, int $songbookId): array
+{
+    $has = $db->query("SELECT 1 FROM INFORMATION_SCHEMA.TABLES
+                        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblImportSources'")->fetch_row() !== null;
+    if (!$has) { return importAnswer(200, ['holding' => 0]); }
+
+    $s = $db->prepare('SELECT `Id`, `Status` FROM `tblImportSources`
+                        WHERE `TargetSongbookId` = ? AND `HoldsBookHidden` = 1 ORDER BY `Id` FOR UPDATE');
+    $s->bind_param('i', $songbookId);
+    $s->execute();
+    $sources = $s->get_result()->fetch_all(MYSQLI_ASSOC);
+    $s->close();
+
+    $counts = ['waiting' => 0, 'sent' => 0, 'unchecked' => 0, 'notRead' => 0, 'reading' => 0, 'notChecked' => 0];
+    foreach ($sources as $source) {
+        if ($source['Status'] === 'archived') { continue; }
+        $id = (int)$source['Id'];
+        if (!importSourceIsOpen($db, $id)) { $counts['notChecked']++; }
+
+        /* Locking reads, so a change someone else has just saved is seen. */
+        $s = $db->prepare('SELECT `Status` FROM `tblImportRuns` WHERE `SourceId` = ? FOR UPDATE');
+        $s->bind_param('i', $id);
+        $s->execute();
+        $runs = array_column($s->get_result()->fetch_all(MYSQLI_ASSOC), 'Status');
+        $s->close();
+        if (!in_array('finished', $runs, true)) { $counts['notRead']++; }
+        if (in_array('running', $runs, true)) { $counts['reading']++; }
+
+        $s = $db->prepare("SELECT `State`, `CheckResult` FROM `tblImportItems`
+                            WHERE `SourceId` = ? AND `State` <> 'replaced'
+                              AND (`State` IN ('waiting', 'correction_sent') OR `CheckResult` = 'not_checked')
+                            FOR UPDATE");
+        $s->bind_param('i', $id);
+        $s->execute();
+        foreach ($s->get_result()->fetch_all(MYSQLI_ASSOC) as $item) {
+            /* Each item is counted once. */
+            if ($item['State'] === 'waiting') { $counts['waiting']++; }
+            elseif ($item['State'] === 'correction_sent') { $counts['sent']++; }
+            else { $counts['unchecked']++; }
+        }
+        $s->close();
+    }
+
+    if (array_sum($counts) === 0) { return importAnswer(200, ['holding' => count($sources)]); }
+
+    $why = [];
+    $n = $counts['waiting'];
+    if ($n > 0) { $why[] = $n === 1 ? '1 song still needs a decision' : "{$n} songs still need a decision"; }
+    $n = $counts['sent'];
+    if ($n > 0) { $why[] = $n === 1 ? '1 correction is waiting for approval' : "{$n} corrections are waiting for approval"; }
+    $n = $counts['unchecked'];
+    if ($n > 0) { $why[] = $n === 1 ? '1 song has not had the automatic check' : "{$n} songs have not had the automatic check"; }
+    if ($counts['reading'] > 0) { $why[] = 'the book is still being read'; }
+    elseif ($counts['notRead'] > 0) { $why[] = 'the book has not been read yet'; }
+    if ($counts['notChecked'] > 0) { $why[] = 'the "I have checked" tick is missing or was taken back'; }
+    return importRefusal(409, 'import_not_finished',
+        'This songbook cannot be switched on yet: ' . implode('; ', $why) . '.', ['counts' => $counts]);
+}
+
+/** ELI5: the book has been switched on, so later readings must not hide it again. Same transaction as the switch. */
+function importInboxBookReleaseHold(\mysqli $db, int $songbookId): void
+{
+    $s = $db->prepare('UPDATE `tblImportSources` SET `HoldsBookHidden` = 0, `Version` = `Version` + 1
+                        WHERE `TargetSongbookId` = ? AND `HoldsBookHidden` = 1');
+    $s->bind_param('i', $songbookId);
+    $s->execute();
+    $s->close();
+}

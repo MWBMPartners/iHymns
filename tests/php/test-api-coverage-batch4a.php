@@ -400,8 +400,8 @@ ok('admin_songbook_update delegates to songbookDisableReady( (includes/songbook_
     caseBodyContains($songbookUpdateBody, 'songbookDisableReady('));
 ok("admin_songbook_update reads is_disabled PRESENCE via array_key_exists('is_disabled'",
     caseBodyContains($songbookUpdateBody, "array_key_exists('is_disabled'"));
-ok('admin_songbook_update writes IsDisabled via a plain "UPDATE tblSongbooks SET IsDisabled" (no core write function exists for this single-column flip, same posture as every other field on this pre-existing inline-SQL action)',
-    caseBodyContains($songbookUpdateBody, 'UPDATE tblSongbooks SET IsDisabled'));
+ok('admin_songbook_update writes IsDisabled only through the one switch, songbookSetDisabled( (#1766 step 3h), never its own UPDATE',
+    caseBodyContains($songbookUpdateBody, 'songbookSetDisabled(') && !caseBodyContains($songbookUpdateBody, 'UPDATE tblSongbooks SET IsDisabled'));
 ok("admin_songbook_update's response echoes is_disabled back (rule #35 — the server's truth, never fabricated)",
     caseBodyContains($songbookUpdateBody, "'is_disabled'"));
 

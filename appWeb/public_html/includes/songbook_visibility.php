@@ -279,3 +279,82 @@ function songServableSql(\mysqli $db, string $songAlias = 's'): string
 {
     return songServableSqlFor(songbookDisableReady($db), $songAlias);
 }
+
+/**
+ * THE ONE SWITCH for `tblSongbooks.IsDisabled` on an existing book (#1766 step
+ * 3h). `/manage/songbooks` and `admin_songbook_update` both call it, so the page
+ * and the API cannot differ.
+ *
+ * ELI5: hiding a book is always allowed. Switching it on is refused while a book
+ * import into it still has work left. A failed read refuses too.
+ *
+ * DETAILED: when an import had held the book hidden, the hold is released in the
+ * same transaction, and the `songbook.created` partner message that was not sent
+ * when the hidden book was made is sent after the commit. Asking for the state a
+ * book already has changes nothing and checks nothing. Permissions are the
+ * caller's job.
+ *
+ * @param array{inTransaction?:bool} $opts  Pass inTransaction when you already hold a transaction: call
+ *        this BEFORE touching the songbook row (lock order), roll back on any refusal, and after your
+ *        commit pass the answer to songbookAnnounceOpened().
+ * @return array{status:int, body:array<string,mixed>} 200 `changed`, `disabled`, `announce` (the
+ *         abbreviation to announce, or null). Otherwise `reason`: `not_migrated`, `no_songbook`,
+ *         `import_not_finished` (with `counts`) or `check_failed`.
+ */
+function songbookSetDisabled(\mysqli $db, int $songbookId, bool $disabled, ?int $userId, array $opts = []): array
+{
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'import_inbox.php'; /* lazy: public reads of this file do not need it */
+    if (!songbookDisableReady($db)) {
+        return importRefusal(409, 'not_migrated', 'Disable/enable is not available yet — the publication-metadata migration has not been run on this install.');
+    }
+    $ownTransaction = empty($opts['inTransaction']);
+    $work = static function () use ($db, $songbookId, $disabled): array {
+        /* Sources are locked before the songbook row, the same order as everywhere else in the import. */
+        $may = $disabled ? null : importInboxBookMayOpen($db, $songbookId);
+
+        /* @disabled-visible: this is the switch itself; it must see the book in either state. */
+        $s = $db->prepare('SELECT `Abbreviation`, `IsDisabled` FROM `tblSongbooks` WHERE `Id` = ? FOR UPDATE');
+        $s->bind_param('i', $songbookId);
+        $s->execute();
+        $book = $s->get_result()->fetch_assoc();
+        $s->close();
+        if ($book === null) { return importRefusal(404, 'no_songbook', 'Songbook not found.'); }
+
+        $body = ['changed' => false, 'disabled' => $disabled, 'abbreviation' => (string)$book['Abbreviation'], 'announce' => null];
+        if ((int)$book['IsDisabled'] === ($disabled ? 1 : 0)) { return importAnswer(200, $body); }
+        if ($may !== null && $may['status'] !== 200) { return $may; }
+
+        $flag = $disabled ? 1 : 0;
+        $s = $db->prepare('UPDATE `tblSongbooks` SET `IsDisabled` = ? WHERE `Id` = ?');
+        $s->bind_param('ii', $flag, $songbookId);
+        $s->execute();
+        $s->close();
+        $body['changed'] = true;
+        if ($may !== null && $may['body']['holding'] > 0) {
+            importInboxBookReleaseHold($db, $songbookId);
+            $body['announce'] = $body['abbreviation'];
+        }
+        return importAnswer(200, $body);
+    };
+
+    try {
+        if (!$ownTransaction) { return $work(); }
+        $answer = importTransaction($db, $work);
+    } catch (\Throwable $e) {
+        /* A deadlock has already undone the caller's own work: it must hear of it. */
+        if (!$ownTransaction && songRelocateIsTransactionFatal($e)) { throw $e; }
+        error_log('[songbook switch] ' . $e->getMessage());
+        return importRefusal(500, 'check_failed', 'The songbook could not be changed, because a check did not finish. Please try again.');
+    }
+    if ($answer['status'] === 200) { songbookAnnounceOpened($db, $answer); }
+    return $answer;
+}
+
+/** ELI5: send the "a new songbook exists" message that was held back while the book was hidden. After the commit only. */
+function songbookAnnounceOpened(\mysqli $db, array $answer): void
+{
+    $abbr = $answer['body']['announce'] ?? null;
+    if (!is_string($abbr) || $abbr === '') { return; }
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'webhooks.php';
+    webhookEmitSongbookEvent($db, 'songbook.created', $abbr, [], ['source' => 'admin']);
+}

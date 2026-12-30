@@ -80,6 +80,7 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'songbook_validation.php';     /* validateSongbookAbbr()/…Colour()/…Bcp47() (+ ilidAbbrIsReserved() transitively) */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'media_identifiers.php';      /* mediaIdentifierPublicationClean() — ark_id / openlibrary-work / openlibrary-edition */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'places.php';                 /* placeColumnExists() */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'songbook_visibility.php';    /* songbookDisableReady() */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'ilyrics_id.php';             /* ilidStampNewRow() — #1860 go-live */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'publisher_helpers.php';      /* publisherResolvePickedOrCreate() — #1865 */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'webhooks.php';               /* webhookEmitSongbookEvent() — #1909 (dormant no-op) */
@@ -100,6 +101,11 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPAR
  * ExternalLinkTypeDuplicateSlugException, includes/external_link_type_admin.php).
  */
 final class SongbookAdminDuplicateAbbreviationException extends \RuntimeException
+{
+}
+
+/** A hidden songbook was asked for on an install with no `IsDisabled` column. No book is made (409). */
+final class SongbookAdminHiddenUnavailableException extends \RuntimeException
 {
 }
 
@@ -255,6 +261,16 @@ function songbookAdminValidateCreate(\mysqli $db, array $in): array
     ], null, 200, null];
 }
 
+/** ELI5: switch the just-inserted row off, then make both steps permanent together (#1766 step 3h). */
+function _songbookAdminHideAndCommit(\mysqli $db, int $newId): void
+{
+    $off = $db->prepare('UPDATE tblSongbooks SET IsDisabled = 1 WHERE Id = ?');
+    $off->bind_param('i', $newId);
+    $off->execute();
+    $off->close();
+    $db->commit();
+}
+
 /**
  * THE ONE CREATOR — inserts a brand-new `tblSongbooks` row plus its four
  * schema-tolerant secondary UPDATEs, the #1865 publisher seed and the
@@ -263,7 +279,11 @@ function songbookAdminValidateCreate(\mysqli $db, array $in): array
  * shape that function returns).
  *
  * @param  array<string,mixed> $fields  The validated shape from
- *         songbookAdminValidateCreate().
+ *         songbookAdminValidateCreate(). The caller may add `isDisabled` => true to
+ *         make a HIDDEN book (#1766 step 3h): the insert and the switch-off then
+ *         happen in one transaction of this function's own (do not call it inside
+ *         another), and no partner message is sent until songbookSetDisabled()
+ *         releases an import's hold on it.
  * @param  array{hasPublishersSchema?:bool,hasPubDomainCol?:bool,hasOpenLibraryCols?:bool} $flags
  *         The caller's own hoisted schema probes — computed ONCE per
  *         request by the page (manage/songbooks.php:845/899-902) and
@@ -276,6 +296,8 @@ function songbookAdminValidateCreate(\mysqli $db, array $in): array
  * @throws SongbookAdminDuplicateAbbreviationException on a uq_Abbreviation
  *         race (1062) — belt-and-braces on top of the pre-check in
  *         songbookAdminValidateCreate().
+ * @throws SongbookAdminHiddenUnavailableException when `isDisabled` is asked for and
+ *         the column does not exist.
  */
 function songbookAdminCreate(\mysqli $db, array $fields, array $flags): array
 {
@@ -302,7 +324,21 @@ function songbookAdminCreate(\mysqli $db, array $fields, array $flags): array
     $viafId       = $fields['viafId'];
     $lccn         = $fields['lccn'];
     $lcClass      = $fields['lcClass'];
+    $hidden       = !empty($fields['isDisabled']);
+    if ($hidden && !songbookDisableReady($db)) {
+        throw new SongbookAdminHiddenUnavailableException(
+            'A hidden songbook needs a database update first. No songbook was made.', 409
+        );
+    }
 
+    /* 23-char type string mirrors the pre-#1993 web admin save (#694
+       regression check): ssis (Abbr,Name,Order,Colour) + isssss
+       (IsOfficial,Publisher,Year,Copyright,Affiliation) + s (Language) +
+       13 × s (bibliographic identifiers).
+       Wrapped so a uq_Abbreviation race (1062 — two curators racing the
+       SAME abbreviation past the Validate() pre-check) is reported the
+       SAME friendly way the pre-check already is, instead of an opaque
+       mysqli_sql_exception (#1993 — closes the pre-check/INSERT TOCTOU). */
     $stmt = $db->prepare(
         'INSERT INTO tblSongbooks
             (Abbreviation, Name, DisplayOrder, Colour,
@@ -315,15 +351,9 @@ function songbookAdminCreate(\mysqli $db, array $fields, array $flags): array
                  ?,
                  ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     );
-    /* 23-char type string mirrors the pre-#1993 web admin save (#694
-       regression check): ssis (Abbr,Name,Order,Colour) + isssss
-       (IsOfficial,Publisher,Year,Copyright,Affiliation) + s (Language) +
-       13 × s (bibliographic identifiers).
-       Wrapped so a uq_Abbreviation race (1062 — two curators racing the
-       SAME abbreviation past the Validate() pre-check) is reported the
-       SAME friendly way the pre-check already is, instead of an opaque
-       mysqli_sql_exception (#1993 — closes the pre-check/INSERT TOCTOU). */
     try {
+        /* A book asked for hidden is never visible, not even for a moment. */
+        if ($hidden) { $db->begin_transaction(); }
         $stmt->bind_param(
             'ssisissssssssssssssssss',
             $abbr, $name, $orderInt, $colour,
@@ -334,8 +364,11 @@ function songbookAdminCreate(\mysqli $db, array $fields, array $flags): array
             $viafId, $lccn, $lcClass
         );
         $stmt->execute();
+        $newId = (int)$db->insert_id;
+        if ($hidden) { _songbookAdminHideAndCommit($db, $newId); }
     } catch (\mysqli_sql_exception $e) {
         $stmt->close();
+        if ($hidden) { $db->rollback(); }
         if ((int)$e->getCode() === 1062) {
             throw new SongbookAdminDuplicateAbbreviationException(
                 'Abbreviation already exists.', 409, $e
@@ -343,7 +376,6 @@ function songbookAdminCreate(\mysqli $db, array $fields, array $flags): array
         }
         throw $e;
     }
-    $newId = (int)$db->insert_id;
     $stmt->close();
     /* #1860 go-live — mint this songbook's permanent IL-id (ILB…). */
     ilidStampNewRow($db, 'songbook', $newId);
@@ -428,9 +460,12 @@ function songbookAdminCreate(\mysqli $db, array $fields, array $flags): array
         }
     }
 
-    /* #1909 — partner webhook (dormant no-op until enabled). */
-    webhookEmitSongbookEvent($db, 'songbook.created', $abbr,
-        ['title' => $name, 'is_official' => (bool)$isOfficial], ['source' => 'admin']);
+    /* #1909 — partner webhook (dormant no-op until enabled). Partners are not told
+       of a hidden book (#1766 step 3h). */
+    if (!$hidden) {
+        webhookEmitSongbookEvent($db, 'songbook.created', $abbr,
+            ['title' => $name, 'is_official' => (bool)$isOfficial], ['source' => 'admin']);
+    }
 
     return ['id' => $newId, 'colour' => $colour, 'publisherId' => $createPublisherId];
 }

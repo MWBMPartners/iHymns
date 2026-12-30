@@ -13447,7 +13447,15 @@ paths:
             Target new_abbreviation is already in use by another row, OR
             (A12) `is_disabled` was posted but the publication-metadata
             migration adding `tblSongbooks.IsDisabled` hasn't run on this
-            environment yet.
+            environment yet (`reason: not_migrated`), OR `is_disabled: false`
+            would switch on a book whose book import is not finished
+            (`reason: import_not_finished`, with `counts`: waiting, sent,
+            unchecked, notRead, reading, notChecked). Nothing in the request
+            is saved when the switch is refused.
+        "500":
+          description: >-
+            The songbook could not be updated. With `reason: check_failed` the
+            book-import check did not finish, so the book was not switched on.
 
   /api.php?action=admin_songbook_delete:
     post:

@@ -17397,6 +17397,20 @@ if ($action !== null) {
 
                 $db->begin_transaction();
                 try {
+                    /* A12 / #1766 step 3h — the one switch, shared with the page. FIRST in
+                       the transaction: it locks import sources before the songbook row.
+                       Only when the key was posted. A refusal saves nothing at all. */
+                    $switched = null;
+                    if ($hasIsDisabledKey) {
+                        $switched = songbookSetDisabled($db, $id, (bool)$isDisabled,
+                            (int)($authUser['Id'] ?? 0) ?: null, ['inTransaction' => true]);
+                        if ($switched['status'] !== 200) {
+                            $db->rollback();
+                            sendJson($switched['body'], $switched['status']);
+                            break;
+                        }
+                    }
+
                     $stmt = $db->prepare(
                         'UPDATE tblSongbooks
                             SET Name = ?, Colour = ?, DisplayOrder = ?,
@@ -17440,22 +17454,12 @@ if ($action !== null) {
                         }
                     }
 
-                    /* A12 — separate UPDATE, same "only when the key was
-                       posted" gate as the fetch above; mirrors the
-                       abbreviation rename immediately above (also a
-                       separate, conditional UPDATE inside this same
-                       transaction). */
-                    if ($hasIsDisabledKey) {
-                        $stmt = $db->prepare('UPDATE tblSongbooks SET IsDisabled = ? WHERE Id = ?');
-                        $stmt->bind_param('ii', $isDisabled, $id);
-                        $stmt->execute();
-                        $stmt->close();
-                    }
                     $db->commit();
                 } catch (\Throwable $txErr) {
                     $db->rollback();
                     throw $txErr;
                 }
+                if ($switched !== null) { songbookAnnounceOpened($db, $switched); }
 
                 /* Audit (#535) — narrow the row to the actually-changed
                    fields so the timeline reader doesn't have to skim

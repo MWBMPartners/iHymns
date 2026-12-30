@@ -1986,10 +1986,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $wasDisabled = (int)$row['IsDisabled'] === 1;
                 $newState    = $wasDisabled ? 0 : 1;
 
-                $stmt = $db->prepare('UPDATE tblSongbooks SET IsDisabled = ? WHERE Id = ?');
-                $stmt->bind_param('ii', $newState, $id);
-                $stmt->execute();
-                $stmt->close();
+                /* #1766 step 3h — the one switch, shared with the API. It refuses to
+                   switch on a book whose import still has songs to decide. */
+                require_once dirname(__DIR__) . DIRECTORY_SEPARATOR
+                    . 'includes' . DIRECTORY_SEPARATOR . 'songbook_visibility.php';
+                $switched = songbookSetDisabled($db, $id, $newState === 1, (int)($currentUser['Id'] ?? 0) ?: null);
+                if ($switched['status'] !== 200) { $error = (string)$switched['body']['error']; break; }
 
                 logActivity(
                     $newState === 1 ? 'songbook.disable' : 'songbook.enable',

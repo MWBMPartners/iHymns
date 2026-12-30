@@ -685,7 +685,7 @@ function webhookEmit(string $type, array $facts, array $opts = []): void
                  VALUES (?,?,?,?,?,?,?,?,?,?,?)"
             );
             $stmt->bind_param(
-                'ssssssissss',
+                'sssssssisss',
                 $eventUid, $chan, $type, $entityType, $entityId, $payload,
                 $occDt, $actorId, $source, $sourceRef, $expiresAt
             );
