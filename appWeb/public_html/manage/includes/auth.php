@@ -907,23 +907,87 @@ function logout(bool $logEvent = true): void
 }
 
 /**
- * Check whether the system needs initial setup (no users exist yet).
+ * Is this a first install, with no administrator yet?
  *
- * @return bool True if no users exist and setup is required
+ * ELI5: the setup pages work without signing in, so they open only when we are
+ * sure nobody has an account here. "I could not find out" is not "nobody".
+ *
+ * Yes means one of:
+ *   - no database has been configured yet (there is no credentials file), or
+ *   - the database answers and the users table is missing or empty, and no
+ *     restore is part way through (restore.php empties that table for a while).
+ * Anything else that goes wrong ends the request with a 503 and a general
+ * message, so callers only ever get a definite answer.
+ *
+ * @see appWeb/.sql/lib/restore-marker.php  marks a restore that is not finished
  */
 function needsSetup(): bool
 {
-    try {
-        $db = getDbMysqli();
-        $stmt = $db->prepare('SELECT COUNT(*) FROM tblUsers');
-        $stmt->execute();
-        $row = $stmt->get_result()->fetch_row();
-        $stmt->close();
-        return (int)($row[0] ?? 0) === 0;
-    } catch (\Throwable $e) {
-        /* Table might not exist yet — needs setup */
+    $credentials = dirname(__DIR__, 3) . DIRECTORY_SEPARATOR . '.auth' . DIRECTORY_SEPARATOR . 'db_credentials.php';
+    if (!defined('DB_HOST') && !file_exists($credentials)) {
         return true;
     }
+
+    try {
+        $db = getDbMysqli();
+        if (_setupTableHasRows($db, 'tblUsers') === true) {
+            return false;
+        }
+        $restoring = _setupTableHasRows($db, 'tblRestoreInProgress') === true;
+        /* Read again: a restore may have finished between the two reads above. */
+        if (_setupTableHasRows($db, 'tblUsers') === true) {
+            return false;
+        }
+        if (!$restoring) {
+            return true;
+        }
+        error_log('[setup] no users, and a database restore has not finished (table tblRestoreInProgress)');
+    } catch (\Throwable $e) {
+        error_log('[setup] could not tell whether this is a first install: ' . $e->getMessage());
+    }
+    _answerSetupUnavailable();
+}
+
+/**
+ * True if the table has a row, false if it is empty, null if there is no such
+ * table. Any other problem is thrown. It asks the table itself, because the
+ * database's list of tables also hides a table this login may not read.
+ */
+function _setupTableHasRows(\mysqli $db, string $table): ?bool
+{
+    try {
+        $result = $db->query('SELECT 1 FROM `' . $table . '` LIMIT 1');
+    } catch (\mysqli_sql_exception $e) {
+        if ($e->getCode() === 1146) {   /* ER_NO_SUCH_TABLE */
+            return null;
+        }
+        throw $e;
+    }
+    $found = $result->fetch_row() !== null;
+    $result->free();
+    return $found;
+}
+
+/** End the request: 503, a general message, nothing about the error. */
+function _answerSetupUnavailable(): never
+{
+    $message = 'The service is temporarily unavailable. Please try again shortly.';
+    if (!headers_sent()) {
+        http_response_code(503);
+        header('Retry-After: 30');
+        header('Cache-Control: no-store');
+    }
+    /* The Setup page's step-by-step runner reads this shape. */
+    if (($_GET['format'] ?? '') === 'text') {
+        if (!headers_sent()) {
+            header('Content-Type: text/plain; charset=UTF-8');
+        }
+        echo "STATUS: error\nERROR: {$message}\n";
+        exit;
+    }
+    require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'error_page.php';
+    renderErrorPage(503, ['title' => 'Temporarily unavailable', 'message' => $message, 'retryAfter' => 30]);
+    exit;
 }
 
 /**

@@ -1,0 +1,62 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * iHymns — mark a database restore that has not finished
+ * ======================================================
+ *
+ * Copyright (c) 2026 MWBM Partners Ltd. All rights reserved.
+ *
+ * ELI5: a restore empties every table and fills it again, so for a while there
+ * are no accounts, which looks like a brand new site. While it runs we leave a
+ * note in the database, so the first-install pages stay closed.
+ *
+ * The note is a table, not a file, because the sites share one database. A
+ * restore that is cut off, or that fails and cannot be undone, leaves it there.
+ * It only matters while there are no accounts. The restore does not drop it and
+ * the backup does not copy it. The next restore that loads a whole backup removes it.
+ *
+ * @see appWeb/public_html/manage/includes/auth.php  needsSetup()
+ */
+
+const IHYMNS_RESTORE_MARKER_TABLE = 'tblRestoreInProgress';
+
+/** Leave the note. Returns the name of this run's entry. */
+function ihymnsRestoreMarkerSet(\mysqli $db): string
+{
+    $db->query('CREATE TABLE IF NOT EXISTS `' . IHYMNS_RESTORE_MARKER_TABLE . '` (
+        `Token` CHAR(32) NOT NULL PRIMARY KEY,
+        `StartedAt` DATETIME NOT NULL
+    ) ENGINE=InnoDB');
+    $token = bin2hex(random_bytes(16));
+    $stmt = $db->prepare('INSERT INTO `' . IHYMNS_RESTORE_MARKER_TABLE . '` (`Token`, `StartedAt`) VALUES (?, UTC_TIMESTAMP())');
+    $stmt->bind_param('s', $token);
+    $stmt->execute();
+    $stmt->close();
+    return $token;
+}
+
+/**
+ * Remove a note. Pass this run's name when the database is only back as it was
+ * (which may itself be what an earlier cut-off run left), or null after a
+ * restore that loaded a whole backup, which removes every note. Never throws: a
+ * note left behind only matters when there are no accounts.
+ */
+function ihymnsRestoreMarkerClear(\mysqli $db, ?string $token): void
+{
+    try {
+        if ($token !== null) {
+            $stmt = $db->prepare('DELETE FROM `' . IHYMNS_RESTORE_MARKER_TABLE . '` WHERE `Token` = ?');
+            $stmt->bind_param('s', $token);
+            $stmt->execute();
+            $stmt->close();
+            if ((int)$db->query('SELECT COUNT(*) FROM `' . IHYMNS_RESTORE_MARKER_TABLE . '`')->fetch_row()[0] > 0) {
+                return;
+            }
+        }
+        $db->query('DROP TABLE IF EXISTS `' . IHYMNS_RESTORE_MARKER_TABLE . '`');
+    } catch (\Throwable $e) {
+        error_log('[restore] the "restore in progress" note could not be removed: ' . $e->getMessage());
+    }
+}
