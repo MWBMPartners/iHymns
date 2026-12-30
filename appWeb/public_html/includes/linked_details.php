@@ -155,7 +155,8 @@ function linkedDetailsAnswer(array $source, array $target, array $translations, 
  * @param array<string,string> $shown [songId => fingerprint] of both songs, as
  *   linkedDetailsCompare() gave them to the page the person answered on.
  * @return array{ok:bool,status?:int,reason?:string,error?:string,songs?:list<string>,old?:string,answer?:string,fingerprints?:array<string,string>}
- *   `fingerprints`: both songs' new ones, for a further answer or an apply from the same page.
+ *   `fingerprints`: both songs' new ones, for a further answer from the same page.
+ *   A preview made before the answer is out of date: preview again before applying.
  *   Refusals: 422 `bad_answer`, 409 `not_linked`, 404 `not_found` (removed
  *   song), 409 `changed_since_preview` (with `songs`), 409 `not_ready` (the
  *   database card has not been run).
@@ -272,11 +273,16 @@ function linkedDetailsOnPair(\mysqli $db, string $sourceId, string $songId, arra
 
 /* ---- "this difference is correct" ------------------------------------- */
 
-/** Is the table of accepted differences there, in the shape that holds one row per pair of values? */
+/**
+ * Is the table of accepted differences there, in the shape that holds one row per
+ * pair of values? The first form of the table held one row per song and detail,
+ * where marking a second pair failed; the database card replaces that key.
+ */
 function linkedDetailsDifferencesReady(\mysqli $db): bool
 {
-    return $db->query("SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE()
-                          AND TABLE_NAME = 'tblSongDetailDifferences'")->fetch_row() !== null;
+    $keys = array_column($db->query("SELECT DISTINCT INDEX_NAME FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE()
+                                        AND TABLE_NAME = 'tblSongDetailDifferences'")->fetch_all(MYSQLI_NUM), 0);
+    return in_array('uq_song_field_value', $keys, true) && !in_array('uq_song_field', $keys, true);
 }
 
 /**
@@ -321,17 +327,20 @@ function linkedDetailsSimpleForm(string $key, array $song): mixed
 
 /**
  * What is recorded when a person accepts that two copies differ in one detail:
- * one hash of both values, the same whichever copy is read first. Pure. When
- * either value changes it no longer matches, so the notice returns.
+ * one hash of the two songs, each id beside its own value, the same whichever
+ * copy is read first. Pure. It belongs to these two songs, that way round: when
+ * either value changes, when the values change places, or when a song is moved
+ * to a new id, it no longer matches, so the notice returns.
  */
 function linkedDetailsDifferenceHash(string $key, array $songA, array $songB): string
 {
     $both = [];
     foreach ([$songA, $songB] as $song) {
-        $both[] = (string)json_encode(linkedDetailsSimpleForm($key, $song), JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+        $id = mb_strtolower((string)$song['songId']);
+        $both[$id] = [$id, linkedDetailsSimpleForm($key, $song)];
     }
-    sort($both, SORT_STRING);
-    return md5("v1\n{$key}\n{$both[0]}\n{$both[1]}");
+    ksort($both, SORT_STRING);
+    return md5("v2\n{$key}\n" . json_encode(array_values($both), JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE));
 }
 
 /**
@@ -1815,11 +1824,12 @@ function linkedDetailsPdWarnings(array $songs, array $plan): array
 }
 
 /**
- * One hash of what a preview showed would be done: the song copied from, each
- * action, and for each copy to be changed whether a person has confirmed its
- * words or music out of copyright. Apply must be given the same one, so it
- * cannot do something else, or write onto a copy confirmed since, without the
- * person seeing the warning (D-194). Pure.
+ * One hash of what a preview showed would be done: the song copied from and its
+ * fingerprint, each action, and for each copy to be changed its fingerprint and
+ * whether a person has confirmed its words or music out of copyright. Apply must
+ * be given the same one, so it cannot write a value the preview did not show (a
+ * mark gives a page new fingerprints, not a new preview), or write onto a copy
+ * confirmed since without the person seeing the warning (D-194). Pure.
  *
  * @param array<string,array<string,string>> $actions [songId][fieldKey] => action.
  * @param array<string,array>                $songs   As linkedDetailsCompare() returns them.
@@ -1832,9 +1842,9 @@ function linkedDetailsPreviewKey(string $sourceId, array $actions, array $songs)
         ksort($rows, SORT_STRING);
         $actions[$sid] = $rows;
         $pd = $songs[$sid]['publicDomain'] ?? [];
-        $copies[] = [(string)$sid, (bool)($pd['words']['confirmed'] ?? false), (bool)($pd['music']['confirmed'] ?? false)];
+        $copies[] = [(string)$sid, (string)($songs[$sid]['fingerprint'] ?? ''), (bool)($pd['words']['confirmed'] ?? false), (bool)($pd['music']['confirmed'] ?? false)];
     }
-    return md5((string)json_encode([$sourceId, $actions, $copies], JSON_INVALID_UTF8_SUBSTITUTE));
+    return md5((string)json_encode([$sourceId, (string)($songs[$sourceId]['fingerprint'] ?? ''), $actions, $copies], JSON_INVALID_UTF8_SUBSTITUTE));
 }
 
 /**

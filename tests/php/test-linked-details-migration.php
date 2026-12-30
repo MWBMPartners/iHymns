@@ -65,7 +65,7 @@ $db->query('ALTER TABLE tblSongLinkSuggestions DROP COLUMN ReasonsJson, DROP COL
 /* The probes use two helpers that live in the setup page, which cannot be
    loaded on its own: take just those two functions from its source. */
 $setup = (string)file_get_contents($web . '/manage/setup-database.php');
-foreach (['_migProbe_tableExists', '_migProbe_columnExists'] as $helper) {
+foreach (['_migProbe_tableExists', '_migProbe_columnExists', '_migProbe_indexExists'] as $helper) {
     if (!preg_match('/^function ' . $helper . '\(.*?^}$/ms', $setup, $m)) { chk("setup-database.php has {$helper}", false); exit(1); }
     eval($m[0]);
 }
@@ -89,6 +89,16 @@ $db->query('DROP TABLE tblSongLinkAnswers');
 chk('the card is pending again when only the answers table is missing', $entry !== null && $entry['probe']($db) === true);
 $run();
 chk('...and running it again brings the table back', $entry !== null && $entry['probe']($db) === false);
+
+/* The first form of the accepted-differences table held one row per song and detail. */
+require_once $web . '/includes/linked_details.php';
+chk('the differences table is ready', linkedDetailsDifferencesReady($db));
+$db->query('ALTER TABLE tblSongDetailDifferences ADD UNIQUE KEY uq_song_field (SongId, FieldKey), DROP KEY uq_song_field_value');
+chk('with the earlier key it is not ready', !linkedDetailsDifferencesReady($db));
+chk('...and the card is pending', $entry !== null && $entry['probe']($db) === true);
+$run();
+chk('running the card gives it the new key', linkedDetailsDifferencesReady($db) && $entry !== null && $entry['probe']($db) === false);
+
 foreach ($shape() as $t => $sql) { chk("{$t} is the same as on a new install", $sql === $fresh[$t], "\n" . $sql . "\n-- expected --\n" . $fresh[$t]); }
 
 echo "\nmoving a song\n";

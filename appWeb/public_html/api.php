@@ -26242,7 +26242,8 @@ if ($action !== null) {
                     $results[] = ['songId' => $ids[$i]] + array_diff_key($r, ['ok' => 1]);
                 }
                 if ($failure !== null) {
-                    sendJson(['error' => $failure['error'], 'song_id' => $failure['songId'], 'linked' => $results], $failure['status']);
+                    sendJson(['error' => $failure['error'], 'song_id' => $failure['songId'], 'linked' => $results]
+                        + array_intersect_key($failure, ['reason' => 1]), $failure['status']);
                     break;
                 }
                 logActivity('api.admin.song.link', 'song', $ids[0], ['groupId' => $groupId, 'members' => $ids]);

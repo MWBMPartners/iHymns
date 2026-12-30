@@ -406,6 +406,7 @@ function autoLinkHardIdGroups(\mysqli $db, array $keys, ?int $createdBy): array
     }
 
     $has = static function (string $sql) use ($db): bool { return $db->query($sql)->fetch_row() !== null; };
+    require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'song_link_admin.php';   /* songLinkNumberLock() */
     $originCol  = $has("SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblSongLinks' AND COLUMN_NAME = 'Origin'");
     $suggExists = $has("SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblSongLinkSuggestions'");
 
@@ -423,13 +424,12 @@ function autoLinkHardIdGroups(\mysqli $db, array $keys, ?int $createdBy): array
         $note   = $originCol ? '' : ('auto-link: shared ' . strtoupper($idType));
         $origin = 'auto-' . $idType;
         $isNew  = $g['target'] === 'new';
+        /* A new group number is made in turn with every other linking. */
+        if ($isNew && !songLinkNumberLock($db)) { $result['failed']++; continue; }
         $db->begin_transaction();
         try {
             if ($isNew) {
-                /* MAX+1 mint (same idiom as the manual link action). Not row-locked,
-                   so two SIMULTANEOUS operators could mint the same GroupId — but
-                   this is a single-operator, button-gated bulk tool, so that race is
-                   not defended here (would need fixing in the manual action too). */
+                /* MAX+1, as the manual link actions; safe under songLinkNumberLock(). */
                 $groupId = (int)$db->query('SELECT COALESCE(MAX(GroupId), 0) + 1 FROM tblSongLinks')->fetch_row()[0];
             } else {
                 $groupId = (int)$g['target'];
@@ -448,6 +448,8 @@ function autoLinkHardIdGroups(\mysqli $db, array $keys, ?int $createdBy): array
             error_log('[auto-link] group not linked: ' . $e->getMessage());
             $result['failed']++;   /* a UNIQUE race or a vanished song does not abort the others */
             continue;
+        } finally {
+            if ($isNew) { songLinkNumberUnlock($db); }
         }
 
         $result['songsLinked'] += count($g['insert']);

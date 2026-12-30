@@ -153,6 +153,37 @@ function songLinkLock(\mysqli $db, array $ids): void
 }
 
 /**
+ * A new group number is MAX(GroupId)+1, so every linking that can make one takes
+ * turns: one named lock per database, taken BEFORE the transaction (so before any
+ * row lock) and given back after it has committed or rolled back. The automatic
+ * linker takes it too.
+ *
+ * @link https://dev.mysql.com/doc/refman/8.0/en/locking-functions.html#function_get-lock
+ */
+function songLinkNumberLock(\mysqli $db): bool
+{
+    $wait = defined('SONG_LINK_NUMBER_WAIT') ? (int)SONG_LINK_NUMBER_WAIT : 15;
+    $st = $db->prepare("SELECT GET_LOCK(CONCAT('songlinkgroup:', MD5(DATABASE())), ?)");
+    $st->bind_param('i', $wait);
+    $st->execute();
+    $got = (int)($st->get_result()->fetch_row()[0] ?? 0);
+    $st->close();
+    return $got === 1;
+}
+
+/** Give the turn back. */
+function songLinkNumberUnlock(\mysqli $db): void
+{
+    $db->query("SELECT RELEASE_LOCK(CONCAT('songlinkgroup:', MD5(DATABASE())))")->free();
+}
+
+/** The answer when the turn did not come. */
+function songLinkBusy(): array
+{
+    return ['ok' => false, 'status' => 503, 'reason' => 'busy', 'error' => 'Other songs are being linked just now. Nothing was linked. Try again.'];
+}
+
+/**
  * iHymns — link two songs as cross-book counterparts (first ported from v1
  * api.php's add_song_link).
  *
@@ -183,26 +214,26 @@ function songLinkAdd(\mysqli $db, string $srcId, string $tgtId, string $note, ?i
     }
     [$srcId, $tgtId] = songLinkStoredIds($db, [$srcId, $tgtId]);
 
-    /* Validate both songs exist AND are visible before mutating anything —
-       #1694-consistent: a hidden song cannot be linked to. */
-    $probe = $db->prepare(
-        'SELECT SongId FROM tblSongs WHERE SongId IN (?, ?) AND ' . songVisibleSql($db, '')
-    );
-    $probe->bind_param('ss', $srcId, $tgtId);
-    $probe->execute();
-    $found = [];
-    $res = $probe->get_result();
-    while ($r = $res->fetch_assoc()) { $found[] = $r['SongId']; }
-    $probe->close();
-    if (count($found) < 2) {
-        return ['ok' => false, 'status' => 404, 'error' => 'One or both songs were not found.'];
-    }
-
-    $mates = songLinkGroupMates($db, [$srcId, $tgtId]);
-    $db->begin_transaction();
+    if (!songLinkNumberLock($db)) { return songLinkBusy(); }
     try {
+        $mates = songLinkGroupMates($db, [$srcId, $tgtId]);
+        $db->begin_transaction();
         /* Read, decide and write under the lock, so no other linking can change the answer in between. */
         songLinkLock($db, $mates);
+
+        /* Both songs must exist AND be visible (#1694: a hidden song cannot be linked to).
+           Asked after the lock, so one removed while waiting is seen. */
+        $probe = $db->prepare(
+            'SELECT SongId FROM tblSongs WHERE SongId IN (?, ?) AND ' . songVisibleSql($db, '')
+        );
+        $probe->bind_param('ss', $srcId, $tgtId);
+        $probe->execute();
+        $found = $probe->get_result()->num_rows;
+        $probe->close();
+        if ($found < 2) {
+            $db->rollback();
+            return ['ok' => false, 'status' => 404, 'error' => 'One or both songs were not found.'];
+        }
         $lookup = $db->prepare('SELECT SongId, GroupId FROM tblSongLinks WHERE SongId IN (?, ?)');
         $lookup->bind_param('ss', $srcId, $tgtId);
         $lookup->execute();
@@ -236,9 +267,8 @@ function songLinkAdd(\mysqli $db, string $srcId, string $tgtId, string $note, ?i
         }
 
         if ($srcGroup === 0 && $tgtGroup === 0) {
-            /* Neither grouped — mint a new GroupId. Wrapped in the
-               transaction so two concurrent first-links can't race onto the
-               same minted id. */
+            /* Neither grouped — mint a new GroupId. songLinkNumberLock() stops
+               two linkings taking the same one. */
             $r = $db->query('SELECT COALESCE(MAX(GroupId), 0) + 1 AS NextId FROM tblSongLinks');
             $newGroup = $r ? (int)$r->fetch_assoc()['NextId'] : 1;
             if ($r) { $r->close(); }
@@ -281,6 +311,8 @@ function songLinkAdd(\mysqli $db, string $srcId, string $tgtId, string $note, ?i
     } catch (\Throwable $e) {
         $db->rollback();
         throw $e;
+    } finally {
+        songLinkNumberUnlock($db);
     }
 
     return ['ok' => true, 'groupId' => $groupId] + $extra;
@@ -438,9 +470,13 @@ function songLinkForgetSuggestions(\mysqli $db, array $ids): void
 function songLinkSet(\mysqli $db, array $ids, ?int $createdBy): array
 {
     $ids = songLinkStoredIds($db, $ids);
-    $mates = songLinkGroupMates($db, $ids);
-    $db->begin_transaction();
+    if (count($ids) < 2) {
+        return ['ok' => false, 'status' => 400, 'error' => 'Pick at least two songs.'];
+    }
+    if (!songLinkNumberLock($db)) { return songLinkBusy(); }
     try {
+        $mates = songLinkGroupMates($db, $ids);
+        $db->begin_transaction();
         songLinkLock($db, $mates);
         $found = songLinkMembership($db, $ids);
         if (!$found['ok']) {
@@ -470,6 +506,8 @@ function songLinkSet(\mysqli $db, array $ids, ?int $createdBy): array
     } catch (\Throwable $e) {
         $db->rollback();
         throw $e;
+    } finally {
+        songLinkNumberUnlock($db);
     }
     songLinkForgetSuggestions($db, $ids);
 

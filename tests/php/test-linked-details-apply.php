@@ -461,6 +461,65 @@ $merged = duplicateSongMergeExecute($db, 'AA-1', 'CC-1', true, null);
 chk('merging a duplicate takes its batch items with it', ($merged['ok'] ?? false) && $had > 0
     && (int)$one("SELECT COUNT(*) FROM tblSongDetailBatchItems WHERE SongId = 'CC-1'") === 0, json_encode($merged));
 
+echo "\nan accepted difference belongs to the two songs, each with its own value\n";
+/* Three books: AA has no composer, BB and CC hold $value[1] and $value[2]. */
+$three = static function (int $n, array $value) use ($db): array {
+    $ids = ["AA-{$n}", "BB-{$n}", "CC-{$n}"];
+    foreach ($ids as $i => $id) {
+        $db->query("INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, Language) VALUES ('{$id}', {$n}, 'Qq {$id}', '" . substr($id, 0, 2) . "', 'en')");
+        $db->query("INSERT INTO tblSongLinks (GroupId, SongId, Note) VALUES ({$n}, '{$id}', '')");
+        if ($value[$i] !== '') { $db->query("INSERT INTO tblSongComposers (SongId, Name) VALUES ('{$id}', '{$value[$i]}')"); }
+    }
+    return $ids;
+};
+$composer = static function (string $id, string $name) use ($db): void {
+    $db->query("DELETE FROM tblSongComposers WHERE SongId = '{$id}'");
+    if ($name !== '') { $db->query("INSERT INTO tblSongComposers (SongId, Name) VALUES ('{$id}', '{$name}')"); }
+};
+$view = static fn(array $all, string $source): array => linkedDetailsCompare($db, $all, $source);
+$shownAs = static function (array $all, string $from, string $to) use ($view): array {
+    $v = $view($all, $from);
+    return [in_array('composers', $v['outOfStep'][$to] ?? [], true), isset($v['accepted'][$to]['composers'])];
+};
+$acceptPair = static fn(array $all): bool => (bool)(linkedDetailsSetAccepted($db, $all[0], $all[1], 'composers', true, 7001,
+    array_map(static fn(array $s): string => $s['fingerprint'], $view($all, $all[0])['songs']))['ok'] ?? false);
+
+$g = $three(70, ['', 'Cora', 'Cora']);
+chk('(a) accepted AA against BB', $acceptPair($g) && $shownAs($g, $g[0], $g[1]) === [false, true] && $shownAs($g, $g[1], $g[0]) === [false, true]);
+$composer($g[2], '');
+$is('(a) CC then loses its composer: out of step with BB, not accepted', [true, false], $shownAs($g, $g[1], $g[2]));
+
+$g = $three(71, ['', 'Cora', 'Cora']);
+$acceptPair($g);
+$composer($g[1], '');
+$is('(b) BB loses its composer and is compared with CC: not accepted', [true, false], $shownAs($g, $g[2], $g[1]));
+
+$g = $three(72, ['', 'Cora', '']);
+$acceptPair($g);
+$composer($g[0], 'Cora');
+$composer($g[1], '');
+$is('(c) the two values change places: not accepted', [[true, false], [true, false]], [$shownAs($g, $g[0], $g[1]), $shownAs($g, $g[1], $g[0])]);
+$composer($g[0], '');
+$composer($g[1], 'Cora');
+$is('...and put back, it is accepted again', [false, true], $shownAs($g, $g[0], $g[1]));
+
+echo "\napply writes only what the preview showed\n";
+foreach (['the source' => 0, 'the copy' => 1] as $whose => $i) {
+    $g = $three(73 + $i, ['Cora', '', '']);
+    [$a, $b] = $g;
+    $choices = [$b => ['composers' => $i === 0 ? 'fill' : 'replace']];
+    if ($i === 1) { $composer($b, 'Old'); }
+    $p = linkedDetailsPreview($db, ['sourceId' => $a, 'choices' => $choices]);
+    $composer($g[$i], 'Never Shown');
+    /* A mark gives the page fresh fingerprints, but no new preview. */
+    $m = linkedDetailsSetAnswer($db, $a, $b, 'words', 'same', 7001,
+        array_map(static fn(array $s): string => $s['fingerprint'], linkedDetailsCompare($db, [$a, $b], $a)['songs']));
+    $before = $state();
+    $v = linkedDetailsApply($db, ['sourceId' => $a, 'choices' => $choices, 'fingerprints' => $m['fingerprints'], 'previewKey' => $p['previewKey']], 7001);
+    $is("{$whose} changed after the preview, then a mark: a new preview is needed", [true, 409, 'not_as_previewed', true],
+        [$m['ok'], $v['status'] ?? 0, $v['reason'] ?? '', $state() === $before]);
+}
+
 $db->query('SET FOREIGN_KEY_CHECKS = 0');
 $db->query('DROP TABLE tblSongDetailBatchItems');
 $is('without the database card: apply', [409, 'not_ready'], array_values(array_intersect_key($apply(['BB-1' => ['writers' => 'add']], ['AA-1' => 'x']), ['status' => 1, 'reason' => 1])));

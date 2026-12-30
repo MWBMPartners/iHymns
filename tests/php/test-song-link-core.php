@@ -78,6 +78,10 @@ $r = songLinkSet($db, ['TST-1', 'TST-2'], null);
 chk('two free songs get one new group', $r['ok'] && $r['added'] === 2 && $group('TST-1') === $r['groupId'] && $group('TST-2') === $r['groupId']);
 $r = songLinkSet($db, ['TST-1', 'TST-3'], null);
 chk('a free song joins the group of the other', $r['ok'] && $r['added'] === 1 && $group('TST-3') === $group('TST-1'));
+foreach ([['TST-7', 'tst-7'], ['TST-7'], []] as $one) {
+    $r = songLinkSet($db, $one, null);
+    chk('fewer than two different songs is refused: ' . json_encode($one), !$r['ok'] && ($r['status'] ?? 0) === 400 && $group('TST-7') === 0, json_encode($r));
+}
 $r = songLinkSet($db, ['TST-1', 'TST-99'], null);
 chk('an unknown song is refused with 404', !$r['ok'] && $r['status'] === 404 && $r['error'] === 'Song not found: TST-99');
 songLinkSet($db, ['TST-4', 'TST-5'], null);

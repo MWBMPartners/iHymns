@@ -176,6 +176,16 @@ try {
         $mysql->query($sql);
         _migLSD_out("  [OK]   Created {$name}.");
     }
+    /* The first form of this table held one row per song and detail. */
+    $keys = array_column($mysql->query("SELECT DISTINCT INDEX_NAME FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE()
+                                          AND TABLE_NAME = 'tblSongDetailDifferences'")->fetch_all(MYSQLI_NUM), 0);
+    $alter = [];
+    if (!in_array('uq_song_field_value', $keys, true)) { $alter[] = 'ADD UNIQUE KEY uq_song_field_value (SongId, FieldKey, ValueHash)'; }
+    if (in_array('uq_song_field', $keys, true)) { $alter[] = 'DROP KEY uq_song_field'; }
+    if ($alter !== []) {
+        $mysql->query('ALTER TABLE tblSongDetailDifferences ' . implode(', ', $alter));
+        _migLSD_out('  [OK]   Updated the unique key of tblSongDetailDifferences.');
+    }
     foreach ($columns as [$table, $column, $sql]) {
         if (!_migLSD_exists($mysql, $table)) { _migLSD_out("  [WAIT] {$table} does not exist yet: run its own card, then this one again."); continue; }
         if (_migLSD_exists($mysql, $table, $column)) { _migLSD_out("  [SKIP] {$table}.{$column} already present."); continue; }

@@ -5618,6 +5618,7 @@ return [
                 || !_migProbe_tableExists($db, 'tblSongDetailBatches')
                 || !_migProbe_tableExists($db, 'tblSongDetailBatchItems')
                 || !_migProbe_tableExists($db, 'tblSongDetailDifferences')
+                || !_migProbe_indexExists($db, 'tblSongDetailDifferences', 'uq_song_field_value')
                 || !_migProbe_tableExists($db, 'tblSongLinkAnswers')
                 || !_migProbe_columnExists($db, 'tblSongLinkSuggestions', 'ReasonsJson')
                 || !_migProbe_columnExists($db, 'tblSongLinkSuggestions', 'WordsMatch')

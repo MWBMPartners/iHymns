@@ -19066,6 +19066,8 @@ paths:
           description: Songs already split across different counterpart groups
         "422":
           description: "Two of the songs are in the same songbook (`reason: same_songbook`)"
+        "503":
+          description: "`reason: busy`: other songs were being linked; ids linked before that point stay linked. Try again"
 
   /api.php?action=admin_linked_details:
     get:
@@ -19116,7 +19118,7 @@ paths:
       description: |
         Needs `bulk_edit_songs`. Writes nothing. Send back `sourceId`, `choices`,
         `fingerprints` and `previewKey` from the answer to `admin_linked_details_apply` as they
-        are: apply refuses anything else. `warnings` names every copy a person has
+        are: apply refuses anything else. After `admin_linked_details_mark`, preview again. `warnings` names every copy a person has
         confirmed out of copyright that would be changed; the confirmation is kept, and the
         person is asked to check it is still true (D-194). Themes, alternative titles and the
         origin city raise no warning. Show it before applying.
@@ -19175,8 +19177,10 @@ paths:
       description: |
         Needs `bulk_edit_songs`. Everything asked for is written, or nothing is, only if no
         song has changed since the preview, and only if this is what the preview showed
-        (`previewKey`): the same source, the same actions, and the same public-domain
-        confirmations on the copies to be changed, so its warnings cannot be missed (D-194).
+        (`previewKey`): the same source, the same actions, the source and every copy to be
+        changed as they were then, and the same public-domain confirmations, so nothing the
+        preview did not show is written and its warnings cannot be missed (D-194). A preview
+        made before an answer or accepted difference was recorded is out of date: preview again.
       security:
         - bearerAuth: []
       parameters:
@@ -19256,7 +19260,9 @@ paths:
         Needs `edit_songs`. Send EITHER `kind` and `answer` (do the two share words, or music;
         `unknown` takes an earlier answer away) OR `field` and `accepted` (this difference in one
         detail is correct; `false` takes that back). An accepted difference leaves `outOfStep`,
-        and returns when either value changes. `fingerprints` are those of both songs as shown to
+        and returns when either value changes, the two values change places, or either song
+        is moved to a new id. A preview made before a mark is out of date: preview again
+        before applying. `fingerprints` are those of both songs as shown to
         the person, so nothing is recorded about something that changed meanwhile.
       security:
         - bearerAuth: []
