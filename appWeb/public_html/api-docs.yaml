@@ -25598,15 +25598,23 @@ paths:
     get:
       operationId: editorSongLinkSuggestions
       tags: [Editor API v2]
-      summary: Up to 5 highest-scoring pending counterpart suggestions for a song
+      summary: Possible matches, and same-title songs, for a song
       description: |
         GET, editor role only (page view). Port of the legacy
-        `suggest_song_links` (#1608). Reads the PRE-SCORED
+        `suggest_song_links` (#1608), widened by #2441. Reads the PRE-SCORED
         `tblSongLinkSuggestions` table the offline batch
-        `build-song-link-suggestions.php` fills — the ONE consumer of
-        `includes/song_similarity.php`'s scorer; this
-        endpoint never scores live. `tableMissing:true` (empty list, not a
-        500) on an install that hasn't run that later migration.
+        `build-song-link-suggestions.php` fills; this endpoint never scores
+        live. Both lists leave out songs of the same songbook, songs already
+        linked and dismissed pairs.
+
+        `suggestions`: up to five stored pairs scoring 0.80 or more, leaving
+        out those whose words differ. A client may offer to link these.
+        `sameTitle`: up to five further songs that only share the title, `check`
+        before `differ`. A client offers to open or dismiss these, never to
+        link them. Branch on `kind`, never on the sentences in `reasons`.
+
+        `tableMissing:true` (empty lists, not a 500) on an install that hasn't
+        run that migration.
       parameters:
         - name: action
           in: query
@@ -25618,7 +25626,7 @@ paths:
           schema: { type: string, example: CP-0202 }
       responses:
         "200":
-          description: Up to 5 pending suggestions involving this song
+          description: The two lists
           content:
             application/json:
               schema:
@@ -25631,9 +25639,33 @@ paths:
                       type: object
                       properties:
                         id: { type: integer }
+                        kind: { type: string, enum: [agree, check, none] }
+                        words: { type: string, enum: [same, altered, different, unknown, translation] }
+                        music: { type: string, enum: [same, different, unknown] }
+                        reasons: { type: array, items: { type: string } }
                         score: { type: number }
                         titleScore: { type: number }
                         lyricsScore: { type: number }
+                        other:
+                          type: object
+                          properties:
+                            songId: { type: string }
+                            title: { type: string }
+                            number: { type: integer, nullable: true }
+                            songbook: { type: string }
+                  sameTitle:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer, description: Absent when no answer is stored. }
+                        kind: { type: string, enum: [check, differ] }
+                        words: { type: string, enum: [same, altered, different, unknown, translation] }
+                        music: { type: string, enum: [same, different, unknown] }
+                        reasons: { type: array, items: { type: string } }
+                        score: { type: number, nullable: true }
+                        titleScore: { type: number, nullable: true }
+                        lyricsScore: { type: number, nullable: true }
                         other:
                           type: object
                           properties:

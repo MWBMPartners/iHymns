@@ -5,8 +5,9 @@
  *  ELI5: this is the "these are the same hymn, just printed in a different
  *  songbook" feature. A curator can link e.g. MP-0031 (Amazing Grace) to
  *  CH-0376 (also Amazing Grace, different number) so the app knows they're
- *  counterparts, and can accept or dismiss the computer's own similar-title
- *  guesses about which OTHER songs might be the same hymn.
+ *  counterparts, and can accept or dismiss the computer's own guesses about
+ *  which OTHER songs might be the same hymn. Songs that only share the title
+ *  are listed apart, with no Link button (#2441).
  *
  *  WHY THIS EXISTS (#1608): v1's inline "Suggested counterparts" panel
  *  (manage/editor/editor.js:3228-3551, HTML at index.php:1176-1211) was the
@@ -26,9 +27,9 @@
  *
  *  RULE #22 (song_similarity.php is the ONE scorer) — this file computes NO
  *  similarity score. It only renders what api2.php's song_link_suggestions
- *  GET returns, which is itself a pure read of the pre-scored
- *  tblSongLinkSuggestions table the offline batch build-song-link-
- *  suggestions.php fills.
+ *  GET returns, which is a read of the pre-scored
+ *  tblSongLinkSuggestions table (and of exact titles) in
+ *  includes/song_link_suggestions.php.
  *
  *  RULE #35 — failure KIND is read from `err.status` (409 = the two songs
  *  are already in different counterpart groups; 404 = target not found),
@@ -101,11 +102,21 @@ export function mountCounterpartsPanel(container, opts) {
     const sugIntro = document.createElement('div');
     sugIntro.className = 'form-text mb-2';
     sugIntro.innerHTML = '<i class="bi bi-lightbulb me-1" aria-hidden="true"></i>' +
-        'Suggested counterparts — similar titles in other songbooks:';
+        'Possible matches in other songbooks:';
     const sugList = document.createElement('div');
     sugBox.append(sugIntro, sugList);
 
-    container.append(heading, intro, straightAwayNote('Linking or unlinking a counterpart changes the other song too, so it happens straight away. It is not held back until you press Save, and Discard does not undo it.'), listEl, addRow, sugBox);
+    /* Songs that only share the title (#2441): look, or dismiss. No Link. */
+    const sameBox = document.createElement('div');
+    sameBox.className = 'mt-2';
+    sameBox.style.display = 'none';
+    const sameIntro = document.createElement('div');
+    sameIntro.className = 'form-text mb-2';
+    sameIntro.textContent = 'Same title in other songbooks. A shared title does not make two songs the same:';
+    const sameList = document.createElement('div');
+    sameBox.append(sameIntro, sameList);
+
+    container.append(heading, intro, straightAwayNote('Linking or unlinking a counterpart changes the other song too, so it happens straight away. It is not held back until you press Save, and Discard does not undo it.'), listEl, addRow, sugBox, sameBox);
 
     /* Datalist source: the sidebar's already-loaded slim index (id/title/
        songbook), mirroring v1's `songData.songs` client-side array
@@ -162,32 +173,46 @@ export function mountCounterpartsPanel(container, opts) {
         });
     }
 
-    function renderSuggestions(suggestions) {
-        sugList.innerHTML = '';
-        if (!suggestions.length) { sugBox.style.display = 'none'; return; }
-        suggestions.forEach((sg) => {
-            const other = sg.other || {};
-            const row = document.createElement('div');
-            row.className = 'd-flex align-items-center gap-2 mb-1 small';
+    /* One row of either list. `canLink` comes from which list it is and from
+       `kind`, never from reading a reason sentence (rule #35). Everything from
+       the server goes in as text, never as HTML. */
+    function suggestionRow(sg, canLink) {
+        const other = sg.other || {};
+        const row = document.createElement('div');
+        row.className = 'd-flex align-items-start gap-2 mb-2 small';
 
+        const info = document.createElement('div');
+        info.className = 'flex-grow-1';
+        const head = document.createElement('div');
+        const idChip = document.createElement('strong');
+        idChip.textContent = other.songId || '';
+        head.appendChild(idChip);
+        let label = ' — ' + (other.title || '(untitled)');
+        if (other.number !== null && other.number !== undefined) {
+            label += ' (' + (other.songbook || '?') + ' #' + other.number + ')';
+        } else if (other.songbook) {
+            label += ' (' + other.songbook + ')';
+        }
+        head.appendChild(document.createTextNode(label));
+        const why = document.createElement('div');
+        why.className = 'text-muted';
+        why.textContent = (Array.isArray(sg.reasons) ? sg.reasons : []).join(' · ');
+        info.append(head, why);
+
+        const dismissBtn = document.createElement('button');
+        dismissBtn.type = 'button';
+        dismissBtn.className = 'btn btn-sm btn-outline-secondary';
+        dismissBtn.title = 'Dismiss — different hymns';
+        dismissBtn.setAttribute('aria-label', 'Dismiss — different hymns');
+        dismissBtn.innerHTML = '<i class="bi bi-x-lg" aria-hidden="true"></i>';
+        dismissBtn.addEventListener('click', () => dismissSuggestion(other.songId));
+
+        if (canLink && sg.kind !== 'differ') {
             const scoreBadge = document.createElement('span');
             scoreBadge.className = 'badge bg-info-subtle text-info-emphasis';
             scoreBadge.textContent = Math.round((sg.score || 0) * 100) + '%';
             scoreBadge.title = 'Title score ' + Math.round((sg.titleScore || 0) * 100) +
                 '% · lyrics score ' + Math.round((sg.lyricsScore || 0) * 100) + '%';
-
-            const info = document.createElement('span');
-            info.className = 'flex-grow-1';
-            const idChip = document.createElement('strong');
-            idChip.textContent = other.songId || '';
-            info.appendChild(idChip);
-            let label = ' — ' + (other.title || '(untitled)');
-            if (other.number !== null && other.number !== undefined) {
-                label += ' (' + (other.songbook || '?') + ' #' + other.number + ')';
-            } else if (other.songbook) {
-                label += ' (' + other.songbook + ')';
-            }
-            info.appendChild(document.createTextNode(label));
 
             const linkBtn = document.createElement('button');
             linkBtn.type = 'button';
@@ -197,18 +222,27 @@ export function mountCounterpartsPanel(container, opts) {
             linkBtn.innerHTML = '<i class="bi bi-link-45deg" aria-hidden="true"></i>';
             linkBtn.addEventListener('click', () => linkFromSuggestion(other.songId));
 
-            const dismissBtn = document.createElement('button');
-            dismissBtn.type = 'button';
-            dismissBtn.className = 'btn btn-sm btn-outline-secondary';
-            dismissBtn.title = 'Dismiss — different hymns';
-            dismissBtn.setAttribute('aria-label', 'Dismiss — different hymns');
-            dismissBtn.innerHTML = '<i class="bi bi-x-lg" aria-hidden="true"></i>';
-            dismissBtn.addEventListener('click', () => dismissSuggestion(other.songId));
-
             row.append(scoreBadge, info, linkBtn, dismissBtn);
-            sugList.appendChild(row);
-        });
-        sugBox.style.display = '';
+        } else {
+            const openLink = document.createElement('a');
+            openLink.className = 'btn btn-sm btn-outline-primary';
+            openLink.href = '/manage/editor/?song=' + encodeURIComponent(other.songId || '');
+            openLink.textContent = 'Open';
+            openLink.setAttribute('aria-label', 'Open ' + (other.songId || ''));
+            row.append(info, openLink, dismissBtn);
+        }
+        return row;
+    }
+
+    function renderList(box, list, rows, canLink) {
+        list.innerHTML = '';
+        rows.forEach((sg) => list.appendChild(suggestionRow(sg, canLink)));
+        box.style.display = rows.length ? '' : 'none';
+    }
+
+    function hideSuggestions() {
+        sugBox.style.display = 'none';
+        sameBox.style.display = 'none';
     }
 
     async function refreshLinks() {
@@ -234,11 +268,12 @@ export function mountCounterpartsPanel(container, opts) {
         try {
             const res = await api.songLinkSuggestions(songId);
             if (destroyed) { return; }
-            if (res.tableMissing) { sugBox.style.display = 'none'; return; }
-            renderSuggestions(res.suggestions || []);
+            if (res.tableMissing) { hideSuggestions(); return; }
+            renderList(sugBox, sugList, res.suggestions || [], true);
+            renderList(sameBox, sameList, res.sameTitle || [], false);
         } catch (_e) {
             if (destroyed) { return; }
-            sugBox.style.display = 'none';
+            hideSuggestions();
         }
     }
 

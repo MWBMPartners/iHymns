@@ -155,7 +155,7 @@ declare(strict_types=1);
  *                               Already-gone -> {ok:true, deleted:0}, not an error
  *                               (idempotent double-click, matches v1). Entitlement:
  *                               edit_songs.
- *   GET  song_link_suggestions?id=<SongId>                   -> { ok, suggestions, tableMissing? }
+ *   GET  song_link_suggestions?id=<SongId>                   -> { ok, suggestions, sameTitle, tableMissing? }
  *                               Up to 5 highest-scoring PENDING pairs involving this
  *                               song, read from the pre-scored tblSongLinkSuggestions
  *                               table the offline batch build-song-link-suggestions.php
@@ -3460,99 +3460,19 @@ try {
         break;
     }
 
-    /* ---- song_link_suggestions (GET) — up to 5 highest-scoring pending
-           counterpart suggestions involving this song. Port of
-           suggest_song_links (api.php:676).
+    /* ---- song_link_suggestions (GET) — what the counterparts panel lists:
+           up to 5 possible matches in other songbooks (offered with Link) and
+           up to 5 songs that only share the title (no Link). Port of
+           suggest_song_links (api.php:676), widened by #2441 step 7.
 
-           RULE #22: this reads the PRE-SCORED tblSongLinkSuggestions table —
-           built offline by build-song-link-suggestions.php, the ONE consumer
-           of includes/song_similarity.php's ihymns_sim_score(). No scoring
-           maths lives here or anywhere in this file.
-
-           Probed (unlike song_links above — see that case's D10 comment):
-           an install can have run #1216's original tblSongLinks migration
-           without yet having run #1219's later tblSongLinkSuggestions
-           addition, so an un-migrated read here degrades to an empty list +
-           tableMissing:true rather than a mysqli-STRICT throw (matches v1
-           exactly, api.php:686-700). ---- */
+           The read and its rules are songLinkPanelData()
+           (includes/song_link_suggestions.php). RULE #22: it reads what the
+           rebuild stored; no scoring happens here or there. ---- */
     case 'song_link_suggestions': {
-        /* @disabled-visible: admin editor API (#1765) — suggestion review spans all
-           songs regardless of any book's public disabled state. */
-        require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_soft_delete.php';
+        require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_link_suggestions.php';
         $songId = trim((string)($_GET['id'] ?? ''));
         if ($songId === '') { ed2_respond(['ok' => false, 'error' => 'id is required.'], 400); }
-
-        $probe = $db->query(
-            "SELECT 1 FROM INFORMATION_SCHEMA.TABLES
-              WHERE TABLE_SCHEMA = DATABASE()
-                AND TABLE_NAME   = 'tblSongLinkSuggestions' LIMIT 1"
-        );
-        $hasTable = $probe && $probe->fetch_row() !== null;
-        if ($probe) { $probe->close(); }
-        if (!$hasTable) {
-            ed2_respond(['ok' => true, 'suggestions' => [], 'tableMissing' => true]);
-        }
-
-        $stmt = $db->prepare(
-            'SELECT s.Id          AS id,
-                    s.SongIdA     AS songIdA,
-                    s.SongIdB     AS songIdB,
-                    s.Score       AS score,
-                    s.TitleScore  AS titleScore,
-                    s.LyricsScore AS lyricsScore,
-                    a.Title       AS titleA,
-                    a.Number      AS numberA,
-                    a.SongbookAbbr AS songbookA,
-                    b.Title       AS titleB,
-                    b.Number      AS numberB,
-                    b.SongbookAbbr AS songbookB
-               FROM tblSongLinkSuggestions s
-               JOIN tblSongs a ON a.SongId = s.SongIdA AND ' . songVisibleSql($db, 'a') . '
-               JOIN tblSongs b ON b.SongId = s.SongIdB AND ' . songVisibleSql($db, 'b') . '
-              WHERE (s.SongIdA = ? OR s.SongIdB = ?)
-                /* Weaker pairs are stored for a later "Possible" list (#2441). */
-                AND s.Score >= 0.800
-                /* This panel offers a cross-book Link, so two songs of one
-                   songbook are left to /manage/duplicate-songs (#2441). */
-                AND a.SongbookAbbr <> b.SongbookAbbr
-                AND NOT EXISTS (
-                    SELECT 1 FROM tblSongLinkSuggestionsDismissed d
-                     WHERE d.SongIdA = s.SongIdA AND d.SongIdB = s.SongIdB
-                )
-                /* Skip pairs already in the same counterpart group — already linked. */
-                AND NOT EXISTS (
-                    SELECT 1
-                      FROM tblSongLinks la
-                      JOIN tblSongLinks lb ON la.GroupId = lb.GroupId
-                     WHERE la.SongId = s.SongIdA AND lb.SongId = s.SongIdB
-                )
-              ORDER BY s.Score DESC
-              LIMIT 5'
-        );
-        $stmt->bind_param('ss', $songId, $songId);
-        $stmt->execute();
-        $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
-        $stmt->close();
-
-        /* Normalise so the "other side" is always in a single `other` field,
-           regardless of which slot the current song was found in. */
-        $suggestions = [];
-        foreach ($rows as $r) {
-            $isA = ($r['songIdA'] === $songId);
-            $suggestions[] = [
-                'id'          => (int)$r['id'],
-                'score'       => (float)$r['score'],
-                'titleScore'  => (float)$r['titleScore'],
-                'lyricsScore' => (float)$r['lyricsScore'],
-                'other' => [
-                    'songId'   => $isA ? $r['songIdB']   : $r['songIdA'],
-                    'title'    => $isA ? $r['titleB']    : $r['titleA'],
-                    'number'   => $isA ? $r['numberB']   : $r['numberA'],
-                    'songbook' => $isA ? $r['songbookB'] : $r['songbookA'],
-                ],
-            ];
-        }
-        ed2_respond(['ok' => true, 'suggestions' => $suggestions]);
+        ed2_respond(['ok' => true] + songLinkPanelData($db, $songId));
         break;
     }
 

@@ -1124,8 +1124,15 @@ echo "\n#2441 — the editor's suggestions offer a cross-book Link only\n\n";
 $sugAt = strpos($apiSrc, "case 'song_link_suggestions':");
 $sugBody = $sugAt === false ? '' : substr($apiSrc, $sugAt, (strpos($apiSrc, "\n    case '", $sugAt + 30) ?: strlen($apiSrc)) - $sugAt);
 $sugBody = preg_replace('#/\*[\s\S]*?\*/#', '', $sugBody) ?? $sugBody;
-check('the song_link_suggestions query leaves out two songs of one songbook',
-    str_contains($sugBody, 'AND a.SongbookAbbr <> b.SongbookAbbr'));
+check('song_link_suggestions answers with songLinkPanelData()',
+    str_contains($sugBody, 'songLinkPanelData($db, $songId)'));
+$panel = (string)file_get_contents(dirname(__DIR__, 2) . '/appWeb/public_html/includes/song_link_suggestions.php');
+foreach (["'kind'", "'words'", "'music'", "'reasons'", "'sameTitle'", "'suggestions'"] as $field) {
+    check("the panel's answer carries {$field}", str_contains($panel, "{$field} "));
+}
+check('two songs of one songbook are left out', str_contains($panel, "(string)\$r['SongbookAbbr'] !== \$book"));
+check('linked and dismissed songs are left out', str_contains($panel, 'array_merge($linked, $dismissed, [$songId])'));
+check('a pair whose words differ is never offered with Link', str_contains($panel, "if (\$kind === 'differ') { continue; }"));
 
 echo "\n{$passed} passed, {$failed} failed\n";
 if ($failed > 0) {

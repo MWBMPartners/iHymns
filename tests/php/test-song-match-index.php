@@ -55,11 +55,9 @@ foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($web, File
     }
 }
 chk('only song_match_index.php writes match keys and suggestions', $writers === ['includes/song_match_index.php'], implode(', ', $writers));
-foreach (['manage/editor/api2.php'] as $reader) {
-    $src = (string)file_get_contents($web . '/' . $reader);
-    $reads = preg_match_all('/FROM tblSongLinkSuggestions s\b/', $src) - preg_match_all('/DELETE FROM tblSongLinkSuggestions s\b/', $src);
-    chk("{$reader} does not show the weak pairs yet (step 8)", $reads > 0 && substr_count($src, 's.Score >= 0.800') === $reads);
-}
+$panel = (string)file_get_contents($web . '/includes/song_link_suggestions.php');
+chk('the editor panel offers no Link for the weak pairs (step 8)', str_contains($panel, 'SONG_LINK_PANEL_MIN_SCORE = 0.800')
+    && str_contains($panel, "(float)\$r['Score'] < SONG_LINK_PANEL_MIN_SCORE"));
 foreach (['includes/song_editor_core.php', 'manage/editor/save_song_core.php', 'includes/song_importers.php', 'includes/lyrics_ingest.php'] as $hook) {
     chk("{$hook} queues a refresh", str_contains((string)file_get_contents($web . '/' . $hook), 'songMatchQueueRefresh($'));
 }
