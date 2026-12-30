@@ -21,6 +21,8 @@ declare(strict_types=1);
  * @see docs/plans/backup-restore-2375.md
  */
 
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'restore-marker.php';
+
 /** A backup file that must not be used. Nothing has been changed when this is thrown by a check. */
 final class IhymnsDumpError extends \RuntimeException
 {
@@ -503,6 +505,10 @@ function ihymnsDumpObjects(\mysqli $db): array
     $out = ['tables' => [], 'views' => []];
     $result = $db->query('SHOW FULL TABLES');
     while ($row = $result->fetch_row()) {
+        /* The "restore in progress" note outlives the tables a restore replaces. */
+        if (strcasecmp((string)$row[0], IHYMNS_RESTORE_MARKER_TABLE) === 0) {
+            continue;
+        }
         $out[strtoupper((string)$row[1]) === 'VIEW' ? 'views' : 'tables'][] = (string)$row[0];
     }
     $result->free();

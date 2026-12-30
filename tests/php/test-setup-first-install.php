@@ -1,0 +1,277 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * iHymns — the first-install pages open only on a first install
+ * =============================================================
+ *
+ * Copyright (c) 2026 MWBM Partners Ltd. All rights reserved.
+ *
+ * ELI5: a copy of the site is served by PHP's own web server and asked for its
+ * setup pages: before a database is configured, with the database away, on an
+ * empty database, after the first account exists, and around a restore.
+ *
+ * Without IHYMNS_TEST_DSN it prints NOT RUN.
+ *
+ *   IHYMNS_TEST_DSN="host=127.0.0.1;port=3307;user=root;pass=" php tests/php/test-setup-first-install.php
+ *
+ * @see appWeb/public_html/manage/includes/auth.php  needsSetup()
+ * @see appWeb/.sql/lib/restore-marker.php
+ */
+
+$repo = dirname(__DIR__, 2);
+$pass = 0; $fail = 0;
+function chk(string $label, bool $cond, string $detail = ''): void
+{
+    global $fail, $pass;
+    if ($cond) { $pass++; } else { $fail++; }
+    echo ($cond ? '  PASS  ' : '  FAIL  ') . $label . ($cond || $detail === '' ? '' : ' - ' . substr($detail, 0, 400)) . "\n";
+}
+
+$dsn = getenv('IHYMNS_TEST_DSN') ?: '';
+if ($dsn === '') {
+    echo "  SKIP  no database - NOT RUN. Set IHYMNS_TEST_DSN; this is a gap, not a pass.\n";
+    exit(0);
+}
+mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+$o = ['host' => '127.0.0.1', 'port' => '3306', 'user' => 'root', 'pass' => ''];
+foreach (explode(';', $dsn) as $kv) { [$k, $v] = array_pad(explode('=', $kv, 2), 2, ''); $o[$k] = $v; }
+$name = 'ihymns_first_install_' . getmypid();
+$limited = 'ih_fi_' . getmypid();
+
+/* ---- a copy of the site, so its settings file can be changed ---- */
+$root = sys_get_temp_dir() . '/ihymns-first-install-' . getmypid();
+$site = $root . '/appWeb';
+$copy = static function (string $from, string $to) use (&$copy): void {
+    if (is_dir($from)) {
+        @mkdir($to, 0700, true);
+        foreach (array_diff(scandir($from), ['.', '..', '.auth', 'node_modules', 'vendor']) as $entry) {
+            $copy("$from/$entry", "$to/$entry");
+        }
+        return;
+    }
+    copy($from, $to);
+};
+foreach (['public_html/manage', 'public_html/includes', 'public_html/css', '.sql'] as $part) {
+    $copy("$repo/appWeb/$part", "$site/$part");
+}
+mkdir("$site/.auth", 0700);
+mkdir("$root/sessions", 0700);
+
+$admin = new mysqli($o['host'], $o['user'], $o['pass'], '', (int)$o['port']);
+$admin->query("CREATE DATABASE `{$name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+
+$configure = static function (?array $with) use ($site, $o, $name): void {
+    $file = "$site/.auth/db_credentials.php";
+    if ($with === null) { @unlink($file); return; }
+    $with += ['DB_HOST' => $o['host'], 'DB_PORT' => (int)$o['port'], 'DB_NAME' => $name, 'DB_USER' => $o['user'], 'DB_PASS' => $o['pass']];
+    $php = "<?php\n";
+    foreach ($with as $key => $value) { $php .= 'define(' . var_export($key, true) . ', ' . var_export($value, true) . ");\n"; }
+    file_put_contents($file, $php);
+};
+
+/* ---- the web server ---- */
+$socket = stream_socket_server('tcp://127.0.0.1:0');
+$port = (int)substr((string)strrchr((string)stream_socket_get_name($socket, false), ':'), 1);
+fclose($socket);
+$server = proc_open(
+    [PHP_BINARY, '-d', 'session.save_path=' . $root . '/sessions', '-d', 'opcache.enable=0', '-d', 'error_log=' . $root . '/server.log',
+        '-S', '127.0.0.1:' . $port, '-t', "$site/public_html"],
+    [1 => ['file', $root . '/server.out', 'a'], 2 => ['file', $root . '/server.out', 'a']], $pipes);
+register_shutdown_function(static function () use ($server, $o, $name, $limited, $root): void {
+    proc_terminate($server);
+    $c = new mysqli($o['host'], $o['user'], $o['pass'], '', (int)$o['port']);
+    $c->query("DROP DATABASE IF EXISTS `{$name}`");
+    $c->query("DROP USER IF EXISTS '{$limited}'@'%'");
+    $remove = static function (string $path) use (&$remove): void {
+        if (is_dir($path) && !is_link($path)) {
+            foreach (array_diff(scandir($path), ['.', '..']) as $entry) { $remove("$path/$entry"); }
+            rmdir($path);
+        } else {
+            unlink($path);
+        }
+    };
+    $remove($root);
+});
+for ($i = 0; $i < 100 && !@fsockopen('127.0.0.1', $port); $i++) { usleep(50000); }
+
+$jar = [];
+$open = static function (string $path, ?array $post = null) use ($port, &$jar) {
+    $body = $post === null ? '' : http_build_query($post);
+    $head = ($post === null ? 'GET' : 'POST') . " $path HTTP/1.0\r\nHost: 127.0.0.1:$port\r\n";
+    if ($jar !== []) {
+        $head .= 'Cookie: ' . implode('; ', array_map(static fn($k, $v) => "$k=$v", array_keys($jar), $jar)) . "\r\n";
+    }
+    if ($post !== null) {
+        $head .= "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: " . strlen($body) . "\r\n";
+    }
+    $s = fsockopen('127.0.0.1', $port);
+    stream_set_timeout($s, 120);
+    fwrite($s, $head . "\r\n" . $body);
+    return $s;
+};
+$read = static function ($s) use (&$jar): array {
+    [$head, $body] = array_pad(explode("\r\n\r\n", (string)stream_get_contents($s), 2), 2, '');
+    fclose($s);
+    preg_match_all('/^Set-Cookie: ([^=]+)=([^;\r\n]*)/mi', $head, $cookies, PREG_SET_ORDER);
+    foreach ($cookies as $c) { $jar[$c[1]] = $c[2]; }
+    preg_match('#^HTTP/\S+ (\d+)#', $head, $status);
+    preg_match('/^Location: (.*?)\r?$/mi', $head, $location);
+    return ['status' => (int)($status[1] ?? 0), 'location' => $location[1] ?? '', 'body' => $body, 'head' => $head];
+};
+$get = static function (string $path, ?array $post = null) use ($open, $read): array {
+    return $read($open($path, $post));
+};
+$pages = ['/manage/setup.php', '/manage/setup-database.php', '/manage/setup-database.php?action=install',
+    '/manage/setup-database.php?action=cleanup&format=text', '/manage/login.php', '/manage/index.php'];
+$closed = static function (array $r): bool {
+    return $r['status'] === 503 && $r['location'] === ''
+        && str_contains($r['body'], 'temporarily unavailable')
+        && preg_match('/mysqli|SQLSTATE|refused|denied|Stack trace|db_credentials|<form|tblUsers/i', $r['body']) !== 1;
+};
+$allClosed = static function (string $when) use ($pages, $get, $closed): void {
+    foreach ($pages as $page) {
+        $r = $get($page);
+        chk("$when: $page answers 503 and nothing else", $closed($r), $r['status'] . ' ' . $r['location'] . ' ' . strip_tags($r['body']));
+    }
+    $r = $get('/manage/setup.php', ['username' => 'visitor', 'password' => 'password123', 'password_confirm' => 'password123']);
+    chk("$when: a posted account form answers 503", $closed($r), (string)$r['status']);
+};
+$setupOpen = static function (string $when) use ($get): void {
+    $r = $get('/manage/setup.php');
+    chk("$when: the first-account page opens", $r['status'] === 200 && str_contains($r['body'], 'Create Global Admin Account'), $r['status'] . ' ' . $r['location']);
+    $r = $get('/manage/setup-database.php');
+    chk("$when: Database setup opens with no sign-in", $r['status'] === 200 && str_contains($r['body'], 'Database Setup'), $r['status'] . ' ' . $r['location']);
+    $r = $get('/manage/login.php');
+    chk("$when: sign-in sends you to setup", $r['status'] === 302 && $r['location'] === '/manage/setup', $r['status'] . ' ' . $r['location']);
+};
+$setupShut = static function (string $when) use ($get): void {
+    global $jar;
+    foreach (['/manage/setup.php', '/manage/setup-database.php'] as $page) {
+        $r = $get($page);
+        chk("$when: $page asks for sign-in", $r['status'] === 302 && $r['location'] === '/manage/login', $r['status'] . ' ' . $r['location']);
+    }
+};
+
+echo "no database configured yet\n";
+$configure(null);
+$setupOpen('no settings file');
+$r = $get('/manage/setup-database.php');
+chk('the database details form is offered', str_contains($r['body'], 'save-credentials'));
+/* A first visit, with no session yet and no output buffering: the form must still be accepted. */
+$jar = [];
+preg_match('/name="csrf_token" value="([^"]+)"/', $get('/manage/setup-database.php')['body'], $m);
+$r = $get('/manage/setup-database.php', ['csrf_token' => $m[1] ?? '', 'action' => 'save-credentials', 'host' => $o['host'],
+    'port' => $o['port'], 'name' => $name, 'user' => $o['user'], 'pass' => $o['pass'], 'prefix' => '']);
+chk('the database details can be saved', $r['status'] === 302 && $r['location'] === '?saved=1'
+    && is_file("$site/.auth/db_credentials.php"), $r['status'] . ' ' . strip_tags(substr($r['body'], 0, 200)));
+
+echo "\nthe database cannot be reached\n";
+$configure(['DB_PORT' => 1]);
+$allClosed('database away');
+$configure(['DB_PASS' => 'not-the-password', 'DB_USER' => 'nobody_here']);
+$allClosed('wrong password');
+file_put_contents("$site/.auth/db_credentials.php", "<?php\n");
+$allClosed('settings file with nothing in it');
+
+echo "\na new, empty database\n";
+$configure([]);
+$setupOpen('no tables');
+/* Some versions put a token on the Install button; follow the button as the page draws it, on a first visit. */
+$jar = [];
+preg_match('/href="(\?action=install[^"]*)"/', $get('/manage/setup-database.php')['body'], $button);
+$r = $get('/manage/setup-database.php' . html_entity_decode($button[1] ?? '?action=install'));
+$db = new mysqli($o['host'], $o['user'], $o['pass'], $name, (int)$o['port']);
+chk('Install Tables runs', $r['status'] === 200 && $db->query("SHOW TABLES LIKE 'tblUsers'")->num_rows === 1, $r['status'] . ' ' . substr(strip_tags($r['body']), -300));
+$setupOpen('empty users table');
+
+echo "\na restore part way through\n";
+require $repo . '/appWeb/.sql/lib/restore-marker.php';
+$token = ihymnsRestoreMarkerSet($db);
+$allClosed('restoring, users empty');
+$db->query('SET FOREIGN_KEY_CHECKS = 0');
+$db->query('RENAME TABLE tblUsers TO tblUsersAway');
+$allClosed('restoring, users missing');
+$db->query('RENAME TABLE tblUsersAway TO tblUsers');
+ihymnsRestoreMarkerClear($db, $token);
+chk('the note is removed when the restore ends', $db->query("SHOW TABLES LIKE 'tblRestoreInProgress'")->num_rows === 0);
+$setupOpen('after the restore, still no accounts');
+
+echo "\nthe users table cannot be read\n";
+$admin->query("CREATE USER '{$limited}'@'%' IDENTIFIED BY 'x'");
+$admin->query("GRANT SELECT ON `{$name}`.`tblSongs` TO '{$limited}'@'%'");
+$configure(['DB_USER' => $limited, 'DB_PASS' => 'x']);
+$allClosed('no permission');
+$configure([]);
+
+echo "\ncreating the first account\n";
+$form = static function () use (&$jar, $get): array {
+    $jar = [];
+    preg_match('/name="csrf_token" value="([^"]+)"/', $get('/manage/setup.php')['body'], $m);
+    return ['csrf_token' => $m[1] ?? '', 'username' => 'firstadmin', 'password' => 'password123', 'password_confirm' => 'password123'];
+};
+/* Another request gets there while this request is waiting. */
+$post = $form();
+$db->query("SELECT GET_LOCK('ihymns_first_admin', 10)");
+$waiting = $open('/manage/setup.php', $post);
+for ($i = 0; $i < 100; $i++) {
+    if ($db->query("SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE DB = '{$name}' AND STATE = 'User lock'")->fetch_row()[0] > 0) { break; }
+    usleep(100000);
+}
+$db->query("INSERT INTO tblUsers (Username, DisplayName, PasswordHash, Role) VALUES ('someoneelse','S','x','global_admin')");
+$db->query("SELECT RELEASE_LOCK('ihymns_first_admin')");
+$r = $read($waiting);
+chk('it looks again before creating, and creates nothing',
+    (int)$db->query('SELECT COUNT(*) FROM tblUsers')->fetch_row()[0] === 1 && !str_contains($r['body'], 'created successfully'), strip_tags($r['body']));
+$db->query('DELETE FROM tblUsers');
+
+$r = $get('/manage/setup.php', $form());
+chk('the first account is created', str_contains($r['body'], 'created successfully')
+    && $db->query("SELECT Role FROM tblUsers WHERE Username = 'firstadmin'")->fetch_row()[0] === 'global_admin', strip_tags($r['body']));
+$jar = [];
+
+echo "\nan installed site\n";
+$setupShut('one account');
+$token = ihymnsRestoreMarkerSet($db);
+$setupShut('one account and an old note');
+ihymnsRestoreMarkerClear($db, $token);
+$configure(['DB_PORT' => 1]);
+$allClosed('installed site, database away');
+$configure([]);
+
+echo "\nwhat a restore leaves behind\n";
+$cli = static function (string ...$args) use ($site): array {
+    $p = proc_open([PHP_BINARY, '-d', 'error_log=/dev/null', "$site/.sql/" . array_shift($args), ...$args], [1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes);
+    $out = (string)stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    return [proc_close($p), $out];
+};
+$has = static fn(): bool => $db->query("SHOW TABLES LIKE 'tblRestoreInProgress'")->num_rows === 1;
+ihymnsRestoreMarkerSet($db);
+[$code, $out] = $cli('backup.php');
+$files = glob("$site/data_share/backups/ihymns-backup-*.sql*") ?: [];
+chk('a backup is taken', $code === 0 && count($files) === 1, $out);
+$sql = (string)gzdecode((string)file_get_contents($files[0] ?? ''));
+chk('the note is not copied into a backup', $sql !== '' && !str_contains($sql, 'tblRestoreInProgress'));
+$good = 'ihymns-backup-20200101-000001.sql.gz';
+$bad = 'ihymns-backup-20200101-000002.sql.gz';
+copy($files[0], "$site/data_share/backups/$good");
+/* A file that passes the check and then fails to load: one row is there twice. */
+preg_match('/^INSERT INTO `tblUsers`[^\n]*?VALUES\s*(\(.*?\));$/ms', $sql, $m);
+$broken = str_replace($m[0] ?? '-', ($m[0] ?? '') . "\n" . ($m[0] ?? ''), $sql);
+file_put_contents("$site/data_share/backups/$bad", gzencode($broken));
+$db->query('DROP TABLE tblRestoreInProgress');
+
+[$code, $out] = $cli('restore.php', "--file=$bad", '--confirm');
+chk('a failed restore that is put back leaves no note', $code === 1 && str_contains($out, 'put back') && !$has(), $out);
+[$code, $out] = $cli('restore.php', "--file=$bad", '--confirm', '--skip-snapshot');
+chk('a failed restore that cannot be undone leaves the note and says so', $code === 1 && $has() && str_contains($out, 'remove the table tblRestoreInProgress'), $out);
+[$code, $out] = $cli('restore.php', "--file=$good", '--confirm', '--skip-snapshot');
+chk('the next good restore removes every note', $code === 0 && !$has(), $code . ' ' . ($has() ? 'note there ' : '') . substr($out, -350));
+
+echo "\n{$pass} passed, {$fail} failed\n";
+if ($fail) {
+    echo substr((string)@file_get_contents($root . '/server.log'), -2000);
+}
+exit($fail ? 1 : 0);

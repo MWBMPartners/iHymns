@@ -40,8 +40,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $error = 'Passwords do not match.';
     } else {
         try {
-            createUser($username, $password, $displayName ?: $username, 'global_admin');
-            $success = true;
+            /* One first account only: hold a lock, then look again, because the
+               answer at the top of the page may be out of date by now. */
+            $db = getDbMysqli();
+            $db->query("SELECT GET_LOCK('ihymns_first_admin', 10)");
+            if (!needsSetup()) {
+                $error = 'Setup has already been completed. Please sign in.';
+            } else {
+                createUser($username, $password, $displayName ?: $username, 'global_admin');
+                $success = true;
+            }
+            $db->query("SELECT RELEASE_LOCK('ihymns_first_admin')");
+        } catch (\mysqli_sql_exception $e) {
+            /* A RuntimeException too, but its text is for the log only. */
+            error_log('[setup] creating the first account failed: ' . $e->getMessage());
+            $error = 'The account could not be created. Please try again.';
         } catch (\RuntimeException $e) {
             $error = $e->getMessage();
         }
