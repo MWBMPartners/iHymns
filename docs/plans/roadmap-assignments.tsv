@@ -571,3 +571,7 @@ issue	milestone	reason_if_unsure	status	priority	area	add_parent	proposed_close
 2496	1. Backend		Todo	Low	Database and backups	2375	
 2497	1. Backend		In Progress	High	Admin and reports		
 2501	1. Backend		Todo	Urgent	Build, release and tests		
+2505	2. Web app and admin		Todo	Low	Import and export		
+2506	1. Backend		Todo	High	Songs and editor		
+2507	1. Backend		Todo	Urgent	Songs and editor		
+2508	1. Backend		Todo	Normal	Songs and editor		

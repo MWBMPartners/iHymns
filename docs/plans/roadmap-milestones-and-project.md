@@ -1,6 +1,6 @@
 # Roadmap: GitHub milestones and project board
 
-**Date:** 2026-12-30 · **Status:** plan, not applied · **Decisions:** D-199, D-028, D-202, D-207 to D-211 · **Issues:** #2299, #410, #1159, #1881
+**Date:** 2026-12-30 · **Status:** applied 2026-12-30; turning on "Auto-add to project" is owed by hand · **Decisions:** D-199, D-028, D-202, D-207 to D-211 · **Issues:** #2299, #410, #1159, #1881
 **Who does what:** Sonnet (medium effort) applies it; Opus checks the result. Every issue's place is in `roadmap-assignments.tsv` beside this file.
 
 ## 1. Milestones
@@ -146,7 +146,7 @@ After set-up, GitHub is the truth. The TSV is the record of the first sort and i
 **Safe to run again:** each step reads GitHub first and changes only what is missing. A stage picked by hand is never overwritten. Exception: do not repeat `seed` later, because it moves a card back out of Todo.
 **Limits:** GitHub allows about 80 changes a minute and 500 an hour per person through ordinary calls. The script groups 10 changes into one call and waits 8 seconds (20 at a time timed out on 2026-12-30). If GitHub refuses for speed, wait an hour and run the same step again.
 
-**Tested:** every step in look-only mode against live GitHub on 2026-12-30. **NOT RUN:** any step with `--apply`, including creating views.
+**Applied** on 2026-12-30: every step ran with `--apply` and `check` ended with every count at 0 (576 open issues). The counts in section 1 are those of the first sort; issues opened since have rows in the TSV. **NOT RUN:** looking at the views on the website.
 
 <!-- script -->
 ```python
