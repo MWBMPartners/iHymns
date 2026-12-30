@@ -19468,6 +19468,7 @@ paths:
                         codes:    { type: array, items: { type: string, enum: [iswc, ccli, isrc] } }
                         target:   { description: "`new`, or the number of the existing link group the songs would join." }
                         insert:   { type: array, items: { type: string } }
+                        held:     { type: array, items: { type: string }, description: Songs already in the group being joined. }
                         linkable: { type: boolean }
                         songs:
                           type: array
@@ -19491,6 +19492,7 @@ paths:
                   songsLinked:   { type: integer }
                   joined:        { type: integer }
                   failed:        { type: integer }
+                  failures:      { type: array, items: { type: string }, description: "For each failed group: its new songs and why." }
         "400":
           description: "`groups` is empty"
         "403":
