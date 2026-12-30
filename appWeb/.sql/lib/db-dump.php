@@ -26,6 +26,11 @@ final class IhymnsDumpError extends \RuntimeException
 {
 }
 
+/** The load stopped before it had removed anything: the database is as it was. */
+final class IhymnsDumpUntouched extends \RuntimeException
+{
+}
+
 /**
  * The file's text, a piece at a time.
  *
@@ -476,4 +481,199 @@ function ihymnsDumpCheck(string $path, int $chunkSize = 65536): array
     }
 
     return ['format' => $format, 'takenAt' => $takenAt, 'tables' => $tables, 'views' => $views, 'longest' => $longest];
+}
+
+/* =========================================================================
+ * PUTTING A CHECKED FILE INTO THE DATABASE
+ * ========================================================================= */
+
+/** A name ready to put in SQL. */
+function ihymnsDumpName(string $name): string
+{
+    return '`' . str_replace('`', '``', $name) . '`';
+}
+
+/**
+ * What the database holds now.
+ *
+ * @return array{tables: list<string>, views: list<string>}
+ */
+function ihymnsDumpObjects(\mysqli $db): array
+{
+    $out = ['tables' => [], 'views' => []];
+    $result = $db->query('SHOW FULL TABLES');
+    while ($row = $result->fetch_row()) {
+        $out[strtoupper((string)$row[1]) === 'VIEW' ? 'views' : 'tables'][] = (string)$row[0];
+    }
+    $result->free();
+    return $out;
+}
+
+/** The columns of a table the database fills in by itself; it refuses a supplied value for these. */
+function ihymnsDumpGeneratedColumns(\mysqli $db, string $table): array
+{
+    $stmt = $db->prepare(
+        "SELECT `COLUMN_NAME` FROM `information_schema`.`COLUMNS`
+          WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = ?
+            AND `GENERATION_EXPRESSION` IS NOT NULL AND `GENERATION_EXPRESSION` <> ''"
+    );
+    $stmt->bind_param('s', $table);
+    $stmt->execute();
+    $columns = array_column($stmt->get_result()->fetch_all(MYSQLI_NUM), 0);
+    $stmt->close();
+    return $columns;
+}
+
+/**
+ * Empty the database and load a file that ihymnsDumpCheck() has accepted.
+ *
+ * Every view and table is removed first (found in the live database, so
+ * anything added since the backup goes too), then the file is run in its own
+ * order with link checking off throughout. The file's own "checking on" line is
+ * skipped; the caller switches checking back on when it is ready.
+ *
+ * Use a new connection: this changes its settings, and so may the file. If it
+ * fails, the open transaction is ended before the error is passed on: otherwise
+ * its hold on the tables would leave the next load (putting the snapshot back)
+ * waiting for ever.
+ *
+ * @return array<string, int> rows the database accepted, by table
+ */
+function ihymnsDumpLoad(\mysqli $db, string $path): array
+{
+    $db->query('SET FOREIGN_KEY_CHECKS = 0');
+    /* Fail, rather than wait all day, if something else is holding a table. */
+    $db->query('SET SESSION lock_wait_timeout = 120');
+    /* Keeps a row numbered 0 as 0, and matches the settings backups are read with. */
+    $db->query("SET sql_mode = 'NO_AUTO_VALUE_ON_ZERO'");
+
+    /* Views first. If the very first removal is refused (MySQL does this for a view made by a
+       more powerful account), nothing has changed and the caller can say so. */
+    $now = ihymnsDumpObjects($db);
+    $drops = [];
+    foreach ($now['views'] as $view) {
+        $drops[] = 'DROP VIEW IF EXISTS ' . ihymnsDumpName($view);
+    }
+    foreach ($now['tables'] as $table) {
+        $drops[] = 'DROP TABLE IF EXISTS ' . ihymnsDumpName($table);
+    }
+    foreach ($drops as $index => $drop) {
+        try {
+            $db->query($drop);
+        } catch (\mysqli_sql_exception $e) {
+            if ($index === 0) {
+                throw new IhymnsDumpUntouched($e->getMessage(), 0, $e);
+            }
+            throw $e;
+        }
+    }
+
+    $inserted = [];
+    $generated = [];
+    $db->autocommit(false);
+    try {
+        foreach (ihymnsDumpPieces(ihymnsDumpChunks($path)) as [$type, $text]) {
+            if ($type !== 'sql') {
+                continue;
+            }
+            $what = ihymnsDumpClassify($text);
+            if ($what === null) {
+                throw new IhymnsDumpError('The file changed after it was checked.');
+            }
+            $name = $what['name'];
+            switch ($what['kind']) {
+                case 'set':
+                    if (preg_match('/^SET\s+FOREIGN_KEY_CHECKS\s*=\s*1$/i', $text) === 1) {
+                        continue 2;
+                    }
+                    break;
+                case 'create_table':
+                    $inserted[$name] = 0;
+                    break;
+                case 'create_view':
+                    $text = ihymnsDumpStripDefiner($text);
+                    break;
+                case 'insert':
+                    $generated[$name] ??= ihymnsDumpGeneratedColumns($db, $name);
+                    $text = ihymnsDumpRemoveColumns($text, $generated[$name]);
+                    break;
+            }
+            try {
+                $db->query($text);
+            } catch (\mysqli_sql_exception $e) {
+                /* Name the table, never the values: a backup holds personal data. */
+                throw new \RuntimeException(str_replace('_', ' ', $what['kind']) . ' ' . $name . ': database error ' . $e->getCode(), 0, $e);
+            }
+            if ($what['kind'] === 'insert') {
+                $inserted[$name] += max(0, (int)$db->affected_rows);
+            }
+        }
+        $db->commit();
+    } catch (\Throwable $e) {
+        try { $db->rollback(); } catch (\Throwable $ignored) { /* the first error is the one to report */ }
+        throw $e;
+    } finally {
+        try { $db->autocommit(true); } catch (\Throwable $ignored) { /* a lost connection */ }
+    }
+    return $inserted;
+}
+
+/**
+ * The tables whose row count in the database differs from the file.
+ *
+ * @param array<string, int> $expected rows in the file, by table
+ * @return array<string, int> the count found, for each table that differs
+ */
+function ihymnsDumpCountDifferences(\mysqli $db, array $expected): array
+{
+    $out = [];
+    foreach ($expected as $table => $rows) {
+        $found = (int)$db->query('SELECT COUNT(*) FROM ' . ihymnsDumpName((string)$table))->fetch_row()[0];
+        if ($found !== $rows) {
+            $out[$table] = $found;
+        }
+    }
+    return $out;
+}
+
+/**
+ * Rows that point at a row which is not there.
+ *
+ * @return array<string, int> "table.link name" => how many rows
+ */
+function ihymnsDumpBrokenLinks(\mysqli $db): array
+{
+    $result = $db->query(
+        'SELECT `TABLE_NAME`, `CONSTRAINT_NAME`, `COLUMN_NAME`, `REFERENCED_TABLE_NAME`, `REFERENCED_COLUMN_NAME`
+           FROM `information_schema`.`KEY_COLUMN_USAGE`
+          WHERE `TABLE_SCHEMA` = DATABASE() AND `REFERENCED_TABLE_NAME` IS NOT NULL
+          ORDER BY `TABLE_NAME`, `CONSTRAINT_NAME`, `ORDINAL_POSITION`'
+    );
+    $links = [];
+    while ($row = $result->fetch_row()) {
+        [$table, $constraint, $column, $parent, $parentColumn] = $row;
+        $key = $table . '.' . $constraint;
+        $links[$key]['table'] = $table;
+        $links[$key]['parent'] = $parent;
+        $links[$key]['pairs'][] = [$column, $parentColumn];
+    }
+    $result->free();
+
+    $broken = [];
+    foreach ($links as $key => $link) {
+        $on = [];
+        $set = [];
+        foreach ($link['pairs'] as [$column, $parentColumn]) {
+            $on[] = 'p.' . ihymnsDumpName($parentColumn) . ' = c.' . ihymnsDumpName($column);
+            $set[] = 'c.' . ihymnsDumpName($column) . ' IS NOT NULL';
+        }
+        $count = (int)$db->query(
+            'SELECT COUNT(*) FROM ' . ihymnsDumpName($link['table']) . ' c LEFT JOIN ' . ihymnsDumpName($link['parent']) . ' p ON '
+            . implode(' AND ', $on) . ' WHERE ' . implode(' AND ', $set) . ' AND p.' . ihymnsDumpName($link['pairs'][0][1]) . ' IS NULL'
+        )->fetch_row()[0];
+        if ($count > 0) {
+            $broken[$key] = $count;
+        }
+    }
+    return $broken;
 }

@@ -1,0 +1,369 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * iHymns — a backup really restores (#2375)
+ * =========================================
+ *
+ * Copyright (c) 2026 MWBM Partners Ltd. All rights reserved.
+ *
+ * ELI5: make a throw-away database from schema.sql, put rows in every table,
+ * back it up, damage it, restore it with the REAL scripts, and check that
+ * everything came back. Then try restores that must be refused or must fail,
+ * and check that nothing was lost.
+ *
+ * The scripts run from a temporary folder shaped like the site, with their own
+ * credentials file. Without IHYMNS_TEST_DSN it prints NOT RUN.
+ *
+ *   IHYMNS_TEST_DSN="host=127.0.0.1;port=3307;user=root;pass=" php tests/php/test-backup-restore-roundtrip-db.php
+ *
+ * @see appWeb/.sql/restore.php
+ */
+
+$fail = 0; $pass = 0;
+function chk(string $label, bool $cond, string $detail = ''): void
+{
+    global $fail, $pass;
+    if ($cond) { $pass++; } else { $fail++; }
+    echo ($cond ? '  PASS  ' : '  FAIL  ') . $label . ($cond || $detail === '' ? '' : " - $detail") . "\n";
+}
+
+$dsn = getenv('IHYMNS_TEST_DSN') ?: '';
+if ($dsn === '') {
+    echo "  SKIP  no database - NOT RUN. Set IHYMNS_TEST_DSN; this is a gap, not a pass.\n";
+    exit(0);
+}
+$o = ['host' => '127.0.0.1', 'port' => '3306', 'user' => 'root', 'pass' => ''];
+foreach (explode(';', $dsn) as $kv) { [$k, $v] = array_pad(explode('=', $kv, 2), 2, ''); $o[$k] = $v; }
+
+$repo = dirname(__DIR__, 2);
+$dbName = 'ihymns_t2375_' . getmypid();
+$plainUser = 'ih2375_' . getmypid();
+mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+$connect = static function () use ($o, $dbName): mysqli {
+    $c = new mysqli($o['host'], $o['user'], $o['pass'], $dbName, (int)$o['port']);
+    $c->set_charset('utf8mb4');
+    return $c;
+};
+$admin = new mysqli($o['host'], $o['user'], $o['pass'], '', (int)$o['port']);
+$admin->query("CREATE DATABASE `{$dbName}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+
+/* ---- a folder shaped like the site ---- */
+$site = sys_get_temp_dir() . '/ihymns-restore-' . getmypid();
+$sqlDir = $site . '/appWeb/.sql';
+$backups = $site . '/appWeb/data_share/backups';
+foreach ([$sqlDir . '/lib', $site . '/appWeb/.auth', $backups] as $d) { mkdir($d, 0700, true); }
+foreach (['backup.php', 'restore.php'] as $f) { copy("{$repo}/appWeb/.sql/{$f}", "{$sqlDir}/{$f}"); }
+foreach (glob("{$repo}/appWeb/.sql/lib/*.php") as $f) { copy($f, $sqlDir . '/lib/' . basename($f)); }
+symlink($repo . '/appWeb/public_html', $site . '/appWeb/public_html');
+
+$credentials = static function (string $user, string $pass) use ($o, $dbName, $site): void {
+    $php = "<?php\n";
+    foreach (['DB_HOST' => $o['host'], 'DB_PORT' => $o['port'], 'DB_NAME' => $dbName, 'DB_USER' => $user, 'DB_PASS' => $pass, 'DB_CHARSET' => 'utf8mb4'] as $k => $v) {
+        $php .= 'define(' . var_export($k, true) . ', ' . var_export($v, true) . ");\n";
+    }
+    file_put_contents($site . '/appWeb/.auth/db_credentials.php', $php);
+};
+$credentials($o['user'], $o['pass']);
+
+register_shutdown_function(static function () use ($o, $dbName, $plainUser, $site): void {
+    $c = new mysqli($o['host'], $o['user'], $o['pass'], '', (int)$o['port']);
+    $c->query("DROP DATABASE IF EXISTS `{$dbName}`");
+    $c->query("DROP USER IF EXISTS '{$plainUser}'@'%'");
+    $remove = static function (string $dir) use (&$remove): void {
+        foreach (scandir($dir) as $n) {
+            if ($n === '.' || $n === '..') { continue; }
+            $p = $dir . '/' . $n;
+            if (is_dir($p) && !is_link($p)) { $remove($p); } else { unlink($p); }
+        }
+        rmdir($dir);
+    };
+    $remove($site);
+});
+
+/** Run one of the copied scripts as the command line would. @return array{0:int,1:string} */
+$run = static function (string $script, array $args = [], array $php = []) use ($sqlDir): array {
+    $process = proc_open(
+        array_merge([PHP_BINARY], $php, ["{$sqlDir}/{$script}"], $args),
+        [1 => ['pipe', 'w'], 2 => ['redirect', 1]],
+        $pipes
+    );
+    $out = (string)stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    return [proc_close($process), $out];
+};
+$restore = static fn(string $file, array $more = ['--confirm'], array $php = []): array => $run('restore.php', array_merge(["--file={$file}"], $more), $php);
+
+/* ---- schema and rows ---- */
+$db = $connect();
+$db->multi_query((string)file_get_contents($repo . '/appWeb/.sql/schema.sql'));
+do { if ($r = $db->store_result()) { $r->free(); } } while ($db->more_results() && $db->next_result());
+
+$q = static fn(string $sql): array => $db->query($sql)->fetch_all(MYSQLI_ASSOC);
+$tables = []; $views = [];
+foreach ($db->query('SHOW FULL TABLES')->fetch_all() as [$name, $type]) {
+    if ($type === 'VIEW') { $views[] = $name; } else { $tables[] = $name; }
+}
+$columns = [];
+foreach ($q('SELECT * FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() ORDER BY TABLE_NAME, ORDINAL_POSITION') as $c) {
+    $columns[$c['TABLE_NAME']][$c['COLUMN_NAME']] = $c;
+}
+$links = [];
+foreach ($q('SELECT TABLE_NAME, COLUMN_NAME, REFERENCED_TABLE_NAME, REFERENCED_COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE
+              WHERE TABLE_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME IS NOT NULL') as $l) {
+    $links[$l['TABLE_NAME']][$l['COLUMN_NAME']] = [$l['REFERENCED_TABLE_NAME'], $l['REFERENCED_COLUMN_NAME']];
+}
+$allBytes = implode('', array_map('chr', range(0, 255)));
+$bs = chr(92);
+
+/** The value row $i of a column gets. A linked column takes its parent's value for the same row. */
+$value = static function (string $table, string $column, int $i, int $depth = 0) use (&$value, &$columns, &$links, $allBytes, $bs): int|float|string|null {
+    if ($depth < 5 && isset($links[$table][$column])) {
+        [$pt, $pc] = $links[$table][$column];
+        return $value($pt, $pc, $i, $depth + 1);
+    }
+    $c = $columns[$table][$column];
+    $max = (int)($c['CHARACTER_MAXIMUM_LENGTH'] ?? 0);
+    if ($i === 3 && $c['IS_NULLABLE'] === 'YES' && $c['COLUMN_KEY'] === '') { return null; }
+    switch (strtolower($c['DATA_TYPE'])) {
+        case 'tinyint': case 'smallint': case 'mediumint': case 'int': case 'bigint':
+            return $i;
+        case 'year':
+            return 2024 + $i;
+        case 'decimal':
+            return $i;
+        case 'float': case 'double':
+            return $i + 0.5;
+        case 'date':
+            return "2025-03-0{$i}";
+        case 'datetime': case 'timestamp':
+            return "2025-03-0{$i} 12:00:00";
+        case 'time':
+            return "01:00:0{$i}";
+        case 'enum': case 'set':
+            preg_match_all("/'((?:[^']|'')*)'/", $c['COLUMN_TYPE'], $m);
+            return $m[1][($i - 1) % count($m[1])];
+        case 'binary': case 'varbinary': case 'tinyblob': case 'blob': case 'mediumblob': case 'longblob':
+            return $max < 3 ? (string)$i : substr($i . $allBytes, 0, $max - 1) . $bs;
+        case 'json':
+            return '{"n": ' . $i . ', "t": "a;b' . $bs . $bs . '"}';
+        default:
+            /* MariaDB shows a JSON column as binary-collated longtext with a check. */
+            if (str_ends_with($column, 'Json') || (strtolower($c['DATA_TYPE']) === 'longtext' && $c['COLLATION_NAME'] === 'utf8mb4_bin')) { return '{"n": ' . $i . ', "t": "a;b' . $bs . $bs . '"}'; }
+            if ($max < 8) { return (string)$i; }
+            $text = "{$i} it's \"q\"; -- no /* no */\nline " . ($c['CHARACTER_SET_NAME'] === 'utf8mb4' ? '🎵' : '');
+            return mb_substr($text, 0, $max - 1) . $bs;
+    }
+};
+$insert = static function (string $table, array $row) use ($db): void {
+    $cols = implode(', ', array_map(static fn($c) => "`{$c}`", array_keys($row)));
+    $marks = implode(', ', array_fill(0, count($row), '?'));
+    $db->execute_query("INSERT INTO `{$table}` ({$cols}) VALUES ({$marks})", array_values($row));
+};
+
+$db->query('SET FOREIGN_KEY_CHECKS = 0');
+$db->query("SET SESSION sql_mode = 'NO_AUTO_VALUE_ON_ZERO,STRICT_ALL_TABLES'");
+$unfilled = [];
+foreach ($tables as $table) {
+    $db->query("DELETE FROM `{$table}`");   /* schema.sql seeds a few tables */
+    for ($i = 1; $i <= 3; $i++) {
+        $row = [];
+        foreach ($columns[$table] as $name => $c) {
+            if ((string)$c['GENERATION_EXPRESSION'] === '') { $row[$name] = $value($table, $name, $i); }
+        }
+        if ($table === 'tblLiveFollowJoinCodes') { $row['Status'] = ['current', 'superseded', 'expired'][$i - 1]; }
+        try { $insert($table, $row); }
+        catch (mysqli_sql_exception $e) { $unfilled[$table] = $e->getMessage(); }
+    }
+}
+/* A row numbered 0 must keep its number. */
+$zero = [];
+foreach ($columns['tblActivityLog'] as $name => $c) {
+    if ((string)$c['GENERATION_EXPRESSION'] === '') { $zero[$name] = $value('tblActivityLog', $name, 2); }
+}
+$zero['Id'] = 0;
+$insert('tblActivityLog', $zero);
+$db->close();
+
+echo "the database under test\n";
+chk('every table holds rows (' . count($tables) . ' tables, ' . count($views) . ' views)', count($tables) > 150 && $unfilled === [], json_encode(array_slice($unfilled, 0, 8)));
+
+/* ---- fingerprints ---- */
+$ignore = ['tblUsers' => ['DeletionDueAt', 'DeletionReminderSentAt']];   /* a restore moves waiting deletions */
+$fingerprint = static function () use ($connect, $ignore): array {
+    $c = $connect();
+    $c->query("SET time_zone = '+00:00'");
+    $out = [];
+    foreach ($c->query('SHOW FULL TABLES')->fetch_all() as [$name, $type]) {
+        $rows = [];
+        foreach ($c->query("SELECT * FROM `{$name}`")->fetch_all(MYSQLI_ASSOC) as $row) {
+            /* Moving a waiting deletion also stamps that row's UpdatedAt. */
+            if ($name === 'tblUsers' && $row['DeletionDueAt'] !== null) { unset($row['UpdatedAt']); }
+            foreach ($ignore[$name] ?? [] as $col) { unset($row[$col]); }
+            $rows[] = serialize($row);
+        }
+        sort($rows, SORT_STRING);
+        $def = $c->query("SHOW CREATE TABLE `{$name}`")->fetch_row()[1];
+        $def = preg_replace(['/ AUTO_INCREMENT=\d+/', '/DEFINER=\S+ /'], '', $def);
+        /* MySQL spells out the table's own character set on a column once the table has been
+           made from its own description. The setting is the same. */
+        $def = str_replace(' CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci', ' COLLATE utf8mb4_unicode_ci', $def);
+        $out[$name] = ['type' => $type, 'rows' => count($rows), 'data' => md5(implode("\n", $rows)), 'def' => $def];
+    }
+    ksort($out);
+    return $out;
+};
+$differs = static function (array $a, array $b): string {
+    $out = [];
+    foreach ($a + $b as $name => $_) {
+        if (($a[$name] ?? null) !== ($b[$name] ?? null)) {
+            $what = [];
+            foreach (['type', 'rows', 'data', 'def'] as $k) {
+                if (($a[$name][$k] ?? null) !== ($b[$name][$k] ?? null)) { $what[] = $k; }
+            }
+            $out[] = $name . '(' . implode(',', $what) . ')';
+        }
+    }
+    return implode(' ', array_slice($out, 0, 12));
+};
+$want = $fingerprint();
+
+$damage = static function () use ($connect): void {
+    $c = $connect();
+    $c->query('SET FOREIGN_KEY_CHECKS = 0');
+    $c->query('DELETE FROM tblSongs');
+    $c->query("UPDATE tblAppSettings SET SettingValue = 'changed'");
+    $c->query('CREATE TABLE `zzNewerThing` (`Id` int unsigned PRIMARY KEY, `UserId` int unsigned NOT NULL,
+               CONSTRAINT `fk_zzNewer` FOREIGN KEY (`UserId`) REFERENCES `tblUsers` (`Id`)) ENGINE=InnoDB');
+    $c->query('INSERT INTO `zzNewerThing` VALUES (1, 1)');
+    $c->query('DROP VIEW v_ChristianSongs');
+    $c->query('CREATE TABLE v_ChristianSongs (x int)');
+    $c->close();
+};
+
+/* ---- the writer as it stood when this repair was made, kept here so that
+   files already on the sites stay proven whatever backup.php does later ---- */
+$oldWrite = static function () use ($connect): string {
+    $c = $connect();
+    $sql = "-- iHymns Database Backup\n-- Generated: " . date('c') . "\n-- Database: x\n\nSET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS = 0;\n\n";
+    $all = $c->query('SHOW FULL TABLES')->fetch_all();
+    foreach ($all as [$name, $type]) {
+        if ($type === 'VIEW') { continue; }
+        $sql .= "-- Table: {$name}\nDROP TABLE IF EXISTS `{$name}`;\n" . $c->query("SHOW CREATE TABLE `{$name}`")->fetch_row()[1] . ";\n\n";
+        $tuples = []; $prefix = '';
+        foreach ($c->query("SELECT * FROM `{$name}`")->fetch_all(MYSQLI_ASSOC) as $row) {
+            $prefix = "INSERT INTO `{$name}` (" . implode(', ', array_map(static fn($k) => "`{$k}`", array_keys($row))) . ") VALUES\n";
+            $tuples[] = '(' . implode(', ', array_map(static fn($v) => $v === null ? 'NULL' : "'" . $c->real_escape_string((string)$v) . "'", $row)) . ')';
+        }
+        if ($tuples) { $sql .= $prefix . implode(",\n", $tuples) . ";\n\n"; }
+    }
+    foreach ($all as [$name, $type]) {
+        if ($type !== 'VIEW') { continue; }
+        $sql .= "-- View: {$name}\nDROP VIEW IF EXISTS `{$name}`;\n" . $c->query("SHOW CREATE TABLE `{$name}`")->fetch_row()[1] . ";\n\n";
+    }
+    return $sql . "SET FOREIGN_KEY_CHECKS = 1;\n";
+};
+$oldSql = $oldWrite();
+$oldName = 'ihymns-backup-20200101-000001.sql.gz';
+file_put_contents("{$backups}/{$oldName}", gzencode($oldSql));
+chk('the old file supplies a value for the column the database fills itself', (bool)preg_match('/INSERT INTO `tblLiveFollowJoinCodes` \([^)]*`ActiveCode`/', $oldSql));
+
+[$code, $out] = $run('backup.php');
+$made = array_values(array_diff(array_map('basename', glob("{$backups}/*")), [$oldName]));
+chk('backup.php makes a file', $code === 0 && count($made) === 1, $out);
+$newName = $made[0] ?? '';
+
+/* ---- restoring ---- */
+foreach (['an old file' => $oldName, "backup.php's file" => $newName] as $label => $file) {
+    echo "\nrestoring {$label}\n";
+    $damage();
+    $damaged = $fingerprint();
+    [$code, $out] = $restore($file, ['--preflight']);
+    chk('pre-flight changes nothing and names the table that is newer', $code === 0 && $fingerprint() === $damaged && str_contains($out, 'zzNewerThing'), $out);
+    [$code, $out] = $restore($file, []);
+    chk('without --confirm nothing changes', $code === 0 && $fingerprint() === $damaged, $out);
+    [$code, $out] = $restore($file);
+    chk('the restore succeeds', $code === 0, substr($out, -600));
+    $got = $fingerprint();
+    chk('every table and view is as it was (rows and definitions)', $got === $want, $differs($want, $got));
+    chk('no row points at a missing row', !str_contains($out, 'point at a row that is not there'), $out);
+    chk('the file restored is still there, with a snapshot', is_file("{$backups}/{$file}") && str_contains($out, 'pre-restore snapshot:'));
+}
+
+/* A snapshot never pushes older backups out. */
+for ($n = 10; $n < 19; $n++) { file_put_contents("{$backups}/ihymns-backup-20190101-0000{$n}.sql", 'x'); touch("{$backups}/ihymns-backup-20190101-0000{$n}.sql", 1_500_000_000); }
+$before = count(glob("{$backups}/*"));
+[$code, $out] = $restore($oldName);
+chk('a restore removes no backup', $code === 0 && count(glob("{$backups}/*")) === $before + 1, $out);
+array_map('unlink', glob("{$backups}/ihymns-backup-20190101-*"));
+
+/* ---- refusals: nothing may change ---- */
+echo "\nrestores that must change nothing\n";
+/* The over-size case is as big as the server's limit, which is 64 MB on MySQL. */
+ini_set('memory_limit', '1024M');
+$damage();
+$now = $fingerprint();
+$gz = gzencode($oldSql);
+$maxPacket = (int)$admin->query('SELECT @@max_allowed_packet')->fetch_row()[0];
+$cases = [
+    'a plain file cut short'  => ['21000101-000001.sql', substr($oldSql, 0, (int)(strlen($oldSql) / 2))],
+    'a packed file cut short' => ['21000101-000002.sql.gz', substr($gz, 0, (int)(strlen($gz) / 2))],
+    'an unknown instruction'  => ['21000101-000003.sql', str_replace("SET NAMES utf8mb4;\n", "SET NAMES utf8mb4;\nDELETE FROM `tblUsers`;\n", $oldSql)],
+    'a wrong value count'     => ['21000101-000004.sql', preg_replace("/(INSERT INTO `tblUsers` [^\n]*\n\()/", "$1'extra', ", $oldSql)],
+    'a statement over the size limit' => ['21000101-000005.sql.gz', gzencode(str_replace(
+        "SET FOREIGN_KEY_CHECKS = 1;\n",
+        "INSERT INTO `tblUsers` (`Id`) VALUES ('" . str_repeat('a', $maxPacket) . "');\nSET FOREIGN_KEY_CHECKS = 1;\n",
+        $oldSql
+    ), 1)],
+    'an empty database'       => ['21000101-000006.sql', "SET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS = 1;\n"],
+];
+foreach ($cases as $label => [$stamp, $body]) {
+    $file = 'ihymns-backup-' . $stamp;
+    file_put_contents("{$backups}/{$file}", $body);
+    $count = count(glob("{$backups}/*"));
+    [$code, $out] = $restore($file, ['--confirm'], ['-d', 'memory_limit=1024M']);
+    chk("{$label} is refused, with nothing changed and no snapshot", $code === 1 && $fingerprint() === $now
+        && count(glob("{$backups}/*")) === $count && str_contains($out, 'ERROR:'), $code . ' ' . substr($out, -400));
+    unlink("{$backups}/{$file}");
+}
+file_put_contents("{$sqlDir}/backup.php", "<?php output('disk full'); return;\n");
+[$code, $out] = $restore($oldName);
+chk('when the snapshot fails, nothing is changed', $code === 1 && $fingerprint() === $now && str_contains($out, 'No snapshot could be taken'), substr($out, -400));
+[$code, $out] = $restore($oldName, ['--confirm', '--preflight']);
+chk('pre-flight needs no snapshot', $code === 0 && $fingerprint() === $now);
+copy("{$repo}/appWeb/.sql/backup.php", "{$sqlDir}/backup.php");
+
+/* ---- a failure part way through loading ---- */
+echo "\na failure part way through loading\n";
+/* The rows of tblSongs twice: the second copy breaks a unique key half way. */
+preg_match("/INSERT INTO `tblSongs` .*?;\n\n/s", $oldSql, $m);
+$twice = 'ihymns-backup-21000101-000007.sql';
+file_put_contents("{$backups}/{$twice}", str_replace($m[0], $m[0] . $m[0], $oldSql));
+[$code, $out] = $restore($twice);
+$got = $fingerprint();
+chk('the restore reports failure', $code === 1 && str_contains($out, 'The restore failed'), $code . ' ' . substr($out, -400));
+chk('and the database is put back as it was', str_contains($out, 'put back') && $got === $now, $differs($now, $got) . ' ' . substr($out, -400));
+chk('the message names no stored values', !str_contains($out, "it's"), substr($out, -400));
+unlink("{$backups}/{$twice}");
+
+/* ---- an ordinary database account ---- */
+echo "\nan ordinary database account\n";
+$admin->query("CREATE USER '{$plainUser}'@'%' IDENTIFIED BY 'pw-2375-test'");
+$admin->query("GRANT ALL PRIVILEGES ON `{$dbName}`.* TO '{$plainUser}'@'%'");
+$credentials($plainUser, 'pw-2375-test');
+$before = $fingerprint();
+[$code, $out] = $restore($oldName);
+/* MySQL will not let an ordinary account remove a view a more powerful one made (here: the test's
+   root account). MariaDB does. Where it will not, the message must be the truth. */
+if ($code !== 0) {
+    chk('when the live views cannot be removed, it says nothing changed, and nothing has',
+        str_contains($out, 'Nothing has been changed') && $fingerprint() === $before, substr($out, -600));
+    foreach ($views as $view) { $admin->query("DROP VIEW IF EXISTS `{$dbName}`.`{$view}`"); }
+    [$code, $out] = $restore($oldName);
+}
+$got = $fingerprint();
+chk('restores views another account made', $code === 0 && $got === $want, $differs($want, $got) . ' ' . substr($out, -600));
+
+echo "\n{$pass} passed, {$fail} failed\n";
+exit($fail ? 1 : 0);

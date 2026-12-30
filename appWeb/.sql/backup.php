@@ -98,7 +98,13 @@ output("Connected to: " . DB_NAME);
    intermediate on disk (a real failure mode on a disk-constrained shared host).
    $writer() and $closer() abstract gz vs plain so the dump loop is identical. */
 $useGz     = function_exists('gzopen');
-$filename  = "ihymns-backup-{$timestamp}.sql" . ($useGz ? '.gz' : '');
+$extension = '.sql' . ($useGz ? '.gz' : '');
+$filename  = "ihymns-backup-{$timestamp}{$extension}";
+/* Never write over a backup made in the same second: a restore's snapshot must
+   not replace the very file being restored (#2375). */
+for ($again = 2; file_exists($backupDir . '/' . $filename); $again++) {
+    $filename = "ihymns-backup-{$timestamp}-{$again}{$extension}";
+}
 $filepath  = $backupDir . '/' . $filename;
 $handle    = $useGz ? gzopen($filepath, 'wb6') : fopen($filepath, 'w');
 if (!$handle) {
@@ -243,8 +249,9 @@ output("  Tables: " . $tableCount . (count($viewNames) ? " (+ " . count($viewNam
 output("  Rows:   " . number_format($totalRows));
 output("  Size:   {$fileSize} KB");
 
-/* Retention: keep last 7 backups */
-$backups = glob($backupDir . '/ihymns-backup-*');
+/* Retention: keep last 7 backups. A restore's snapshot removes none (#2375):
+   trying a restore again must not push the good backups out. */
+$backups = empty($_noPrune) ? (glob($backupDir . '/ihymns-backup-*') ?: []) : [];
 usort($backups, fn($a, $b) => filemtime($b) - filemtime($a));
 $deleted = 0;
 foreach (array_slice($backups, 7) as $old) {
