@@ -1854,6 +1854,13 @@ if ($action !== null) {
                 $source = isset($_GET['source']) ? (string)$_GET['source'] : null;
             }
 
+            /* D-192 — checked before anything is resolved, so a refusal writes nothing. */
+            $sourceRefusal = lyricsIngest_sourceRefusal($source);
+            if ($sourceRefusal !== null) {
+                sendJson(['error' => $sourceRefusal, 'reason' => 'source_not_allowed'], 422);
+                break;
+            }
+
             if (trim($ttml) === '') {
                 sendJson(['error' => 'ttml is required (JSON {songId|title, ttml, …} or raw TTML with ?songId=).'], 400);
                 break;
@@ -1896,6 +1903,7 @@ if ($action !== null) {
                         'source'    => $source ?: 'applemusic-ttml',
                         'matched'   => $resolved['matched'],
                         'created'   => $resolved['created'],
+                        'notAttachedReason' => $resolved['notAttachedReason'] ?? null,
                         'lines'     => $result['lines'],
                         'words'     => $result['words'],
                         'syllables' => $result['syllables'],
@@ -1908,6 +1916,7 @@ if ($action !== null) {
                     'songId'            => $songId,
                     'matched'           => $resolved['matched'],
                     'created'           => $resolved['created'],
+                    'notAttachedReason' => $resolved['notAttachedReason'] ?? null,
                     'lyricsId'          => $result['lyricsId'],
                     'lines'             => $result['lines'],
                     'words'             => $result['words'],
