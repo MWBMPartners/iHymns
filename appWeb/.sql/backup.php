@@ -47,10 +47,12 @@ if (!$isCli && !defined('IHYMNS_SETUP_DASHBOARD')) {
     header('Cache-Control: no-store');
 }
 
-function output(string $msg): void {
-    global $isCli;
-    echo $msg . ($isCli ? "\n" : "<br>\n");
-    if (!$isCli) flush();
+if (!function_exists('output')) {
+    function output(string $msg): void {
+        global $isCli;
+        echo $msg . ($isCli ? "\n" : "<br>\n");
+        if (!$isCli) flush();
+    }
 }
 
 /* Load credentials */
@@ -96,7 +98,13 @@ output("Connected to: " . DB_NAME);
    intermediate on disk (a real failure mode on a disk-constrained shared host).
    $writer() and $closer() abstract gz vs plain so the dump loop is identical. */
 $useGz     = function_exists('gzopen');
-$filename  = "ihymns-backup-{$timestamp}.sql" . ($useGz ? '.gz' : '');
+$extension = '.sql' . ($useGz ? '.gz' : '');
+$filename  = "ihymns-backup-{$timestamp}{$extension}";
+/* Never write over a backup made in the same second: a restore's snapshot must
+   not replace the very file being restored (#2375). */
+for ($again = 2; file_exists($backupDir . '/' . $filename); $again++) {
+    $filename = "ihymns-backup-{$timestamp}-{$again}{$extension}";
+}
 $filepath  = $backupDir . '/' . $filename;
 $handle    = $useGz ? gzopen($filepath, 'wb6') : fopen($filepath, 'w');
 if (!$handle) {
@@ -109,6 +117,9 @@ $closer = $useGz ? static function () use ($handle) { gzclose($handle); } : stat
 
 output("Backup file: " . $filename);
 output("");
+
+/* On the Setup page the output is HTML, so names read from the database are escaped there. */
+$shown = static fn(string $text): string => $isCli ? $text : htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 
 $totalRows   = 0;
 $tableCount  = 0;
@@ -185,6 +196,11 @@ try {
                 return $val === null ? 'NULL' : "'" . $mysql->real_escape_string((string)$val) . "'";
             }, $row);
             $tuple = '(' . implode(', ', $values) . ')';
+            /* Write out what is waiting BEFORE a row that would take it over the limit, so two
+               large rows never join into one instruction the server would refuse (#2375). */
+            if ($batch && $batchBytes + strlen($tuple) + 2 > $BATCH_BYTES) {
+                $flush();
+            }
             $batch[]     = $tuple;
             $batchBytes += strlen($tuple) + 2;
             $rowCount++;
@@ -198,7 +214,7 @@ try {
 
         $totalRows += $rowCount;
         $tableCount++;
-        output("  {$table}: {$rowCount} rows");
+        output("  {$shown($table)}: {$rowCount} rows");
     }
 
     /* VIEWS last — DDL only (a view has no own data). SHOW CREATE TABLE returns
@@ -211,7 +227,7 @@ try {
         $writer("-- View: {$view}\n");
         $writer("DROP VIEW IF EXISTS `{$view}`;\n");
         if ($createSql !== '') { $writer($createSql . ";\n\n"); }
-        output("  {$view}: (view)");
+        output("  {$shown($view)}: (view)");
     }
 
     $writer("SET FOREIGN_KEY_CHECKS = 1;\n");
@@ -241,11 +257,16 @@ output("  Tables: " . $tableCount . (count($viewNames) ? " (+ " . count($viewNam
 output("  Rows:   " . number_format($totalRows));
 output("  Size:   {$fileSize} KB");
 
-/* Retention: keep last 7 backups */
-$backups = glob($backupDir . '/ihymns-backup-*');
+/* Retention: keep last 7 backups. A restore's snapshot removes none (#2375):
+   trying a restore again must not push the good backups out. */
+$backups = empty($_noPrune) ? (glob($backupDir . '/ihymns-backup-*') ?: []) : [];
 usort($backups, fn($a, $b) => filemtime($b) - filemtime($a));
 $deleted = 0;
 foreach (array_slice($backups, 7) as $old) {
+    // A restore in progress names the file it is restoring; that file is always kept.
+    if (isset($_keepBackup) && realpath($old) === realpath($_keepBackup)) {
+        continue;
+    }
     unlink($old);
     $deleted++;
 }
