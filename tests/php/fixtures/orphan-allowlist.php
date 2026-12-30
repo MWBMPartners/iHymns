@@ -825,7 +825,6 @@ return [
      * 3. TABLES AN APP PATH WRITES THAT NOTHING READS (§3.3)
      * ===================================================================== */
     'tables_writer_no_reader' => [
-        'tblImportItemEvents'      => '#1766 the history of each inbox item; written since step 3d, first read by the review screen (step 5)',
         /* 'tblLyricWords' entry RETIRED #2073 commit 5: includes/vocal_parts.php's
            vocalPartsAssignWords() (the word-grain voice-assignment ingest twin,
            D2) now reads it too — `SELECT w.Id FROM tblLyricWords w JOIN

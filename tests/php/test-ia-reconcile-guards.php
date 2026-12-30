@@ -293,7 +293,9 @@ $reconcileRequirers = requiringFiles($allPublicPhp, 'ia_reconcile.php', $reconci
    still exactly the two DELIBERATE entry points into this feature (one
    session-auth web page, one Bearer-auth API twin of the SAME page), not
    an uncontrolled sprawl. */
-$allowedRel = ['manage/ia-reconcile.php', 'includes/ia_reconcile.php', 'api.php'];
+/* #1766 step 3f: accepting a song from an Archive book asks the Archive again
+   whether the book may still be saved (D-166). That one function and no other. */
+$allowedRel = ['manage/ia-reconcile.php', 'includes/ia_reconcile.php', 'api.php', 'includes/import_inbox_decide.php'];
 function relPath(string $repoRoot, string $abs): string
 {
     return ltrim(str_replace($repoRoot . '/appWeb/public_html/', '', $abs), '/');
@@ -306,6 +308,11 @@ foreach ($clientRequirers as $f) {
 }
 check('ia_client.php is required ONLY from manage/ia-reconcile.php, includes/ia_reconcile.php and api.php within public_html', $clientBad === []);
 if ($clientBad) { echo "       unexpected requirer(s): " . implode(', ', $clientBad) . "\n"; }
+
+$decideSource = (string)file_get_contents($repoRoot . '/appWeb/public_html/includes/import_inbox_decide.php');
+preg_match_all('/\b(ia(?!_)[A-Za-z]*)\s*\(/', (string)preg_replace('#/\*.*?\*/|//[^\n]*#s', '', $decideSource), $iaCalls);
+check('includes/import_inbox_decide.php calls iaMayShowSaved() and nothing else of the Archive client',
+    array_values(array_unique($iaCalls[1])) === ['iaMayShowSaved']);
 
 $reconcileBad = [];
 foreach ($reconcileRequirers as $f) {
