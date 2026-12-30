@@ -230,3 +230,5 @@ machine-detectable:
 | [D-184](184-correction-needs-a-second-admin.md) | 2026-12-30 | A song correction needs a second administrator to approve it | Superseded by D-185 |
 | [D-185](185-correction-approval-is-a-setting.md) | 2026-12-30 | Who may approve an imported correction is a setting; default one administrator | In force, not yet built (#1766) |
 | [D-186](186-book-import-accepts-any-book.md) | 2026-12-30 | Book import accepts any book with the "I have checked" tick | In force, being built (#1766) |
+| [D-187](187-find-duplicates-ticks-nothing.md) | 2026-12-30 | Find Duplicates ticks no song; the curator picks | In force |
+| [D-188](188-same-title-is-not-same-song.md) | 2026-12-30 | The same title does not mean the same song; compare the words and people too | In force, not yet built (#2441) |
