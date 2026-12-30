@@ -74,6 +74,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'transaction_fatal.php';
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'db_mysql.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'environment.php'; // canonical ihymns_environment()
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'cloudflare_ranges.php'; // ihymnsIsCloudflareAddress()
 
 /* =========================================================================
  * DIRECT ACCESS PREVENTION
@@ -134,6 +135,11 @@ function activityLogEntityTypeVariants(string $entityType): array
 function activityLogRequestId(): string
 {
     static $rid = null;
+    /* api.php makes its own id before this file loads; use that one, so the
+       reference a visitor is shown is the one in the log. */
+    if ($rid === null && !empty($GLOBALS['_ihymnsApiRequestId'])) {
+        $rid = (string)$GLOBALS['_ihymnsApiRequestId'];
+    }
     if ($rid === null) {
         try {
             $rid = bin2hex(random_bytes(8));
@@ -494,9 +500,10 @@ function logActivityError(
  * looking at one of three Cloudflare IPs for every request.
  *
  * Resolution chain (first match wins):
- *   1. CF-Connecting-IP            — Cloudflare-fronted requests.
- *      Trusted only when REMOTE_ADDR is in a Cloudflare IP range OR
- *      we can detect the Cloudflare path another way (CF-Ray header).
+ *   1. CF-Connecting-IP            — Cloudflare-fronted requests. Used only
+ *      when CF-Ray is also present, the value is an address, and
+ *      REMOTE_ADDR is in one of Cloudflare's published ranges
+ *      (includes/cloudflare_ranges.php).
  *   2. X-Real-IP                   — common nginx reverse-proxy header.
  *      Trusted only when REMOTE_ADDR looks like a private/loopback
  *      address (the proxy and PHP are on the same host).
@@ -563,12 +570,10 @@ function activityLogResolveClientIp(): array
     $indicator  = null;
     $detail     = null;
 
-    if ($cfConnecting !== '' && $cfRay !== '') {
-        /* Cloudflare-fronted: CF-Connecting-IP carries the original
-           client. The presence of CF-Ray confirms this path (a
-           spoofed CF-Connecting-IP without the matching Ray would
-           need to also forge Cloudflare's TLS cert chain — not the
-           same threat model as a header injection). */
+    if ($cfConnecting !== '' && $cfRay !== ''
+        && ihymnsIsCloudflareAddress($remote)
+        && filter_var($cfConnecting, FILTER_VALIDATE_IP) !== false) {
+        /* Cloudflare-fronted: CF-Connecting-IP carries the original client. */
         $clientIp   = $cfConnecting;
         $proxyChain = $remote;
         $indicator  = 'cloudflare';
@@ -907,6 +912,89 @@ function installRequestActivityLogger(string $source): void
     });
 }
 
+/** Entry points whose callers read JSON, whatever has been declared so far. */
+const ACTIVITY_LOG_JSON_SOURCES = ['api', 'editor_api', 'song_media', 'og_image', 'sitemap'];
+
+/**
+ * The general answer a visitor gets after a crash: what to send, in which
+ * format. Nothing about the error goes into it, only the request id.
+ *
+ * @param string   $contentType The response's declared Content-Type, or ''.
+ * @param string[] $sources     Every source installed for this request.
+ * @param bool     $sent        Whether part of the response has already gone.
+ * @return array{type:string,body:string}|null  null = add nothing (a partly
+ *              sent file, picture or feed cannot take extra text).
+ */
+function activityLogCrashReply(string $contentType, array $sources, bool $sent, bool $ajax = false): ?array
+{
+    $type = strtolower($contentType);
+    $isJson = str_contains($type, 'json');
+    $isHtml = str_contains($type, 'text/html');
+    if ($sent) {
+        /* PHP's own default type is HTML, so a JSON source with no declared
+           type keeps the JSON trailer it has always had. */
+        if (!$isJson && !$isHtml && $type !== '') return null;
+    }
+    /* A declared JSON answer, or a JSON source (these have always answered a
+       fatal error in JSON), or a script's request with nothing declared. */
+    $json = $isJson || (!$isHtml && (
+        array_intersect($sources, ACTIVITY_LOG_JSON_SOURCES) !== []
+        || ($ajax && $type === '')
+    ));
+    $rid = activityLogRequestId();
+    if ($json) {
+        return [
+            'type' => 'application/json; charset=UTF-8',
+            'body' => (string)json_encode(['error' => 'Internal server error', 'request_id' => $rid]),
+        ];
+    }
+    return [
+        'type' => 'text/html; charset=UTF-8',
+        'body' => '<p role="alert">Something went wrong. Please try again. Reference: <code>'
+                  . htmlspecialchars($rid, ENT_QUOTES, 'UTF-8') . '</code></p>',
+    ];
+}
+
+/**
+ * Send that general answer, once per request. An entry point with its own crash
+ * answer sets $GLOBALS['_ihymnsCrashAnswered'] so nothing is sent twice.
+ */
+function activityLogSendCrashMessage(): void
+{
+    if (!empty($GLOBALS['_ihymnsCrashAnswered'])) return;
+    $GLOBALS['_ihymnsCrashAnswered'] = true;
+
+    $contentType = '';
+    foreach (headers_list() as $header) {
+        if (stripos($header, 'Content-Type:') === 0) {
+            $contentType = trim(substr($header, 13));
+        }
+    }
+    $sent  = headers_sent();
+    $reply = activityLogCrashReply(
+        $contentType,
+        (array)($GLOBALS['_ihymnsCrashSources'] ?? []),
+        $sent,
+        !empty($_SERVER['HTTP_X_REQUESTED_WITH'])
+    );
+    if ($reply === null) return;
+
+    if (!$sent) {
+        /* Drop half-built JSON so the answer stays one valid document. */
+        if (str_starts_with($reply['type'], 'application/json')) {
+            while (ob_get_level() > 0 && @ob_end_clean()) { /* each buffer */ }
+        }
+        http_response_code(500);
+        header_remove('Content-Length');
+        header('Content-Type: ' . $reply['type']);
+        header('X-Content-Type-Options: nosniff');
+        header('Cache-Control: no-store');
+        echo $reply['body'];
+    } else {
+        echo "\n\n" . $reply['body'];
+    }
+}
+
 /**
  * Install global PHP error handlers that mirror every uncaught
  * \Throwable + every fatal-class PHP error into tblActivityLog.
@@ -953,6 +1041,13 @@ function installGlobalActivityLogHandlers(string $source): void
        Idempotent — see installRequestActivityLogger(). */
     installRequestActivityLogger($source);
 
+    /* PHP must not print its own error text into a response. Left alone when
+       the opt-in debug mode (includes/debug_mode.php) is on. */
+    if (PHP_SAPI !== 'cli' && empty($GLOBALS['_ihymnsDebugModeOn'])) {
+        @ini_set('display_errors', '0');
+    }
+    $GLOBALS['_ihymnsCrashSources'][] = $source;
+
     /* Probe the currently-registered exception handler so we can
        chain to it — important on /api.php which registers its own
        JSON-emitting handler EARLIER in the bootstrap. We swap a
@@ -982,15 +1077,14 @@ function installGlobalActivityLogHandlers(string $source): void
                 ($prevExceptionHandler)($e);
             } catch (\Throwable $_) { /* ignore */ }
         } else {
-            /* No prior handler — re-throw so PHP's default kicks
-               in (logs to stderr / shows the configured error
-               page). Without this re-throw the request would
-               silently 200 with whatever partial body was buffered. */
+            /* No prior handler: keep the detail in the server log and send
+               the general message. */
             error_log(
-                '[activity_log] uncaught throwable in ' . $source . ': '
-                . get_class($e) . ': ' . $e->getMessage()
+                '[activity_log rid=' . activityLogRequestId() . '] uncaught throwable in '
+                . $source . ': ' . get_class($e) . ': ' . $e->getMessage()
                 . ' @ ' . basename($e->getFile()) . ':' . $e->getLine()
             );
+            activityLogSendCrashMessage();
         }
     });
 
@@ -999,7 +1093,9 @@ function installGlobalActivityLogHandlers(string $source): void
        catchable as throwables — they only surface via error_get_last
        at shutdown. */
     register_shutdown_function(function () use ($source): void {
-        $err = error_get_last();
+        /* An earlier handler that answered may have raised a warning since,
+           which replaces error_get_last(); it leaves the fatal error here. */
+        $err = $GLOBALS['_ihymnsFatalError'] ?? error_get_last();
         $fatalMask = E_ERROR | E_PARSE | E_CORE_ERROR | E_COMPILE_ERROR | E_USER_ERROR;
         if (!$err || !($err['type'] & $fatalMask)) return;
 
@@ -1026,57 +1122,12 @@ function installGlobalActivityLogHandlers(string $source): void
                cannot be allowed to interfere with the response. */
         }
 
-        /* #929 — emit a JSON 500 envelope so the frontend has
-           something to parse off the response body. Without this,
-           a PHP-fatal mid-response leaves the body empty (or
-           HTML-shaped, depending on display_errors). The frontend
-           toast then says only "HTTP 500" with no detail because
-           there's no JSON to extract `detail` from.
-
-           Two cases:
-
-           1. Headers haven't been sent yet — we can set the
-              Content-Type + status code cleanly and emit a fresh
-              envelope.
-
-           2. Headers HAVE been sent (the endpoint started writing
-              its successful response, then OOM'd partway through) —
-              we can't change the headers but can append a JSON
-              trailer separated by a newline boundary that the
-              frontend's response.text() reads. The
-              `_fetchAndParseSongs()` extractor in editor.js parses
-              `JSON.parse(body)` then falls through to a regex search
-              for the trailer pattern.
-
-           Source-gated: only fires for API-shaped sources where the
-           caller expects JSON. HTML pages (`index`, `manage`)
-           leave the existing chrome-shutdown handler in
-           setup-database.php to do its work. */
-        $apiSources = ['api', 'editor_api', 'song_media', 'og_image', 'sitemap'];
-        if (!in_array($source, $apiSources, true)) return;
-
-        $envelope = [
-            'error'  => 'Internal server error',
-            'detail' => $msg,
-            'file'   => $file . ':' . $line,
-        ];
-        $body = json_encode($envelope, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-        if ($body === false) return;
-
-        if (!headers_sent()) {
-            http_response_code(500);
-            header('Content-Type: application/json; charset=UTF-8');
-            header('X-Content-Type-Options: nosniff');
-            echo $body;
-        } else {
-            /* Best-effort trailer. The frontend's existing extractor
-               (`_fetchAndParseSongs` in editor.js) tries
-               JSON.parse(body) first; if that fails it currently
-               drops the detail. A follow-up could extend the
-               extractor to look for the `\n\n` trailer marker, but
-               for now this still preserves the detail in the
-               response body for any consumer that wants it. */
-            echo "\n\n" . $body;
-        }
+        /* #929 — answer with a general message in the source's own format.
+           The detail is in the log, under the same request id. */
+        error_log(
+            '[activity_log rid=' . activityLogRequestId() . '] fatal in ' . $source
+            . ': ' . $msg . ' @ ' . $file . ':' . $line
+        );
+        activityLogSendCrashMessage();
     });
 }

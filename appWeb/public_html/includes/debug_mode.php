@@ -65,6 +65,11 @@ function enableDebugModeIfRequested(): void
 {
     global $app;
 
+    /* PHP's own error text never goes to a visitor unless this mode is on. */
+    if (PHP_SAPI !== 'cli') {
+        @ini_set('display_errors', '0');
+    }
+
     /* ?_debug=off clears the cookie on any channel, so a leaked or stale
        cookie from a previous deploy phase can always be cleared. */
     if (($_GET['_debug'] ?? null) === 'off') {
@@ -93,6 +98,7 @@ function enableDebugModeIfRequested(): void
         return;
     }
 
+    $GLOBALS['_ihymnsDebugModeOn'] = true;
     @ini_set('display_errors',         '1');
     @ini_set('display_startup_errors', '1');
     error_reporting(E_ALL);
