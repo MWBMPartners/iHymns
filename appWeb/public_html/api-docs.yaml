@@ -19099,6 +19099,8 @@ paths:
                   songs:             { type: object, description: "By song id: values, unavailable, fingerprint, note, publicDomain and (not on the source) answers." }
                   differences:       { type: object, description: "By song id: details that do not match the source." }
                   offerable:         { type: object, description: "By song id: details where something can be copied." }
+                  accepted:          { type: object, description: "By song id, then detail: {by, at} of a difference a person has said is correct." }
+                  outOfStep:         { type: object, description: "By song id: `differences` without the accepted ones." }
                   fields:            { type: array, items: { type: object }, description: "The details, in screen order: key, label, side, mode." }
                   batches:           { type: array, items: { type: object }, description: "Copies made within this group, newest first." }
         "403": { description: "The edit_songs entitlement is required (`reason: forbidden`)" }
@@ -19145,7 +19147,7 @@ paths:
                   sourceId:     { type: string }
                   fingerprints: { type: object, description: "By song id, the source included." }
                   previewKey:   { type: string, description: "What this preview showed would be done. Give it to apply." }
-                  plan:         { type: object, description: "By song id and detail: before, after, action, tick, offers, warningCode, warning, note." }
+                  plan:         { type: object, description: "By song id and detail: before, after, action, tick, offers, warningCode, warning, note, accepted. A row whose difference was accepted is still offered but never starts ticked." }
                   choices:      { type: object, description: "By song id and detail: the actions this preview would take." }
                   changes:      { type: integer }
                   blocked:      { type: array, items: { type: object }, description: "Chosen but not possible; apply would refuse while any is listed." }
@@ -19249,11 +19251,13 @@ paths:
     post:
       operationId: adminLinkedDetailsMark
       tags: [Admin — Duplicate Songs]
-      summary: Record whether two linked songs share words or music (#2441)
+      summary: Record an answer about two linked songs, or accept a difference (#2441)
       description: |
-        Needs `edit_songs`. `unknown` takes an earlier answer away. `fingerprints` are those of
-        both songs as shown to the person, so an answer is never recorded about words or a tune
-        that changed meanwhile.
+        Needs `edit_songs`. Send EITHER `kind` and `answer` (do the two share words, or music;
+        `unknown` takes an earlier answer away) OR `field` and `accepted` (this difference in one
+        detail is correct; `false` takes that back). An accepted difference leaves `outOfStep`,
+        and returns when either value changes. `fingerprints` are those of both songs as shown to
+        the person, so nothing is recorded about something that changed meanwhile.
       security:
         - bearerAuth: []
       parameters:
@@ -19264,12 +19268,14 @@ paths:
           application/json:
             schema:
               type: object
-              required: [sourceId, songId, kind, answer, fingerprints]
+              required: [sourceId, songId, fingerprints]
               properties:
                 sourceId:     { type: string }
                 songId:       { type: string }
                 kind:         { type: string, enum: [words, music] }
                 answer:       { type: string, enum: [same, altered, different, unknown], description: "`altered` is for words only." }
+                field:        { type: string, description: "A detail key, as `fields` of admin_linked_details lists them." }
+                accepted:     { type: boolean }
                 fingerprints: { type: object, description: "By song id, for both songs." }
       responses:
         "200":
@@ -19282,11 +19288,13 @@ paths:
                   ok:           { type: boolean, example: true }
                   old:          { type: string }
                   answer:       { type: string }
+                  field:        { type: string }
+                  accepted:     { type: boolean }
                   fingerprints: { type: object, description: "Both songs' new fingerprints." }
         "403": { description: "`reason: forbidden`, or `csrf`" }
         "404": { description: "`reason: not_found`" }
         "409": { description: "`reason: changed_since_preview` (with `songs`), `not_linked` or `not_ready`" }
-        "422": { description: "`reason: bad_answer`" }
+        "422": { description: "`reason: bad_request`, `bad_answer`, `bad_field` or `no_difference`" }
         "500": { description: "`reason: server_error`" }
   /api.php?action=admin_song_link_join:
     post:

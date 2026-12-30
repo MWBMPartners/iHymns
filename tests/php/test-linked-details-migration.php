@@ -105,6 +105,13 @@ $db->query("INSERT INTO tblSongDetailBatches (Kind, SourceSongId) VALUES ('detai
 $batch = (int)$db->insert_id;
 $db->query("INSERT INTO tblSongDetailBatchItems (BatchId, SongId, FieldKey) VALUES ({$batch}, 'TST-1', 'writers')");
 $db->query("INSERT INTO tblSongDetailDifferences (SongId, FieldKey, ValueHash) VALUES ('TST-1', 'writers', MD5('v'))");
+/* A copy differs from several others, each in its own way: one row for each pair of values. */
+$mark = static function (string $value) use ($db): bool {
+    try { return $db->query("INSERT INTO tblSongDetailDifferences (SongId, FieldKey, ValueHash) VALUES ('TST-1', 'writers', MD5('{$value}'))"); }
+    catch (\mysqli_sql_exception $e) { return false; }
+};
+chk('a second pair of values for one detail can be marked', $mark('w'));
+chk('...and the same pair only once', !$mark('w'));
 $db->query("INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, Language) VALUES ('TST-2', 2, 'Two', 'TST', 'en')");
 $db->query("INSERT INTO tblSongLinkAnswers (SongIdA, SongIdB, Kind, Answer, HashA, HashB) VALUES ('TST-1', 'TST-2', 'words', 'same', MD5('a'), MD5('b')), ('TST-2', 'TST-1', 'music', 'same', MD5('b'), MD5('a'))");
 $db->begin_transaction();

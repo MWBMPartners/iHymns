@@ -20,7 +20,8 @@ declare(strict_types=1);
  * recorded answer about THOSE TWO songs, then a plain fact (identical words,
  * or the same tune record). Never a score: D-183 bars untested scores, so
  * this file calls no scoring function and reads no suggestion.
- * `tblSongLinkAnswers` is written only here, and so are the batch tables
+ * `tblSongLinkAnswers` and `tblSongDetailDifferences` ("this difference is
+ * correct") are written only here, and so are the batch tables
  * `tblSongDetailBatches` and `tblSongDetailBatchItems`.
  *
  * linkedDetailsLoad() reads the copies, linkedDetailsCompare() says what differs,
@@ -177,55 +178,88 @@ function linkedDetailsSetAnswer(\mysqli $db, string $sourceId, string $songId, s
     }
     [$a, $b] = strcmp($sourceId, $songId) < 0 ? [$sourceId, $songId] : [$songId, $sourceId];
 
+    $done = linkedDetailsOnPair($db, $sourceId, $songId, $shown, 'Nothing was saved. Look again, then answer.',
+        static function (array $source, array $target) use ($db, $kind, $answer, $userId): array {
+            /* The smaller id first, as the database writes them: an answer is matched on them exactly. */
+            [$first, $second] = strcmp($source['songId'], $target['songId']) < 0 ? [$source, $target] : [$target, $source];
+            [$a, $b] = [$first['songId'], $second['songId']];
+            $pairSql = '((`SongIdA` = ? AND `SongIdB` = ?) OR (`SongIdA` = ? AND `SongIdB` = ?)) AND `Kind` = ?';
+            $st = $db->prepare("SELECT `Answer` FROM `tblSongLinkAnswers` WHERE {$pairSql} ORDER BY `AnsweredAt` DESC, `Id` DESC FOR UPDATE");
+            $st->bind_param('sssss', $a, $b, $b, $a, $kind);
+            $st->execute();
+            $old = (string)($st->get_result()->fetch_row()[0] ?? 'unknown');
+            $st->close();
+
+            $st = $db->prepare("DELETE FROM `tblSongLinkAnswers` WHERE {$pairSql}");
+            $st->bind_param('sssss', $a, $b, $b, $a, $kind);
+            $st->execute();
+            $st->close();
+
+            if ($answer !== 'unknown') {
+                $hashA = linkedDetailsAnswerHash($first, $kind);
+                $hashB = linkedDetailsAnswerHash($second, $kind);
+                $st = $db->prepare('INSERT INTO `tblSongLinkAnswers` (`SongIdA`, `SongIdB`, `Kind`, `Answer`, `HashA`, `HashB`, `AnsweredBy`)
+                                    VALUES (?, ?, ?, ?, ?, ?, ?)');
+                $st->bind_param('ssssssi', $a, $b, $kind, $answer, $hashA, $hashB, $userId);
+                $st->execute();
+                $st->close();
+            }
+            return ['ok' => true, 'old' => $old, 'answer' => $answer];
+        });
+    if ($done['ok']) {
+        logActivity('admin.song.link_answer', 'song', $songId,
+            ['source' => $sourceId, 'kind' => $kind, 'old' => $done['old'], 'new' => $answer], 'success', $userId);
+    }
+    return $done;
+}
+
+/**
+ * The part an answer and an accepted difference share: under a lock, check that
+ * the two songs are linked, still there and unchanged since the person looked;
+ * then write. It opens its own transaction.
+ *
+ * @param array<string,string> $shown [songId => fingerprint] of both songs.
+ * @param \Closure $write `fn(array $source, array $target): array`, given both
+ *   songs as linkedDetailsLoad() reads them. A result without `ok` true is rolled
+ *   back and returned as it is.
+ * @return array `$write`'s result plus `fingerprints` (both songs' new ones), or
+ *   409 `not_linked`, 404 `not_found`, 409 `changed_since_preview` (with `songs`).
+ */
+function linkedDetailsOnPair(\mysqli $db, string $sourceId, string $songId, array $shown, string $whatNext, \Closure $write): array
+{
+    $no = static fn(int $status, string $reason, string $error): array
+        => ['ok' => false, 'status' => $status, 'reason' => $reason, 'error' => $error];
+    $ids = [$sourceId, $songId];
+
     $db->begin_transaction();
     try {
-        /* Locked, so the two cannot be changed, unlinked or answered by someone else while this is written. */
-        $groups = linkedDetailsLock($db, [$a, $b]);
+        /* Locked, so the two cannot be changed, unlinked or marked by someone else while this is written. */
+        $groups = linkedDetailsLock($db, $ids);
         if (count($groups) !== 2 || $groups[0] !== $groups[1]) {
             $db->rollback();
             return $no(409, 'not_linked', 'These two songs are not linked as the same hymn.');
         }
-        ['songs' => $songs, 'translations' => $translations, 'answers' => $answers] = linkedDetailsLoad($db, [$a, $b]);
+        ['songs' => $songs, 'translations' => $translations, 'answers' => $answers] = linkedDetailsLoad($db, $ids);
         $songs = array_change_key_case($songs);
-        if (!isset($songs[strtolower($a)], $songs[strtolower($b)])) {
+        if (!isset($songs[strtolower($sourceId)], $songs[strtolower($songId)])) {
             $db->rollback();
             return $no(404, 'not_found', 'One of these songs has been removed.');
         }
-        /* The ids as the database writes them: an answer is matched on them exactly. */
-        $songs = [$songs[strtolower($a)], $songs[strtolower($b)]];
-        $songs = array_column($songs, null, 'songId');
-        [$a, $b] = array_map('strval', array_keys($songs));
-        if (strcmp($a, $b) > 0) { [$a, $b] = [$b, $a]; }
-        /* The answer is about what the person SAW, not about what is there now. */
-        $changed = linkedDetailsChanged($songs, $shown, $translations, $answers);
+        $source = $songs[strtolower($sourceId)];
+        $target = $songs[strtolower($songId)];
+        /* What the person marks is what they SAW, not what is there now. */
+        $changed = linkedDetailsChanged(array_column([$source, $target], null, 'songId'), $shown, $translations, $answers);
         if ($changed !== []) {
             $db->rollback();
-            return $no(409, 'changed_since_preview', 'Changed since you looked: ' . implode(', ', $changed) . '. Nothing was saved. Look again, then answer.')
+            return $no(409, 'changed_since_preview', 'Changed since you looked: ' . implode(', ', $changed) . '. ' . $whatNext)
                 + ['songs' => $changed];
         }
-
-        $pairSql = '((`SongIdA` = ? AND `SongIdB` = ?) OR (`SongIdA` = ? AND `SongIdB` = ?)) AND `Kind` = ?';
-        $st = $db->prepare("SELECT `Answer` FROM `tblSongLinkAnswers` WHERE {$pairSql} ORDER BY `AnsweredAt` DESC, `Id` DESC FOR UPDATE");
-        $st->bind_param('sssss', $a, $b, $b, $a, $kind);
-        $st->execute();
-        $old = (string)($st->get_result()->fetch_row()[0] ?? 'unknown');
-        $st->close();
-
-        $st = $db->prepare("DELETE FROM `tblSongLinkAnswers` WHERE {$pairSql}");
-        $st->bind_param('sssss', $a, $b, $b, $a, $kind);
-        $st->execute();
-        $st->close();
-
-        if ($answer !== 'unknown') {
-            $hashA = linkedDetailsAnswerHash($songs[$a], $kind);
-            $hashB = linkedDetailsAnswerHash($songs[$b], $kind);
-            $st = $db->prepare('INSERT INTO `tblSongLinkAnswers` (`SongIdA`, `SongIdB`, `Kind`, `Answer`, `HashA`, `HashB`, `AnsweredBy`)
-                                VALUES (?, ?, ?, ?, ?, ?, ?)');
-            $st->bind_param('ssssssi', $a, $b, $kind, $answer, $hashA, $hashB, $userId);
-            $st->execute();
-            $st->close();
+        $result = $write($source, $target);
+        if (!$result['ok']) {
+            $db->rollback();
+            return $result;
         }
-        $new = linkedDetailsLoad($db, [$a, $b]);
+        $new = linkedDetailsLoad($db, $ids);
         $fingerprints = [];
         foreach ($new['songs'] as $sid => $song) { $fingerprints[$sid] = linkedDetailsFingerprint($song, $new['translations'], $new['answers']); }
         $db->commit();
@@ -233,11 +267,138 @@ function linkedDetailsSetAnswer(\mysqli $db, string $sourceId, string $songId, s
         $db->rollback();
         throw $e;
     }
+    return $result + ['fingerprints' => $fingerprints];
+}
 
-    logActivity('admin.song.link_answer', 'song', $songId,
-        ['source' => $sourceId, 'kind' => $kind, 'old' => $old, 'new' => $answer], 'success', $userId);
+/* ---- "this difference is correct" ------------------------------------- */
 
-    return ['ok' => true, 'old' => $old, 'answer' => $answer, 'fingerprints' => $fingerprints];
+/** Is the table of accepted differences there, in the shape that holds one row per pair of values? */
+function linkedDetailsDifferencesReady(\mysqli $db): bool
+{
+    return $db->query("SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE()
+                          AND TABLE_NAME = 'tblSongDetailDifferences'")->fetch_row() !== null;
+}
+
+/**
+ * One copy's detail in the plain form an accepted difference is recorded from:
+ * how it is written (capitals, order, holder notes, the ISWC's punctuation)
+ * does not count.
+ */
+function linkedDetailsSimpleForm(string $key, array $song): mixed
+{
+    $value = $song['values'][$key];
+    $plain = static fn(mixed $s): string => mb_strtolower(trim((string)$s));
+    switch ($key) {
+        case 'writers': case 'adaptors': case 'translators': case 'composers': case 'arrangers':
+            $names = array_map($plain, array_values($value));
+            sort($names, SORT_STRING);
+            return $names;
+        case 'tune':
+            return (int)$value['id'] > 0 ? ['id', (int)$value['id']] : ['name', $plain($value['name'])];
+        case 'firstPublishedYear':
+            return (int)$value;
+        case 'iswc':
+            return ihymns_canonical_iswc((string)$value) ?? trim((string)$value);
+        case 'ccli':
+            return (string)$value;
+        case 'copyright':
+            return [(string)$value['statement'], (string)$value['years'], linkedDetailsHolders($value['holders'])];
+        case 'originCity':
+            return [(string)$value['name'], (int)$value['cityId']];
+        case 'themes':
+            $ids = array_map('intval', array_column($value, 'id'));
+            sort($ids);
+            return $ids;
+        case 'altTitles':
+            /* Every title the copy is known by, its own main one included. */
+            $titles = array_values(array_unique(array_map(static fn(array $t): string => $plain($t['title']), linkedDetailsTitles($song))));
+            sort($titles, SORT_STRING);
+            return $titles;
+        default:
+            throw new \InvalidArgumentException('Not a detail that can be compared: ' . $key);
+    }
+}
+
+/**
+ * What is recorded when a person accepts that two copies differ in one detail:
+ * one hash of both values, the same whichever copy is read first. Pure. When
+ * either value changes it no longer matches, so the notice returns.
+ */
+function linkedDetailsDifferenceHash(string $key, array $songA, array $songB): string
+{
+    $both = [];
+    foreach ([$songA, $songB] as $song) {
+        $both[] = (string)json_encode(linkedDetailsSimpleForm($key, $song), JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+    }
+    sort($both, SORT_STRING);
+    return md5("v1\n{$key}\n{$both[0]}\n{$both[1]}");
+}
+
+/**
+ * Has a person accepted the difference these two copies have now? Looks at the
+ * marks on the copy, then on the one it is compared with, so that choosing
+ * another song to compare with does not lose a mark. Pure.
+ *
+ * @return ?array{by:?string,at:string}
+ */
+function linkedDetailsAccepted(string $key, array $source, array $target): ?array
+{
+    if (($source['accepted'][$key] ?? []) === [] && ($target['accepted'][$key] ?? []) === []) { return null; }
+    $hash = linkedDetailsDifferenceHash($key, $source, $target);
+    return $target['accepted'][$key][$hash] ?? $source['accepted'][$key][$hash] ?? null;
+}
+
+/**
+ * Record (or take back) that a difference between two linked copies is correct.
+ * The only writer of tblSongDetailDifferences. The mark is kept on `$songId`.
+ *
+ * @param array<string,string> $shown [songId => fingerprint] of both songs, as shown.
+ * @return array{ok:bool,status?:int,reason?:string,error?:string,songs?:list<string>,field?:string,accepted?:bool,fingerprints?:array<string,string>}
+ *   Refusals: 422 `bad_request`, `bad_field`, `no_difference` (the two hold the
+ *   same, or one cannot be read on this site); 409 `not_ready`, `not_linked`,
+ *   `changed_since_preview`; 404 `not_found`.
+ */
+function linkedDetailsSetAccepted(\mysqli $db, string $sourceId, string $songId, string $field, bool $accepted, ?int $userId, array $shown): array
+{
+    $no = static fn(int $status, string $reason, string $error): array
+        => ['ok' => false, 'status' => $status, 'reason' => $reason, 'error' => $error];
+
+    $sourceId = trim($sourceId);
+    $songId   = trim($songId);
+    if ($sourceId === '' || $songId === '' || strcasecmp($sourceId, $songId) === 0) {
+        return $no(422, 'bad_request', 'Choose two different songs.');
+    }
+    if (!in_array($field, array_column(linkedDetailsFields(), 'key'), true)) {
+        return $no(422, 'bad_field', 'That is not a detail that can be compared.');
+    }
+    if (!linkedDetailsReady($db)) {
+        return $no(409, 'not_ready', 'Run the "Linked song details" card on the database setup page first.');
+    }
+
+    $done = linkedDetailsOnPair($db, $sourceId, $songId, $shown, 'Nothing was saved. Look again, then try again.',
+        static function (array $source, array $target) use ($db, $field, $accepted, $userId, $no): array {
+            if (isset($source['unavailable'][$field]) || isset($target['unavailable'][$field]) || linkedDetailsSameValue($field, $source, $target)) {
+                return $no(422, 'no_difference', 'These two copies do not differ in this detail.');
+            }
+            $hash = linkedDetailsDifferenceHash($field, $source, $target);
+            [$from, $to] = [$source['songId'], $target['songId']];
+            $st = $db->prepare('DELETE FROM `tblSongDetailDifferences` WHERE `FieldKey` = ? AND `ValueHash` = ? AND `SongId` IN (?, ?)');
+            $st->bind_param('ssss', $field, $hash, $from, $to);
+            $st->execute();
+            $st->close();
+            if ($accepted) {
+                $st = $db->prepare('INSERT INTO `tblSongDetailDifferences` (`SongId`, `FieldKey`, `ValueHash`, `AcceptedBy`) VALUES (?, ?, ?, ?)');
+                $st->bind_param('sssi', $to, $field, $hash, $userId);
+                $st->execute();
+                $st->close();
+            }
+            return ['ok' => true, 'field' => $field, 'accepted' => $accepted];
+        });
+    if ($done['ok']) {
+        logActivity('admin.song.link_difference', 'song', $songId,
+            ['source' => $sourceId, 'field' => $field, 'accepted' => $accepted], 'success', $userId);
+    }
+    return $done;
 }
 
 /* ---- the field map, compare and planner (plan 15.5, 15.6) ------------- */
@@ -563,16 +724,18 @@ function linkedDetailsWarning(string $key, array $source, array $target, string 
  * @param array      $targets The same, one per copy to change.
  * @param ?array     $choices [songId][fieldKey] => `fill`, `add` or `replace`.
  *                            null uses the starting ticks; [] ticks nothing.
- * @return array<string,array<string,array{before:mixed,after:mixed,action:string,tick:bool,offers:array<string,mixed>,warningCode:?string,warning:?string,note:?string}>>
+ * @return array<string,array<string,array{before:mixed,after:mixed,action:string,tick:bool,offers:array<string,mixed>,warningCode:?string,warning:?string,note:?string,accepted:?array}>>
  *   [songId][fieldKey]. `action` is `none`, `fill`, `add`, `replace` or
  *   `blocked`; `after` is what the detail will hold once that action is done.
- *   `tick` is how the row starts. A choice for a song or detail that is not
+ *   `tick` is how the row starts. `accepted`: who said this difference is
+ *   correct, and when; such a row is still offered but never starts ticked.
+ *   A choice for a song or detail that is not
  *   here comes back as `blocked`, never dropped.
  */
 function linkedDetailsPlan(array $source, array $targets, ?array $choices): array
 {
     $row = static fn(mixed $before): array => ['before' => $before, 'after' => $before, 'action' => 'none', 'tick' => false,
-        'offers' => [], 'warningCode' => null, 'warning' => null, 'note' => null];
+        'offers' => [], 'warningCode' => null, 'warning' => null, 'note' => null, 'accepted' => null];
     $plan = [];
     foreach ($targets as $target) {
         $id = (string)$target['songId'];
@@ -588,6 +751,9 @@ function linkedDetailsPlan(array $source, array $targets, ?array $choices): arra
             $r['offers'] = $can['offers'];
             $r['note']   = $can['note'];
             $blank = linkedDetailsBlank($key, $r['before']);
+            if (!isset($target['unavailable'][$key]) && !linkedDetailsSameValue($key, $source, $target)) {
+                $r['accepted'] = linkedDetailsAccepted($key, $source, $target);
+            }
 
             if ($can['offers'] !== []) {
                 $r['tick'] = $blank && $field['tick'] !== null;
@@ -597,6 +763,7 @@ function linkedDetailsPlan(array $source, array $targets, ?array $choices): arra
                 $warning = linkedDetailsWarning($key, $source, $target, $words, $music, $blank);
                 if (($warning[0] ?? '') === 'unknown_language') { $r['tick'] = false; }
                 [$r['warningCode'], $r['warning']] = $warning ?? [null, null];
+                if ($r['accepted'] !== null) { $r['tick'] = false; }
             } elseif (!in_array($can['reason'][0], ['blank_source', 'no_difference'], true)) {
                 [$r['warningCode'], $r['warning']] = $can['reason'];
             }
@@ -710,6 +877,8 @@ function linkedDetailsLoad(\mysqli $db, array $songIds): array
             'language' => trim((string)$r['Language']), 'verified' => (bool)$r['Verified'],
             'groupId' => null, 'linkOrigin' => null, 'lines' => $m['lines'], 'tuneId' => $m['tuneId'],
             'values' => $values, 'unavailable' => $unavailable,
+            /* [detail][hash] => who accepted a difference, and when. Never sent to a screen. */
+            'accepted' => [],
             /* Told to the screens only: copying never confirms or unconfirms anything. */
             'publicDomain' => [
                 'words' => ['flag' => (int)$r['LyricsPublicDomain'] === 1, 'confirmed' => (int)$r['LyricsPublicDomain'] === 1 && $r['LyricsPdConfirmedAt'] !== null],
@@ -753,6 +922,15 @@ function linkedDetailsLoad(\mysqli $db, array $songIds): array
                          WHERE `SongId` IN ({$ph}) ORDER BY `SongId`, `SortOrder`, `Title`") as $r) {
             if (isset($songs[$r['SongId']])) {
                 $songs[$r['SongId']]['values']['altTitles'][] = ['title' => (string)$r['Title'], 'language' => $r['Language'] === null || $r['Language'] === '' ? null : (string)$r['Language']];
+            }
+        }
+    }
+    if (isset($have['tblSongDetailDifferences'])) {
+        foreach ($rows("SELECT d.`SongId`, d.`FieldKey`, d.`ValueHash`, d.`AcceptedAt`, COALESCE(NULLIF(u.`DisplayName`, ''), u.`Username`) AS `ByName`
+                          FROM `tblSongDetailDifferences` d LEFT JOIN `tblUsers` u ON u.`Id` = d.`AcceptedBy`
+                         WHERE d.`SongId` IN ({$ph}) ORDER BY d.`SongId`, d.`FieldKey`, d.`ValueHash`") as $r) {
+            if (isset($songs[$r['SongId']])) {
+                $songs[$r['SongId']]['accepted'][$r['FieldKey']][$r['ValueHash']] = ['by' => $r['ByName'], 'at' => (string)$r['AcceptedAt']];
             }
         }
     }
@@ -801,11 +979,17 @@ function linkedDetailsFingerprint(array $song, array $translations, array $answe
 {
     $id = $song['songId'];
     $mine = static fn(array $row, string $a, string $b): bool => $row[$a] === $id || $row[$b] === $id;
+    $marks = [];
+    foreach ($song['accepted'] ?? [] as $key => $hashes) {
+        foreach (array_keys($hashes) as $hash) { $marks[] = "{$key}:{$hash}"; }
+    }
+    sort($marks, SORT_STRING);
     return md5((string)json_encode([
         $song['values'], $song['title'], $song['language'], $song['groupId'], $song['tuneId'],
         linkedDetailsAnswerHash($song, 'words'),
         array_values(array_filter($translations, static fn(array $r): bool => $mine($r, 'SourceSongId', 'TranslatedSongId'))),
         array_values(array_filter($answers, static fn(array $r): bool => $mine($r, 'SongIdA', 'SongIdB'))),
+        $marks,
     ], JSON_INVALID_UTF8_SUBSTITUTE));
 }
 
@@ -814,13 +998,15 @@ function linkedDetailsFingerprint(array $song, array $translations, array $answe
  *
  * @param list<string> $songIds Two or more songs of one link group.
  * @param ?string      $sourceId The copy to compare against; null takes the suggested one.
- * @return array{ok:bool,status?:int,reason?:string,error?:string,sourceId?:string,suggestedSourceId?:string,songs?:array<string,array>,differences?:array<string,list<string>>,offerable?:array<string,list<string>>}
+ * @return array{ok:bool,status?:int,reason?:string,error?:string,sourceId?:string,suggestedSourceId?:string,songs?:array<string,array>,differences?:array<string,list<string>>,offerable?:array<string,list<string>>,accepted?:array<string,array>,outOfStep?:array<string,list<string>>}
  *   Each song has `values`, `unavailable`, `fingerprint`, `note`, `publicDomain`
  *   (flag and confirmation, words and music; for showing only) and, unless it
  *   is the source, `answers`. `differences`: per copy, the details that do not
  *   match the source. That does not mean they can be copied (the source may be
  *   blank, or the music different): `offerable` is, per copy, the details where
- *   the planner offers something. Refusals: 422 `bad_request` or `too_many`, 404
+ *   the planner offers something. `accepted`: per copy, [detail => {by, at}]
+ *   for the differences a person has said are correct; `outOfStep`: per copy,
+ *   `differences` without those. Refusals: 422 `bad_request` or `too_many`, 404
  *   `not_found`, 409 `not_linked`.
  */
 function linkedDetailsCompare(\mysqli $db, array $songIds, ?string $sourceId = null): array
@@ -860,6 +1046,8 @@ function linkedDetailsCompare(\mysqli $db, array $songIds, ?string $sourceId = n
 
     $differences = [];
     $offerable = [];
+    $accepted = [];
+    $outOfStep = [];
     foreach ($songs as $sid => $song) {
         $songs[$sid]['fingerprint'] = linkedDetailsFingerprint($song, $translations, $answers);
         $songs[$sid]['note'] = str_starts_with((string)$song['linkOrigin'], 'auto') ? 'Linked automatically' : null;
@@ -869,16 +1057,23 @@ function linkedDetailsCompare(\mysqli $db, array $songIds, ?string $sourceId = n
         $songs[$sid]['answers'] = ['against' => $source] + linkedDetailsAnswer($songs[$source], $song, $translations, $answers);
         $differences[$sid] = [];
         $offerable[$sid] = [];
+        $accepted[$sid] = [];
         foreach (linkedDetailsFields() as $field) {
             $key = $field['key'];
             if (!isset($song['unavailable'][$key]) && !linkedDetailsSameValue($key, $songs[$source], $song)) { $differences[$sid][] = $key; }
             if (linkedDetailsOffers($field, $songs[$source], $song, $songs[$sid]['answers']['music']['answer'])['offers'] !== []) { $offerable[$sid][] = $key; }
         }
+        foreach ($differences[$sid] as $key) {
+            $mark = linkedDetailsAccepted($key, $songs[$source], $song);
+            if ($mark !== null) { $accepted[$sid][$key] = $mark; }
+        }
+        $outOfStep[$sid] = array_values(array_diff($differences[$sid], array_keys($accepted[$sid])));
     }
     /* The words were needed for the answers only. */
     foreach ($songs as $sid => $song) { unset($songs[$sid]['lines']); }
 
-    return ['ok' => true, 'sourceId' => $source, 'suggestedSourceId' => $suggested, 'songs' => $songs, 'differences' => $differences, 'offerable' => $offerable];
+    return ['ok' => true, 'sourceId' => $source, 'suggestedSourceId' => $suggested, 'songs' => $songs, 'differences' => $differences,
+        'offerable' => $offerable, 'accepted' => $accepted, 'outOfStep' => $outOfStep];
 }
 
 /* ---- apply and undo (plan section 6) ---------------------------------- */
@@ -1513,7 +1708,7 @@ function linkedDetailsBatches(\mysqli $db, int $groupId): array
 /** May the screens and the API be used: has the "linked song details" card been run? */
 function linkedDetailsReady(\mysqli $db): bool
 {
-    return linkedDetailsBatchesReady($db) && linkedDetailsAnswersReady($db);
+    return linkedDetailsBatchesReady($db) && linkedDetailsAnswersReady($db) && linkedDetailsDifferencesReady($db);
 }
 
 /** Is this song there, and not removed? */
@@ -1548,10 +1743,11 @@ function linkedDetailsMembers(\mysqli $db, string $songId): array
 function linkedDetailsForClient(array $compared): array
 {
     foreach ($compared['songs'] as $sid => $song) {
-        unset($compared['songs'][$sid]['titleKeys']);
+        unset($compared['songs'][$sid]['titleKeys'], $compared['songs'][$sid]['accepted']);
         $compared['songs'][$sid]['unavailable'] = (object)$song['unavailable'];
     }
-    foreach (['differences', 'offerable'] as $key) { $compared[$key] = (object)$compared[$key]; }
+    $compared['accepted'] = array_map(static fn(array $marks): object => (object)$marks, $compared['accepted']);
+    foreach (['differences', 'offerable', 'accepted', 'outOfStep'] as $key) { $compared[$key] = (object)$compared[$key]; }
     return $compared;
 }
 

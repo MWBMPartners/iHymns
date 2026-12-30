@@ -249,15 +249,17 @@ $code = static function (string $path): string {
     }
     return preg_replace('/([\'"])\s*\.\s*([\'"])/', '', $out);
 };
-$writers = [];
-foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($repo . '/appWeb', FilesystemIterator::SKIP_DOTS)) as $file) {
-    $path = $file->getPathname();
-    if (substr($path, -4) !== '.php') { continue; }
-    if (preg_match('/(INSERT\s+(IGNORE\s+)?INTO|REPLACE\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(\s+TABLE)?)\s+`?tblSongLinkAnswers\b/i', $code($path))) {
-        $writers[] = substr($path, strlen($repo) + 1);
+foreach (['tblSongLinkAnswers', 'tblSongDetailDifferences'] as $table) {
+    $writers = [];
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($repo . '/appWeb', FilesystemIterator::SKIP_DOTS)) as $file) {
+        $path = $file->getPathname();
+        if (substr($path, -4) !== '.php') { continue; }
+        if (preg_match('/(INSERT\s+(IGNORE\s+)?INTO|REPLACE\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(\s+TABLE)?)\s+`?' . $table . '\b/i', $code($path))) {
+            $writers[] = substr($path, strlen($repo) + 1);
+        }
     }
+    chk("only linked_details.php writes {$table}", $writers === ['appWeb/public_html/includes/linked_details.php'], json_encode($writers));
 }
-chk('only linked_details.php writes tblSongLinkAnswers', $writers === ['appWeb/public_html/includes/linked_details.php'], json_encode($writers));
 $src = $code($web . '/includes/linked_details.php');
 chk('linked_details.php uses no score', !preg_match('/ihymns_sim_(compare|words_answer|score|kind)\b|tblSongLinkSuggestions/', $src));
 /* The file reads titles to copy other titles across; the two functions that

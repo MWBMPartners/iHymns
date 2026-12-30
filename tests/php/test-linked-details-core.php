@@ -247,7 +247,41 @@ $is('themes, alternative titles and the origin city raise no warning', [], linke
 $is('...and are not named beside one that does', ['tune'],
     linkedDetailsPdWarnings($confirmed, ['BB-1' => $harmless + ['tune' => ['action' => 'replace']]])[0]['fields'] ?? null);
 
-echo "\n3. writes only answers, uses no score\n";
+/* "This difference is correct": one hash of both values. */
+$hash = static fn(string $key, array $a, array $b): string => function_exists('linkedDetailsDifferenceHash') ? linkedDetailsDifferenceHash($key, $a, $b) : md5(uniqid('', true));
+$one = static fn(array $v, array $more = []): array => array_replace($song('AA-1', $v), $more);
+$other = $song('BB-1');
+$pairs = [
+    'writers' => [['John Newton', 'Amy'], ['amy ', 'JOHN NEWTON'], ['John Newton']],
+    'adaptors' => [['Ab', 'Cd'], ['cd', 'ab'], ['Ab', 'Ce']],
+    'translators' => [['Ab'], ['AB'], ['Ab', 'Cd']],
+    'composers' => [['Ab'], [' ab'], ['Ac']],
+    'arrangers' => [['Ab'], ['aB'], ['Ab', 'Cd']],
+    'tune' => [['name' => 'New Britain', 'id' => 0], ['name' => ' NEW BRITAIN', 'id' => 0], ['name' => 'New Britain', 'id' => 5]],
+    'firstPublishedYear' => [1779, '1779', 1780],
+    'copyright' => [['statement' => 'S', 'years' => '1990', 'holders' => [['name' => 'Pub', 'role' => 'holder', 'note' => 'n', 'validFrom' => '1990-01-01']]],
+        ['statement' => 'S', 'years' => '1990', 'holders' => [['name' => 'PUB', 'role' => 'holder', 'publisherId' => 9]]],
+        ['statement' => 'S', 'years' => '1991', 'holders' => [['name' => 'Pub', 'role' => 'holder']]]],
+    'iswc' => ['T-123.456.789-0', 'T1234567890', 'T1234567891'],
+    'ccli' => ['42', '42', '43'],
+    'originCity' => [['name' => 'Zz', 'cityId' => null], ['name' => 'Zz', 'cityId' => 0], ['name' => 'Zz', 'cityId' => 3]],
+    'themes' => [[['id' => 2, 'name' => 'b'], ['id' => 1, 'name' => 'a']], [['id' => 1, 'name' => 'x'], ['id' => 2, 'name' => 'y']], [['id' => 1, 'name' => 'a']]],
+    'altTitles' => [[['title' => 'Other', 'language' => 'fr'], ['title' => 'Else', 'language' => null]],
+        [['title' => 'ELSE', 'language' => 'de'], ['title' => 'other', 'language' => null]], [['title' => 'Other', 'language' => 'fr']]],
+];
+$is('every detail that can be copied has a case here', array_column(linkedDetailsFields(), 'key'), array_keys(array_merge(array_flip(array_column(linkedDetailsFields(), 'key')), $pairs)));
+foreach (array_column(linkedDetailsFields(), 'key') as $key) {
+    [$v, $asWritten, $changed] = $pairs[$key] ?? [null, null, null];
+    $a = $one([$key => $v]);
+    $h = $hash($key, $a, $other);
+    chk("{$key}: the same whichever copy is read first, and however it is written",
+        $h === $hash($key, $other, $a) && $h === $hash($key, $one([$key => $asWritten]), $other));
+    chk("{$key}: a change on either side changes it",
+        $h !== $hash($key, $one([$key => $changed]), $other) && $h !== $hash($key, $a, array_replace($other, ['values' => array_replace($other['values'], [$key => $changed])])));
+}
+chk('a change of the main title changes the alternative titles', $hash('altTitles', $one([]), $other) !== $hash('altTitles', $one([], ['title' => 'Renamed']), $other));
+
+echo "\n3. writes only answers and accepted differences, uses no score\n";
 $strip = static function (string $src): string {
     $code = '';
     foreach (token_get_all($src) as $t) {
@@ -265,10 +299,10 @@ $code = $strip($src);
 $parts = explode('/* ---- apply and undo', $src);
 chk('the file has its apply and undo part', count($parts) === 2);
 $reading = $strip($parts[0]);
-$is('comparing and planning write only the answers table', ['tblSongLinkAnswers'], $writes($reading));
+$is('comparing and planning write only what a person marks', ['tblSongLinkAnswers', 'tblSongDetailDifferences'], $writes($reading));
 chk('...and call no shared writer', !preg_match('/\b(ed2_\w+|songAltTitleAdd|songAltTitleDelete|songCopyrightHoldersReplace)\s*\(/', $reading));
 /* A song is changed only through the shared writers: the one statement here is its changed time. */
-$is('the whole file writes its own tables and a song\'s changed time', ['tblSongLinkAnswers', 'tblSongs', 'tblSongDetailBatches', 'tblSongDetailBatchItems'], $writes($code));
+$is('the whole file writes its own tables and a song\'s changed time', ['tblSongLinkAnswers', 'tblSongDetailDifferences', 'tblSongs', 'tblSongDetailBatches', 'tblSongDetailBatchItems'], $writes($code));
 preg_match_all('/UPDATE `tblSongs` SET [^\'"]*/', $code, $m);
 $is('...and nothing else of a song', ['UPDATE `tblSongs` SET `UpdatedAt` = CURRENT_TIMESTAMP WHERE `SongId` = ?'], $m[0]);
 chk('no score is used', !preg_match('/ihymns_sim_(compare|words_answer|score|name_score|same_name)\b|tblSongLinkSuggestions/', $code));

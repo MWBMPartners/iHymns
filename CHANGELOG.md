@@ -1,4 +1,5 @@
 ## [unreleased] — alpha
+- feat(api): `admin_linked_details_mark` can record that a difference between two linked songs is correct (`field`, `accepted`); compare lists what is still out of step (#2441). No screen yet.
 - fix(import): a song whose number is taken is now reported when its words cannot be compared or only partly match; media is not attached to a different, doubtful or removed song, a playlist's set list keeps a placeholder for a different, unreadable or removed one, and the next import number skips a song ID already used (#2441, D-188, D-189)
 - fix(api): `admin_linked_details` with `song=` naming a removed or unknown song answers 404 (#2441)
 - fix(links): song ids written in small letters are accepted when linking, joining and answering about linked songs (#2441)

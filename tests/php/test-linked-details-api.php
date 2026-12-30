@@ -132,6 +132,36 @@ $is('an answer about songs named in small letters is saved', 200, $post('admin_l
 $is('...under the stored ids, and is read back', [['AA-1', 'CC-1'], 'person'],
     [$db->query("SELECT SongIdA, SongIdB FROM tblSongLinkAnswers WHERE SongIdB = 'CC-1'")->fetch_row(), $get('&song=aa-1&source=aa-1')['data']['songs']['CC-1']['answers']['words']['from'] ?? null]);
 
+echo "\naccept a difference\n";
+$prints = static fn(): array => array_map(static fn(array $s): string => $s['fingerprint'], $get('&song=AA-1&source=AA-1')['data']['songs']);
+$old = $post('admin_linked_details_preview', $want)['data'];
+$accept = ['sourceId' => 'AA-1', 'songId' => 'BB-1', 'field' => 'writers', 'accepted' => true, 'fingerprints' => $prints()];
+foreach (['both an answer and a difference' => $accept + ['kind' => 'words', 'answer' => 'same'], 'neither' => ['field' => 1, 'kind' => 1],
+          'accepted left out' => array_diff_key($accept, ['accepted' => 1]), 'accepted as a word' => ['accepted' => 'true'] + $accept] as $label => $body) {
+    if ($label === 'neither') { $body = array_diff_key($accept, ['field' => 1, 'accepted' => 1]); }
+    $is("refused: {$label}", [422, 'bad_request'], $answer($post('admin_linked_details_mark', $body)));
+}
+$is('refused: no such detail', [422, 'bad_field'], $answer($post('admin_linked_details_mark', ['field' => 'title'] + $accept)));
+$is('refused: nothing differs', [422, 'no_difference'], $answer($post('admin_linked_details_mark', ['field' => 'ccli'] + $accept)));
+$is('...and nothing was written', 0, (int)$one('SELECT COUNT(*) FROM tblSongDetailDifferences'));
+$r = $post('admin_linked_details_mark', $accept);
+$is('accepted', [200, true, 'writers', true], [$r['status'], $r['data']['ok'] ?? null, $r['data']['field'] ?? null, $r['data']['accepted'] ?? null]);
+$is('an apply from before the mark is refused', [409, 'changed_since_preview'],
+    $answer($post('admin_linked_details_apply', ['sourceId' => 'AA-1', 'choices' => $old['choices'], 'fingerprints' => $old['fingerprints'], 'previewKey' => $old['previewKey']])));
+$r = $get('&song=AA-1&source=AA-1');
+$is('compare says who accepted it', 'editor', $r['data']['accepted']['BB-1']['writers']['by'] ?? null);
+$is('...and no longer counts it out of step', [true, false, true], [in_array('writers', $r['data']['differences']['BB-1'], true),
+    in_array('writers', $r['data']['outOfStep']['BB-1'], true), in_array('writers', $r['data']['outOfStep']['CC-1'], true)]);
+$hashHeld = (string)$one('SELECT ValueHash FROM tblSongDetailDifferences LIMIT 1');
+$shownPreview = $post('admin_linked_details_preview', ['sourceId' => 'AA-1', 'songIds' => ['BB-1']]);
+chk('neither reply holds the stored hashes', $hashHeld !== '' && !str_contains($r['raw'] . $shownPreview['raw'], $hashHeld) && !preg_match('/"accepted":\{"[0-9a-f]{32}"/', $r['raw']));
+chk('a copy with nothing accepted is still a map', str_contains($r['raw'], '"CC-1":{}'));
+$row = $shownPreview['data']['plan']['BB-1']['writers'];
+$is('the preview row says so, is offered and is not ticked', ['editor', false, true, false],
+    [$row['accepted']['by'] ?? null, $row['tick'], isset($row['offers']['fill']), isset($shownPreview['data']['choices']['BB-1']['writers'])]);
+$r = $post('admin_linked_details_mark', ['accepted' => false, 'fingerprints' => $prints()] + $accept);
+$is('taken back', [200, 0], [$r['status'], (int)$one('SELECT COUNT(*) FROM tblSongDetailDifferences')]);
+
 echo "\napply and undo\n";
 $is('a preview older than the answer is refused', [409, 'changed_since_preview'], $answer($post('admin_linked_details_apply', $p)));
 $p = $post('admin_linked_details_preview', $want)['data'];

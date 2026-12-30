@@ -132,10 +132,10 @@ $tables = [
     Id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     SongId     VARCHAR(20)  NOT NULL,
     FieldKey   VARCHAR(40)  NOT NULL,
-    ValueHash  CHAR(32)     NOT NULL COMMENT 'The value accepted; the notice returns when the value changes',
+    ValueHash  CHAR(32)     NOT NULL COMMENT 'The two values accepted side by side; the notice returns when either changes',
     AcceptedBy INT UNSIGNED NULL DEFAULT NULL,
     AcceptedAt TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE KEY uq_song_field (SongId, FieldKey),
+    UNIQUE KEY uq_song_field_value (SongId, FieldKey, ValueHash),
     CONSTRAINT fk_DetailDiff_Song FOREIGN KEY (SongId) REFERENCES tblSongs (SongId) ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT fk_DetailDiff_AcceptedBy FOREIGN KEY (AcceptedBy) REFERENCES tblUsers (Id) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci

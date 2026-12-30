@@ -381,6 +381,81 @@ $is('a reused group number shows no other group\'s history', [$low > 0 && $high 
 $db->query("INSERT INTO tblSongLinks (GroupId, SongId, Note) VALUES (43, '{$b}', ''), (43, 'CC-40', '') ON DUPLICATE KEY UPDATE GroupId = 43");
 $is('a copy changed still lists it, under whatever group it is in', [$low], $listed(43));
 
+echo "\nthis difference is correct\n";
+[$a, $b] = $pair(60, 60);
+$db->query("INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, Language) VALUES ('CC-60', 60, 'Qq CC-60', 'CC', 'en')");
+$db->query("INSERT INTO tblSongLinks (GroupId, SongId, Note) VALUES (60, 'CC-60', '')");
+$c = 'CC-60';
+foreach ([$a => 'One', $b => 'Two', $c => 'Three'] as $id => $ccli) { $db->query("UPDATE tblSongs SET Ccli = '{$ccli}' WHERE SongId = '{$id}'"); }
+$seen = static fn(string $source): array => linkedDetailsCompare($db, [$a, $b, $c], $source);
+$prints = static fn(): array => array_map(static fn(array $s): string => $s['fingerprint'], $seen($a)['songs']);
+$mark = static fn(string $from, string $to, string $field = 'ccli', bool $on = true, ?array $fp = null): array
+    => linkedDetailsSetAccepted($db, $from, $to, $field, $on, 7001, $fp ?? $prints());
+$marks = static fn(): int => (int)$one('SELECT COUNT(*) FROM tblSongDetailDifferences');
+$off = static fn(string $source, string $id): bool => in_array('ccli', $seen($source)['outOfStep'][$id] ?? [], true);
+$why = static fn(array $r): array => [$r['status'] ?? 200, $r['reason'] ?? ''];
+$whole = static fn(): string => md5((string)json_encode([$db->query('SELECT * FROM tblSongDetailDifferences')->fetch_all(), $state()]));
+
+$before = $whole();
+$stale = $prints(); $stale[$b] = 'x';
+foreach ([
+    'one song twice' => [[422, 'bad_request'], fn() => $mark($a, strtolower($a))],
+    'no such detail' => [[422, 'bad_field'], fn() => $mark($a, $b, 'title')],
+    'a song outside the group' => [[409, 'not_linked'], fn() => $mark($a, 'AA-1')],
+    'changed since shown' => [[409, 'changed_since_preview'], fn() => $mark($a, $b, 'ccli', true, $stale)],
+    'nothing differs' => [[422, 'no_difference'], fn() => $mark($a, $b, 'writers')],
+] as $label => [$want, $call]) {
+    $is("refused: {$label}", $want, $why($call()));
+}
+$db->query("UPDATE tblSongs SET IsDeleted = 1 WHERE SongId = '{$c}'");
+$is('refused: a removed song', [404, 'not_found'], $why(linkedDetailsSetAccepted($db, $a, $c, 'ccli', true, 7001, ['x' => 'x'])));
+$db->query("UPDATE tblSongs SET IsDeleted = 0 WHERE SongId = '{$c}'");
+$db->query('RENAME TABLE tblSongAlternativeTitles TO zz_titles');
+$is('refused: a detail this site cannot read', [422, 'no_difference'], $why($mark($a, $b, 'altTitles')));
+$db->query('RENAME TABLE zz_titles TO tblSongAlternativeTitles');
+chk('...and none of them wrote anything', $whole() === $before && !dbTransactionIsOpen($db));
+
+$is('accepted, in small letters too', [200, ''], $why($mark(strtolower($a), strtolower($b))));
+$is('...kept on the copy', [$b], array_column($db->query('SELECT SongId FROM tblSongDetailDifferences')->fetch_all(), 0));
+$is('the copy is no longer out of step, the third still is', [false, true], [$off($a, $b), $off($a, $c)]);
+$is('comparing the other way round still finds the mark', false, $off($b, $a));
+$mark($a, $b);
+$is('accepting twice keeps one row', 1, $marks());
+$mark($a, $c);
+$mark($b, $c);
+$is('three books with three values: three marks', [3, false, false, false], [$marks(), $off($a, $b), $off($a, $c), $off($b, $c)]);
+$mark($b, $a, 'ccli', false);
+$is('taking it back from the other side removes it', [2, true], [$marks(), $off($a, $b)]);
+
+$db->query("UPDATE tblSongs SET Ccli = 'Else' WHERE SongId = '{$c}'");
+$is('when a value changes the notice returns', true, $off($a, $c));
+$db->query("UPDATE tblSongs SET Ccli = 'Three' WHERE SongId = '{$c}'");
+$is('...and goes again when it is put back', false, $off($a, $c));
+
+/* A blank copy whose difference was accepted is offered, but not ticked. */
+$db->query("INSERT INTO tblSongWriters (SongId, Name) VALUES ('{$a}', 'Zz Kept')");
+$seenWords = $seen($a);
+linkedDetailsSetAnswer($db, $a, $b, 'words', 'same', 7001, array_map(static fn(array $s): string => $s['fingerprint'], $seenWords['songs']));
+$plan = static fn(): array => (array)linkedDetailsPreview($db, ['sourceId' => $a, 'songIds' => [$b]])['plan'];
+$is('before it is accepted the blank starts ticked', [true, 'fill'], [$plan()[$b]['writers']['tick'], $plan()[$b]['writers']['action']]);
+$mark($a, $b, 'writers');
+$row = $plan()[$b]['writers'];
+$is('once accepted it does not, and is still offered', [false, 'none', true, 'ed'], [$row['tick'], $row['action'], isset($row['offers']['fill']), $row['accepted']['by'] ?? null]);
+
+$v = $copy($a, $b, ['writers' => 'fill']);
+$is('copying it anyway works', [true, false], [$v['ok'] ?? false, in_array('writers', $seen($a)['differences'][$b], true)]);
+linkedDetailsUndo($db, (int)($v['batchId'] ?? 0), 7001);
+$is('...and after undo the difference is accepted again', [true, false], [in_array('writers', $seen($a)['differences'][$b], true), in_array('writers', $seen($a)['outOfStep'][$b], true)]);
+
+$held = static fn(string $id): int => (int)$one("SELECT COUNT(*) FROM tblSongDetailDifferences WHERE SongId = '{$id}'");
+$had = $held($c);
+$merged = duplicateSongMergeExecute($db, $a, $c, true, null);
+chk('merging a duplicate takes its marks with it', ($merged['ok'] ?? false) && $had > 0 && $held($c) === 0, json_encode($merged));
+$had = $held($b);
+$db->query("DELETE FROM tblSongLinks WHERE SongId = '{$b}'");
+$db->query("DELETE FROM tblSongs WHERE SongId = '{$b}'");
+chk('deleting a song takes its marks with it', $had > 0 && $held($b) === 0);
+
 $had = (int)$one("SELECT COUNT(*) FROM tblSongDetailBatchItems WHERE SongId = 'CC-1'");
 $merged = duplicateSongMergeExecute($db, 'AA-1', 'CC-1', true, null);
 chk('merging a duplicate takes its batch items with it', ($merged['ok'] ?? false) && $had > 0

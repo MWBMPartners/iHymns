@@ -26689,6 +26689,8 @@ if ($action !== null) {
          * POST admin_linked_details_apply   { sourceId, choices, fingerprints, previewKey }
          * POST admin_linked_details_undo    { batchId }
          * POST admin_linked_details_mark    { sourceId, songId, kind, answer, fingerprints }
+         *      (an answer), or { sourceId, songId, field, accepted, fingerprints }
+         *      (this difference is correct)
          * ----------------------------------------------------------------- */
         case 'admin_linked_details':
         case 'admin_linked_details_preview':
@@ -26739,7 +26741,15 @@ if ($action !== null) {
                         break;
                     default:
                         $ldShown = is_array($ldBody['fingerprints'] ?? null) ? $ldBody['fingerprints'] : [];
-                        $ld = linkedDetailsSetAnswer($db, $ldText('sourceId'), $ldText('songId'), $ldText('kind'), $ldText('answer'), $ldUser, $ldShown);
+                        /* Either an answer (`kind`) or an accepted difference (`field`), never both. */
+                        $ldField = array_key_exists('field', $ldBody);
+                        if ($ldField === array_key_exists('kind', $ldBody) || ($ldField && !is_bool($ldBody['accepted'] ?? null))) {
+                            $ld = ['ok' => false, 'status' => 422, 'reason' => 'bad_request', 'error' => 'Send either kind and answer, or field and accepted (true or false).'];
+                        } elseif ($ldField) {
+                            $ld = linkedDetailsSetAccepted($db, $ldText('sourceId'), $ldText('songId'), $ldText('field'), $ldBody['accepted'], $ldUser, $ldShown);
+                        } else {
+                            $ld = linkedDetailsSetAnswer($db, $ldText('sourceId'), $ldText('songId'), $ldText('kind'), $ldText('answer'), $ldUser, $ldShown);
+                        }
                         break;
                 }
                 $ldStatus = (int)($ld['status'] ?? 200);
