@@ -207,13 +207,36 @@ $is('a missing holders table', [[], 'blocked', 'Run the copyright holders card o
 
 /* Alternative titles and themes. */
 $long = str_repeat('x', 256);
-$src = $song('AA-1', ['altTitles' => [['title' => 'SAME TITLE', 'language' => null], ['title' => $long, 'language' => null], ['title' => 'Kept', 'language' => null], ['title' => 'Had', 'language' => null]]], ['title' => 'Source Own', 'language' => 'de']);
-$r = $plan($song('BB-1', ['altTitles' => [['title' => 'had', 'language' => null]]], $answers('same', 'same')), null, $src)['altTitles'];
-$is('the source title is offered; the main title, a held one and a long one are not', ['had', 'Source Own', 'Kept'], array_column($r['offers']['add'], 'title'));
-$is('the added titles carry the source\'s language', [null, 'de', 'de'], array_column($r['offers']['add'], 'language'));
+$alt = static fn(string $title, ?string $language = null): array => ['title' => $title, 'language' => $language];
+$src = $song('AA-1', ['altTitles' => [$alt('SAME TITLE'), $alt($long), $alt('Kept'), $alt('Had'), $alt('Guardado', 'es')]], ['title' => 'Source Own', 'language' => 'de']);
+$r = $plan($song('BB-1', ['altTitles' => [$alt('had')]], $answers('same', 'same')), null, $src)['altTitles'];
+$is('the source title is offered; the main title, a held one and a long one are not', ['had', 'Source Own', 'Kept', 'Guardado'], array_column($r['offers']['add'], 'title'));
+$is('only the source\'s own title takes its language; each other keeps its own, or none', [null, 'de', null, 'es'], array_column($r['offers']['add'], 'language'));
 $is('a copy with an alternative title is offered more, not ticked', false, $r['tick']);
-$r = $plan($empty, null, $song('AA-1', [], ['title' => 'Source Own', 'language' => 'und']))['altTitles'];
-$is('an unknown language is not passed on', [['title' => 'Source Own', 'language' => null]], $r['after']);
+foreach (['und', '', 'not a tag!'] as $lang) {
+    $r = $plan($empty, null, $song('AA-1', ['altTitles' => [$alt('Otro', $lang)]], ['title' => 'Source Own', 'language' => $lang]))['altTitles'];
+    $is("an unknown language '{$lang}' is not passed on", [$alt('Source Own'), $alt('Otro')], $r['after']);
+}
+$r = $plan($song('BB-1', [], ['language' => 'not a tag!'] + $answers('same', 'same')))['translators'];
+$is('a language that is not a real tag counts as not known', [['fill'], false, 'unknown_language'], [array_keys($r['offers']), $r['tick'], $r['warningCode']]);
+
+/* Cities, tunes, ISWC, repeated names (the check of c8c3dfb2). */
+$olney = static fn(string $id, ?int $cityId, string $name = 'Olney'): array => $song($id, ['originCity' => ['name' => $name, 'cityId' => $cityId]]);
+foreach (['Olney', 'OLNEY'] as $name) {
+    $is("same city '{$name}', only the source lacks the place id: nothing offered", [], $plan($olney('BB-1', 9), null, $olney('AA-1', null, $name))['originCity']['offers']);
+}
+$is('same city name, another place: offered', ['replace'], array_keys($plan($olney('BB-1', 9), null, $olney('AA-1', 3))['originCity']['offers']));
+$is('same city name, only the copy lacks the place id: offered', ['replace'], array_keys($plan($olney('BB-1', null), null, $olney('AA-1', 3))['originCity']['offers']));
+$tune = static fn(string $id, int $tuneId): array => $song($id, ['tune' => ['name' => 'OLD', 'id' => $tuneId]]);
+$is('same tune name, another tune record: offered', ['replace'], array_keys($plan($tune('BB-1', 8), null, $tune('AA-1', 7))['tune']['offers']));
+$r = $plan($tune('BB-1', 0), null, $tune('AA-1', 7))['tune'];
+$is('a typed tune name is offered the record, unticked', [['replace'], false, 'Same tune name, not yet linked to the tune record'], [array_keys($r['offers']), $r['tick'], $r['note']]);
+$is('the other way round there is nothing to copy', [], $plan($tune('BB-1', 7), null, $tune('AA-1', 0))['tune']['offers']);
+$iswc = static fn(string $id, string $value): array => $song($id, ['iswc' => $value]);
+$is('one ISWC written two ways is one number', [], $plan($iswc('BB-1', 'T1234567890'), null, $iswc('AA-1', 'T-123.456.789-0'))['iswc']['offers']);
+$twice = $song('AA-1', ['writers' => ['John Newton', 'Newton, John', 'JOHN NEWTON', 'Amy']]);
+$is('fill copies a repeated name once', ['John Newton', 'Amy'], $plan($empty, null, $twice)['writers']['after']);
+$is('...and so does replace', ['John Newton', 'Amy'], $plan($song('BB-1', ['writers' => ['Zed']]), ['BB-1' => ['writers' => 'replace']], $twice)['writers']['after']);
 $r = $plan($song('BB-1', ['themes' => [['id' => 2, 'name' => 'Praise']]], $answers('same', 'same')), ['BB-1' => ['themes' => 'add']])['themes'];
 $is('themes are added to what is there', [2, 1], array_column($r['after'], 'id'));
 
@@ -292,6 +315,28 @@ if ($dsn === '') {
     chk('no lyric lines are sent back', !isset($c['songs']['AA-1']['lines']));
     $plan = linkedDetailsPlan($c['songs']['AA-1'], [$c['songs']['CC-1']], null)['CC-1'];
     $is('the plan from real songs ticks the blank writers', 'fill', $plan['writers']['action']);
+
+    $is('every difference here can be offered', $c['differences']['CC-1'], $c['offerable']['CC-1']);
+    $is('a detail that differs because the source is blank is not offerable', [true, false],
+        [in_array('copyright', linkedDetailsCompare($db, $ids, 'CC-1')['differences']['AA-1'], true),
+         in_array('copyright', linkedDetailsCompare($db, $ids, 'CC-1')['offerable']['AA-1'], true)]);
+
+    /* The holder written on the song, with its publisher id. */
+    $db->query("UPDATE tblSongs SET CopyrightHolderId = 1 WHERE SongId = 'BB-1'");
+    $is('a song-row holder carries its publisher id', [1], array_column(linkedDetailsCompare($db, $ids)['songs']['BB-1']['values']['copyright']['holders'], 'publisherId'));
+    $db->query("UPDATE tblSongs SET CopyrightHolderId = NULL WHERE SongId = 'BB-1'");
+
+    /* Titles the unique key treats as one: only the database knows which. */
+    $db->query("INSERT INTO tblSongAlternativeTitles (SongId, Title, SortOrder) VALUES ('AA-1', 'Cafe Zz', 0), ('AA-1', 'Ore Zz', 1), ('AA-1', 'Title BB-1\u{301}', 2), ('BB-1', 'Caf\u{e9} Zz', 0), ('BB-1', '\u{d8}re Zz', 1)");
+    $t = linkedDetailsCompare($db, $ids, 'AA-1');
+    /* The offer is the whole list afterwards: the copy's own two come first. */
+    $add = array_slice(array_column(linkedDetailsPlan($t['songs']['AA-1'], [$t['songs']['BB-1']], null)['BB-1']['altTitles']['offers']['add'], 'title'), 2);
+    $is('an accent-only variant of a held title is not offered; a title the database keeps apart is, as is one like the main title', ['Title AA-1', 'Ore Zz', "Title BB-1\u{301}"], $add);
+    foreach ($add as $title) {
+        $is("the database keeps the offered title {$title}", true, songAltTitleAdd($db, 'BB-1', $title, null, null)['created']);
+    }
+    $is('...and would have ignored the one left out', false, songAltTitleAdd($db, 'BB-1', 'Cafe Zz', null, null)['created']);
+    $db->query("DELETE FROM tblSongAlternativeTitles");
 
     $db->query("UPDATE tblSongs SET Verified = 1 WHERE SongId = 'CC-1'");
     $is('a fuller copy still beats a Verified one', 'AA-1', linkedDetailsCompare($db, $ids)['suggestedSourceId']);

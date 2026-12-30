@@ -319,31 +319,59 @@ function linkedDetailsMissingPeople(array $from, array $to): array
     return $missing;
 }
 
-/** The titles a copy is already known by: its own and its alternative ones. */
+/** A recorded language, or null when it is not known: blank, `und` or not a real tag. */
+function linkedDetailsLanguage(?string $tag): ?string
+{
+    $tag = trim((string)$tag);
+    return in_array(mediaLanguageGroup($tag), ['', 'und'], true) ? null : $tag;
+}
+
+/**
+ * How the database compares this title. Two titles with one key cannot both be
+ * kept on a song (`uq_song_title` ignores capitals and most accents, and a
+ * second one is silently ignored). linkedDetailsLoad() asks the database for
+ * the keys; without them only capitals are ignored.
+ */
+function linkedDetailsTitleKey(array $song, string $title): string
+{
+    return $song['titleKeys'][$title] ?? mb_strtolower($title);
+}
+
+/**
+ * The titles a copy is known by: its own, in the song's language, then its
+ * alternative ones, each in its own recorded language. Never one language for
+ * another's title (MWBM-MEDIA-LANG, LANG-003).
+ *
+ * @return list<array{title:string,language:?string}>
+ */
 function linkedDetailsTitles(array $song): array
 {
+    $own = [['title' => (string)$song['title'], 'language' => (string)$song['language']]];
     $out = [];
-    foreach (array_merge([(string)$song['title']], array_column($song['values']['altTitles'], 'title')) as $t) {
-        $t = trim($t);
-        if ($t !== '' && mb_strlen($t) <= 255) { $out[mb_strtolower($t)] = $t; }
+    foreach (array_merge($own, $song['values']['altTitles']) as $t) {
+        $title = trim((string)$t['title']);
+        if ($title !== '' && mb_strlen($title) <= 255) {
+            $out[] = ['title' => $title, 'language' => linkedDetailsLanguage($t['language'])];
+        }
     }
     return $out;
 }
 
 /**
- * The titles to add to the target: the source's own title, then its alternative
- * ones, less any the target has. Each carries the source song's language,
- * unless that is not known (plan 15.5).
+ * The titles to add to the target: the source's titles that the target does not
+ * have and could keep (plan 15.5).
  */
 function linkedDetailsNewTitles(array $source, array $target): array
 {
-    $language = (string)$source['language'];
-    if ($language === '' || mediaLanguageGroup($language) === 'und') { $language = null; }
-    $have = linkedDetailsTitles($target);
+    $have = [];
+    foreach ($target['values']['altTitles'] as $t) { $have[linkedDetailsTitleKey($target, trim($t['title']))] = true; }
     $new = [];
-    foreach (linkedDetailsTitles($source) as $fold => $title) {
-        if (isset($have[$fold]) || songAltTitleIsRedundant($title, (string)$target['title'])) { continue; }
-        $new[] = ['title' => $title, 'language' => $language];
+    foreach (linkedDetailsTitles($source) as $t) {
+        $key = linkedDetailsTitleKey($source, $t['title']);
+        /* The main title is not under the unique key, so only an exact restatement of it is skipped. */
+        if (isset($have[$key]) || songAltTitleIsRedundant($t['title'], (string)$target['title'])) { continue; }
+        $have[$key] = true;
+        $new[] = $t;
     }
     return $new;
 }
@@ -357,19 +385,29 @@ function linkedDetailsSameValue(string $key, array $source, array $target): bool
         case 'writers': case 'adaptors': case 'translators': case 'composers': case 'arrangers':
             return linkedDetailsMissingPeople($a, $b) === [] && linkedDetailsMissingPeople($b, $a) === [];
         case 'tune':
-            return (int)$a['id'] > 0 && (int)$b['id'] > 0 ? (int)$a['id'] === (int)$b['id']
-                : mb_strtolower(trim((string)$a['name'])) === mb_strtolower(trim((string)$b['name']));
+            /* A tune record on the source and only its name, typed, on the copy: the record is worth copying. */
+            if ((int)$a['id'] > 0) { return (int)$a['id'] === (int)$b['id']; }
+            return mb_strtolower(trim((string)$a['name'])) === mb_strtolower(trim((string)$b['name']));
+        case 'iswc':
+            $x = ihymns_canonical_iswc((string)$a);
+            $y = ihymns_canonical_iswc((string)$b);
+            return $x !== null && $y !== null ? $x === $y : (string)$a === (string)$b;
         case 'copyright':
             $holders = static fn(array $l): array => array_map(static fn(array $h): array => [mb_strtolower($h['name']), $h['role']], $l);
             return $a['statement'] === $b['statement'] && $a['years'] === $b['years'] && $holders($a['holders']) === $holders($b['holders']);
         case 'originCity':
+            /* Only the source lacks the place id: copying it would take the copy's id away and add nothing. */
+            if ((int)$a['cityId'] <= 0 && (int)$b['cityId'] > 0) {
+                return mb_strtolower((string)$a['name']) === mb_strtolower((string)$b['name']);
+            }
             return (string)$a['name'] === (string)$b['name'] && (int)$a['cityId'] === (int)$b['cityId'];
         case 'themes':
             $ids = static function (array $l): array { $x = array_map('intval', array_column($l, 'id')); sort($x); return $x; };
             return $ids($a) === $ids($b);
         case 'altTitles':
-            $x = array_keys(linkedDetailsTitles($source));
-            $y = array_keys(linkedDetailsTitles($target));
+            $keys = static fn(array $s): array => array_map(static fn(array $t): string => linkedDetailsTitleKey($s, $t['title']), linkedDetailsTitles($s));
+            $x = $keys($source);
+            $y = $keys($target);
             return array_diff($x, $y) === [] && array_diff($y, $x) === [];
         default:
             return (string)$a === (string)$b;
@@ -394,6 +432,10 @@ function linkedDetailsOffers(array $field, array $source, array $target, string 
             if (linkedDetailsHasPerson($to, $name) === 'words') { $note = 'Same person written differently'; break; }
         }
     }
+    if ($key === 'tune' && (int)$from['id'] > 0 && (int)$to['id'] <= 0
+        && mb_strtolower(trim((string)$from['name'])) === mb_strtolower(trim((string)$to['name']))) {
+        $note = 'Same tune name, not yet linked to the tune record';
+    }
     $no = static fn(string $code, string $text): array => ['offers' => [], 'reason' => [$code, $text], 'note' => $note];
 
     if (isset($target['unavailable'][$key])) { return $no('not_ready', $target['unavailable'][$key]); }
@@ -403,7 +445,7 @@ function linkedDetailsOffers(array $field, array $source, array $target, string 
     if ($key === 'translators') {
         $a = mediaLanguageGroup((string)$source['language']);
         $b = mediaLanguageGroup((string)$target['language']);
-        if ($a !== '' && $b !== '' && $a !== 'und' && $b !== 'und' && $a !== $b) {
+        if (linkedDetailsLanguage($source['language']) !== null && linkedDetailsLanguage($target['language']) !== null && $a !== $b) {
             return $no('other_language', 'These two copies are in different languages.');
         }
     }
@@ -440,6 +482,8 @@ function linkedDetailsOffers(array $field, array $source, array $target, string 
         return ['offers' => [$blank ? 'fill' : 'replace' => $after], 'reason' => null, 'note' => $note];
     }
     if (linkedDetailsSameValue($key, $source, $target)) { return $same; }
+    /* A name written twice on the source is copied once, as "add" does. */
+    if ($field['mode'] === 'people') { $from = linkedDetailsMissingPeople($from, []); }
     if ($blank) { return ['offers' => ['fill' => $from], 'reason' => null, 'note' => $note]; }
     $offers = [];
     if ($field['mode'] === 'people') {
@@ -453,7 +497,7 @@ function linkedDetailsOffers(array $field, array $source, array $target, string 
 /** The warning to show beside something that is offered: [code, sentence], or null. */
 function linkedDetailsWarning(string $key, array $source, array $target, string $words, string $music, bool $blank): ?array
 {
-    $unknownLanguage = static fn(array $s): bool => in_array(mediaLanguageGroup((string)$s['language']), ['', 'und'], true);
+    $unknownLanguage = static fn(array $s): bool => linkedDetailsLanguage($s['language']) === null;
     switch ($key) {
         case 'writers': case 'adaptors':
             return $words === 'same' ? null : ['words_may_differ', 'The words may differ in this book'];
@@ -614,11 +658,12 @@ function linkedDetailsLoad(\mysqli $db, array $songIds): array
     }
 
     $select = 's.`SongId`, s.`Number`, s.`Language`, s.`Verified`';
-    foreach (['Copyright', 'CopyrightYears', 'CopyrightHolder', 'FirstPublishedYear', 'OriginCity', 'OriginCityId', 'Iswc', 'Ccli'] as $column) {
+    foreach (['Copyright', 'CopyrightYears', 'CopyrightHolder', 'CopyrightHolderId', 'FirstPublishedYear', 'OriginCity', 'OriginCityId', 'Iswc', 'Ccli'] as $column) {
         $select .= isset($have['tblSongs'][$column]) ? ", s.`{$column}`" : ", NULL AS `{$column}`";
     }
     $songs = [];
     $holderText = [];
+    $holderId = [];
     /* @disabled-visible: admin surface (#1765) — staff compare a disabled songbook's copies too. */
     foreach ($rows("SELECT {$select} FROM `tblSongs` s WHERE s.`SongId` IN ({$ph}) AND " . songVisibleSql($db, 's')) as $r) {
         $sid = (string)$r['SongId'];
@@ -632,6 +677,7 @@ function linkedDetailsLoad(\mysqli $db, array $songIds): array
         $values['copyright'] = ['statement' => trim((string)$r['Copyright']), 'years' => trim((string)$r['CopyrightYears']), 'holders' => []];
         $values['originCity'] = ['name' => trim((string)$r['OriginCity']), 'cityId' => (int)$r['OriginCityId'] > 0 ? (int)$r['OriginCityId'] : null];
         $holderText[$sid] = trim((string)$r['CopyrightHolder']);
+        $holderId[$sid] = (int)$r['CopyrightHolderId'] > 0 ? (int)$r['CopyrightHolderId'] : null;
         $songs[$sid] = [
             'songId' => $sid, 'songbook' => $m['songbook'], 'number' => (int)$r['Number'], 'title' => $m['title'],
             'language' => trim((string)$r['Language']), 'verified' => (bool)$r['Verified'],
@@ -660,7 +706,7 @@ function linkedDetailsLoad(\mysqli $db, array $songIds): array
     /* A holder still only written on the song itself is a holder all the same. */
     foreach ($songs as $sid => $song) {
         if ($song['values']['copyright']['holders'] === [] && $holderText[$sid] !== '') {
-            $songs[$sid]['values']['copyright']['holders'] = [['name' => $holderText[$sid], 'role' => 'holder', 'publisherId' => null]];
+            $songs[$sid]['values']['copyright']['holders'] = [['name' => $holderText[$sid], 'role' => 'holder', 'publisherId' => $holderId[$sid]]];
         }
     }
     if (isset($have['tblSongTagMap'])) {
@@ -676,6 +722,22 @@ function linkedDetailsLoad(\mysqli $db, array $songIds): array
                 $songs[$r['SongId']]['values']['altTitles'][] = ['title' => (string)$r['Title'], 'language' => $r['Language'] === null || $r['Language'] === '' ? null : (string)$r['Language']];
             }
         }
+    }
+    /* Each title's key in the database's own comparison, a batch in one query. */
+    $titles = [];
+    foreach ($songs as $song) {
+        foreach (linkedDetailsTitles($song) as $t) { $titles[$t['title']] = true; }
+    }
+    $titleKeys = [];
+    foreach (array_chunk(array_map('strval', array_keys($titles)), 500) as $batch) {
+        $st = $db->prepare('SELECT ' . implode(', ', array_fill(0, count($batch), 'HEX(WEIGHT_STRING(CONVERT(? USING utf8mb4) COLLATE utf8mb4_unicode_ci))')));
+        $st->bind_param(str_repeat('s', count($batch)), ...$batch);
+        $st->execute();
+        $titleKeys += array_combine($batch, $st->get_result()->fetch_row());
+        $st->close();
+    }
+    foreach ($songs as $sid => $song) {
+        foreach (linkedDetailsTitles($song) as $t) { $songs[$sid]['titleKeys'][$t['title']] = $titleKeys[$t['title']]; }
     }
     if (isset($have['tblSongLinks'])) {
         $origin = isset($have['tblSongLinks']['Origin']) ? '`Origin`' : "'manual' AS `Origin`";
@@ -719,10 +781,12 @@ function linkedDetailsFingerprint(array $song, array $translations, array $answe
  *
  * @param list<string> $songIds Two or more songs of one link group.
  * @param ?string      $sourceId The copy to compare against; null takes the suggested one.
- * @return array{ok:bool,status?:int,reason?:string,error?:string,sourceId?:string,suggestedSourceId?:string,songs?:array<string,array>,differences?:array<string,list<string>>}
+ * @return array{ok:bool,status?:int,reason?:string,error?:string,sourceId?:string,suggestedSourceId?:string,songs?:array<string,array>,differences?:array<string,list<string>>,offerable?:array<string,list<string>>}
  *   Each song has `values`, `unavailable`, `fingerprint`, `note` and, unless it
  *   is the source, `answers`. `differences`: per copy, the details that do not
- *   match the source. Refusals: 422 `bad_request` or `too_many`, 404
+ *   match the source. That does not mean they can be copied (the source may be
+ *   blank, or the music different): `offerable` is, per copy, the details where
+ *   the planner offers something. Refusals: 422 `bad_request` or `too_many`, 404
  *   `not_found`, 409 `not_linked`.
  */
 function linkedDetailsCompare(\mysqli $db, array $songIds, ?string $sourceId = null): array
@@ -761,6 +825,7 @@ function linkedDetailsCompare(\mysqli $db, array $songIds, ?string $sourceId = n
     }
 
     $differences = [];
+    $offerable = [];
     foreach ($songs as $sid => $song) {
         $songs[$sid]['fingerprint'] = linkedDetailsFingerprint($song, $translations, $answers);
         $songs[$sid]['note'] = str_starts_with((string)$song['linkOrigin'], 'auto') ? 'Linked automatically' : null;
@@ -769,13 +834,15 @@ function linkedDetailsCompare(\mysqli $db, array $songIds, ?string $sourceId = n
         if ($song['songId'] === $source) { continue; }
         $songs[$sid]['answers'] = ['against' => $source] + linkedDetailsAnswer($songs[$source], $song, $translations, $answers);
         $differences[$sid] = [];
+        $offerable[$sid] = [];
         foreach (linkedDetailsFields() as $field) {
             $key = $field['key'];
             if (!isset($song['unavailable'][$key]) && !linkedDetailsSameValue($key, $songs[$source], $song)) { $differences[$sid][] = $key; }
+            if (linkedDetailsOffers($field, $songs[$source], $song, $songs[$sid]['answers']['music']['answer'])['offers'] !== []) { $offerable[$sid][] = $key; }
         }
     }
     /* The words were needed for the answers only. */
     foreach ($songs as $sid => $song) { unset($songs[$sid]['lines']); }
 
-    return ['ok' => true, 'sourceId' => $source, 'suggestedSourceId' => $suggested, 'songs' => $songs, 'differences' => $differences];
+    return ['ok' => true, 'sourceId' => $source, 'suggestedSourceId' => $suggested, 'songs' => $songs, 'differences' => $differences, 'offerable' => $offerable];
 }
