@@ -26753,9 +26753,9 @@ if ($action !== null) {
             break;
         }
 
-        /* #2441 — join two counterpart groups into one. POST { song_ids, preview? }.
-           Nothing is written unless `preview` is exactly false, so a person sees
-           both lists first. */
+        /* #2441 — join two counterpart groups into one. POST { song_ids, preview?, groups? }.
+           Nothing is written unless `preview` is exactly false, and then `groups`
+           must be the lists the preview gave, so a person has seen both first. */
         case 'admin_song_link_join': {
             if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
                 sendJson(['error' => 'POST method required.'], 405);
@@ -26777,8 +26777,13 @@ if ($action !== null) {
             if (is_string($ids)) { $ids = explode(',', $ids); }
             $ids = array_values(array_filter((array)$ids, 'is_string'));
             $preview = !is_array($body) || ($body['preview'] ?? null) !== false;
+            $shown = is_array($body) && is_array($body['groups'] ?? null) ? $body['groups'] : null;
+            if (!$preview && $shown === null) {
+                sendJson(['error' => 'Send back the groups the preview showed.', 'reason' => 'bad_request'], 400);
+                break;
+            }
             try {
-                $res = songLinkJoinGroups(getDbMysqli(), $ids, (int)($authUser['Id'] ?? 0) ?: null, $preview);
+                $res = songLinkJoinGroups(getDbMysqli(), $ids, (int)($authUser['Id'] ?? 0) ?: null, $preview, $shown);
                 if (!$res['ok']) {
                     $reason = $res['reason'] ?? [400 => 'bad_request', 404 => 'not_found', 409 => 'not_two_groups'][$res['status']] ?? 'refused';
                     sendJson(['error' => $res['error'], 'reason' => $reason], (int)$res['status']);

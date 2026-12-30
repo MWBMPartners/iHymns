@@ -452,18 +452,49 @@ function songLinkSet(\mysqli $db, array $ids, ?int $createdBy): array
     return ['ok' => true, 'groupId' => $groupId, 'added' => $added];
 }
 
+/** Group lists in one form, whatever order their songs were named in. */
+function songLinkListsForm(array $groups): array
+{
+    $out = [];
+    foreach ($groups as $number => $songs) {
+        $songs = array_map(static fn($s): string => is_string($s) ? mb_strtolower(trim($s)) : '', (array)$songs);
+        sort($songs, SORT_STRING);
+        $out[(int)$number] = $songs;
+    }
+    ksort($out);
+    return $out;
+}
+
+/** Which of these songs have been removed (they stay in their group until restored or purged). */
+function songLinkRemovedAmong(\mysqli $db, array $ids): array
+{
+    if ($ids === [] || !songSoftDeleteReady($db)) { return []; }
+    /* @deleted-visible: names the removed members a join would take with it (#1694). */
+    /* @disabled-visible: admin surface (#1765). */
+    $st = $db->prepare('SELECT SongId FROM tblSongs WHERE IsDeleted = 1 AND SongId IN (' . implode(',', array_fill(0, count($ids), '?')) . ') ORDER BY SongId');
+    $st->bind_param(str_repeat('s', count($ids)), ...$ids);
+    $st->execute();
+    $found = array_map('strval', array_column($st->get_result()->fetch_all(MYSQLI_NUM), 0));
+    $st->close();
+    return $found;
+}
+
 /**
  * Join the groups the chosen songs are in into one (the lowest group number).
  * A song can be in only one group, so the rows are moved, keeping their note,
  * origin and checked mark. Ungrouped chosen songs are added.
  *
  * With $preview nothing is written: the answer lists every member of each
- * group, so a person can see both lists before saying yes.
+ * group, and names the removed songs among them, so a person can see both lists
+ * before saying yes. When writing, $shown (those lists) is compared with what is
+ * there, under the lock: if they differ nothing is written.
  *
  * @param list<string> $ids Chosen songs, from at least two groups.
- * @return array{ok:bool,status?:int,error?:string,preview?:bool,groupId?:int,groups?:array<int,list<string>>,added?:list<string>}
+ * @param ?array $shown [group number => its songs] as the preview listed them;
+ *   null does not compare (a caller that showed nobody anything).
+ * @return array{ok:bool,status?:int,reason?:string,error?:string,preview?:bool,groupId?:int,groups?:array<int,list<string>>,added?:list<string>,removed?:list<string>}
  */
-function songLinkJoinGroups(\mysqli $db, array $ids, ?int $createdBy, bool $preview): array
+function songLinkJoinGroups(\mysqli $db, array $ids, ?int $createdBy, bool $preview, ?array $shown = null): array
 {
     $ids = array_values(array_unique(array_filter(array_map('trim', $ids))));
     if (count($ids) < 2) {
@@ -508,6 +539,13 @@ function songLinkJoinGroups(\mysqli $db, array $ids, ?int $createdBy, bool $prev
         while ($row = $r->fetch_assoc()) { $groups[(int)$row['GroupId']][] = (string)$row['SongId']; }
         $sel->close();
 
+        if (!$preview && $shown !== null && songLinkListsForm($shown) !== songLinkListsForm($groups)) {
+            $db->rollback();
+            return ['ok' => false, 'status' => 409, 'reason' => 'changed_since_preview',
+                'error' => 'The groups are not the ones shown. Nothing was joined. Preview again.'];
+        }
+        $removed = songLinkRemovedAmong($db, array_merge($added, ...array_values($groups)));
+
         if (!$preview) {
             $upd = $db->prepare("UPDATE tblSongLinks SET GroupId = ? WHERE GroupId IN ($ph)");
             $upd->bind_param('i' . $types, $target, ...$groupIds);
@@ -524,5 +562,5 @@ function songLinkJoinGroups(\mysqli $db, array $ids, ?int $createdBy, bool $prev
         songLinkForgetSuggestions($db, array_values(array_unique(array_merge($added, ...array_values($groups)))));
     }
 
-    return ['ok' => true, 'preview' => $preview, 'groupId' => $target, 'groups' => $groups, 'added' => $added];
+    return ['ok' => true, 'preview' => $preview, 'groupId' => $target, 'groups' => $groups, 'added' => $added, 'removed' => $removed];
 }

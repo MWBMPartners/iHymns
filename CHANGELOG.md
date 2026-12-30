@@ -1,4 +1,5 @@
 ## [unreleased] — alpha
+- fix(api): joining two link groups needs the lists the preview showed and is refused if they have changed; removed songs are marked in them (#2441)
 - fix(links): two people linking at the same moment can no longer put two songs of one songbook into one group (#2441)
 - fix(links): the history of details copied between linked songs stays with the songs after two groups are joined, and no longer appears under an unrelated group that was given the same number (#2441)
 - fix(api): applying linked song details needs the `previewKey` the preview returned and is refused if it is not what was shown, so the public-domain warning cannot be skipped (#2441)

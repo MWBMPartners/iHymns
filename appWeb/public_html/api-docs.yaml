@@ -19289,7 +19289,8 @@ paths:
       summary: Join two counterpart groups into one (#2441)
       description: |
         Needs `edit_songs`. Nothing is written unless `preview` is exactly `false`: the preview
-        lists every member of each group. Refused when joining would put two songs of one
+        lists every member of each group and names the removed songs among them. To join, send
+        those `groups` back; if the groups have changed since, nothing is joined. Refused when joining would put two songs of one
         songbook in one group.
       security:
         - bearerAuth: []
@@ -19305,6 +19306,7 @@ paths:
               properties:
                 song_ids: { type: array, minItems: 2, items: { type: string }, description: "Songs from at least two groups (or a comma-separated string)." }
                 preview:  { type: boolean, default: true }
+                groups:   { type: object, description: "Required when `preview` is false: the groups the preview gave." }
       responses:
         "200":
           description: The groups, joined or to be joined
@@ -19318,10 +19320,11 @@ paths:
                   groupId: { type: integer }
                   groups:  { type: object, description: "By old group number: its songs." }
                   added:   { type: array, items: { type: string } }
+                  removed: { type: array, items: { type: string }, description: "Removed songs among those listed." }
         "400": { description: "`reason: bad_request`" }
         "403": { description: "`reason: forbidden`, or `csrf`" }
         "404": { description: "`reason: not_found`" }
-        "409": { description: "`reason: not_two_groups`" }
+        "409": { description: "`reason: not_two_groups` or `changed_since_preview`" }
         "422": { description: "`reason: same_songbook`" }
   /api.php?action=admin_song_unlink:
     post:

@@ -166,7 +166,18 @@ foreach ([['song_ids' => ['AA-1', 'CC-1']], ['song_ids' => ['AA-1', 'CC-1'], 'pr
     $r = $post('admin_song_link_join', $body);
     $is('anything but preview:false only shows the lists', [200, true, ['1' => ['AA-1', 'BB-1'], '2' => ['CC-1', 'DD-1']], 2], [$r['status'], $r['data']['preview'] ?? null, $r['data']['groups'] ?? null, $groups()]);
 }
-$r = $post('admin_song_link_join', ['song_ids' => ['AA-1', 'CC-1'], 'preview' => false]);
+$shownGroups = ['1' => ['AA-1', 'BB-1'], '2' => ['CC-1', 'DD-1']];
+$join = ['song_ids' => ['AA-1', 'CC-1'], 'preview' => false];
+$is('joining without saying what was shown', [400, 'bad_request'], $answer($post('admin_song_link_join', $join)));
+$is('a group that differs from the one shown', [409, 'changed_since_preview'], $answer($post('admin_song_link_join', $join + ['groups' => ['1' => ['AA-1'], '2' => ['CC-1', 'DD-1']]])));
+$is('a group number that differs', [409, 'changed_since_preview'], $answer($post('admin_song_link_join', $join + ['groups' => ['1' => ['AA-1', 'BB-1'], '3' => ['CC-1', 'DD-1']]])));
+$is('...and nothing was joined', 2, $groups());
+$db->query("UPDATE tblSongs SET IsDeleted = 1 WHERE SongId = 'DD-1'");
+$is('a removed song is marked in the lists', ['DD-1'], $post('admin_song_link_join', ['song_ids' => ['AA-1', 'CC-1']])['data']['removed'] ?? null);
+$db->query("UPDATE tblSongs SET IsDeleted = 0 WHERE SongId = 'DD-1'");
+$is('...and none when there is none', [], $post('admin_song_link_join', ['song_ids' => ['AA-1', 'CC-1']])['data']['removed'] ?? null);
+/* The order within a list does not matter. */
+$r = $post('admin_song_link_join', $join + ['groups' => ['2' => ['DD-1', 'CC-1'], '1' => ['BB-1', 'AA-1']]]);
 $is('joined', [200, false, 1], [$r['status'], $r['data']['preview'] ?? null, $groups()]);
 $is('already one group', [409, 'not_two_groups'], $answer($post('admin_song_link_join', ['song_ids' => ['AA-1', 'CC-1']])));
 $is('too few songs', [400, 'bad_request'], $answer($post('admin_song_link_join', ['song_ids' => ['AA-1']])));
@@ -174,7 +185,8 @@ $is('a song that is not there', [404, 'not_found'], $answer($post('admin_song_li
 $db->query("DELETE FROM tblSongLinks WHERE SongId IN ('CC-1', 'DD-1')");
 $db->query("INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, Language) VALUES ('AA-2', 2, 'Other', 'AA', 'en')");
 $db->query("INSERT INTO tblSongLinks (GroupId, SongId, Note) VALUES (2, 'AA-2', ''), (2, 'CC-1', '')");
-$is('two songs of one songbook are not joined', [422, 'same_songbook'], $answer($post('admin_song_link_join', ['song_ids' => ['AA-1', 'AA-2'], 'preview' => false])));
+$is('two songs of one songbook are not joined', [422, 'same_songbook'],
+    $answer($post('admin_song_link_join', ['song_ids' => ['AA-1', 'AA-2'], 'preview' => false, 'groups' => ['1' => ['AA-1'], '2' => ['AA-2']]])));
 
 echo "\nbefore the database card is run\n";
 $db->query('RENAME TABLE tblSongDetailBatches TO zz_batches');
