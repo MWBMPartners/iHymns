@@ -120,6 +120,18 @@ $p = autoLinkPlanGroups(
 );
 check('10 only the song from a new book joins', ($p['decisions'][0]['insert'] ?? []) == ['SD-3']);
 
+/* ---- 10b. Dismissed against a song in the group that does not share the code. ---- */
+$held = ['CH-2' => 5, 'SD-3' => 5];
+$books = [5 => ['CH' => true, 'SD' => true]];
+$cands = [['idType' => 'iswc', 'members' => [m('MP-1', 'MP', true), m('CH-2', 'CH', true)]]];
+$p = autoLinkPlanGroups($cands, $held, ['MP-1|SD-3' => true], $books);
+check('10b a song dismissed against any group member does not join', $p['decisions'] === [] && $p['counts']['skippedDismissed'] === 1
+    && $p['counts']['skippedNotCounterpart'] === 0);
+$cands[0]['members'][] = m('HB-4', 'HB', true);
+$p = autoLinkPlanGroups($cands, $held, ['MP-1|SD-3' => true], $books);
+check('10b the other new song still joins', ($p['decisions'][0]['insert'] ?? []) === ['HB-4']
+    && ($p['decisions'][0]['members'] ?? []) === ['CH-2', 'HB-4'] && $p['counts']['skippedDismissed'] === 1);
+
 /* ---- 11. With a database: list first, then link only what was ticked (#2441 step 6). ---- */
 $dsn = getenv('IHYMNS_TEST_DSN') ?: '';
 if ($dsn === '') {
@@ -204,6 +216,7 @@ if ($dsn === '') {
     $before = $links();
     $r = duplicateSongAutoLink($db, null, $keys);
     check('16 overlapping ticked groups are refused together', count($keys) === 2 && !$r['ok'] && ($r['reason'] ?? '') === 'groups_changed' && $links() === $before);
+    check('16 the refusal names the shared song', str_contains($r['error'] ?? '', 'share Copper kettle (AAA-4)'));
 
     $db->query('DROP DATABASE `' . DB_NAME . '`');
 }

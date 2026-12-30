@@ -34,7 +34,9 @@ declare(strict_types=1);
  *    sharing a title" case, never auto-linked.
  *  - RESPECT THE CURATOR. A candidate group with ANY dismissed internal pair
  *    (tblSongLinkSuggestionsDismissed) is skipped wholesale — a dismissal is an
- *    explicit "not the same hymn", which overrides even a shared code.
+ *    explicit "not the same hymn", which overrides even a shared code. A song
+ *    dismissed against ANY song already in the group it would join is left out,
+ *    even when that song does not carry the code.
  *  - NEVER AUTO-MERGE GROUPS. A candidate spanning ≥2 existing tblSongLinks
  *    groups is skipped + counted as a conflict (a group merge is a curator call).
  *  - IDEMPOTENT. A second run finds the songs already grouped and links 0.
@@ -121,6 +123,22 @@ function autoLinkPlanGroups(array $candidateGroups, array $existingGroupOf, arra
         } else {
             $target = 'new';
             $insert = $sids;
+        }
+
+        /* A dismissal against ANY song already in the target group keeps the new song out, whether or not
+           that song shares the code. */
+        if ($target !== 'new') {
+            $there = array_map('strval', array_keys($existingGroupOf, $target, true));
+            $before = count($insert);
+            $insert = array_values(array_filter($insert, static function (string $sid) use ($there, $dismissedPairs): bool {
+                foreach ($there as $other) {
+                    $pair = $sid < $other ? $sid . '|' . $other : $other . '|' . $sid;
+                    if (isset($dismissedPairs[$pair])) { return false; }
+                }
+                return true;
+            }));
+            $counts['skippedDismissed'] += $before - count($insert);
+            if (!$insert) { continue; }
         }
 
         /* (4) D-193 — a group never gains two songs of one songbook. A book the group already holds takes no
@@ -377,7 +395,10 @@ function autoLinkHardIdGroups(\mysqli $db, array $keys, ?int $createdBy): array
         if ($g['target'] !== 'new') { $uses[] = 'group ' . $g['target']; }
         foreach ($uses as $u) {
             if (isset($seen[$u])) {
-                return ['error' => 'Nothing was linked: two ticked groups share a song. Tick one of them, then open the list again.'] + $changed;
+                /* Songs come first in $uses, so a shared song is named before the shared link group is. */
+                $title = array_column($g['songs'], 'title', 'id')[$u] ?? null;
+                $what = $title === null ? 'would join the same group of linked songs' : "share {$title} ({$u})";
+                return ['error' => "Nothing was linked: two ticked groups {$what}. Tick one of them, then open the list again."] + $changed;
             }
             $seen[$u] = true;
         }

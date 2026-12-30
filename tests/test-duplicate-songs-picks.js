@@ -140,6 +140,39 @@ async function press(selector, ticked, keep, yes = false) {
     const yes = await mergeDiffer(true);
     check('saying yes sends confirmDifferent', yes.posts.length === 2 && yes.posts[1].get('confirmDifferent') === '1' && yes.removed);
 
+    /* 4b. Saying no to one of several carries on with the rest. */
+    {
+        const posts = [];
+        const toasts = [];
+        let asked = 0;
+        let click = null;
+        const ticked = ['A-1', 'B-1', 'C-1'].map((value) => ({ value, dataset: { book: value.split('-')[0] } }));
+        const form = {
+            querySelectorAll: (s) => (s === '.dup-pick:checked' ? ticked : []),
+            querySelector: () => ({ value: 'A-1' }),
+        };
+        const button = { dataset: {}, closest: () => form, addEventListener: (_e, fn) => { click = fn; } };
+        vm.runInNewContext(script, {
+            window: {
+                iHymnsToast: { show: (m) => toasts.push(m) },
+                iHymnsConfirm: { confirm: () => Promise.resolve(++asked === 1) },
+            },
+            document: { querySelectorAll: (s) => (s === '.dup-merge-btn' ? [button] : []), querySelector: () => null },
+            fetch: (_url, o) => {
+                const sent = new URLSearchParams(String(o.body));
+                posts.push(sent);
+                const ok = sent.get('duplicate_id') === 'C-1';
+                return Promise.resolve({ ok, json: () => Promise.resolve(ok ? { success: true } : { error: 'no', reason: 'words_differ' }) });
+            },
+            URLSearchParams,
+            setTimeout: () => {},
+        });
+        await click();
+        check('saying no to one song still merges the next',
+            posts.map((p) => p.get('duplicate_id')).join() === 'B-1,C-1' && posts.every((p) => !p.has('confirmDifferent')));
+        check('and says how many were merged and left', /Merged 1 song\(s\) into A-1; 1 left/.test(toasts[0] || ''));
+    }
+
     /* 5. #2441 step 6 — Auto-link lists first, ticks nothing, then sends the ticked groups. */
     const made = [];
     const el = (tag) => {
@@ -156,6 +189,13 @@ async function press(selector, ticked, keep, yes = false) {
     panel.querySelectorAll = () => made.filter((n) => n.tag === 'input' && n.checked);
     const auto = el('button');
     const posts = [];
+    const counts = { skippedConflict: 2, skippedDismissed: 3, skippedNotCounterpart: 0 };
+    /* Three songs: the doubt is between the second and third, not with the first. */
+    const trio = {
+        key: 'k3', linkable: true, codes: ['ccli'], target: 'new',
+        songs: ['A-1', 'B-1', 'C-1'].map((id) => ({ id, title: 'Lantern', songbook: id[0], linked: false })),
+        pairs: [{ a: 'A-1', b: 'B-1', words: 'altered' }, { a: 'A-1', b: 'C-1', words: 'unknown' }, { a: 'B-1', b: 'C-1', words: 'unknown' }],
+    };
     const group = (key, linkable) => ({
         key, linkable, codes: ['ccli'], target: 'new',
         songs: [{ id: 'A-1', title: '<b>Kettle</b>', songbook: 'A', linked: false }, { id: 'B-1', title: 'Kettle', songbook: 'B', linked: false }],
@@ -171,7 +211,7 @@ async function press(selector, ticked, keep, yes = false) {
         },
         fetch: (_url, o) => {
             posts.push(new URLSearchParams(String(o.body)));
-            return Promise.resolve({ ok: true, json: () => Promise.resolve({ success: true, listed: true, groups: [group('k1', true), group('k2', false)], songsLinked: 2, groupsCreated: 1 }) });
+            return Promise.resolve({ ok: true, json: () => Promise.resolve({ success: true, listed: true, groups: [group('k1', true), group('k2', false), trio], counts, songsLinked: 2, groupsCreated: 1 }) });
         },
         URLSearchParams,
         setTimeout: () => {},
@@ -181,9 +221,22 @@ async function press(selector, ticked, keep, yes = false) {
     auto.click(); await tick(); await tick();
     const ticks = made.filter((n) => n.tag === 'input');
     check('the first press only lists', posts.length === 1 && posts[0].get('action') === 'auto_link' && !posts[0].has('groups'));
-    check('nothing in the list arrives ticked', ticks.length === 2 && ticks.every((t) => !t.checked));
-    check('a group with different words cannot be ticked', ticks.length === 2 && !ticks[0].disabled && ticks[1].disabled);
+    check('nothing in the list arrives ticked', ticks.length === 3 && ticks.every((t) => !t.checked));
+    check('a group with different words cannot be ticked', ticks.length === 3 && !ticks[0].disabled && ticks[1].disabled);
     check('a title is shown as text', made.some((n) => n.tag === 'a' && n.textContent.startsWith('<b>Kettle</b>')));
+    const said = made.filter((n) => n.tag === 'li').map((li) => li.children.map((c) => c.textContent).join(''));
+    check('an answer about the first song reads "with" and "from"',
+        said.includes('Kettle (B, B-1): different words from A-1') && said.includes('Lantern (B, B-1): some of the words are the same as A-1'));
+    check('a doubt between two later songs is shown too',
+        said.includes('Lantern (C, C-1): words could not be compared with A-1; words could not be compared with B-1'));
+    const lines = made.map((n) => n.textContent);
+    check('what was left out is said, and nothing that was not',
+        lines.includes('Left out because the songs are already in different linked groups: 2.')
+        && lines.includes('Left out because a curator has dismissed the match: 3.')
+        && !lines.some((t) => t.includes('different songbooks')));
+    const sets = made.filter((n) => n.tag === 'fieldset');
+    check('each group\'s fieldset starts with a legend', sets.length === 3
+        && sets.every((f, i) => f.children[0].tag === 'legend' && f.children[0].textContent.startsWith('Group ' + (i + 1))));
     const go = made.find((n) => n.className.includes('dup-autolink-go'));
     go.click(); await tick();
     check('pressing Link with nothing ticked sends nothing', posts.length === 1);

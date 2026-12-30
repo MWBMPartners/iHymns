@@ -849,30 +849,42 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
        Nothing in the list is ticked. Titles go in as text, never as HTML. */
     var al = document.querySelector('.dup-autolink-btn');
     var panel = document.querySelector('.dup-autolink-panel');
-    var answers = { same: 'same words', altered: 'some of the words are the same', different: 'different words', unknown: 'words could not be compared' };
+    var answers = { same: 'same words as ', altered: 'some of the words are the same as ', different: 'different words from ', unknown: 'words could not be compared with ' };
+    /* What the server left out of the list. It counts once for each shared code. */
+    var leftOut = {
+        skippedDismissed: 'Left out because a curator has dismissed the match',
+        skippedConflict: 'Left out because the songs are already in different linked groups',
+        skippedNotCounterpart: 'Left out because linked songs must be in different songbooks',
+        skippedSuspect: 'Left out because the code looks like a stand-in, not a real code',
+        skippedLinked: 'Already linked, so nothing to do'
+    };
     function make(tag, cls, text) {
         var el = document.createElement(tag);
         if (cls) { el.className = cls; }
         if (text !== undefined) { el.textContent = text; }
         return el;
     }
-    function drawGroups(groups) {
+    function drawGroups(groups, counts) {
         panel.textContent = '';
         panel.hidden = false;
         var heading = make('h2', 'h5', 'Songs sharing a code: ' + groups.length + ' group(s)');
         heading.tabIndex = -1;
         panel.appendChild(heading);
+        Object.keys(leftOut).forEach(function (k) {
+            if (counts[k]) { panel.appendChild(make('p', 'small text-secondary mb-1', leftOut[k] + ': ' + counts[k] + '.')); }
+        });
         if (!groups.length) { panel.appendChild(make('p', '', 'There is nothing to link.')); heading.focus(); return; }
         panel.appendChild(make('p', 'small text-secondary', 'Tick the groups to link as counterparts, then press Link ticked groups. Nothing is merged.'));
         groups.forEach(function (g, n) {
             var box = make('fieldset', 'border rounded p-2 mb-2');
-            var label = make('label', 'fw-semibold');
+            box.appendChild(make('legend', 'fs-6 fw-semibold mb-1', 'Group ' + (n + 1) + ': shared ' + g.codes.join(', ').toUpperCase()));
+            var label = make('label', 'd-block');
             var tick = make('input', 'form-check-input me-2 dup-autolink-pick');
             tick.type = 'checkbox';
             tick.value = g.key;
             tick.disabled = !g.linkable;
             label.appendChild(tick);
-            label.appendChild(document.createTextNode('Group ' + (n + 1) + ': shared ' + g.codes.join(', ').toUpperCase()));
+            label.appendChild(document.createTextNode('Link group ' + (n + 1)));
             box.appendChild(label);
             if (!g.linkable) { box.appendChild(make('p', 'small text-danger-emphasis mb-1', 'Cannot be linked here: some of these songs have different words.')); }
             var list = make('ul', 'small mb-0');
@@ -886,8 +898,9 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 if (s.linked) { item.appendChild(document.createTextNode(' already linked')); }
                 g.pairs.forEach(function (p) {
                     if (p.b !== s.id) { return; }
-                    if (p.a === g.songs[0].id) { item.appendChild(document.createTextNode(': ' + answers[p.words] + ' as ' + p.a)); }
-                    else if (p.words === 'different') { item.appendChild(document.createTextNode('; different words from ' + p.a)); }
+                    /* Against the first song always; against any other when the answer is in doubt. */
+                    var first = p.a === g.songs[0].id;
+                    if (first || p.words === 'different' || p.words === 'unknown') { item.appendChild(document.createTextNode((first ? ': ' : '; ') + answers[p.words] + p.a)); }
                 });
                 list.appendChild(item);
             });
@@ -914,7 +927,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
     if (al && panel) {
         al.addEventListener('click', function () {
             al.disabled = true;
-            postAction({ action: 'auto_link' }).then(function (j) { al.disabled = false; drawGroups(j.groups || []); })
+            postAction({ action: 'auto_link' }).then(function (j) { al.disabled = false; drawGroups(j.groups || [], j.counts || {}); })
                 .catch(function (e) { al.disabled = false; toast(e.message || 'Auto-link failed.', false); });
         });
     }
