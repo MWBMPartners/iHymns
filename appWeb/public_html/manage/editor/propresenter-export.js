@@ -549,6 +549,18 @@
                 ? { album: registry.readAlbum(), albumOnce: registry.peekAlbumOnce() } : {}, options || {});
     }
 
+    /* The church's default, fetched only when the person has not chosen for
+       themselves; after a short wait the file is made with the box blank. */
+    var churchNotRead = false;
+    async function withChurches(options) {
+        var registry = looksRegistry();
+        churchNotRead = false;
+        if (!registry || !registry.loadChurches || !registry.needsChurch()) return options;
+        var churches = await registry.loadChurches();
+        churchNotRead = registry.churchUnread();
+        return Object.assign({ albumChurches: churches }, options);
+    }
+
     /* The Album box text maker (#2486); without it the box is blank. */
     function albumRegistry() {
         if (global.iHymnsPP7Album) return global.iHymnsPP7Album;
@@ -602,7 +614,8 @@
 
         return { linesPerSlide: lps, preSlideOrder: pso, look: lookKey, backgroundMedia: options.backgroundMedia || null,
             padNumber: options.padNumber, presentationName: options.presentationName,
-            album: options.album || null, albumOnce: options.albumOnce || null };
+            album: options.album || null, albumOnce: options.albumOnce || null,
+            albumChurches: options.albumChurches || [] };
     }
 
     /* Split a lines array into N-line chunks, dropping trailing empty
@@ -1197,7 +1210,8 @@
     function albumText(song, options) {
         var album = albumRegistry();
         if (!album) return '';
-        var parts = album.resolve({ once: options && options.albumOnce, saved: options && options.album }).parts;
+        var parts = album.resolve({ once: options && options.albumOnce, saved: options && options.album,
+            churches: options && options.albumChurches }).parts;
         return parts ? album.render(parts, song) : '';
     }
 
@@ -2047,7 +2061,7 @@
 
     async function exportSong(song, options) {
         if (!song) throw new Error('exportSong: song argument is required');
-        options = withSavedOptions(options);
+        options = await withChurches(withSavedOptions(options));
         var bytes = await buildPresentation(song, options);
         var filename = buildFilename(song, {
             extension: '.pro',
@@ -2084,7 +2098,7 @@
     async function exportSongAsBundle(song, options) {
         if (!song) { throw new Error('exportSongAsBundle: song argument is required'); }
         if (!protoRoot) { await init(); }
-        options = withSavedOptions(options);
+        options = await withChurches(withSavedOptions(options));
 
         var bg = pickBackgroundMedia(song);
         if (!bg) {
@@ -2218,7 +2232,7 @@
 
     /* Bulk export → plain ZIP of `.pro` files. */
     async function exportAllAsZip(songs, options) {
-        options = withSavedOptions(options);
+        options = await withChurches(withSavedOptions(options));
         var files = await buildBulkFiles(songs, options);
         var zipBytes = buildZip(files, { utf8Names: true });
         var zipName = options.zipName
@@ -2257,7 +2271,7 @@
          doesn't have any. ProPresenter will fall back to the receiving
          template's media references when the bundle is opened. */
     async function exportAllAsBundle(songs, options) {
-        options = withSavedOptions(options);
+        options = await withChurches(withSavedOptions(options));
         var files = await buildBulkFiles(songs, options);
 
         /* #1968 P2 (plan §4.3) — .pro entries sit at the bundle ROOT, exactly
@@ -2579,7 +2593,7 @@
         if (!setlist || typeof setlist !== 'object') {
             throw new Error('exportSetlistAsProplaylist: setlist argument is required');
         }
-        options = withSavedOptions(options);
+        options = await withChurches(withSavedOptions(options));
 
         var entries = resolveSetlistPlaylistEntries(setlist);
 
@@ -2688,7 +2702,11 @@
         init: init,
         /* #2296, D-029 — the one "how to open this" line every screen shows
            after a ProPresenter download. */
-        howToOpen: 'To open it, in ProPresenter choose File > Import, or drag the file into your library.',
+        /* Says so when the church's Album choice could not be read for this file (#2486). */
+        get howToOpen() {
+            return 'To open it, in ProPresenter choose File > Import, or drag the file into your library.'
+                + (churchNotRead ? " Your church's Album choice could not be read, so the Album box is blank." : '');
+        },
         exportSong: exportSong,
         /* #1979 — export ONE song as a .probundle that embeds its background
            media (falls back to a bare .pro when the song has none). */

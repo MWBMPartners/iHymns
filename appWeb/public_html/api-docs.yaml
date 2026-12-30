@@ -13011,9 +13011,9 @@ paths:
       tags: [Organisations]
       summary: Organisations the caller belongs to
       description: |
-        Dormant: undocumented-as-such API-parity spillover — no web/Apple/Android
-        client calls this today (orphan inventory §2.5, remediation X7). The
-        endpoint is live and correct; it simply has no first-party caller yet.
+        The website calls this for the header emblem, printing and, since
+        #2486, the church's export defaults (`exportDefaults`, present only
+        once the database change has run).
 
         As of **#1830 §6.3**, each org additionally carries `logos` — an
         array of the org's ACTIVE logo rows (meta only, no image bytes: the
@@ -13049,6 +13049,11 @@ paths:
                         licenceType: { type: string, nullable: true }
                         isActive:    { type: boolean }
                         memberRole:  { type: string, enum: [owner, admin, member], description: "The caller's own role in this org." }
+                        exportDefaults:
+                          type: object
+                          description: >-
+                            What this church sets for exports. `pp7Album` is null, `{"on": false}` or
+                            `{"on": true, "parts": [...]}`.
                         logos:
                           type: array
                           description: Present only when the org-logo table exists (#1830). Absent, not empty/null, on an un-migrated install.
@@ -14713,7 +14718,8 @@ paths:
       description: |
         JSON twin of `manage/my-organisations.php`'s `idle_timeout_update`
         and `setlist_edit_audience_update` handlers, combined into one
-        settings action. At least one settable-key GROUP must be present —
+        settings action, plus `export_default_save` / `export_default_remove`
+        (`export_defaults`, #2486). At least one settable-key GROUP must be present —
         `live_idle_timeout_mins`/`enforce_idle_timeout` (either or both),
         and/or `setlist_edit_audience_choice` — a body with neither is a
         400, not a silent no-op. Delegates to the SAME constants +
@@ -14749,6 +14755,19 @@ paths:
                   type: string
                   enum: [none, default, require]
                   description: "'none' clears the org preference; 'default' sets an advisory 'authenticated' audience; 'require' enforces it."
+                export_defaults:
+                  type: object
+                  description: >-
+                    What the church sets for its members' exports. `{"pp7Album": null}` removes it. A value with an unknown
+                    part, a control character or anything over a limit is refused (400) and nothing is saved.
+                  properties:
+                    pp7Album:
+                      type: object
+                      nullable: true
+                      description: >-
+                        `{"on": false}` (leave ProPresenter's Album box blank) or `{"on": true, "parts": [...]}`.
+                        Each part is `{"k": tag or "text", "join"?, "before"?, "after"?, "v"?}`; at most 12 parts,
+                        12 characters for each punctuation and 60 for fixed text.
       responses:
         "200":
           description: Settings saved — echoes the stored row
@@ -14763,6 +14782,9 @@ paths:
                   enforceIdleTimeout: { type: boolean }
                   setlistEditAudience: { type: string, nullable: true }
                   enforceSetlistEditAudience: { type: boolean }
+                  exportDefaults:
+                    type: object
+                    description: Present only when export_defaults was sent. What is now stored.
         "400":
           description: Neither settable-key group supplied
         "401":

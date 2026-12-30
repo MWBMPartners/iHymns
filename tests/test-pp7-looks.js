@@ -193,7 +193,7 @@ await test('the panel builds two labelled choices and the Album tick, result, so
     assert.equal(panel.tagName, 'LI');
     const selects = panel.children.slice(0, 2).map((label) => label.children[1]);
     const tick = panel.children[2].children[0];
-    const [preview, source, change] = panel.children.slice(3, 6);
+    const [preview, source, , change] = panel.children.slice(3, 7);
     assert.equal(tick.type, 'checkbox');
     assert.equal(tick.checked, false, 'Album is off until ticked');
     assert.ok(preview.hidden && source.hidden);

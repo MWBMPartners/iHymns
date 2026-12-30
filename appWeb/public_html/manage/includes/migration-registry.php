@@ -5649,4 +5649,17 @@ return [
                 || !_migProbe_columnExists($db, 'tblSongbooks', 'AnnouncementOwed');
         },
     ],
+    /* #2486, D-197: a church's export defaults. Additive, idempotent, pure DDL (rule #41). */
+    'org-export-defaults' => [
+        'script' => 'migrate-org-export-defaults.php',
+        'card' => [
+            'title'  => 'Church export defaults (#2486)',
+            'body'   => 'Adds one empty column so a church can set what goes in ProPresenter\'s Album box'
+                      . ' for its members. <strong>Nothing already stored is changed.</strong> Safe to re-run.',
+            'button' => 'Run Church Export Defaults Migration',
+        ],
+        'probe' => static function (\mysqli $db): bool {
+            return !_migProbe_columnExists($db, 'tblOrganisations', 'ExportDefaultsJson');
+        },
+    ],
 ];

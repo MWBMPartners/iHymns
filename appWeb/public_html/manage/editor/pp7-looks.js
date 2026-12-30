@@ -23,7 +23,7 @@
  * left alignment and a slide background colour have not been tried in
  * ProPresenter itself yet.
  */
-/* global module */
+/* global module, require */
 (function (global) {
     'use strict';
 
@@ -180,6 +180,46 @@
     /* A panel that shows the choice. It returns false once it is gone. */
     function onAlbumChange(fn) { albumListeners.push(fn); }
 
+    /* The churches' Album defaults (#2486). The screen says how to fetch them
+       (setChurchLoader, set by js/modules/pp7-options.js); this waits a few
+       seconds at most, so a download is never stuck. */
+    var CHURCH_WAIT_MS = 3000;
+    var churchLoader = null;
+    var churches = [];
+    var churchFailed = false;
+    var churchPending = null;
+
+    function setChurchLoader(fn) { churchLoader = fn; }
+    function albumChurches() { return churches; }
+    function churchUnread() { return churchFailed; }
+
+    function loadChurches(waitMs) {
+        if (!churchLoader) return Promise.resolve(churches);
+        if (churchPending) return churchPending;
+        var timer;
+        var late = new Promise(function (resolve, reject) { timer = setTimeout(reject, waitMs || CHURCH_WAIT_MS); });
+        churchPending = Promise.race([Promise.resolve().then(churchLoader), late]).then(function (list) {
+            churches = Array.isArray(list) ? list : [];
+            churchFailed = false;
+        }, function () {
+            churches = [];
+            churchFailed = true;
+        }).then(function () {
+            clearTimeout(timer);
+            churchPending = null;
+            return churches;
+        });
+        return churchPending;
+    }
+
+    /* Does the answer depend on a church? Not when the person chose for themselves. */
+    function needsChurch() {
+        var album = albumText();
+        if (!album) return false;
+        var chosen = album.normalise(albumOnce) || album.normalise(readAlbum());
+        return !chosen || chosen.mode === 'org';
+    }
+
     /* What this device chose last time. Anything unreadable or unknown gives
        the safe default: words only, plain. */
     function read() {
@@ -208,7 +248,8 @@
         SECTION_COLOURS: SECTION_COLOURS, findLook: findLook, read: read, save: save,
         ALBUM_KEY: ALBUM_KEY, ALBUM_UNSENT_KEY: ALBUM_UNSENT_KEY, readAlbum: readAlbum, saveAlbum: saveAlbum,
         setAlbumOnce: setAlbumOnce, peekAlbumOnce: peekAlbumOnce, clearAlbumOnce: clearAlbumOnce,
-        onAlbumChange: onAlbumChange
+        onAlbumChange: onAlbumChange, setChurchLoader: setChurchLoader, loadChurches: loadChurches,
+        albumChurches: albumChurches, churchUnread: churchUnread, needsChurch: needsChurch
     };
 
     global.iHymnsPP7Looks = api;

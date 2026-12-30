@@ -18,6 +18,27 @@
 /* Side effects only: sets window.iHymnsPP7Album and window.iHymnsPP7Looks. */
 import '../../manage/editor/pp7-album-text.js';
 import '../../manage/editor/pp7-looks.js';
+import { apiFetch } from '../utils/api-client.js';
+import { STORAGE_AUTH_TOKEN } from '../constants.js';
+
+/* The signed-in person's churches that set an Album default (#2486). Signed
+   out answers none; any other failure is "could not be read". */
+async function readChurches() {
+    let signedIn = false;
+    try { signedIn = !!localStorage.getItem(STORAGE_AUTH_TOKEN); } catch (_e) { /* storage blocked */ }
+    /* The admin pages sign in by cookie. A signed-out visitor elsewhere is not asked about. */
+    if (!signedIn && !String(window.location?.pathname || '').startsWith('/manage/')) { return []; }
+    const res = await apiFetch('/api?action=my_organisations', {
+        headers: { 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin', auth: true,
+    });
+    if (res.status === 401) { return []; }
+    if (!res.ok) { throw new Error('HTTP ' + res.status); }
+    const data = await res.json();
+    return (data.organisations || [])
+        .filter((org) => org.exportDefaults?.pp7Album)
+        .map((org) => ({ id: org.id, name: org.name, ...org.exportDefaults.pp7Album }));
+}
+if (typeof window !== 'undefined') { window.iHymnsPP7Looks?.setChurchLoader(readChurches); }
 
 /* Shown where there is no one song to preview (a songbook or set list). */
 const EXAMPLE_SONG = { songbookName: 'Mission Praise', songbook: 'MP', number: 1008, title: 'Amazing grace' };
@@ -112,8 +133,33 @@ function addAlbum(doc, panel, parent, { song: currentSong, fullSong, settings = 
     change.type = 'button';
     change.dataset.pp7Option = 'albumChange';
     change.setAttribute('aria-label', 'Change what the Album box says');
+    /* Shown only when the person's churches use different styles. */
+    const ask = make('fieldset', 'pp7-album-ask small mb-1');
+    ask.hidden = true;
+    let asked = '';
+    const askWhich = (churches) => {
+        const key = JSON.stringify(churches.map((c) => [c.id, c.name]));
+        if (key === asked) { return; }
+        asked = key;
+        ask.textContent = '';
+        ask.append(make('legend', 'small mb-1 fs-6',
+            'Your churches use different styles. Which should iHymns follow?'));
+        churches.forEach((church) => {
+            const button = make('button', 'btn btn-outline-secondary btn-sm me-1 mb-1', church.name);
+            button.type = 'button';
+            button.addEventListener('click', () => {
+                registry.saveAlbum({ mode: 'org', org: church.id });
+                refresh();
+                tick.focus?.();
+            });
+            ask.append(button);
+        });
+    };
 
-    const chosen = () => album.resolve({ once: settings ? null : registry.peekAlbumOnce(), saved: registry.readAlbum() });
+    const chosen = () => album.resolve({
+        once: settings ? null : registry.peekAlbumOnce(), saved: registry.readAlbum(),
+        churches: registry.albumChurches(),
+    });
     const onScreen = () => (typeof currentSong === 'function' ? currentSong() : null);
 
     /* The song with every detail, fetched only when a chosen tag needs it and
@@ -139,6 +185,8 @@ function addAlbum(doc, panel, parent, { song: currentSong, fullSong, settings = 
         source.textContent = answer.from === 'church' && answer.church
             ? 'Set by ' + answer.church.name : WHERE_FROM[answer.from] || '';
         source.hidden = source.textContent === '';
+        ask.hidden = !answer.ask;
+        if (answer.ask) { askWhich(registry.albumChurches()); }
         if (parts === null) { return; }
         lastParts = parts;
         const song = onScreen();
@@ -155,6 +203,7 @@ function addAlbum(doc, panel, parent, { song: currentSong, fullSong, settings = 
             ? { mode: 'own', parts: lastParts || album.STYLES[0].parts } : { mode: 'off' });
         refresh();
     });
+    const loadThenRefresh = () => { registry.loadChurches().then(refresh); };
     change.addEventListener('click', async () => {
         /* The builder opens over the page, not inside the menu; focus comes back to the menu's button. */
         const toggle = parent.closest?.('.dropdown, .btn-group')?.querySelector('[data-bs-toggle="dropdown"]') || null;
@@ -169,6 +218,13 @@ function addAlbum(doc, panel, parent, { song: currentSong, fullSong, settings = 
                 run: (parts) => { registry.setAlbumOnce({ mode: 'own', parts }); refresh(); },
             });
         }
+        await registry.loadChurches();
+        registry.albumChurches().filter((c) => c.on).forEach((church) => {
+            actions.unshift({
+                id: 'follow-' + church.id, label: 'Follow ' + church.name, needsParts: false,
+                run: () => { registry.saveAlbum({ mode: 'org', org: church.id }); refresh(); },
+            });
+        });
         try {
             const { openAlbumDialog } = await import('./pp7-album-dialog.js');
             await openAlbumDialog({
@@ -187,7 +243,7 @@ function addAlbum(doc, panel, parent, { song: currentSong, fullSong, settings = 
     tick.addEventListener('focus', refresh);
     change.addEventListener('focus', refresh);
     if (typeof parent.closest === 'function') {
-        parent.closest('.dropdown, .btn-group')?.addEventListener('show.bs.dropdown', refresh);
+        parent.closest('.dropdown, .btn-group')?.addEventListener('show.bs.dropdown', loadThenRefresh);
     }
     registry.onAlbumChange(() => {
         if (panel.isConnected === false) { return false; }
@@ -195,8 +251,9 @@ function addAlbum(doc, panel, parent, { song: currentSong, fullSong, settings = 
         return true;
     });
 
-    panel.append(tickLabel, preview, source, change);
+    panel.append(tickLabel, preview, source, ask, change);
     refresh();
+    loadThenRefresh();
 }
 
 /**

@@ -51,6 +51,7 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
    card renderer, also used by manage/organisations.php); org_logo_admin.php
    pulls in org_logo_helpers.php transitively. */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'org_logo_admin.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'org_export_defaults.php';  /* #2486 */
 
 adminRequireSignedIn();
 $currentUser = getCurrentUser();
@@ -94,6 +95,8 @@ $orgIdleColsExist = serviceMode_orgIdleColumnsExist($db);
 $setlistAudienceColsExist = setlistOrgAudienceColumnsExist($db);
 /* #1840 — same column-existence-tolerant posture, the brand-colour column. */
 $orgBrandColsExist = orgBrandColumnsExist($db);
+/* #2486 — and the church's export defaults. */
+$orgExportColsExist = orgExportDefaultsReady($db);
 /* #1798 — declared here (not just before its query block below) because the
    $orgs-query branch can `goto render;` on an early empty-org exit (see
    below), which would otherwise skip straight past the declaration and
@@ -472,6 +475,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 orgSetBrandColour($db, $orgId, $normalised);
                 logActivity('org_admin.brand_save', 'organisation', (string)$orgId, ['colour' => $normalised]);
                 $success = $normalised === null ? 'Brand colour cleared.' : 'Brand colour saved.';
+                break;
+            }
+
+            case 'export_default_save': {
+                /* #2486 — the church's ProPresenter Album default. */
+                if (!orgExportDefaultsReady($db)) { $error = 'Not available on this environment yet.'; break; }
+                $album = orgExportDefaultsCheckPp7Album([
+                    'on' => true, 'parts' => json_decode((string)($_POST['album_parts'] ?? ''), true),
+                ]);
+                if ($album === null) { $error = 'That Album box choice could not be saved: a part is unknown or too long.'; break; }
+                orgExportDefaultsSavePp7Album($db, $orgId, $album);
+                logActivity('org_admin.export_default_save', 'organisation', (string)$orgId, ['pp7Album' => $album]);
+                $success = "Saved as the church's default.";
+                break;
+            }
+
+            case 'export_default_remove': {
+                if (!orgExportDefaultsReady($db)) { $error = 'Not available on this environment yet.'; break; }
+                orgExportDefaultsSavePp7Album($db, $orgId, null);
+                logActivity('org_admin.export_default_remove', 'organisation', (string)$orgId);
+                $success = "The church's default was removed.";
                 break;
             }
 
@@ -1083,6 +1107,33 @@ $csrf = csrfToken();
                 </p>
                 <?php endif; ?>
 
+                <!-- #2486 — the church's ProPresenter Album default. -->
+                <?php if ($orgExportColsExist):
+                    $exportAlbum = orgExportDefaultsPp7Album($db, $orgId);
+                ?>
+                <h3 class="h6 mt-3 mb-2">ProPresenter: the Album box</h3>
+                <form data-unsaved="off" data-unsaved-reason="Button-only action: the choice is made in a dialog that asks before closing" method="POST" class="small pp7-church-default"
+                      data-parts="<?= htmlspecialchars((string)json_encode($exportAlbum['parts'] ?? null)) ?>">
+                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
+                    <input type="hidden" name="action" value="export_default_save">
+                    <input type="hidden" name="org_id" value="<?= $orgId ?>">
+                    <input type="hidden" name="album_parts" value="">
+                    <p class="mb-1 text-break pp7-church-preview"><?= $exportAlbum === null ? 'No church default. The box is blank unless a member chooses.' : '' ?></p>
+                    <button type="button" class="btn btn-sm btn-outline-secondary pp7-church-change">Change</button>
+                </form>
+                <?php if ($exportAlbum !== null): ?>
+                <form data-unsaved="off" data-unsaved-reason="Button-only action: nothing is typed into this form, so nothing can be lost" method="POST" class="d-inline">
+                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
+                    <input type="hidden" name="action" value="export_default_remove">
+                    <input type="hidden" name="org_id" value="<?= $orgId ?>">
+                    <button type="submit" class="btn btn-sm btn-outline-secondary mt-1">Remove</button>
+                </form>
+                <?php endif; ?>
+                <p class="text-muted small mb-0">
+                    What goes in the Album box of a ProPresenter file when a member has not chosen for themselves.
+                </p>
+                <?php endif; ?>
+
                 <?php /* #1830 — renders '' (nothing) on an un-migrated install (rule #19). */
                       echo orgLogoRenderAdminCard($db, $orgId, $csrf); ?>
             </div>
@@ -1095,6 +1146,34 @@ $csrf = csrfToken();
     import { bootSortableTables } from '/js/modules/admin-table-sort.js?v=<?= filemtime(dirname(__DIR__) . '/js/modules/admin-table-sort.js') ?>';
     bootSortableTables();
 </script>
+
+<?php if ($orgExportColsExist): ?>
+<!-- #2486 — the Album builder for the church default. -->
+<script src="/manage/editor/pp7-album-text.js?v=<?= filemtime(__DIR__ . '/editor/pp7-album-text.js') ?>"></script>
+<script type="module">
+    import { openAlbumDialog, EXAMPLE_SONG } from '/js/modules/pp7-album-dialog.js?v=<?= filemtime(dirname(__DIR__) . '/js/modules/pp7-album-dialog.js') ?>';
+
+    document.querySelectorAll('.pp7-church-default').forEach((form) => {
+        const parts = JSON.parse(form.dataset.parts || 'null');
+        if (parts) {
+            form.querySelector('.pp7-church-preview').textContent =
+                'Example: ' + window.iHymnsPP7Album.render(parts, EXAMPLE_SONG);
+        }
+        const change = form.querySelector('.pp7-church-change');
+        change.addEventListener('click', () => openAlbumDialog({
+            trigger: change,
+            parts: parts || undefined,
+            actions: [{
+                id: 'church', label: "Save as our church's default", primary: true,
+                run: (chosen) => {
+                    form.elements.album_parts.value = JSON.stringify(chosen);
+                    form.requestSubmit();
+                },
+            }],
+        }));
+    });
+</script>
+<?php endif; ?>
 
 <?php if ($orgBrandColsExist): ?>
 <!-- #1840 — swatch<->hex two-way binding for every .colour-picker on the

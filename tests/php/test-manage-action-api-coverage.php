@@ -795,6 +795,8 @@ $MAPPING = [
 
     'my-organisations.php' => [
         'brand_save'                   => 'api:org_admin_brand_update',
+        'export_default_save'          => 'api:org_admin_settings_update',
+        'export_default_remove'        => 'api:org_admin_settings_update',
         'idle_timeout_update'          => 'api:org_admin_settings_update',
         'licence_add'                  => 'api:org_admin_licence_add',
         'licence_change'               => 'api:org_admin_licence_change',

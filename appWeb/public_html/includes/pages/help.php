@@ -497,7 +497,8 @@ declare(strict_types=1);
                         shows what it will say, and <em>Change</em> lets you pick a style, such as
                         &ldquo;Mission Praise (MP) #1008&rdquo;, or build your own. Use it just this
                         time or save it as your usual; you can also change it in Settings, under
-                        Exporting. A detail a song does not have, such as its number, is left out
+                        Exporting. A church can set a default for its members on My Organisations,
+                        used when you have not chosen for yourself. A detail a song does not have, such as its number, is left out
                         along with its punctuation.
                     </p>
                     <p class="small text-muted mb-0">

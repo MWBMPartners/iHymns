@@ -11620,8 +11620,15 @@ if ($action !== null) {
                through org-logo.php using this row's `kind`/`v` (Sha256). */
             $orgLogosGated = orgLogoTableExists($db);
 
+            /* #2486 — the church's export defaults, for its own members only. */
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'org_export_defaults.php';
+            $orgExportReady = orgExportDefaultsReady($db);
+
             foreach ($orgs as &$org) {
                 $org['id'] = (int)$org['id'];
+                if ($orgExportReady) {
+                    $org['exportDefaults'] = ['pp7Album' => orgExportDefaultsPp7Album($db, $org['id'])];
+                }
                 $org['parentOrgId'] = $org['parentOrgId'] ? (int)$org['parentOrgId'] : null;
                 $org['isActive'] = (bool)$org['isActive'];
                 if ($orgLogosGated) {
@@ -21051,9 +21058,28 @@ if ($action !== null) {
 
             $wantsIdle     = array_key_exists('live_idle_timeout_mins', $body) || array_key_exists('enforce_idle_timeout', $body);
             $wantsAudience = array_key_exists('setlist_edit_audience_choice', $body);
-            if (!$wantsIdle && !$wantsAudience) {
-                sendJson(['error' => 'Nothing to save — supply live_idle_timeout_mins/enforce_idle_timeout and/or setlist_edit_audience_choice.'], 400);
+            $wantsExport   = array_key_exists('export_defaults', $body);
+            if (!$wantsIdle && !$wantsAudience && !$wantsExport) {
+                sendJson(['error' => 'Nothing to save — supply live_idle_timeout_mins/enforce_idle_timeout, setlist_edit_audience_choice and/or export_defaults.'], 400);
                 break;
+            }
+
+            /* #2486 — checked before anything is written, so a bad value saves nothing. */
+            $exportAlbum = null;
+            if ($wantsExport) {
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'org_export_defaults.php';
+                $sent = $body['export_defaults'];
+                if (!is_array($sent) || array_keys($sent) !== ['pp7Album']) {
+                    sendJson(['error' => 'export_defaults must be {"pp7Album": …}.'], 400);
+                    break;
+                }
+                if ($sent['pp7Album'] !== null) {
+                    $exportAlbum = orgExportDefaultsCheckPp7Album($sent['pp7Album']);
+                    if ($exportAlbum === null) {
+                        sendJson(['error' => 'That Album box choice has an unknown part or is over a limit.'], 400);
+                        break;
+                    }
+                }
             }
 
             try {
@@ -21124,6 +21150,15 @@ if ($action !== null) {
                     $changed[] = 'setlist_edit_audience';
                 }
 
+                if ($wantsExport) {
+                    if (!orgExportDefaultsReady($db)) {
+                        sendJson(['error' => 'Not available on this environment yet.'], 503);
+                        break;
+                    }
+                    orgExportDefaultsSavePp7Album($db, $orgId, $exportAlbum);
+                    $changed[] = 'export_defaults';
+                }
+
                 logActivity('api.org_admin.settings_update', 'organisation', (string)$orgId, [
                     'changed' => $changed,
                 ]);
@@ -21142,7 +21177,7 @@ if ($action !== null) {
                 $row = $stmt->get_result()->fetch_assoc() ?: [];
                 $stmt->close();
 
-                sendJson([
+                sendJson(($wantsExport ? ['exportDefaults' => ['pp7Album' => orgExportDefaultsPp7Album($db, $orgId)]] : []) + [
                     'ok'                        => true,
                     'org_id'                    => $orgId,
                     'liveIdleTimeoutMins'        => array_key_exists('LiveIdleTimeoutMins', $row) && $row['LiveIdleTimeoutMins'] !== null ? (int)$row['LiveIdleTimeoutMins'] : null,
