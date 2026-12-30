@@ -182,7 +182,10 @@ function autoLinkHardIdCounterparts(\mysqli $db, ?int $createdBy): array
     $dismissedPairs = [];
     if ($dismissedExists && ($r = $db->query('SELECT SongIdA, SongIdB FROM tblSongLinkSuggestionsDismissed'))) {
         while ($row = $r->fetch_assoc()) {
-            $dismissedPairs[(string)$row['SongIdA'] . '|' . (string)$row['SongIdB']] = true;
+            /* Keyed lower id first, whatever order the pair was stored in (#2441). */
+            $dismissedPairs[strcmp((string)$row['SongIdA'], (string)$row['SongIdB']) < 0
+                ? (string)$row['SongIdA'] . '|' . (string)$row['SongIdB']
+                : (string)$row['SongIdB'] . '|' . (string)$row['SongIdA']] = true;
         }
         $r->close();
     }

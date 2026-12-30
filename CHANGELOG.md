@@ -46,6 +46,10 @@ request body) + a v2 Song Editor "confidence" pass that restored the admin chrom
 toast, and compacted the arrangement editor. Issues #1855 (closes #1847), #1856, #1857; follow-up
 #1858 filed. Owner-directed minor bump `0.5200.0 → 0.5250.0`.
 
+- fix(admin): merging duplicate songs no longer deletes words without asking. A kept song with no
+  words takes the merged song's words, running orders and sections; words that would be deleted are
+  listed and need a second yes (`words_lost`, `confirmWordsLost`); empty sections are not carried
+  over; dismissed pairs stay honoured after a merge (#2441).
 - fix(routing): **every browser POST to a literal `/manage/**.php` URL was silently lobotomised**
   (#1855, closes #1847). `manage/.htaccess` 301-redirects the `.php` form of every `/manage` URL to its
   extensionless sibling for cosmetic URL-hiding — but a browser replays a 301'd POST/PUT/PATCH/DELETE as
