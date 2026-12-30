@@ -12,7 +12,7 @@ with none of the behind-the-scenes technical detail.
 
 ## 1.9.0 — 29 December 2026
 
-- **Verse order stays right after edits** — When a song's verses are corrected, removed or moved, a custom verse order for that song now moves with them instead of playing the wrong words. For song editors, merging two duplicate songs now keeps the words when the song you keep has none, and lists any words that would be deleted and asks you first.
+- **Verse order stays right after edits** — When a song's verses are corrected, removed or moved, a custom verse order for that song now moves with them instead of playing the wrong words. For song editors, merging two duplicate songs now keeps the words when the song you keep has none, and lists any words that would be deleted and asks you first. Your own private notes and highlights now move to the kept copy too, so they are no longer lost.
 - **Service mode for set lists** — Tap **Start service** on a set list, or any song in it, and the screen is set up for leading: where you are and what is next, large Previous and Next buttons, a **List** to jump to any song, and a way back if you wander off. **End service** asks first and lets you resume until the end of the day.
 - **Follow a service from your own phone** — Join your leader's live session and see where they are, such as "Song 3 of 7", with the next song or step. An **Order** button shows what is done and what is left, unless the leader turns it off.
 - **Pedals and keys in a running service** — A foot pedal, clicker or keys scroll the song a screenful at a time, and ask for a second press before moving to the next song. To move verse by verse instead, choose **Jump verse by verse** in Settings.

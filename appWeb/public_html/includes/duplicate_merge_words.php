@@ -199,6 +199,15 @@ function duplicateMergeWordsApply(\mysqli $db, string $survivor, string $duplica
         $st->execute();
         $st->close();
     }
+    /* People's private notes and highlights (#2507). All of them follow the kept song, whether
+       or not any words move: left behind, they are deleted with the duplicate. The table has no
+       unique key, so none collide. A link to a line that goes is emptied by the database. */
+    if (duplicateMergeTableExists($db, 'tblUserSongMarkup')) {
+        $st = $db->prepare('UPDATE tblUserSongMarkup SET SongId = ? WHERE SongId = ?');
+        $st->bind_param('ss', $survivor, $duplicate);
+        $st->execute();
+        $st->close();
+    }
     if ($keptBefore === null) { return; }
 
     /* The kept song's sections that hold no line at all make way for the ones arriving. */
@@ -256,13 +265,6 @@ function duplicateMergeWordsApply(\mysqli $db, string $survivor, string $duplica
     if (duplicateMergeTableExists($db, 'tblVocalPartSuggestions')) {
         $st = $db->prepare('UPDATE tblVocalPartSuggestions SET SongId = ? WHERE LyricsId = ?');
         $st->bind_param('si', $survivor, $main);
-        $st->execute();
-        $st->close();
-    }
-    if (duplicateMergeTableExists($db, 'tblUserSongMarkup')) {
-        $st = $db->prepare('UPDATE tblUserSongMarkup SET SongId = ? WHERE SongId = ?
-            AND StartLineId IN (SELECT Id FROM tblLyricLines WHERE LyricsId = ?)');
-        $st->bind_param('ssi', $survivor, $duplicate, $main);
         $st->execute();
         $st->close();
     }

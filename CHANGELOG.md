@@ -1,5 +1,8 @@
 ## [unreleased] — alpha
 
+- fix(admin): merging duplicate songs no longer deletes people's private notes and highlights on the
+  removed song. All of them move to the kept song; a note on a line that goes becomes a note on the
+  whole song (#2507).
 - fix(security): harden visitor address logging.
 - fix(security): show a general message after a crash.
 - fix(editor): restoring a saved copy and the whole-song save now move the named running orders too; a section that gains or loses all its words re-plans them; a normal section delete no longer says the orders were cleared; Paste & Reflow sends section changes still waiting for Save before it applies (#2489, #2493).

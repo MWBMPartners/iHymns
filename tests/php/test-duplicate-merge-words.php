@@ -167,7 +167,7 @@ chk('and translations, notes and voice marks', $one("SELECT COUNT(*) FROM tblLyr
     && $one("SELECT COUNT(*) FROM tblLyricLineVocalParts WHERE LineId = {$lineIds[2]}") === 1);
 $sections = array_column(lyricLinesEditableComponents($db, 'AAA-7'), 'type');
 chk('only the sections that hold words are there', $sections === ['verse', 'chorus'], json_encode($sections));
-chk('the running order came with the words', (string)$db->query("SELECT ArrangementJson FROM tblSongs WHERE SongId = 'AAA-7'")->fetch_row()[0] === '[1,0,1]');
+chk('the running order came with the words', json_decode((string)$db->query("SELECT ArrangementJson FROM tblSongs WHERE SongId = 'AAA-7'")->fetch_row()[0]) === [1, 0, 1]);
 $named = [];
 foreach ($db->query("SELECT Name, ComponentOrderJson, IsDefault FROM tblSongArrangements WHERE SongId = 'AAA-7' ORDER BY Name")->fetch_all(MYSQLI_NUM) as [$n, $j, $d]) { $named[$n] = [json_decode($j), (int)$d]; }
 chk('named running orders: the arriving one wins, an orphaned one is emptied', $named === ['Old' => [[], 0], 'Sunday' => [[1, 1], 1]], json_encode($named));
@@ -236,6 +236,47 @@ $db->query('RENAME TABLE tblLyrics TO tblLyricsAway');
 $r = duplicateSongMergeExecute($db, 'AAA-6', 'BBB-6', false, null, true);
 $db->query('RENAME TABLE tblLyricsAway TO tblLyrics');
 chk('if the words cannot be compared the merge is refused', !$r['ok'] && $r['status'] === 500 && ($r['reason'] ?? '') === 'words_unchecked' && $there('BBB-6'), json_encode($r));
+
+/* #2507 — private notes and highlights follow the kept song, whether or not words move. */
+$mark = static function (string $song, ?int $start, ?int $end, ?string $body) use ($db): int {
+    $st = $db->prepare('INSERT INTO tblUserSongMarkup (UserId, SongId, StartLineId, EndLineId, Body) VALUES (1, ?, ?, ?, ?)');
+    $st->bind_param('siis', $song, $start, $end, $body);
+    $st->execute();
+    $st->close();
+    return (int)$db->insert_id;
+};
+$marks = static function (array $want) use ($db): array {
+    $in = implode(',', array_keys($want));
+    $got = [];
+    foreach ($db->query("SELECT Id, SongId, StartLineId, EndLineId, Body FROM tblUserSongMarkup WHERE Id IN ({$in}) ORDER BY Id")->fetch_all(MYSQLI_NUM) as [$id, $s, $a, $b, $t]) {
+        $got[(int)$id] = [$s, $a === null ? null : (int)$a, $b === null ? null : (int)$b, $t];
+    }
+    return $got;
+};
+
+/* The kept song already has words: the other song's lines go, so links to them are emptied. */
+$song('AAA-14', $h('m'));
+$song('BBB-14', $h('n'));
+$goLines = $ids('BBB-14');
+$keptLine = $ids('AAA-14')[0];
+$want = [
+    $mark('AAA-14', $keptLine, null, 'kept line') => ['AAA-14', $keptLine, null, 'kept line'],
+    $mark('BBB-14', $goLines[0], $goLines[1], 'line') => ['AAA-14', null, null, 'line'],
+    $mark('BBB-14', null, null, 'whole') => ['AAA-14', null, null, 'whole'],
+];
+$r = duplicateSongMergeExecute($db, 'AAA-14', 'BBB-14', false, null, true, true);
+chk('words kept: line note and whole-song note survive on the kept song', $r['ok'] && !$there('BBB-14') && $marks($want) === $want, json_encode([$r, $marks($want)]));
+
+/* The kept song has no words: the lines move, so links to them stay. */
+$song('AAA-15', []);
+$song('BBB-15', $h('o'));
+$goLines = $ids('BBB-15');
+$want = [
+    $mark('BBB-15', $goLines[0], $goLines[1], 'line') => ['AAA-15', $goLines[0], $goLines[1], 'line'],
+    $mark('BBB-15', null, null, 'whole') => ['AAA-15', null, null, 'whole'],
+];
+$r = duplicateSongMergeExecute($db, 'AAA-15', 'BBB-15', false, null);
+chk('words moved: whole-song note survives and the line note keeps its lines', $r['ok'] && !$there('BBB-15') && $marks($want) === $want, json_encode([$r, $marks($want)]));
 
 $db->query('DROP DATABASE `' . DB_NAME . '`');
 echo "\n{$pass} passed, {$fail} failed\n";
