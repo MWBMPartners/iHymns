@@ -1,0 +1,375 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * iHymns — the book import inbox: putting runs, pages and songs in (#1766 step 3d)
+ * Copyright (c) 2026 MWBM Partners Ltd.
+ *
+ * ELI5: a "run" is one go at reading a book. Its pages and the songs cut from
+ * them are stored here. Nothing is stored for a book nobody has checked, sending
+ * the same thing twice does no harm, and a second reading never throws away work
+ * a person has done.
+ *
+ * Every storing function asks importSourceIsOpen() inside its own transaction.
+ * Permissions are the caller's job (`import_scanned_books`, D-172).
+ *
+ * Plan: docs/plans/book-import-inbox-1766.md section 4.4.
+ */
+
+if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
+    http_response_code(403);
+    exit('Access denied.');
+}
+
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'import_inbox.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'import_draft.php'; /* also loads the splitters and the scorer */
+
+const IMPORT_CLAIM_MINUTES     = 15;
+const IMPORT_PAGES_PER_CALL    = 20;
+const IMPORT_PIECES_PER_RUN    = 2000;
+const IMPORT_PAGE_TEXT_MAX     = 4000000; /* bytes, for the words and for the word positions */
+
+function _importNotChecked(): array
+{
+    return importRefusal(409, 'not_checked', 'Nothing can be stored until the book has been checked.');
+}
+
+/** Run work on one run: source held and checked first, then the run held. */
+function _importWithRun(\mysqli $db, int $runId, callable $work): array
+{
+    if (!importInboxReady($db)) { return importNotReady(); }
+    $noRun = importRefusal(404, 'no_run', 'That reading of the book does not exist.');
+    $s = $db->prepare('SELECT `SourceId` FROM `tblImportRuns` WHERE `Id` = ?');
+    $s->bind_param('i', $runId);
+    $s->execute();
+    $row = $s->get_result()->fetch_row();
+    $s->close();
+    if ($row === null) { return $noRun; }
+    $sourceId = (int)$row[0];
+
+    return importTransaction($db, static function () use ($db, $runId, $sourceId, $work, $noRun): array {
+        if (!importSourceIsOpen($db, $sourceId)) { return _importNotChecked(); }
+        $s = $db->prepare('SELECT * FROM `tblImportRuns` WHERE `Id` = ? FOR UPDATE');
+        $s->bind_param('i', $runId);
+        $s->execute();
+        $run = $s->get_result()->fetch_assoc();
+        $s->close();
+        return $run ? $work($run) : $noRun;
+    });
+}
+
+/** ELI5: a claimed run listens only to the holder of its key. */
+function _importClaimRefusal(array $run, ?string $claimKey): ?array
+{
+    if ($run['ClaimKeyHash'] === null) { return null; }
+    if ($claimKey !== null && hash_equals((string)$run['ClaimKeyHash'], hash('sha256', $claimKey))) { return null; }
+    return importRefusal(409, 'claim_lost', 'Someone else has taken over this reading.');
+}
+
+/**
+ * @param array{route?:string,engine?:string,splitter?:string,clientRef?:string,pageFrom?:?int,pageTo?:?int} $data
+ */
+function importRunStart(\mysqli $db, int $sourceId, array $data, int $userId): array
+{
+    if (!importInboxReady($db)) { return importNotReady(); }
+    $route = (string)($data['route'] ?? '');
+    $ref = (string)($data['clientRef'] ?? '');
+    $from = isset($data['pageFrom']) ? (int)$data['pageFrom'] : null;
+    $to = isset($data['pageTo']) ? (int)$data['pageTo'] : null;
+    if (!in_array($route, IMPORT_RUN_ROUTES, true) || preg_match('/^[A-Za-z0-9-]{16,36}$/', $ref) !== 1
+        || ($from !== null && $from < 1) || ($to !== null && ($to < 1 || ($from !== null && $to < $from)))) {
+        return importRefusal(422, 'bad_run', 'The reading could not be started with those details.');
+    }
+    $engine = mb_substr((string)($data['engine'] ?? ''), 0, 100);
+    $splitter = mb_substr((string)($data['splitter'] ?? ''), 0, 40);
+
+    return importTransaction($db, static function () use ($db, $sourceId, $route, $engine, $splitter, $ref, $from, $to, $userId): array {
+        if (!importSourceIsOpen($db, $sourceId)) { return _importNotChecked(); }
+        $s = $db->prepare('INSERT INTO `tblImportRuns` (`SourceId`, `Route`, `Engine`, `Splitter`, `ClientRef`, `PageFrom`, `PageTo`, `StartedBy`)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `Id` = LAST_INSERT_ID(`Id`)');
+        $s->bind_param('issssiii', $sourceId, $route, $engine, $splitter, $ref, $from, $to, $userId);
+        $s->execute();
+        $created = $s->affected_rows === 1;
+        $runId = (int)$db->insert_id;
+        $s->close();
+        return importAnswer(200, ['runId' => $runId, 'created' => $created]);
+    });
+}
+
+/** ELI5: "this run is mine for the next 15 minutes". The key is shown once; only its fingerprint is kept. */
+function importRunClaim(\mysqli $db, int $runId): array
+{
+    return _importWithRun($db, $runId, static function (array $run) use ($db, $runId): array {
+        if (in_array($run['Status'], ['finished', 'cancelled'], true)) {
+            return importRefusal(409, 'run_closed', 'That reading has already ended.');
+        }
+        $held = $db->query('SELECT COALESCE((SELECT `ClaimedUntil` > UTC_TIMESTAMP() FROM `tblImportRuns` WHERE `Id` = ' . $runId . '), 0)')->fetch_row();
+        if ($run['ClaimKeyHash'] !== null && (int)$held[0] === 1) {
+            return importRefusal(409, 'claimed', 'Someone else is doing this reading.');
+        }
+        $key = bin2hex(random_bytes(32));
+        $hash = hash('sha256', $key);
+        $minutes = IMPORT_CLAIM_MINUTES;
+        $s = $db->prepare("UPDATE `tblImportRuns` SET `ClaimKeyHash` = ?, `ClaimedUntil` = UTC_TIMESTAMP() + INTERVAL ? MINUTE,
+                `Status` = 'running' WHERE `Id` = ?");
+        $s->bind_param('sii', $hash, $minutes, $runId);
+        $s->execute();
+        $s->close();
+        return importAnswer(200, ['runId' => $runId, 'claimKey' => $key]);
+    });
+}
+
+/**
+ * ELI5: keep what was read on up to 20 pages.
+ *
+ * @param list<array{page?:int,text?:string,words?:?array,confidence?:?float,printedLabel?:?string,remoteRef?:?string}> $pages
+ */
+function importPageStore(\mysqli $db, int $runId, array $pages, ?string $claimKey = null): array
+{
+    $bad = importRefusal(422, 'bad_pages', 'The pages could not be read.');
+    if ($pages === [] || count($pages) > IMPORT_PAGES_PER_CALL) { return $bad; }
+    $rows = [];
+    foreach ($pages as $p) {
+        $number = is_array($p) ? (int)($p['page'] ?? 0) : 0;
+        $text = is_array($p) && is_string($p['text'] ?? null) ? $p['text'] : null;
+        if ($number < 1 || $text === null || !mb_check_encoding($text, 'UTF-8')) { return $bad; }
+        $words = null;
+        if (isset($p['words'])) {
+            $words = json_encode($p['words'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            if ($words === false) { return $bad; }
+        }
+        if (strlen($text) > IMPORT_PAGE_TEXT_MAX || strlen((string)$words) > IMPORT_PAGE_TEXT_MAX) { return $bad; }
+        $confidence = isset($p['confidence']) && is_numeric($p['confidence']) ? max(0.0, min(1.0, (float)$p['confidence'])) : null;
+        $label = trim((string)($p['printedLabel'] ?? '')) === '' ? null : mb_substr(trim((string)$p['printedLabel']), 0, 20);
+        $remote = trim((string)($p['remoteRef'] ?? '')) === '' ? null : mb_substr(trim((string)$p['remoteRef']), 0, 500);
+        $rows[] = [$number, $text, $words, $confidence, $label, $remote, hash('sha256', $text . "\0" . (string)$words)];
+    }
+
+    return _importWithRun($db, $runId, static function (array $run) use ($db, $runId, $rows, $claimKey): array {
+        $closed = in_array($run['Status'], ['finished', 'cancelled'], true);
+        if (!$closed && ($lost = _importClaimRefusal($run, $claimKey)) !== null) { return $lost; }
+        $sourceId = (int)$run['SourceId'];
+        $stored = 0;
+        $already = 0;
+        foreach ($rows as [$number, $text, $words, $confidence, $label, $remote, $sha]) {
+            $s = $db->prepare('INSERT INTO `tblImportPages` (`SourceId`, `PageNumber`, `PrintedLabel`, `RemoteRef`)
+                VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE `Id` = LAST_INSERT_ID(`Id`)');
+            $s->bind_param('iiss', $sourceId, $number, $label, $remote);
+            $s->execute();
+            $pageId = (int)$db->insert_id;
+            $s->close();
+
+            $s = $db->prepare('SELECT `Sha256` FROM `tblImportPageTexts` WHERE `PageId` = ? AND `RunId` = ? FOR UPDATE');
+            $s->bind_param('ii', $pageId, $runId);
+            $s->execute();
+            $have = $s->get_result()->fetch_row();
+            $s->close();
+            if ($have !== null) {
+                if ($have[0] !== $sha) {
+                    return importRefusal(409, 'page_differs', 'That page was already sent with different words. Nothing was changed.', ['page' => $number]);
+                }
+                $already++;
+                continue;
+            }
+            if ($closed) { return importRefusal(409, 'run_closed', 'That reading has already ended.'); }
+            $s = $db->prepare('INSERT INTO `tblImportPageTexts` (`PageId`, `RunId`, `PageText`, `WordsJson`, `Confidence`, `Sha256`)
+                VALUES (?, ?, ?, ?, ?, ?)');
+            $s->bind_param('iissds', $pageId, $runId, $text, $words, $confidence, $sha);
+            $s->execute();
+            $s->close();
+            $stored++;
+        }
+        if (!$closed) {
+            $minutes = IMPORT_CLAIM_MINUTES;
+            $s = $db->prepare("UPDATE `tblImportRuns` SET `Status` = 'running',
+                    `PagesDone` = (SELECT COUNT(*) FROM `tblImportPageTexts` WHERE `RunId` = ?),
+                    `ClaimedUntil` = IF(`ClaimKeyHash` IS NULL, NULL, UTC_TIMESTAMP() + INTERVAL ? MINUTE) WHERE `Id` = ?");
+            $s->bind_param('iii', $runId, $minutes, $runId);
+            $s->execute();
+            $s->close();
+        }
+        return importAnswer(200, ['stored' => $stored, 'alreadyHad' => $already]);
+    });
+}
+
+/** Do two page spans share a page? Unknown pages share nothing. */
+function _importPagesOverlap(?int $aFrom, ?int $aTo, ?int $bFrom, ?int $bTo): bool
+{
+    return $aFrom !== null && $bFrom !== null && $aFrom <= ($bTo ?? $bFrom) && $bFrom <= ($aTo ?? $aFrom);
+}
+
+/**
+ * ELI5: what should probably happen to each piece. Only a suggestion; a person decides.
+ *
+ * @param list<array> $drafts
+ * @return list<array{action:string,songId:?string,score:?float}>
+ */
+function _importPropose(\mysqli $db, int $sourceId, array $drafts): array
+{
+    $none = ['action' => 'unsure', 'songId' => null, 'score' => null];
+    /* @disabled-visible: staff import (#1766) — a hidden book is the normal target of a new import. */
+    $s = $db->prepare('SELECT b.`Abbreviation` FROM `tblImportSources` s JOIN `tblSongbooks` b ON b.`Id` = s.`TargetSongbookId` WHERE s.`Id` = ?');
+    $s->bind_param('i', $sourceId);
+    $s->execute();
+    $book = $s->get_result()->fetch_row();
+    $s->close();
+    if ($book === null || $drafts === []) { return array_fill(0, count($drafts), $none); }
+
+    $candidates = array_map(static fn(array $d): array => [
+        'rawTitle'  => $d['title'],
+        'firstLine' => (string)($d['components'][0]['lines'][0] ?? ''),
+    ], $drafts);
+    $scored = iaRecScoreCandidates($candidates, iaRecSongFeatures($db, (string)$book[0]))['candidates'];
+
+    $out = [];
+    foreach ($scored as $i => $c) {
+        $songId = $c['bestSongId'];
+        $action = 'unsure';
+        if ($c['verdict'] === 'gap') {
+            $action = 'new_song';
+            $songId = null;
+        } elseif ($songId !== null && in_array($c['verdict'], ['exact', 'strong'], true)) {
+            $have = importDraftTextKey(['components' => lyricLinesAssembleComponents($db, $songId)]);
+            $action = $have !== '' && $have === importDraftTextKey($drafts[$i]) ? 'already_there' : 'correction';
+        }
+        $out[] = ['action' => $action, 'songId' => $songId, 'score' => $songId === null ? null : (float)$c['bestScore']];
+    }
+    return $out;
+}
+
+/**
+ * ELI5: store every song cut from one reading, all together or not at all.
+ *
+ * @param list<array> $pieces  the splitters' candidates, with `bodyLines`
+ * @param array{claimKey?:?string,dropped?:?array} $options
+ */
+function importItemsStore(\mysqli $db, int $runId, array $pieces, array $options = []): array
+{
+    $bad = importRefusal(422, 'bad_pieces', 'The songs found in that reading could not be read.');
+    if (count($pieces) > IMPORT_PIECES_PER_RUN) { return $bad; }
+    foreach ($pieces as $piece) {
+        if (!is_array($piece) || !is_array($piece['bodyLines'] ?? null)
+            || !mb_check_encoding((string)($piece['rawTitle'] ?? '') . implode("\n", $piece['bodyLines']), 'UTF-8')) { return $bad; }
+    }
+    $pieces = array_values($pieces);
+
+    return _importWithRun($db, $runId, static function (array $run) use ($db, $runId, $pieces, $options): array {
+        if ($run['Status'] === 'finished') {
+            $n = (int)$db->query('SELECT COUNT(*) FROM `tblImportItems` WHERE `RunId` = ' . $runId)->fetch_row()[0];
+            return importAnswer(200, ['alreadyStored' => true, 'items' => $n, 'replaced' => 0]);
+        }
+        if ($run['Status'] === 'cancelled') { return importRefusal(409, 'run_closed', 'That reading has already ended.'); }
+        if (($lost = _importClaimRefusal($run, $options['claimKey'] ?? null)) !== null) { return $lost; }
+        $sourceId = (int)$run['SourceId'];
+
+        /* What is already there, held so nobody edits it while we decide. */
+        $s = $db->prepare("SELECT `Id`, `PageStart`, `PageEnd`, `SongNumber`, `TitleKey`, `MachineTitle`, `MachineText`, `State`, `Version`,
+                `DraftJson` IS NOT NULL AS `HasDraft` FROM `tblImportItems` WHERE `SourceId` = ? AND `State` <> 'replaced' FOR UPDATE");
+        $s->bind_param('i', $sourceId);
+        $s->execute();
+        $older = $s->get_result()->fetch_all(MYSQLI_ASSOC);
+        $s->close();
+        $untouched = static fn(array $o): bool => $o['State'] === 'waiting' && (int)$o['HasDraft'] === 0 && (int)$o['Version'] === 1;
+
+        $drafts = [];
+        $summaries = [];
+        foreach ($pieces as $piece) {
+            $d = importDraftFromMachine($piece);
+            $d['doubtful'] = $piece['doubtful'] ?? null;
+            $drafts[] = $d;
+            $summaries[] = ['number' => $d['number'], 'titleKey' => ihymns_normalize_title($d['title']), 'textKey' => importDraftTextKey($d)];
+        }
+        /* Work a person has done, so a second copy of the same song is pointed out. */
+        $kept = [];
+        foreach ($older as $o) {
+            if ($untouched($o)) { continue; }
+            $d = importDraftFromMachine(['rawTitle' => $o['MachineTitle'], 'bodyLines' => explode("\n", (string)$o['MachineText'])]);
+            $kept[] = ['number' => $o['SongNumber'] === null ? null : (int)$o['SongNumber'], 'titleKey' => (string)$o['TitleKey'], 'textKey' => importDraftTextKey($d)];
+        }
+
+        $proposals = _importPropose($db, $sourceId, $drafts);
+        $perPage = [];
+        $spans = [];
+        foreach ($pieces as $i => $piece) {
+            $d = $drafts[$i];
+            $pageStart = isset($piece['pageGuess']) && (int)$piece['pageGuess'] > 0 ? (int)$piece['pageGuess'] : null;
+            $pageEnd = $pageStart === null ? null : max($pageStart, (int)($piece['pageEnd'] ?? $pageStart));
+            $others = $summaries;
+            unset($others[$i]);
+            $check = importItemCheck($d, [
+                'previous' => $summaries[$i - 1] ?? null,
+                'next'     => $summaries[$i + 1] ?? null,
+                'others'   => array_merge(array_values($others), $kept),
+            ], $proposals[$i]['songId'] === null ? null : $proposals[$i]);
+
+            /* Book order: by page, then by place on that page, in steps of 1000. */
+            $onPage = $perPage[$pageStart ?? 0] = ($perPage[$pageStart ?? 0] ?? 0) + 1;
+            $sort = min($pageStart ?? 0, 40000) * 100000 + $onPage * 1000;
+            $key = (string)($i + 1);
+            $printed = $d['printedNumber'] === null ? null : mb_substr($d['printedNumber'], 0, 20);
+            $number = $d['number'];
+            $title = mb_substr($d['title'], 0, 500);
+            $firstLine = mb_substr((string)($d['components'][0]['lines'][0] ?? ''), 0, 500);
+            $text = implode("\n", $piece['bodyLines']);
+            $machine = json_encode(['sections' => $d['components'], 'hints' => $d['hints'], 'flags' => $d['flags'], 'doubtful' => $d['doubtful']], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+            $titleKey = mb_substr($summaries[$i]['titleKey'], 0, 500);
+            $flags = json_encode($check['flags'], JSON_THROW_ON_ERROR);
+            ['action' => $action, 'songId' => $match, 'score' => $score] = $proposals[$i];
+            $s = $db->prepare('INSERT INTO `tblImportItems` (`SourceId`, `RunId`, `PieceKey`, `SortOrder`, `PrintedNumber`, `SongNumber`,
+                    `PageStart`, `PageEnd`, `MachineTitle`, `MachineFirstLine`, `MachineText`, `MachineJson`, `TitleKey`, `CheckResult`,
+                    `CheckFlags`, `ProposedAction`, `MatchSongId`, `MatchScore`)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CONVERT(? USING utf8mb4), ?, ?, CONVERT(? USING utf8mb4), ?, ?, ?)');
+            $s->bind_param('iisisiiisssssssssd', $sourceId, $runId, $key, $sort, $printed, $number, $pageStart, $pageEnd, $title,
+                $firstLine, $text, $machine, $titleKey, $check['result'], $flags, $action, $match, $score);
+            $s->execute();
+            $s->close();
+            $spans[] = [$pageStart, $pageEnd, $number, $titleKey];
+        }
+
+        /* Only now retire the older, untouched items this reading has read again. */
+        $from = $run['PageFrom'] === null ? null : (int)$run['PageFrom'];
+        $to = $run['PageTo'] === null ? null : (int)$run['PageTo'];
+        $replaced = 0;
+        foreach ($older as $o) {
+            if (!$untouched($o)) { continue; }
+            $start = $o['PageStart'] === null ? null : (int)$o['PageStart'];
+            $end = $o['PageEnd'] === null ? $start : (int)$o['PageEnd'];
+            /* Never one that reaches outside the pages this run read. */
+            if (($from !== null && ($start === null || $start < $from)) || ($to !== null && ($end === null || $end > $to))) { continue; }
+            $readAgain = false;
+            foreach ($spans as [$a, $b, $number, $titleKey]) {
+                /* With no page numbers, only the same title or number counts. When unsure, keep both. */
+                $readAgain = $start !== null && $a !== null
+                    ? _importPagesOverlap($start, $end, $a, $b)
+                    : ($o['TitleKey'] !== '' && $o['TitleKey'] === $titleKey) || ($o['SongNumber'] !== null && (int)$o['SongNumber'] === $number);
+                if ($readAgain) { break; }
+            }
+            if (!$readAgain) { continue; }
+            $id = (int)$o['Id'];
+            $db->query("UPDATE `tblImportItems` SET `State` = 'replaced', `Version` = `Version` + 1 WHERE `Id` = {$id}");
+            $by = $run['StartedBy'] === null ? null : (int)$run['StartedBy'];
+            $s = $db->prepare("INSERT INTO `tblImportItemEvents` (`ItemId`, `Action`, `FromState`, `ToState`, `MadeBy`, `MadeAt`)
+                VALUES (?, 'replaced', 'waiting', 'replaced', ?, UTC_TIMESTAMP())");
+            $s->bind_param('ii', $id, $by);
+            $s->execute();
+            $s->close();
+            $replaced++;
+        }
+
+        $meta = json_decode((string)($run['MetaJson'] ?? ''), true) ?: [];
+        if (is_array($options['dropped'] ?? null)) {
+            $d = $options['dropped'];
+            $meta['dropped'] = ['short' => (int)($d['short'] ?? 0), 'long' => (int)($d['long'] ?? 0),
+                'overLimit' => (int)($d['overLimit'] ?? 0), 'pages' => array_values(array_map('intval', (array)($d['pages'] ?? [])))];
+        }
+        $metaJson = $meta === [] ? null : json_encode($meta, JSON_THROW_ON_ERROR);
+        $s = $db->prepare("UPDATE `tblImportRuns` SET `Status` = 'finished', `FinishedAt` = UTC_TIMESTAMP(), `ClaimKeyHash` = NULL,
+                `ClaimedUntil` = NULL, `MetaJson` = CONVERT(? USING utf8mb4) WHERE `Id` = ?");
+        $s->bind_param('si', $metaJson, $runId);
+        $s->execute();
+        $s->close();
+
+        return importAnswer(200, ['alreadyStored' => false, 'items' => count($pieces), 'replaced' => $replaced]);
+    });
+}
