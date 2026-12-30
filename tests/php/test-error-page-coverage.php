@@ -554,9 +554,11 @@ $exemptions = [
                   . "JSON-only 422 sites on the content-gating activation wizard (manage/gating.php): bad input on "
                   . "wizard_status's optional seed-preview / wizard_song_test's SongId-shape check, and bad-input "
                   . 'refusals on wizard_seed_restrictions (invalid scope / no songbooks picked) — same JSON-only, '
-                  . 'no-render shape as the rest of this exemption.',
+                  . 'no-render shape as the rest of this exemption. #2441: includes/song_editor_core.php\'s '
+                  . 'ed2_songSharedFieldClean() returns an array status (year outside 500 to 2100) that api2.php '
+                  . 'relays as JSON; it never renders a page.',
         'paths' => [
-            'api.php', 'includes/song_soft_delete.php', 'manage/configuration.php', 'manage/editor/api2.php',
+            'api.php', 'includes/song_editor_core.php', 'includes/song_soft_delete.php', 'manage/configuration.php', 'manage/editor/api2.php',
             'manage/external-link-types.php', 'manage/gating.php', 'manage/organisations.php',
         ],
     ],

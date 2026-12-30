@@ -122,7 +122,7 @@ function closureOf(array $funcs, array $roots): array
     }
     return array_keys($need);
 }
-foreach (['ED2_META_FIELDS', 'ED2_CREDIT_TABLES'] as $c) {
+foreach (['ED2_META_FIELDS', 'ED2_CREDIT_TABLES', 'ED2_SHARED_FIELDS'] as $c) {
     $p = strpos($api2, "const {$c} = [");
     $e = strpos($api2, "\n];", $p);
     eval(substr($api2, $p, $e - $p + 3));

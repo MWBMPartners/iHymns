@@ -452,10 +452,12 @@ golive_check(
    behaviour — the behaviour itself is B1-B3 above). Confirms the B3/B4
    funnels from the build spec actually wired the shared wrapper: the
    importer (exactly once — B3, the one save site in
-   _bulkImport_saveSong()) and api2.php (at least 3 — the metadata_field_
-   update hook, duplicate_song, revision_restore).
+   _bulkImport_saveSong()) and api2.php. Since #2441 (step 9a) api2's three
+   funnels (metadata_field_update, duplicate_song, revision_restore) call
+   ed2_songWorkAutolink() in song_editor_core.php, which re-reads the stored
+   numbers and calls the wrapper in its own transaction.
    (Mutation: delete the song_importers.php call -> B4a RED; delete the
-   revision_restore call -> B4b RED via the count dropping to 2.) */
+   revision_restore call -> B4b RED; change the core's call -> B4c RED.) */
 $importerRaw = (string)file_get_contents($repo . '/appWeb/public_html/includes/song_importers.php');
 $api2Raw     = (string)file_get_contents($repo . '/appWeb/public_html/manage/editor/api2.php');
 golive_check(
@@ -463,8 +465,13 @@ golive_check(
     'B4a song_importers.php calls workAutolinkSafe( exactly once'
 );
 golive_check(
-    substr_count($api2Raw, 'workAutolinkSafe(') >= 3,
-    'B4b api2.php calls workAutolinkSafe( at least 3 times (metadata hook + duplicate_song + revision_restore)'
+    substr_count($api2Raw, 'ed2_songWorkAutolink($db,') >= 3,
+    'B4b api2.php calls ed2_songWorkAutolink( at least 3 times (metadata hook + duplicate_song + revision_restore)'
+);
+$coreRaw = (string)file_get_contents($repo . '/appWeb/public_html/includes/song_editor_core.php');
+golive_check(
+    str_contains($coreRaw, "workAutolinkSafe(\$db, \$songId, (string)(\$row['Ccli'] ?? ''), (string)(\$row['Iswc'] ?? ''), true)"),
+    'B4c ed2_songWorkAutolink() passes the STORED numbers to workAutolinkSafe(), in its own transaction'
 );
 
 /* ==============================================================================

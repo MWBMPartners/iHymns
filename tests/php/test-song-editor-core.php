@@ -35,7 +35,8 @@ function chk(string $label, bool $cond, string $detail = ''): void
 }
 
 $writers = ['ed2_buildSongSnapshot', 'ed2_applySongSnapshot', 'ed2_touchRevision', 'ed2_ensureBaselineRevision',
-    'ed2_songTuneApply', 'ed2_songCopyrightHolderApply', 'ed2_creditApply', 'ed2_creditRemove'];
+    'ed2_songTuneApply', 'ed2_songCopyrightHolderApply', 'ed2_creditApply', 'ed2_creditRemove',
+    'ed2_songSharedFieldClean', 'ed2_songSharedFieldApply', 'ed2_songWorkAutolink', 'ed2_songTagAdd', 'ed2_songTagRemove'];
 $api2 = (string)file_get_contents($web . '/manage/editor/api2.php');
 chk('the core file exists', is_file($core));
 chk('api2.php requires the core', str_contains($api2, "'song_editor_core.php'"));

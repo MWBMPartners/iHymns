@@ -119,6 +119,117 @@ const ED2_META_FIELDS = [
     'musicRightsLicenceKey'  => ['MusicRightsLicenceKey', 's'],
 ];
 
+/** The song details that can also be copied between songbooks' copies of a hymn (#2441). Field
+ *  name -> column. Each must also be in ED2_META_FIELDS, which gives its type. */
+const ED2_SHARED_FIELDS = [
+    'firstPublishedYear' => 'FirstPublishedYear',
+    'iswc'               => 'Iswc',
+    'ccli'               => 'Ccli',
+    'copyright'          => 'Copyright',
+    'copyrightYears'     => 'CopyrightYears',
+    'originCity'         => 'OriginCity',
+    'originCityId'       => 'OriginCityId',
+];
+
+/**
+ * Tidy a typed (or stored) value for one shared detail, or refuse it. Touches no database.
+ *
+ * ELI5: "1779" becomes the number 1779, an empty box becomes "nothing", and a year like 2101
+ * is turned away.
+ *
+ * @return array{ok:bool, value:mixed, status?:int, error?:string} On refusal `value` holds
+ *         what was read, so a caller can name it.
+ * @throws \InvalidArgumentException For a field that is not in ED2_SHARED_FIELDS.
+ */
+function ed2_songSharedFieldClean(string $field, mixed $raw): array {
+    if (!isset(ED2_SHARED_FIELDS[$field])) {
+        throw new \InvalidArgumentException('Not a shared song detail: ' . $field);
+    }
+    if ($field === 'firstPublishedYear' || $field === 'originCityId') {
+        /* Both are numbers, not ticks; empty or 0 or less means "none". */
+        $value = ($raw === null || $raw === '' || (int)$raw <= 0) ? null : (int)$raw;
+        /* #1741 P1 — 500 to 2100 (hymns predate 1901, where MySQL's YEAR type starts). */
+        if ($field === 'firstPublishedYear' && $value !== null && ($value < 500 || $value > 2100)) {
+            return ['ok' => false, 'value' => $value, 'status' => 422, 'error' => 'First published year must be a year between 500 and 2100.'];
+        }
+        return ['ok' => true, 'value' => $value];
+    }
+    $value = $raw === null ? '' : trim((string)$raw);
+    /* These two columns hold NULL for "none"; the other text columns hold ''. */
+    if (($field === 'iswc' || $field === 'originCity') && $value === '') { $value = null; }
+    return ['ok' => true, 'value' => $value];
+}
+
+/**
+ * The ONE write of a shared detail on tblSongs. `$value` is one already tidied by
+ * ed2_songSharedFieldClean(). Any other field name is refused, so this can never write the
+ * title, number, songbook or a public-domain tick. The caller owns the transaction,
+ * permission and history row.
+ */
+function ed2_songSharedFieldApply(\mysqli $db, string $songId, string $field, mixed $value): void {
+    /* One fixed statement each: a column name built at run time could not be told apart from
+       a songbook write (test-song-relocate-funnels.php), and these can never be one. */
+    $sql = match ($field) {
+        'firstPublishedYear' => 'UPDATE `tblSongs` SET `FirstPublishedYear` = ? WHERE `SongId` = ?',
+        'iswc'               => 'UPDATE `tblSongs` SET `Iswc` = ? WHERE `SongId` = ?',
+        'ccli'               => 'UPDATE `tblSongs` SET `Ccli` = ? WHERE `SongId` = ?',
+        'copyright'          => 'UPDATE `tblSongs` SET `Copyright` = ? WHERE `SongId` = ?',
+        'copyrightYears'     => 'UPDATE `tblSongs` SET `CopyrightYears` = ? WHERE `SongId` = ?',
+        'originCity'         => 'UPDATE `tblSongs` SET `OriginCity` = ? WHERE `SongId` = ?',
+        'originCityId'       => 'UPDATE `tblSongs` SET `OriginCityId` = ? WHERE `SongId` = ?',
+        default              => throw new \InvalidArgumentException('Not a shared song detail: ' . $field),
+    };
+    $type = ED2_META_FIELDS[$field][1];
+    $u = $db->prepare($sql);
+    if ($value === null) { $np = null; $u->bind_param('ss', $np, $songId); }
+    else { $u->bind_param($type . 's', $value, $songId); }
+    $u->execute();
+    $u->close();
+}
+
+/**
+ * Link a song to its Work from the CCLI and ISWC numbers now stored on it (#1860). Call AFTER
+ * the transaction commits: it runs its own, and a failure is logged and swallowed.
+ *
+ * ELI5: after the numbers are saved, this files the song with other versions of the same work.
+ *
+ * DETAILED: it reads the stored values back rather than trusting what the caller meant to
+ * write (rule #35).
+ */
+function ed2_songWorkAutolink(\mysqli $db, string $songId): ?array {
+    /* @deleted-visible: identifier read by direct SongId on an editor write path (#1694);
+       a soft-deleted song is still a row the editor writes to. */
+    /* @disabled-visible: same reasoning (#1765) — a song in a hidden book is still editable. */
+    $s = $db->prepare('SELECT `Ccli`, `Iswc` FROM `tblSongs` WHERE `SongId` = ? LIMIT 1');
+    $s->bind_param('s', $songId);
+    $s->execute();
+    $row = $s->get_result()->fetch_assoc() ?: ['Ccli' => '', 'Iswc' => null];
+    $s->close();
+    return workAutolinkSafe($db, $songId, (string)($row['Ccli'] ?? ''), (string)($row['Iswc'] ?? ''), true);
+}
+
+/** Put one theme on one song. True when it was added; false when the song already had it, or
+ *  the song or theme does not exist (INSERT IGNORE passes over those quietly). */
+function ed2_songTagAdd(\mysqli $db, string $songId, int $tagId, ?int $userId): bool {
+    /* TaggedBy is NULL, never 0, when no person is known, so fk_TagMap_User holds. */
+    $s = $db->prepare('INSERT IGNORE INTO `tblSongTagMap` (`SongId`, `TagId`, `TaggedBy`) VALUES (?, ?, ?)');
+    $s->bind_param('sii', $songId, $tagId, $userId);
+    $s->execute();
+    $added = $s->affected_rows > 0;
+    $s->close();
+    return $added;
+}
+
+/** Take one theme off one song. True when it was there. The theme itself stays. */
+function ed2_songTagRemove(\mysqli $db, string $songId, int $tagId): bool {
+    $s = $db->prepare('DELETE FROM `tblSongTagMap` WHERE `SongId` = ? AND `TagId` = ?');
+    $s->bind_param('si', $songId, $tagId);
+    $s->execute();
+    $removed = $s->affected_rows > 0;
+    $s->close();
+    return $removed;
+}
+
 /** App-maintained NormalizedTitle fold (best-effort; '' if the normalizer
  *  isn't loadable, matching the column's NOT NULL DEFAULT ''). #1908 D6: capped
  *  to the column width — NFKD can EXPAND a title (Hangul decomposes to 2-3
@@ -1027,25 +1138,31 @@ function ed2_applySongSnapshot(\mysqli $db, string $songId, array $snap): array 
             $ed2HolderRestoreRaw = $raw;
             continue;
         }
-        if ($type === 'i') {
-            /* Three of the 'i' columns hold a number; the rest are yes/no ticks. Treating a
-               number as a tick turns 1779 into 1. */
-            $value = ($field === 'number' || $field === 'originCityId' || $field === 'firstPublishedYear')
-                ? (($raw === null || $raw === '' || (int)$raw <= 0) ? null : (int)$raw)
-                : (int)((bool)$raw);
-            /* The editor only accepts 500 to 2100. Anything else in an old copy is damage from
-               when a restore wrote the year as a tick, so it is not written back. */
-            if ($field === 'firstPublishedYear' && $value !== null && ($value < 500 || $value > 2100)) {
-                $report['skipped'][] = ['field' => $field, 'reason' => 'That version holds "' . $value . '" as the first published year, which is not a real year, so the current year was kept. Please check it.'];
+        /* #2441 — the shared details are tidied and written by the same two functions the
+           editor's single-field save uses. */
+        if (isset(ED2_SHARED_FIELDS[$field])) {
+            $clean = ed2_songSharedFieldClean($field, $raw);
+            /* Only the year can be refused. Outside 500 to 2100 in an old copy it is damage
+               from when a restore wrote the year as a tick, so it is not written back. */
+            if (!$clean['ok']) {
+                $report['skipped'][] = ['field' => $field, 'reason' => 'That version holds "' . $clean['value'] . '" as the first published year, which is not a real year, so the current year was kept. Please check it.'];
                 continue;
             }
+            ed2_songSharedFieldApply($db, $songId, $field, $clean['value']);
+            continue;
+        }
+        if ($type === 'i') {
+            /* The song number is a number; the other 'i' columns left here are yes/no ticks. */
+            $value = $field === 'number'
+                ? (($raw === null || $raw === '' || (int)$raw <= 0) ? null : (int)$raw)
+                : (int)((bool)$raw);
         } else {
             $value = $raw === null ? '' : trim((string)$raw);
             /* 'TuneName' deliberately absent (#1741 P5c) — it is captured and
                skipped above, then restored via ed2_songTuneApply() after the
                loop; it can never reach this generic scalar path. The two #1769
                P4 rights-fact columns are nullable too ('' → NULL = no fact). */
-            if (in_array($column, ['Iswc', 'OriginCity', 'Isrc', 'Subtitle', 'LyricsRightsLicenceKey', 'MusicRightsLicenceKey'], true) && $value === '') { $value = null; }
+            if (in_array($column, ['Isrc', 'Subtitle', 'LyricsRightsLicenceKey', 'MusicRightsLicenceKey'], true) && $value === '') { $value = null; }
         }
         /* #2280 — a revision restore never confirms: it keeps the stamp only if the flag
            did not change (pdConfirmDecide with canConfirm=false). */
@@ -1316,13 +1433,9 @@ function ed2_applySongSnapshot(\mysqli $db, string $songId, array $snap): array 
             $dt->bind_param('s', $songId);
             $dt->execute();
             $dt->close();
-            $it = $db->prepare('INSERT IGNORE INTO tblSongTagMap (SongId, TagId) VALUES (?, ?)');
             foreach (array_keys($wantTagIds) as $tid) {
-                $tid = (int)$tid;
-                $it->bind_param('si', $songId, $tid);
-                $it->execute();
+                ed2_songTagAdd($db, $songId, (int)$tid, null);
             }
-            $it->close();
         }
     }
 

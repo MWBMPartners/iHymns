@@ -27,6 +27,7 @@
 - Rules 54 to 56, 61, 62 in `.claude/CLAUDE.md` describe the accounts design.
 
 ## In flight / not reviewed
+- Linked details (#2441): step 9a (one writer each for the shared details and themes) built, not reviewed. Next 9b (answers per pair of songs; waits for the book-import commit) and 9c. Plan: `_temp/linked-details-plan.md` section 15 (local file).
 - Almost all Apple accounts work has **not been reviewed by a second AI tool** (Codex review owed, A6).
 - Public-domain gating (#2280), iPhone Duo (#2283), editor safety (#2286), Apple blockers and screenshots (#2275, #2278, #2282), local checks (#2272), Apple release flow (#2273), tags and releases (#2270): see the 24 December handoff and the tracker.
 - **NOT RUN:** real MySQL tests (daily deletion run, claims, locks); Simulator, device, VoiceOver and live-server runs of the Apple account screens; real Apple TV, Watch and Siri runs.

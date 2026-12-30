@@ -1620,25 +1620,10 @@ try {
             throw $e;
         }
 
-        /* #1860 go-live — Works auto-link for the duplicate's OWN row.
-           Post-commit (ownTransaction=true — the duplicate itself is
-           already safely committed above); re-READ the stored Ccli/Iswc
-           rather than trusting $snap (rule #35's read-back posture — the
-           snapshot is the INPUT to ed2_applySongSnapshot(), not proof of
-           what actually landed). Linking the duplicate to the SAME work as
-           its source is correct — two renderings of one work.
-           @deleted-visible: identifier read (#1860) — $newId is the row this
-           very request just inserted and committed above; it cannot be
-           soft-deleted, but the read is by direct SongId (editor-write-path
-           posture), not a listing, so no filter is needed either way.
-           @disabled-visible: same reasoning, one predicate over (#1765) —
-           a song in the hidden staging book is still fully editable here. */
-        $dupIdStmt = $db->prepare('SELECT Ccli, Iswc FROM tblSongs WHERE SongId = ? LIMIT 1');
-        $dupIdStmt->bind_param('s', $newId);
-        $dupIdStmt->execute();
-        $dupIdRow = $dupIdStmt->get_result()->fetch_assoc() ?: ['Ccli' => '', 'Iswc' => null];
-        $dupIdStmt->close();
-        workAutolinkSafe($db, $newId, (string)($dupIdRow['Ccli'] ?? ''), (string)($dupIdRow['Iswc'] ?? ''), true);
+        /* #1860 go-live — Works auto-link for the duplicate's OWN row, post-commit (the
+           duplicate is already safely saved). Linking it to the SAME work as its source
+           is correct — two renderings of one work. */
+        ed2_songWorkAutolink($db, $newId);
 
         /* #1862 — the snapshot copy above (ed2_applySongSnapshot()) carried
            the source's full credit set onto $newId; the duplicate could
@@ -1966,23 +1951,20 @@ try {
             ed2_respond(['ok' => true, 'field' => $field, 'value' => $rightsValue]);
         }
 
-        /* Coerce per the allow-listed type; numberless/empty → NULL where the
-           column allows it (Number/originCityId/firstPublishedYear/
-           Iswc/OriginCity/Isrc/Subtitle are nullable; TuneName is handled by
-           the dedicated branch above and never reaches here). */
-        if ($type === 'i') {
-            if ($field === 'number' || $field === 'originCityId') {
-                /* nullable ints (song number / place FK): empty or <=0 → NULL */
+        /* Coerce per the allow-listed type. The shared details (#2441) use the one rule in
+           ed2_songSharedFieldClean(), so the editor and linked copies cannot differ. Of the
+           rest, Number/Isrc/Subtitle are nullable; TuneName is handled by the dedicated
+           branch above and never reaches here. */
+        $isShared = isset(ED2_SHARED_FIELDS[$field]);
+        if ($isShared) {
+            $clean = ed2_songSharedFieldClean($field, $raw);
+            /* Status is the contract (rule #35). */
+            if (!$clean['ok']) { ed2_respond(['ok' => false, 'error' => $clean['error']], $clean['status']); }
+            $value = $clean['value'];
+        } elseif ($type === 'i') {
+            if ($field === 'number') {
+                /* nullable int: empty or <=0 → NULL */
                 $value = ($raw === null || $raw === '' || (int)$raw <= 0) ? null : (int)$raw;
-            } elseif ($field === 'firstPublishedYear') {
-                /* #1741 P1 — SMALLINT UNSIGNED, nullable; empty/<=0 → NULL,
-                   else a 500..2100 range check (mirrors works.php's identical
-                   SMALLINT-not-YEAR bounds, P4 plan §2.4.3 — YEAR starts 1901
-                   and hymns predate it). Status is the contract (rule #35). */
-                $value = ($raw === null || $raw === '' || (int)$raw <= 0) ? null : (int)$raw;
-                if ($value !== null && ($value < 500 || $value > 2100)) {
-                    ed2_respond(['ok' => false, 'error' => 'First published year must be a year between 500 and 2100.'], 422);
-                }
             } else {
                 $value = (int)((bool)$raw);   // flags
             }
@@ -1993,7 +1975,7 @@ try {
                for that column; leaving it here would imply the generic path
                can still write TuneName alone, which is exactly the drift
                this phase retires. */
-            if (in_array($column, ['Iswc', 'OriginCity', 'Isrc', 'Subtitle'], true) && $value === '') { $value = null; }
+            if (in_array($column, ['Isrc', 'Subtitle'], true) && $value === '') { $value = null; }
             /* #1601 — a song must keep a title (the old editor refused too). 422 is the contract. */
             if ($column === 'Title' && $value === '') {
                 ed2_respond(['ok' => false, 'error' => 'A song needs a title, so this was not saved.'], 422);
@@ -2018,16 +2000,20 @@ try {
                 require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_confirm.php';
                 $ed2PdPrev = pdConfirmFlagsFor($db, $songId);
             }
-            /* Column name comes from the ED2_META_FIELDS constant only. */
-            $u = $db->prepare("UPDATE tblSongs SET `{$column}` = ? WHERE SongId = ?");
-            if ($value === null) {
-                $nullParam = null;
-                $u->bind_param('ss', $nullParam, $songId);   // mysqli sends NULL for a null var
+            if ($isShared) {
+                ed2_songSharedFieldApply($db, $songId, $field, $value);
             } else {
-                $u->bind_param($type . 's', $value, $songId);
+                /* Column name comes from the ED2_META_FIELDS constant only. */
+                $u = $db->prepare("UPDATE tblSongs SET `{$column}` = ? WHERE SongId = ?");
+                if ($value === null) {
+                    $nullParam = null;
+                    $u->bind_param('ss', $nullParam, $songId);   // mysqli sends NULL for a null var
+                } else {
+                    $u->bind_param($type . 's', $value, $songId);
+                }
+                $u->execute();
+                $u->close();
             }
-            $u->execute();
-            $u->close();
             if ($ed2PdFlag) {
                 pdConfirmReconcileAfterFlagWrite($db, $songId, $ed2PdPrev, $ed2UserId, $ed2PdCan);
             }
@@ -2075,25 +2061,7 @@ try {
            diverge. own-transaction mode (true): THIS field's own txn is
            already committed above, so a swallowed link failure here still
            leaves the field save fully intact. */
-        $workAutolink = null;
-        if ($column === 'Ccli' || $column === 'Iswc') {
-            /* @deleted-visible / @disabled-visible: identifier read (#1860)
-               — the exact SELECT song_work_autolink uses (this action has
-               already confirmed the song exists, via ed2_songExists() near
-               the top of this case), same editor-write-path posture. */
-            $idStmt = $db->prepare('SELECT Ccli, Iswc FROM tblSongs WHERE SongId = ? LIMIT 1');
-            $idStmt->bind_param('s', $songId);
-            $idStmt->execute();
-            $idRow = $idStmt->get_result()->fetch_assoc() ?: ['Ccli' => '', 'Iswc' => null];
-            $idStmt->close();
-            $workAutolink = workAutolinkSafe(
-                $db,
-                $songId,
-                (string)($idRow['Ccli'] ?? ''),
-                (string)($idRow['Iswc'] ?? ''),
-                true
-            );
-        }
+        $workAutolink = ($column === 'Ccli' || $column === 'Iswc') ? ed2_songWorkAutolink($db, $songId) : null;
 
         logActivity('song.metadata', 'song', $songId, ['field' => $field]);
         /* #1749 — for field=isrc, echo the STORE's projected value (never
@@ -3346,13 +3314,7 @@ try {
             $tagId = (int)$db->insert_id;
             $ins->close();
 
-            /* TaggedBy bound as nullable INT (not 0) so a session with no resolved
-               user id doesn't trip fk_TagMap_User. INSERT IGNORE = PK dedupe. */
-            $map = $db->prepare('INSERT IGNORE INTO tblSongTagMap (SongId, TagId, TaggedBy) VALUES (?, ?, ?)');
-            $map->bind_param('sii', $songId, $tagId, $ed2UserId);
-            $map->execute();
-            $attached = $map->affected_rows > 0;
-            $map->close();
+            $attached = ed2_songTagAdd($db, $songId, $tagId, $ed2UserId);
 
             ed2_touchRevision($db, $songId, $ed2UserId, 'tag');
             $db->commit();
@@ -3372,11 +3334,7 @@ try {
         if ($songId === '' || $tagId <= 0) { ed2_respond(['ok' => false, 'error' => 'songId + tagId are required.'], 400); }
         $db->begin_transaction();
         try {
-            $d = $db->prepare('DELETE FROM tblSongTagMap WHERE SongId = ? AND TagId = ?');
-            $d->bind_param('si', $songId, $tagId);
-            $d->execute();
-            $removed = $d->affected_rows;
-            $d->close();
+            $removed = (int)ed2_songTagRemove($db, $songId, $tagId);   // 0 or 1
             ed2_touchRevision($db, $songId, $ed2UserId, 'tag');
             $db->commit();
         } catch (\Throwable $e) {
@@ -5260,14 +5218,10 @@ try {
             $tagId = (int)$db->insert_id;
             $ins->close();
 
-            $map = $db->prepare('INSERT IGNORE INTO tblSongTagMap (SongId, TagId, TaggedBy) VALUES (?, ?, ?)');
             $attached = 0;
             foreach ($ids as $sid) {
-                $map->bind_param('sii', $sid, $tagId, $ed2UserId);
-                $map->execute();
-                if ($db->affected_rows > 0) { $attached++; }
+                if (ed2_songTagAdd($db, $sid, $tagId, $ed2UserId)) { $attached++; }
             }
-            $map->close();
             $db->commit();
         } catch (\Throwable $e) {
             $db->rollback();
@@ -5323,14 +5277,10 @@ try {
 
         $db->begin_transaction();
         try {
-            $del = $db->prepare('DELETE FROM tblSongTagMap WHERE SongId = ? AND TagId = ?');
             $detached = 0;
             foreach ($ids as $sid) {
-                $del->bind_param('si', $sid, $tagId);
-                $del->execute();
-                if ($db->affected_rows > 0) { $detached++; }
+                if (ed2_songTagRemove($db, $sid, $tagId)) { $detached++; }
             }
-            $del->close();
             $db->commit();
         } catch (\Throwable $e) {
             $db->rollback();
@@ -6270,26 +6220,10 @@ try {
             throw $e;
         }
 
-        /* #1860 go-live — a restore can reintroduce identifiers a later
-           save had cleared, or clear ones a linked work still reflects;
-           re-run the Works auto-link so tblWorkSongs agrees with whatever
-           the restore actually wrote. Post-commit (ownTransaction=true);
-           re-READ the stored Ccli/Iswc rather than trusting $snap (rule
-           #35 — the snapshot is INPUT to ed2_applySongSnapshot(), not proof
-           of what landed).
-           @deleted-visible: identifier read (#1860) — ed2_songExists($db,
-           $songId) just above already confirmed this SongId exists
-           (deliberately visible to a soft-deleted row, by that function's
-           own reasoning); reading CCLI/ISWC by direct SongId to re-run the
-           work link is the same editor-write-path posture, never a listing.
-           @disabled-visible: same reasoning, one predicate over (#1765) —
-           a song in a publicly-disabled book is still fully editable here. */
-        $restoreIdStmt = $db->prepare('SELECT Ccli, Iswc FROM tblSongs WHERE SongId = ? LIMIT 1');
-        $restoreIdStmt->bind_param('s', $songId);
-        $restoreIdStmt->execute();
-        $restoreIdRow = $restoreIdStmt->get_result()->fetch_assoc() ?: ['Ccli' => '', 'Iswc' => null];
-        $restoreIdStmt->close();
-        workAutolinkSafe($db, $songId, (string)($restoreIdRow['Ccli'] ?? ''), (string)($restoreIdRow['Iswc'] ?? ''), true);
+        /* #1860 go-live — a restore can reintroduce identifiers a later save had cleared,
+           or clear ones a linked work still reflects; re-run the Works auto-link
+           post-commit so tblWorkSongs agrees with what the restore actually wrote. */
+        ed2_songWorkAutolink($db, $songId);
 
         /* #1862 — a restore round-trips the snapshot's OWN HasAudio/
            HasSheetMusic/credit scalars (ed2_applySongSnapshot()'s generic
