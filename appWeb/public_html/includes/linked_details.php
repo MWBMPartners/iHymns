@@ -191,7 +191,11 @@ function linkedDetailsSetAnswer(\mysqli $db, string $sourceId, string $songId, s
             $db->rollback();
             return $no(404, 'not_found', 'One of these songs has been removed.');
         }
-        $songs = [$a => $songs[strtolower($a)], $b => $songs[strtolower($b)]];
+        /* The ids as the database writes them: an answer is matched on them exactly. */
+        $songs = [$songs[strtolower($a)], $songs[strtolower($b)]];
+        $songs = array_column($songs, null, 'songId');
+        [$a, $b] = array_map('strval', array_keys($songs));
+        if (strcmp($a, $b) > 0) { [$a, $b] = [$b, $a]; }
         /* The answer is about what the person SAW, not about what is there now. */
         $changed = linkedDetailsChanged($songs, $shown, $translations, $answers);
         if ($changed !== []) {

@@ -173,6 +173,18 @@ $db->query("INSERT INTO tblSongLinks (GroupId, SongId, Note) VALUES (6, 'TWO-2',
 $r = $race("songLinkJoinGroups(\$db, ['TST-1', 'TST-2'], null, false)", 'OTH-1', "INSERT INTO tblSongLinks (GroupId, SongId, Note) VALUES (5, 'TWO-1', '')");
 chk('joining checks again after the lock', $refused($r + ['ok' => true, 'error' => '']) && $books(5) === 1 && $books(6) === 1, $r['raw']);
 
+echo "\nsong ids in any case\n";
+$db->query('DELETE FROM tblSongLinks');
+$r = songLinkSet($db, ['tst-1', 'Tst-2'], null);
+chk('a set named in small letters is linked, under the stored ids', ($r['ok'] ?? false) && array_keys($rows()) === ['TST-1', 'TST-2'], json_encode($r));
+$r = songLinkAdd($db, 'tst-3', 'tst-1', '', null);
+chk('a pair finds the group of the song named in small letters', ($r['ok'] ?? false) && $group('TST-1') > 0 && $group('TST-3') === $group('TST-1'), json_encode($r));
+$r = songLinkAdd($db, 'TST-4', 'tst-4', '', null);
+chk('a song is still not linked to itself', !$r['ok'] && $r['status'] === 400 && $group('TST-4') === 0, json_encode($r));
+songLinkSet($db, ['TST-4', 'TST-5'], null);
+$r = songLinkJoinGroups($db, ['tst-1', 'tst-4', 'tst-6'], null, false);
+chk('two groups named in small letters are joined', ($r['ok'] ?? false) && $r['added'] === ['TST-6'] && $group('TST-4') === $group('TST-1'), json_encode($r));
+
 $api = (string)file_get_contents($web . '/api.php');
 $case = substr($api, (int)strpos($api, "case 'admin_song_link':"), 3000);
 chk('admin_song_link checks the whole list before its first write', str_contains($case, 'songLinkSameBookRefusal(')

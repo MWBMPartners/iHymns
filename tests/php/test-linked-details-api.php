@@ -119,6 +119,12 @@ $is('...once', 1, (int)$one('SELECT COUNT(*) FROM tblSongLinkAnswers'));
 $is('the old fingerprints are now out of date', [409, 'changed_since_preview'], $answer($post('admin_linked_details_mark', $mark)));
 $is('an answer that does not exist', [422, 'bad_answer'], $answer($post('admin_linked_details_mark', ['answer' => 'perhaps'] + $mark)));
 
+$ask = ['sourceId' => 'aa-1', 'songId' => 'cc-1', 'kind' => 'words', 'answer' => 'same', 'fingerprints' => $get('&song=aa-1&source=aa-1')['data']['songs'] ?? []];
+$ask['fingerprints'] = array_map(static fn(array $s): string => $s['fingerprint'], $ask['fingerprints']);
+$is('an answer about songs named in small letters is saved', 200, $post('admin_linked_details_mark', $ask)['status']);
+$is('...under the stored ids, and is read back', [['AA-1', 'CC-1'], 'person'],
+    [$db->query("SELECT SongIdA, SongIdB FROM tblSongLinkAnswers WHERE SongIdB = 'CC-1'")->fetch_row(), $get('&song=aa-1&source=aa-1')['data']['songs']['CC-1']['answers']['words']['from'] ?? null]);
+
 echo "\napply and undo\n";
 $is('a preview older than the answer is refused', [409, 'changed_since_preview'], $answer($post('admin_linked_details_apply', $p)));
 $p = $post('admin_linked_details_preview', $want)['data'];

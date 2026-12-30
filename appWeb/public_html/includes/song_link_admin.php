@@ -101,6 +101,28 @@ function songLinkSameBookRefusal(\mysqli $db, array $ids): ?array
     return null;
 }
 
+/**
+ * Each id as the database writes it, each song once. The database takes an id
+ * in any case, but the maps built from its answers do not. An id it does not
+ * know is left as given.
+ *
+ * @return list<string>
+ */
+function songLinkStoredIds(\mysqli $db, array $ids): array
+{
+    $ids = array_values(array_map(static fn($i): string => trim((string)$i), $ids));
+    if ($ids === []) { return []; }
+    /* @deleted-visible: spelling only; each caller decides which songs it may use. */
+    /* @disabled-visible: admin surface (#1765). */
+    $st = $db->prepare('SELECT SongId FROM tblSongs WHERE SongId IN (' . implode(',', array_fill(0, count($ids), '?')) . ')');
+    $st->bind_param(str_repeat('s', count($ids)), ...$ids);
+    $st->execute();
+    $stored = [];
+    foreach ($st->get_result()->fetch_all(MYSQLI_NUM) as [$id]) { $stored[mb_strtolower((string)$id)] = (string)$id; }
+    $st->close();
+    return array_values(array_unique(array_map(static fn(string $i): string => $stored[mb_strtolower($i)] ?? $i, $ids)));
+}
+
 /** The chosen songs and every song in their groups. Read BEFORE the transaction, for songLinkLock(). */
 function songLinkGroupMates(\mysqli $db, array $ids): array
 {
@@ -156,9 +178,10 @@ function songLinkAdd(\mysqli $db, string $srcId, string $tgtId, string $note, ?i
     if ($srcId === '' || $tgtId === '') {
         return ['ok' => false, 'status' => 400, 'error' => 'sourceSongId and targetSongId are required.'];
     }
-    if ($srcId === $tgtId) {
+    if (mb_strtolower($srcId) === mb_strtolower($tgtId)) {
         return ['ok' => false, 'status' => 400, 'error' => 'A song cannot be linked to itself.'];
     }
+    [$srcId, $tgtId] = songLinkStoredIds($db, [$srcId, $tgtId]);
 
     /* Validate both songs exist AND are visible before mutating anything —
        #1694-consistent: a hidden song cannot be linked to. */
@@ -414,6 +437,7 @@ function songLinkForgetSuggestions(\mysqli $db, array $ids): void
  */
 function songLinkSet(\mysqli $db, array $ids, ?int $createdBy): array
 {
+    $ids = songLinkStoredIds($db, $ids);
     $mates = songLinkGroupMates($db, $ids);
     $db->begin_transaction();
     try {
@@ -496,7 +520,7 @@ function songLinkRemovedAmong(\mysqli $db, array $ids): array
  */
 function songLinkJoinGroups(\mysqli $db, array $ids, ?int $createdBy, bool $preview, ?array $shown = null): array
 {
-    $ids = array_values(array_unique(array_filter(array_map('trim', $ids))));
+    $ids = songLinkStoredIds($db, array_filter(array_map('trim', $ids)));
     if (count($ids) < 2) {
         return ['ok' => false, 'status' => 400, 'error' => 'Pick at least two songs.'];
     }
