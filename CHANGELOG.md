@@ -1,5 +1,11 @@
 ## [unreleased] — alpha
 
+- fix(backup): restoring a database backup works. It stopped with a "Cannot redeclare function"
+  error before changing anything, and with `skip_snapshot=1` in the address it left tables empty. The
+  whole file is now checked first, a snapshot is required (and put back if the restore fails),
+  skipping it is command line only, and a failed restore shows as an error (#2375).
+- fix(backup): after a restore everybody is signed out once, in the apps, on the website and in the
+  admin pages (#2375, D-201).
 - fix(admin): Find Duplicates ticks no song; the curator picks what to Link or Merge. Both need at least
   two ticked songs (the one kept in a Merge included), and the server refuses a link or merge that does
   not name two (#2441).
