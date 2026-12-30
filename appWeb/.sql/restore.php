@@ -242,11 +242,33 @@ $_loadAndCount = static function (string $path, array $expected) use ($_restoreC
     return $connection;
 };
 
+/* From here the accounts are gone for a while: keep the first-install pages closed. */
+try {
+    $_note = $_restoreConnect();
+    $_marker = ihymnsRestoreMarkerSet($_note);
+    $_note->close();
+} catch (\Throwable $e) {
+    $_restoreFail('The restore could not start: ' . $e->getMessage() . ' Nothing has been changed.');
+}
+/* Remove the note: this run's (null: every one). A new connection: the loading one has its own settings. */
+$_restoreWhole = static function (?string $which) use ($_restoreConnect): void {
+    try {
+        $connection = $_restoreConnect();
+        ihymnsRestoreMarkerClear($connection, $which);
+        $connection->close();
+    } catch (\Throwable $e) {
+        error_log('[restore] the "restore in progress" note could not be removed: ' . $e->getMessage());
+    }
+};
+$_stuck = ' Until a restore succeeds, the first-install pages stay closed while there are no accounts; '
+    . 'if you cannot sign in, remove the table tblRestoreInProgress in your database tool.';
+
 output('Running restore… (this may take a moment)');
 $problem = null;
 try {
     $mysql = $_loadAndCount($source, $backup['tables']);
 } catch (IhymnsDumpUntouched $e) {
+    $_restoreWhole($_marker);
     $_restoreFail('The restore could not start: ' . $e->getMessage() . ' Nothing has been changed.');
 } catch (\Throwable $e) {
     $problem = $e->getMessage();
@@ -256,15 +278,16 @@ try {
 if ($problem !== null) {
     output('  [FAIL] ' . $_shown($problem));
     if ($snapshot === null) {
-        $_restoreFail('The restore failed (' . $problem . '). The database is now incomplete, and no snapshot was taken.');
+        $_restoreFail('The restore failed (' . $problem . '). The database is now incomplete, and no snapshot was taken.' . $_stuck);
     }
     output('  Putting the database back as it was…');
     try {
         $_loadAndCount($snapshot, $snapshotHolds['tables'])->close();
     } catch (\Throwable $e) {
         $_restoreFail('The restore failed (' . $problem . '), and the database could not be put back (' . $e->getMessage()
-            . '). The database is incomplete. Keep people off the site and restore ' . basename($snapshot) . '.');
+            . '). The database is incomplete. Keep people off the site and restore ' . basename($snapshot) . '.' . $_stuck);
     }
+    $_restoreWhole($_marker);
     $_restoreFail('The restore failed (' . $problem . '). The database has been put back as it was just before (snapshot '
         . basename($snapshot) . ').');
 }
@@ -282,6 +305,7 @@ try {
     output('  [NOTE] the restored data could not be checked further: ' . $_shown($e->getMessage()));
 }
 $mysql->close();
+$_restoreWhole(null);
 
 /* A clean connection again: the one above was set up for loading. */
 $mysql = $_restoreConnect();
