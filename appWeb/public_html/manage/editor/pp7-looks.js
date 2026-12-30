@@ -143,8 +143,42 @@
         } else {
             try { global.localStorage.setItem(ALBUM_UNSENT_KEY, '1'); } catch (e) { /* nothing to send later */ }
         }
+        albumOnce = null;   /* the newer choice wins */
+        tellAlbum();
         return next;
     }
+
+    /* "Use just this time": held in memory only, for the next ProPresenter
+       download. It is forgotten once a file has been made, and kept when the
+       download fails, so it can be tried again. */
+    var albumOnce = null;
+    var albumListeners = [];
+
+    function tellAlbum() {
+        albumListeners.slice().forEach(function (fn) {
+            if (fn() === false) albumListeners.splice(albumListeners.indexOf(fn), 1);
+        });
+    }
+
+    function setAlbumOnce(choice) {
+        var album = albumText();
+        albumOnce = album ? album.normalise(choice) : null;
+        tellAlbum();
+        return albumOnce;
+    }
+
+    function peekAlbumOnce() { return albumOnce; }
+
+    /* With `used`, only that choice is forgotten: one made while the file was
+       being built is for the next download. */
+    function clearAlbumOnce(used) {
+        if (!albumOnce || (used !== undefined && used !== albumOnce)) return;
+        albumOnce = null;
+        tellAlbum();
+    }
+
+    /* A panel that shows the choice. It returns false once it is gone. */
+    function onAlbumChange(fn) { albumListeners.push(fn); }
 
     /* What this device chose last time. Anything unreadable or unknown gives
        the safe default: words only, plain. */
@@ -172,7 +206,9 @@
     var api = {
         STORAGE_KEY: STORAGE_KEY, LOOKS: LOOKS, PRE_SLIDES: PRE_SLIDES,
         SECTION_COLOURS: SECTION_COLOURS, findLook: findLook, read: read, save: save,
-        ALBUM_KEY: ALBUM_KEY, ALBUM_UNSENT_KEY: ALBUM_UNSENT_KEY, readAlbum: readAlbum, saveAlbum: saveAlbum
+        ALBUM_KEY: ALBUM_KEY, ALBUM_UNSENT_KEY: ALBUM_UNSENT_KEY, readAlbum: readAlbum, saveAlbum: saveAlbum,
+        setAlbumOnce: setAlbumOnce, peekAlbumOnce: peekAlbumOnce, clearAlbumOnce: clearAlbumOnce,
+        onAlbumChange: onAlbumChange
     };
 
     global.iHymnsPP7Looks = api;

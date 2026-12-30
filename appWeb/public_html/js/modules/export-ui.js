@@ -268,9 +268,13 @@ function exportOptionsFor(fmtKey, linesPerSlide) {
 }
 
 /** The ProPresenter choices, just above the list of formats. */
-function addPp7Options(menu) {
+function addPp7Options(menu, songId) {
     const divider = menu.querySelector && menu.querySelector('.dropdown-divider');
-    mountPp7Options(menu, { before: divider ? divider.closest('li') : null, song: () => songOnPage(menu) });
+    mountPp7Options(menu, {
+        before: divider ? divider.closest('li') : null,
+        song: () => songOnPage(menu),
+        fullSong: songId ? async () => (await fetchSongsForExport([songId])).songs[0] || null : undefined,
+    });
 }
 
 /** The song page's song, as far as the Album preview needs it; null on a songbook menu. */
@@ -291,7 +295,7 @@ export function initSongExport(songId) {
     const menu = document.querySelector('.song-export-menu');
     if (!menu || menu.dataset.wired === '1' || !songId) { return; }
     menu.dataset.wired = '1';
-    addPp7Options(menu);
+    addPp7Options(menu, songId);
 
     menu.querySelectorAll('[data-export-format]').forEach((item) => {
         item.addEventListener('click', async () => {

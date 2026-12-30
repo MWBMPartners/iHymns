@@ -173,10 +173,11 @@ await test('the Album choice has its own key, blank until switched on; an old ti
     assert.deepEqual(PP._internal.withSavedOptions({}).album, standard, 'a download uses it');
 });
 
-await test('the panel builds two labelled choices and the Album tick, style and preview, and saves a change', async () => {
+await test('the panel builds two labelled choices and the Album tick, result, source and Change', async () => {
     const make = (tag) => ({
-        tagName: tag.toUpperCase(), children: [], dataset: {}, listeners: {},
+        tagName: tag.toUpperCase(), children: [], dataset: {}, listeners: {}, attributes: {},
         addEventListener(t, f) { this.listeners[t] = f; },
+        setAttribute(k, v) { this.attributes[k] = v; },
         append(...c) { this.children.push(...c); },
         appendChild(c) { this.children.push(c); },
     });
@@ -192,29 +193,41 @@ await test('the panel builds two labelled choices and the Album tick, style and 
     assert.equal(panel.tagName, 'LI');
     const selects = panel.children.slice(0, 2).map((label) => label.children[1]);
     const tick = panel.children[2].children[0];
-    const [styleLabel, preview] = [panel.children[3], panel.children[4]];
-    const styleSelect = styleLabel.children[1];
+    const [preview, source, change] = panel.children.slice(3, 6);
     assert.equal(tick.type, 'checkbox');
     assert.equal(tick.checked, false, 'Album is off until ticked');
-    assert.ok(styleLabel.hidden && preview.hidden);
-    assert.equal(styleSelect.children.length, 7);
+    assert.ok(preview.hidden && source.hidden);
+    assert.equal(change.textContent, 'Change');
     tick.checked = true;
     tick.listeners.change();
     assert.equal(looks.readAlbum().mode, 'own');
     assert.equal(preview.textContent, 'Example: Mission Praise (MP) #1008');
-    styleSelect.value = 'comma-no';
-    styleSelect.listeners.change();
+    assert.equal(source.textContent, 'Your usual choice');
+
+    /* "Just this time" shows as such, and every panel hears of it. */
+    looks.setAlbumOnce({ mode: 'own', parts: globalThis.iHymnsPP7Album.STYLES.find((s) => s.key === 'comma-no').parts });
     assert.equal(preview.textContent, 'Example: Mission Praise, no. 1008');
+    assert.equal(source.textContent, 'Just this time');
+    looks.clearAlbumOnce();
+    assert.equal(source.textContent, 'Your usual choice');
+
     tick.checked = false;
     tick.listeners.change();
     assert.deepEqual(looks.readAlbum(), { mode: 'off' });
 
-    /* The one song on screen is previewed instead of the example. */
-    looks.saveAlbum({ mode: 'own', parts: globalThis.iHymnsPP7Album.STYLES[0].parts });
+    /* The one song on screen is previewed instead of the example, with its
+       full details fetched only when a chosen tag needs them. */
+    looks.saveAlbum({ mode: 'own', parts: [{ k: 'song.title' }] });
+    let fetched = 0;
     const onSong = mountPp7Options(Object.assign(make('ul'), {
         ownerDocument: { createElement: make }, querySelector: () => null, insertBefore() {},
-    }), { song: () => ({ songbookName: 'Zed Book', songbook: 'ZB', number: 3 }) });
-    assert.equal(onSong.children[4].textContent, 'This song: Zed Book (ZB) #3');
+    }), {
+        song: () => ({ songbookName: 'Zed Book', songbook: 'ZB', number: 3 }),
+        fullSong: async () => { fetched++; return { title: 'Full title' }; },
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(onSong.children[3].textContent, 'This song: Full title');
+    assert.equal(fetched, 1);
     assert.deepEqual(selects.map((s) => s.dataset.pp7Option), ['preSlideOrder', 'look']);
     assert.equal(selects[1].children.length, looks.LOOKS.length);
     selects[1].value = 'left';
@@ -240,6 +253,27 @@ await test('the panel builds two labelled choices and the Album tick, style and 
     assert.equal(mountPp7Options(box, only).hidden, false, 'opening the box again follows the list');
     assert.ok(fs.readFileSync(path.join(PUB, 'manage/editor/editor2.php'), 'utf8').includes("value: 'proPresenter7'"),
         'the whole-book box asks for it');
+});
+
+await test('"just this time" wins for one download, is kept until a file is made, then forgotten', async () => {
+    const standard = globalThis.iHymnsPP7Album.STYLES[0].parts;
+    const once = { mode: 'own', parts: [{ k: 'song.number' }] };
+    looks.saveAlbum({ mode: 'own', parts: standard });
+    looks.setAlbumOnce(once);
+    const song = { songbookName: 'Mission Praise', songbook: 'MP', number: 7 };
+    assert.equal(PP._internal.albumText(song, PP._internal.withSavedOptions({})), '7');
+    assert.deepEqual(looks.peekAlbumOnce(), once, 'reading it for a file does not use it up');
+    looks.clearAlbumOnce({ mode: 'off' });
+    assert.ok(looks.peekAlbumOnce(), 'a later choice is not dropped by an earlier download');
+    looks.clearAlbumOnce();
+    assert.equal(looks.peekAlbumOnce(), null);
+    looks.setAlbumOnce(once);
+    looks.saveAlbum({ mode: 'own', parts: standard });
+    assert.equal(looks.peekAlbumOnce(), null, 'a newer usual choice wins');
+    const src = fs.readFileSync(path.join(PUB, 'manage/editor/propresenter-export.js'), 'utf8');
+    const at = src.indexOf('function triggerDownload(');
+    const body = src.slice(at, src.indexOf('\n    }\n', at));
+    assert.ok(body.indexOf('a.click()') < body.indexOf('clearAlbumOnce()'), 'only after the file is made');
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

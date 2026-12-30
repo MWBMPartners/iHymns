@@ -56,6 +56,7 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'avatar.php';   /* #2300 W
             <li><a class="settings-jump-link" href="#settings-reading" data-settings-jump="reading">Reading</a></li>
             <li><a class="settings-jump-link" href="#settings-search" data-settings-jump="search">Search and home</a></li>
             <li><a class="settings-jump-link" href="#settings-offline" data-settings-jump="offline">Offline and this device</a></li>
+            <li><a class="settings-jump-link" href="#settings-exporting" data-settings-jump="exporting">Exporting</a></li>
             <li><a class="settings-jump-link" href="#settings-notifications" data-settings-jump="notifications">Notifications</a></li>
             <li><a class="settings-jump-link" href="#settings-privacy" data-settings-jump="privacy">Privacy and history</a></li>
             <li><a class="settings-jump-link" href="#settings-data" data-settings-jump="data">Your data</a></li>
@@ -1168,6 +1169,21 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'avatar.php';   /* #2300 W
         </div>
     </div>
 
+    </section>
+    <section class="settings-section" id="settings-exporting" aria-labelledby="settings-exporting-title">
+        <h2 class="h5 settings-section-title" id="settings-exporting-title" tabindex="-1">
+            <i class="fa-solid fa-file-export me-2" aria-hidden="true"></i>Exporting
+        </h2>
+    <div class="card card-settings mb-3">
+        <div class="card-body">
+            <div class="settings-item" data-settings-item="pp7-album">
+                <p class="small text-muted mb-2">What the Album box says in a ProPresenter file you download.</p>
+                <!-- Filled by js/modules/pp7-options.js (#2486). -->
+                <div id="setting-pp7-album"></div>
+                <div class="settings-item-badge mt-2"><?= settingsRegistryBadge('export.pp7Album') ?></div>
+            </div>
+        </div>
+    </div>
     </section>
     <section class="settings-section" id="settings-notifications" aria-labelledby="settings-notifications-title">
         <h2 class="h5 settings-section-title" id="settings-notifications-title" tabindex="-1">

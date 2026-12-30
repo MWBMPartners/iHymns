@@ -493,10 +493,12 @@ declare(strict_types=1);
                         and composers, then any translators in brackets. Other details (such as
                         arrangers, subtitle, tune, key and ISWC) are in the presentation's notes. The
                         Album box is left blank unless you tick
-                        <em>&ldquo;fill in the Album box&rdquo;</em> in the Export menu. Then choose an
-                        Album style, such as &ldquo;Mission Praise (MP) #1008&rdquo;; a line below shows
-                        what it will say. A detail a song does not have, such as its number, is left
-                        out along with its punctuation. Your browser remembers the choice.
+                        <em>&ldquo;fill in the Album box&rdquo;</em> in the Export menu. A line below
+                        shows what it will say, and <em>Change</em> lets you pick a style, such as
+                        &ldquo;Mission Praise (MP) #1008&rdquo;, or build your own. Use it just this
+                        time or save it as your usual; you can also change it in Settings, under
+                        Exporting. A detail a song does not have, such as its number, is left out
+                        along with its punctuation.
                     </p>
                     <p class="small text-muted mb-0">
                         If the menu opens but nothing downloads, refresh the page once — you

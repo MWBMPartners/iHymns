@@ -545,7 +545,8 @@
     function withSavedOptions(options) {
         var registry = looksRegistry();
         return Object.assign({}, registry ? registry.read() : {},
-            registry && registry.readAlbum ? { album: registry.readAlbum() } : {}, options || {});
+            registry && registry.readAlbum
+                ? { album: registry.readAlbum(), albumOnce: registry.peekAlbumOnce() } : {}, options || {});
     }
 
     /* The Album box text maker (#2486); without it the box is blank. */
@@ -601,7 +602,7 @@
 
         return { linesPerSlide: lps, preSlideOrder: pso, look: lookKey, backgroundMedia: options.backgroundMedia || null,
             padNumber: options.padNumber, presentationName: options.presentationName,
-            album: options.album || null };
+            album: options.album || null, albumOnce: options.albumOnce || null };
     }
 
     /* Split a lines array into N-line chunks, dropping trailing empty
@@ -1196,7 +1197,7 @@
     function albumText(song, options) {
         var album = albumRegistry();
         if (!album) return '';
-        var parts = album.resolve({ saved: options && options.album }).parts;
+        var parts = album.resolve({ once: options && options.albumOnce, saved: options && options.album }).parts;
         return parts ? album.render(parts, song) : '';
     }
 
@@ -2010,6 +2011,9 @@
         a.click();
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
+        /* A file was made, so "Use just this time" has had its turn (#2486). */
+        var registry = looksRegistry();
+        if (registry && registry.clearAlbumOnce) registry.clearAlbumOnce();
     }
 
     /* ==================================================================
@@ -2723,6 +2727,7 @@
             sanitizeMediaFilename: sanitizeMediaFilename,
             normaliseOptions: normaliseOptions,
             withSavedOptions: withSavedOptions,
+            albumText: albumText,
             slideStyle: slideStyle,
             chunkLines: chunkLines,
             /* #1968 P6 — chord position-mapping internals (SECTION 5d), exposed for unit tests. */

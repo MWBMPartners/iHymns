@@ -3,7 +3,7 @@
  *
  * ELI5
  * ----
- * Settings is one page with eleven sections. Each setting has a small label in words saying where it applies. This test
+ * Settings is one page with twelve sections. Each setting has a small label in words saying where it applies. This test
  * checks that the words the server prints and the words the browser swaps in agree; that every setting in the shared
  * settings list (settings-sync-registry.js, the one rule #52 list) is on the page; that every link anywhere in the site
  * that points at "/settings#tab-profile" or "#tab-app" (the two old tabs) still lands in a real section; that the jump
@@ -111,9 +111,9 @@ console.log('\n4 - the sections\n');
     const linksInPage = [...PAGE.matchAll(/data-settings-jump="([a-z]+)"/g)].map((m) => m[1]);
     check('SECTION_IDS equals the sections in the page, in order', JSON.stringify(sectionsInPage) === JSON.stringify(Sections.SECTION_IDS), sectionsInPage.join(','));
     check('and the links in the page, in order', JSON.stringify(linksInPage) === JSON.stringify(Sections.SECTION_IDS), linksInPage.join(','));
-    const wanted = ['Account', 'Security and devices', 'Sync', 'Appearance', 'Reading', 'Search and home', 'Offline and this device', 'Notifications', 'Privacy and history', 'Your data'];
+    const wanted = ['Account', 'Security and devices', 'Sync', 'Appearance', 'Reading', 'Search and home', 'Offline and this device', 'Exporting', 'Notifications', 'Privacy and history', 'Your data'];
     const labels = [...PAGE.matchAll(/class="settings-jump-link"[^>]*>([^<]+)</g)].map((m) => m[1]);
-    check('the ten sections the plan names are there, in the plan\'s order', wanted.every((w, i) => labels[i] === w), labels.join('|'));
+    check('the sections the plans name are there, in the plan\'s order', wanted.every((w, i) => labels[i] === w), labels.join('|'));
 }
 
 /* ================= 5. old links ================= */

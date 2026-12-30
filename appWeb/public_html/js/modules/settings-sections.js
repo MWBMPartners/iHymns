@@ -4,7 +4,7 @@
  *
  * ELI5
  * ----
- * Settings is one long page with eleven sections and a row of links at the top. A link scrolls to its section and
+ * Settings is one long page with twelve sections and a row of links at the top. A link scrolls to its section and
  * moves the keyboard focus to the section's heading, so a keyboard or screen-reader user lands where they clicked.
  * Older links that point at "#tab-profile" or "#tab-app" (the two tabs the page used to have) still land in the right
  * section.
@@ -24,7 +24,7 @@
 
 /** The section ids, in page order. Must match the `id="settings-<id>"` sections in includes/pages/settings.php. */
 export const SECTION_IDS = Object.freeze([
-    'account', 'security', 'sync', 'appearance', 'reading', 'search', 'offline', 'notifications', 'privacy', 'data', 'about',
+    'account', 'security', 'sync', 'appearance', 'reading', 'search', 'offline', 'exporting', 'notifications', 'privacy', 'data', 'about',
 ]);
 
 /** The two old tab names, and the section each now lands in. */

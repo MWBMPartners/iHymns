@@ -61,6 +61,7 @@ import {
     queueAudioCacheForSongbooks,
 } from './offline-ui.js';
 import { MOBILE_DATA_CHOICES, MOBILE_DATA_DEFAULT, readMobileDataSetting, downloadAllowedOnConnection, sendDownloadSettings } from './downloads.js';
+import { mountPp7AlbumSetting } from './pp7-options.js';   /* #2486 — Settings, Exporting */
 import { wireOfflineSwitches } from './offline-alerts.js';   /* #2416 W4 - finish alert and progress card switches */
 
 /**
@@ -954,6 +955,7 @@ export class Settings {
         /* One page, many sections (#2300 W9): wire the jump links, and if the address names a section (or one of the two old
            tab names, #tab-profile / #tab-app) scroll to it. With no hash the page simply opens at the top. */
         this._initSettingsSections();
+        mountPp7AlbumSetting(document.getElementById('setting-pp7-album'));
 
         /* Theme buttons */
         document.querySelectorAll('[data-setting-theme]').forEach(btn => {

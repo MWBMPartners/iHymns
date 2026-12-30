@@ -5,8 +5,8 @@
  * This software is proprietary.
  *
  * ELI5: the choices shown beside every ProPresenter button: "what comes before
- * the words", "look", and for the Album box a tick, a list of styles and what
- * it will say. Choose once; this device remembers.
+ * the words", "look", and for the Album box a tick, what it will say and a
+ * "Change" button. Choose once; this device remembers.
  *
  * Detail: the one panel for the public song and songbook menus, the set list
  * and both editors. The lists and the saved value live in
@@ -20,13 +20,15 @@ import '../../manage/editor/pp7-album-text.js';
 import '../../manage/editor/pp7-looks.js';
 
 /* Shown where there is no one song to preview (a songbook or set list). */
-const EXAMPLE_SONG = { songbookName: 'Mission Praise', songbook: 'MP', number: 1008 };
+const EXAMPLE_SONG = { songbookName: 'Mission Praise', songbook: 'MP', number: 1008, title: 'Amazing grace' };
 
 /**
  * Add the panel to `parent`, once.
  * @param {Element|null} parent
- * @param {{before?: Element|null, showFor?: object, song?: () => object|null}} [where]
- *   song: the one song on this screen, for the Album preview
+ * @param {{before?: Element|null, showFor?: object, song?: () => object|null,
+ *          fullSong?: () => Promise<object>}} [where]
+ *   song: the one song on this screen, for the Album preview; fullSong: the
+ *   same song with every detail, when the screen only shows some
  * @returns {Element|null} the panel
  */
 export function mountPp7Options(parent, where = {}) {
@@ -69,7 +71,7 @@ export function mountPp7Options(parent, where = {}) {
     add('ProPresenter: before the words', registry.PRE_SLIDES, 'preSlideOrder');
     add('ProPresenter: look', registry.LOOKS, 'look');
 
-    addAlbum(doc, panel, parent, where.song);
+    addAlbum(doc, panel, parent, where);
 
     parent.insertBefore(panel, where.before || null);
     if (where.showFor) {
@@ -79,72 +81,136 @@ export function mountPp7Options(parent, where = {}) {
     return panel;
 }
 
-/* The Album box (#2486): a tick, the ready-made styles and what it will say.
-   Without the two registries' Album half the box stays blank and nothing shows. */
-function addAlbum(doc, panel, parent, currentSong) {
+/* Parts that only need what a screen already shows about its song. */
+const ON_SCREEN = new Set(['text', 'songbook.name', 'songbook.abbr', 'song.number']);
+
+const WHERE_FROM = { once: 'Just this time', usual: 'Your usual choice' };
+
+/* The Album box (#2486): a tick, what it will say, where that choice came from
+   and "Change", which opens the builder. In Settings there is no one download,
+   so no "just this time". Without the two registries' Album half the box stays
+   blank and nothing shows. */
+function addAlbum(doc, panel, parent, { song: currentSong, fullSong, settings = false }) {
     const registry = window.iHymnsPP7Looks;
     const album = window.iHymnsPP7Album;
     if (!album || !registry.readAlbum) { return; }
 
-    const tickLabel = doc.createElement('label');
-    tickLabel.className = 'd-flex gap-2 align-items-start small mb-1';
-    const tick = doc.createElement('input');
+    const make = (tag, className, text) => {
+        const el = doc.createElement(tag);
+        el.className = className;
+        if (text !== undefined) { el.textContent = text; }
+        return el;
+    };
+    const tickLabel = make('label', 'd-flex gap-2 align-items-start small mb-1');
+    const tick = make('input', 'form-check-input pp7-option');
     tick.type = 'checkbox';
-    tick.className = 'form-check-input pp7-option';
     tick.dataset.pp7Option = 'album';
-    const tickText = doc.createElement('span');
-    tickText.textContent = 'ProPresenter: fill in the Album box';
-    tickLabel.append(tick, tickText);
+    tickLabel.append(tick, make('span', '', 'ProPresenter: fill in the Album box'));
+    const preview = make('div', 'pp7-album-preview small text-body-secondary text-break');
+    const source = make('div', 'pp7-album-source small text-body-secondary fst-italic');
+    const change = make('button', 'btn btn-outline-secondary btn-sm pp7-album-change mt-1 mb-1', 'Change');
+    change.type = 'button';
+    change.dataset.pp7Option = 'albumChange';
+    change.setAttribute('aria-label', 'Change what the Album box says');
 
-    const styleLabel = doc.createElement('label');
-    styleLabel.className = 'd-block small mb-1';
-    const caption = doc.createElement('span');
-    caption.className = 'text-body-secondary d-block';
-    caption.textContent = 'Album style';
-    const select = doc.createElement('select');
-    select.className = 'form-select form-select-sm w-auto pp7-option';
-    select.dataset.pp7Option = 'albumStyle';
-    album.STYLES.forEach((s) => {
-        const option = doc.createElement('option');
-        option.value = s.key;
-        option.textContent = s.name;
-        select.appendChild(option);
-    });
-    select.value = album.STYLES[0].key;
-    styleLabel.append(caption, select);
+    const chosen = () => album.resolve({ once: settings ? null : registry.peekAlbumOnce(), saved: registry.readAlbum() });
+    const onScreen = () => (typeof currentSong === 'function' ? currentSong() : null);
 
-    const preview = doc.createElement('div');
-    preview.className = 'pp7-album-preview small text-body-secondary mb-1 text-break';
+    /* The song with every detail, fetched only when a chosen tag needs it and
+       kept for this song. */
+    let full = null;
+    let fullFor = '';
+    const fetchFull = async () => {
+        const key = JSON.stringify(onScreen());
+        if (fullFor !== key) { full = await fullSong(); fullFor = key; }
+        return full;
+    };
 
-    const chosenParts = () => album.STYLES.find((s) => s.key === select.value).parts;
-    const refresh = () => {
-        const parts = album.resolve({ saved: registry.readAlbum() }).parts;
-        tick.checked = parts !== null;
-        styleLabel.hidden = preview.hidden = parts === null;
-        if (parts === null) { return; }
-        const match = album.STYLES.find((s) => JSON.stringify(s.parts) === JSON.stringify(parts));
-        if (match) { select.value = match.key; }
-        const song = typeof currentSong === 'function' ? currentSong() : null;
+    let lastParts = null;
+    const show = (parts, song) => {
         const text = album.render(parts, song || EXAMPLE_SONG);
         preview.textContent = (song ? 'This song: ' : 'Example: ') + (text || 'blank (nothing to write)');
     };
+    const refresh = () => {
+        const answer = chosen();
+        const parts = answer.parts;
+        tick.checked = parts !== null;
+        preview.hidden = parts === null;
+        source.textContent = answer.from === 'church' && answer.church
+            ? 'Set by ' + answer.church.name : WHERE_FROM[answer.from] || '';
+        source.hidden = source.textContent === '';
+        if (parts === null) { return; }
+        lastParts = parts;
+        const song = onScreen();
+        show(parts, song);
+        if (song && typeof fullSong === 'function' && parts.some((p) => !ON_SCREEN.has(p.k))) {
+            fetchFull().then((all) => {
+                if (all && JSON.stringify(chosen().parts) === JSON.stringify(parts)) { show(parts, all); }
+            }).catch(() => { /* offline: the page's own details stay */ });
+        }
+    };
+
     tick.addEventListener('change', () => {
-        registry.saveAlbum(tick.checked ? { mode: 'own', parts: chosenParts() } : { mode: 'off' });
+        registry.saveAlbum(tick.checked
+            ? { mode: 'own', parts: lastParts || album.STYLES[0].parts } : { mode: 'off' });
         refresh();
     });
-    select.addEventListener('change', () => {
-        registry.saveAlbum({ mode: 'own', parts: chosenParts() });
-        refresh();
+    change.addEventListener('click', async () => {
+        /* The builder opens over the page, not inside the menu; focus comes back to the menu's button. */
+        const toggle = parent.closest?.('.dropdown, .btn-group')?.querySelector('[data-bs-toggle="dropdown"]') || null;
+        if (toggle) { window.bootstrap?.Dropdown?.getOrCreateInstance(toggle).hide(); }
+        const actions = [{
+            id: 'usual', label: 'Save as my usual', primary: true,
+            run: (parts) => { registry.saveAlbum({ mode: 'own', parts }); refresh(); },
+        }];
+        if (!settings) {
+            actions.unshift({
+                id: 'once', label: 'Use just this time',
+                run: (parts) => { registry.setAlbumOnce({ mode: 'own', parts }); refresh(); },
+            });
+        }
+        try {
+            const { openAlbumDialog } = await import('./pp7-album-dialog.js');
+            await openAlbumDialog({
+                trigger: toggle || change,
+                song: onScreen(),
+                fullSong: onScreen() && typeof fullSong === 'function' ? fetchFull : undefined,
+                parts: chosen().parts || undefined,
+                actions,
+            });
+        } catch (e) {
+            source.textContent = 'The Album box choices could not be opened. Check your connection and try again.';
+            source.hidden = false;
+        }
     });
     /* Another menu may have changed the choice, and the editor's song may have changed. */
     tick.addEventListener('focus', refresh);
-    select.addEventListener('focus', refresh);
+    change.addEventListener('focus', refresh);
     if (typeof parent.closest === 'function') {
         parent.closest('.dropdown, .btn-group')?.addEventListener('show.bs.dropdown', refresh);
     }
+    registry.onAlbumChange(() => {
+        if (panel.isConnected === false) { return false; }
+        refresh();
+        return true;
+    });
 
-    panel.append(tickLabel, styleLabel, preview);
+    panel.append(tickLabel, preview, source, change);
     refresh();
+}
+
+/**
+ * The same choice on the Settings page, without "just this time".
+ * @param {Element|null} box
+ */
+export function mountPp7AlbumSetting(box) {
+    if (!box || !window.iHymnsPP7Looks || box.querySelector('.pp7-options')) { return null; }
+    const doc = box.ownerDocument || document;
+    const panel = doc.createElement('div');
+    panel.className = 'pp7-options';
+    box.appendChild(panel);
+    addAlbum(doc, panel, box, { settings: true });
+    return panel;
 }
 
 /* Where one list offers several formats, the choices show only for ProPresenter 7. */

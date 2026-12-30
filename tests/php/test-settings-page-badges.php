@@ -65,7 +65,7 @@ function settingsPageProblems(string $source, array $registry, array $oldPage): 
     $badgeRe = '/<\?=\s*(settingsRegistryBadge|settingsBadge)\(\s*(.*?)\)\s*\?>/s';
     $stripped = preg_replace_callback($badgeRe, static function (array $m) use (&$registryIds, &$reasons, &$problems): string {
         if ($m[1] === 'settingsRegistryBadge') {
-            if (preg_match('/^\'([A-Za-z]+\.[A-Za-z]+)\'$/', trim($m[2]), $mm)) {
+            if (preg_match('/^\'([A-Za-z0-9]+\.[A-Za-z0-9]+)\'$/', trim($m[2]), $mm)) {
                 $registryIds[] = $mm[1];
             } else {
                 $problems[] = 'settingsRegistryBadge() must be given one quoted registry id: ' . trim($m[2]);
