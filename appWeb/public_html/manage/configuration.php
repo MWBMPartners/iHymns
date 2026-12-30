@@ -701,6 +701,29 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 error_log('[manage configuration save_feature_gating] ' . $e->getMessage());
                 $saveError = 'Save failed: ' . $e->getMessage();
             }
+        } elseif ($action === 'save_import_approval') {
+            /* #1766, D-185 — who may approve a correction that book import proposes. Global Admins only,
+               whatever manage_configuration has been given to. Read and applied through the one function
+               in lyrics_review_queue.php (rule #35). */
+            require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'lyrics_review_queue.php';
+            $posted = (string)($_POST['import_approval_rule'] ?? '');
+            if (($currentUser['role'] ?? '') !== 'global_admin') {
+                $saveError = 'Only a Global Admin can change who may approve corrections.';
+            } elseif (!in_array($posted, IMPORT_APPROVAL_RULES, true)) {
+                $saveError = 'Choose who may approve corrections.';
+            } else {
+                try {
+                    $saveSetting($db, IMPORT_APPROVAL_SETTING_KEY, $posted);
+                    if (function_exists('logActivity')) {
+                        logActivity('app_setting.update', 'app_setting', IMPORT_APPROVAL_SETTING_KEY, ['rule' => $posted], 'success');
+                    }
+                    $saveSuccess = 'Saved. An imported correction may be approved by '
+                        . ($posted === 'one_admin' ? 'one administrator, who may be the sender.' : 'a second administrator, never the sender.');
+                } catch (\Throwable $e) {
+                    error_log('[manage configuration save_import_approval] ' . $e->getMessage());
+                    $saveError = 'Save failed: ' . $e->getMessage();
+                }
+            }
         } elseif ($action === 'save_editor_autosave') {
             /* #2287 (D-024) — per-channel switch for editor auto-save, plus the wait.
                Same house shape as save_cross_site_sync: the ticked subset of
@@ -1627,6 +1650,11 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
 $crossSyncChannels = ihymns_parse_channels_csv(
     (string)(getAppSetting(CROSS_SITE_SYNC_SETTING_KEY, CROSS_SITE_SYNC_DEFAULT) ?? CROSS_SITE_SYNC_DEFAULT)
 );
+
+/* Who may approve imported corrections (#1766, D-185) — read through the same function the review list uses. */
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'lyrics_review_queue.php';
+$importApprovalRule = importCorrectionApprovalRule($db);
+$canSetImportApproval = ($currentUser['role'] ?? '') === 'global_admin';
 
 /* Editor auto-save (#2287) — read through the SAME constants and parse the runtime
    uses, so this card can never disagree with what actually happens. */
@@ -2567,6 +2595,44 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
         </div>
     </div>
 <?php endif; /* /settings-card:feature-gating */ ?>
+
+    <!-- ===========================
+         BOOK IMPORT — who may approve a proposed correction (#1766, D-185)
+         =========================== -->
+<?php if (settingsHubShow('import-approval')): /* settings-card:import-approval */ ?>
+    <div class="card bg-body-tertiary border-secondary mb-4" id="import-approval">
+        <div class="card-header d-flex align-items-center justify-content-between admin-card-header">
+            <h2 class="h5 mb-0">
+                <i aria-hidden="true" class="bi bi-person-check me-2"></i>Who may approve imported corrections
+            </h2>
+        </div>
+        <div class="card-body">
+            <p class="small text-secondary">
+                Book import can propose a correction to a song already in a songbook. The song changes only
+                when an Admin or Global Admin approves it. Who sent it and who approved it are both recorded.
+                This setting is shared by all three sites, and only a Global Admin can change it.
+            </p>
+            <form data-unsaved method="post">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
+                <input type="hidden" name="action" value="save_import_approval">
+                <fieldset class="mb-3"<?= $canSetImportApproval ? '' : ' disabled' ?>>
+                    <legend class="form-label fs-6">A correction may be approved by</legend>
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio" name="import_approval_rule" value="one_admin" id="iar_one"<?= $importApprovalRule === 'one_admin' ? ' checked' : '' ?>>
+                        <label class="form-check-label" for="iar_one">One administrator, who may be the person who sent it</label>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio" name="import_approval_rule" value="second_admin" id="iar_two"<?= $importApprovalRule === 'second_admin' ? ' checked' : '' ?>>
+                        <label class="form-check-label" for="iar_two">A second administrator, never the person who sent it</label>
+                    </div>
+                </fieldset>
+                <button type="submit" class="btn btn-primary"<?= $canSetImportApproval ? '' : ' disabled' ?>>
+                    <i aria-hidden="true" class="bi bi-save me-1"></i>Save
+                </button>
+            </form>
+        </div>
+    </div>
+<?php endif; /* /settings-card:import-approval */ ?>
 
     <!-- ===========================
          SONG EDITOR SECTION (auto-save)

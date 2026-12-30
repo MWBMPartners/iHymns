@@ -370,6 +370,8 @@ In a **live** book the song appears as soon as it is accepted. The person's acce
 - **Refuse:** note required. Queue row `rejected`, `tblLyrics` row `rejected`. The item goes back to `waiting` with its draft intact, plus a `correction_refused` event.
 - **`needs_edits`** also returns the item. **`deferred`** leaves it in the queue.
 
+**As built (3g), where it adds to the above:** `lyricsQueueDecide()` and the list and get functions check the permission themselves. The answer words are `approved`, `rejected`, `needs_edits` and `deferred`; `needs_edits` needs a note, like `rejected`. Every answer must name the proposal it was shown (`proposalSha`), so words sent again cannot be approved unseen. Approving also needs the book check still open. Losses counted before confirming include chords, line notes, line and section languages and section names. Under `second_admin`, an entry with no recorded sender cannot be approved. A sent correction whose entry has gone (the song was removed or merged) can be reopened.
+
 ### 4.9 A new book, and switching it on
 - `songbookAdminCreate()` gets an optional `isDisabled` field. When it is 1 the insert and the switch-off happen in one transaction and **no partner message is sent**. If the site has no `IsDisabled` column: 409, no book made. Other callers are unchanged.
 - One new function, `songbookSetDisabled($db, $songbookId, bool $disabled, ?int $userId)`, in `includes/songbook_visibility.php`. Both existing writers call it, so the page and the API cannot differ.

@@ -1,0 +1,240 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * iHymns — proposed corrections and the review list (#1766 step 3g, D-185)
+ * Copyright (c) 2026 MWBM Partners Ltd.
+ *
+ * ELI5: sending a correction changes nothing; approving changes only the words,
+ * keeping chords and notes with their lines; and a site setting decides whether
+ * the sender may approve their own. All words here are invented. Without
+ * IHYMNS_TEST_DSN this prints SKIP: NOT RUN.
+ */
+
+$web = dirname(__DIR__, 2) . '/appWeb/public_html';
+$_SERVER['SCRIPT_FILENAME'] = 'test';
+ini_set('error_log', '/dev/null');
+
+require __DIR__ . '/fixtures/import_db.php';
+require_once $web . '/includes/import_inbox_store.php';
+require_once $web . '/includes/import_inbox_decide.php';
+require_once $web . '/includes/lyrics_review_queue.php';
+require_once $web . '/includes/SongData.php';
+
+$db = importTestDb('queue');
+$user = static function (string $name, string $role) use ($db): int {
+    $db->query("INSERT INTO tblUsers (Username, DisplayName, PasswordHash, Role) VALUES ('{$name}', '{$name}', 'x', '{$role}')");
+    return (int)$db->insert_id;
+};
+$amy = $user('amy', 'admin');
+$editor = $user('ed', 'editor');
+$db->query("INSERT INTO tblSongbooks (Abbreviation, Name, IsOfficial, SongCount) VALUES ('TST', 'Test', 0, 0)");
+$book = (int)$db->insert_id;
+$count = static fn(string $t, string $where = '1'): int => (int)$db->query("SELECT COUNT(*) FROM {$t} WHERE {$where}")->fetch_row()[0];
+$one = static fn(string $sql): mixed => $db->query($sql)->fetch_row()[0] ?? null;
+$setting = static function (?string $value) use ($db): void {
+    $db->query("DELETE FROM tblAppSettings WHERE SettingKey = 'import_correction_approval'");
+    if ($value !== null) { $db->query("INSERT INTO tblAppSettings (SettingKey, SettingValue) VALUES ('import_correction_approval', '{$value}')"); }
+};
+
+$src = (int)importSourceCreate($db, ['kind' => 'images', 'sourceKey' => 'invented'], $amy)['body']['sourceId'];
+importCheckRecord($db, $src, 'checked', ['ticked' => true], $amy);
+importSourceSetTarget($db, $src, $book);
+$n = 0;
+$item = static function (string $title, int $number) use ($db, $src, $amy, &$n): int {
+    $run = (int)importRunStart($db, $src, ['route' => 'archive', 'clientRef' => sprintf('00000000-0000-0000-0000-%012d', ++$n)], $amy)['body']['runId'];
+    importItemsStore($db, $run, [['headingNumber' => (string)$number, 'rawTitle' => $title, 'pageGuess' => $n, 'pageEnd' => $n,
+        'bodyLines' => ["{$number}. {$title}", "1. the invented {$title} is rising", 'above the sleepy lane']]]);
+    return (int)$db->query("SELECT Id FROM tblImportItems WHERE RunId = {$run}")->fetch_row()[0];
+};
+$row = static fn(int $id): array => $db->query("SELECT * FROM tblImportItems WHERE Id = {$id}")->fetch_assoc();
+/* A song already in the book, with a named section, chords, a note and a line language. */
+$song = static function (string $id, int $number) use ($db): void {
+    $db->query("INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, Language) VALUES ('{$id}', {$number}, 'Song {$number}', 'TST', 'en')");
+    $db->begin_transaction();
+    ed2_persistComponents($db, $id, [
+        ['type' => 'verse', 'number' => 1, 'label' => 'Invented name', 'lines' => ['first line here', 'second line here'],
+            'chords' => [['G'], ['D']], 'notes' => ['soft', null], 'languages' => [null, 'fr']],
+        ['type' => 'chorus', 'number' => 0, 'lines' => ['the chorus line']],
+    ]);
+    $db->commit();
+};
+$sections = static fn(string $id): array => ed2_currentComponents($db, $id);
+/* The draft a person would send: the song's own sections, by id, with new words. */
+$draft = static function (string $id, callable $change) use ($sections): array {
+    $c = array_map(static fn(array $s): array => ['id' => $s['id'], 'type' => $s['type'], 'number' => $s['number'], 'lines' => $s['lines']], $sections($id));
+    return ['title' => 'A title that is not applied', 'components' => array_values($change($c))];
+};
+$send = static function (string $songId, array $d, int $number, int $by) use ($db, $item): array {
+    $i = $item("kite{$number}", $number);
+    importItemEdit($db, $i, 1, $d, $by);
+    return [$i, importItemSendCorrection($db, $i, 2, $songId, $by)];
+};
+$publicData = static function (string $id) use ($db): string {
+    $s = (new SongData($db))->getSongById($id);
+    return (string)json_encode([$s, $db->query("SELECT * FROM tblSongs WHERE SongId = '{$id}'")->fetch_assoc()]);
+};
+$entry = static fn(int $i): array => $db->query("SELECT q.* FROM tblLyricsReviewQueue q JOIN tblImportItems i ON i.LyricsId = q.LyricsId WHERE i.Id = {$i}")->fetch_assoc();
+$sha = static fn(int $q): string => (string)(lyricsQueueGet($db, $q, $amy)['body']['proposalSha'] ?? '');
+$decide = static fn(int $q, string $d, int $by, ?string $note = null, array $o = []): array
+    => lyricsQueueDecide($db, $q, $d, $note, $by, $o + ['proposalSha' => $sha($q)]);
+
+echo "sending changes nothing\n";
+$song('TST-0001', 1);
+$before = [$sections('TST-0001'), $publicData('TST-0001')];
+/* A line is added above the others, so everything below it moves. */
+$added = $draft('TST-0001', static function (array $c): array { array_unshift($c[0]['lines'], 'a brand new line'); return $c; });
+[$a, $r] = $send('TST-0001', $added, 1, $amy);
+$got = $row($a);
+chk('it is sent', $r['status'] === 200 && $got['State'] === 'correction_sent' && $got['SongId'] === 'TST-0001'
+    && $got['LyricsId'] !== null && strlen((string)$got['BaseFingerprint']) === 64, json_encode($r));
+chk('the song and its public data are the same', [$sections('TST-0001'), $publicData('TST-0001')] === $before);
+chk('the proposed version has no lines and is pending', $count('tblLyricLines', "LyricsId = {$got['LyricsId']}") === 0
+    && $one("SELECT Status FROM tblLyrics WHERE Id = {$got['LyricsId']}") === 'pending_review'
+    && $count('tblImportItemEvents', "ItemId = {$a} AND Action = 'correction_sent'") === 1
+    && $count('tblActivityLog', "Action = 'import.item.correction_sent' AND EntityId = '{$a}'") === 1);
+chk('sending again says it is already sent', importItemSendCorrection($db, $a, 3, 'TST-0001', $amy)['body']['alreadySent'] === true
+    && $count('tblLyricsReviewQueue') === 1);
+chk('a sent correction is not reopened here', (importItemReopen($db, $a, 3, $amy)['body']['reason'] ?? '') === 'answer_in_queue');
+$q = (int)$entry($a)['Id'];
+$list = lyricsQueueList($db, $amy)['body']['entries'];
+chk('it is listed with its sender', count($list) === 1 && $list[0]['queueId'] === $q && $list[0]['sentBy']['id'] === $amy
+    && $list[0]['mayApprove'] === true && $list[0]['reason'] === null && $list[0]['otherApprovers'] === null, json_encode($list));
+chk('an editor may not see or answer it', (lyricsQueueList($db, $editor)['body']['reason'] ?? '') === 'not_allowed'
+    && (lyricsQueueGet($db, $q, $editor)['body']['reason'] ?? '') === 'not_allowed'
+    && ($decide($q, 'approved', $editor)['body']['reason'] ?? '') === 'not_allowed');
+chk('an answer to words not shown is refused', (lyricsQueueDecide($db, $q, 'approved', null, $amy, ['proposalSha' => 'x'])['body']['reason'] ?? '') === 'changed_elsewhere'
+    && (lyricsQueueDecide($db, $q, 'approved', null, $amy)['body']['reason'] ?? '') === 'changed_elsewhere');
+
+echo "\napprove\n";
+$get = lyricsQueueGet($db, $q, $amy)['body'];
+chk('both versions are shown', $get['songChanged'] === false && count($get['proposed'][0]['lines']) === 3 && count($get['current'][0]['lines']) === 2);
+$title = $one("SELECT Title FROM tblSongs WHERE SongId = 'TST-0001'");
+$r = $decide($q, 'approved', $amy);
+$now = $sections('TST-0001');
+chk('approved by the sender under the default', $r['status'] === 200, json_encode($r));
+chk('chords, note and language stay with their lines', $now[0]['lines'] === ['a brand new line', 'first line here', 'second line here']
+    && $now[0]['chords'] === [null, ['G'], ['D']] && $now[0]['notes'] === [null, 'soft', null] && $now[0]['languages'] === [null, null, 'fr']
+    && $now[0]['label'] === 'Invented name' && $now[0]['lineIds'][1] === $before[0][0]['lineIds'][0], json_encode($now));
+chk('only the words change', $one("SELECT Title FROM tblSongs WHERE SongId = 'TST-0001'") === $title && $now[1]['lines'] === ['the chorus line']);
+$got = $row($a);
+chk('item, version and entry are closed', $got['State'] === 'corrected' && $one("SELECT Status FROM tblLyrics WHERE Id = {$got['LyricsId']}") === 'archived'
+    && (int)$one("SELECT ApprovedBy FROM tblLyrics WHERE Id = {$got['LyricsId']}") === $amy && (int)$entry($a)['ReviewedBy'] === $amy);
+chk('sender and approver are both recorded', (int)$one("SELECT SubmittedBy FROM tblLyrics WHERE Id = {$got['LyricsId']}") === $amy
+    && str_contains((string)$one("SELECT Details FROM tblActivityLog WHERE Action = 'lyrics.review.approved'"), '"sentBy":' . $amy));
+chk('copies from before and after are kept', $count('tblSongRevisions', "SongId = 'TST-0001' AND Action IN ('baseline', 'import-before', 'import-correction')") === 3);
+$revisions = $count('tblSongRevisions');
+chk('approving twice changes once', $decide($q, 'approved', $amy)['body']['alreadyDecided'] === true && $count('tblSongRevisions') === $revisions
+    && ($decide($q, 'rejected', $amy, 'no')['body']['reason'] ?? '') === 'already_decided');
+
+echo "\na moved line and losses\n";
+$song('TST-0002', 2);
+[$b] = $send('TST-0002', $draft('TST-0002', static function (array $c): array { $c[0]['lines'] = ['second line here', 'first line here']; return $c; }), 2, $amy);
+chk('a moved line keeps its own chord', $decide((int)$entry($b)['Id'], 'approved', $amy)['status'] === 200
+    && $sections('TST-0002')[0]['chords'] === [['D'], ['G']] && $sections('TST-0002')[0]['notes'] === [null, 'soft']);
+$song('TST-0003', 3);
+[$c] = $send('TST-0003', $draft('TST-0003', static function (array $c): array { $c[0]['lines'] = ['second line here']; return $c; }), 3, $amy);
+$q = (int)$entry($c)['Id'];
+$was = $sections('TST-0003');
+$r = $decide($q, 'approved', $amy);
+chk('a loss needs confirming and nothing is written', ($r['body']['reason'] ?? '') === 'would_drop_details'
+    && $r['body']['wouldDrop']['chords'] === 1 && $r['body']['wouldDrop']['lineNotes'] === 1
+    && $sections('TST-0003') === $was && $entry($c)['ReviewDecision'] === null && $row($c)['State'] === 'correction_sent', json_encode($r));
+chk('confirmed, it goes ahead', $decide($q, 'approved', $amy, null, ['confirmDrop' => true])['status'] === 200
+    && $sections('TST-0003')[0]['lines'] === ['second line here']);
+$song('TST-0004', 4);
+[$d] = $send('TST-0004', $draft('TST-0004', static function (array $c): array { $c[0]['lines'][] = 'x y z'; unset($c[0]['id']); return $c; }), 4, $amy);
+chk('a section name nothing points back to counts as a loss', ($decide((int)$entry($d)['Id'], 'approved', $amy)['body']['wouldDrop']['sectionNames'] ?? 0) === 1);
+
+echo "\nrefusals before sending\n";
+$song('TST-0005', 5);
+$same = $draft('TST-0005', static fn(array $c): array => $c);
+[$e, $r] = $send('TST-0005', $same, 5, $amy);
+chk('the same words are not sent', ($r['body']['reason'] ?? '') === 'no_change' && $row($e)['State'] === 'waiting' && $count('tblLyricsReviewQueue', "SongId = 'TST-0005'") === 0, json_encode($r));
+$bad = $same;
+$bad['components'][0]['id'] = 999999;
+importItemEdit($db, $e, 2, $bad, $amy);
+chk('a section id the song does not have is refused', (importItemSendCorrection($db, $e, 3, 'TST-0005', $amy)['body']['reason'] ?? '') === 'unknown_section');
+chk('a song outside the book is refused', (importItemSendCorrection($db, $e, 3, 'NOPE-1', $amy)['body']['reason'] ?? '') === 'no_song');
+
+echo "\nchanged song, refusing, sending again\n";
+$change = static function (array $c): array { $c[0]['lines'][0] = 'first line here,'; return $c; };
+[$f] = $send('TST-0005', $draft('TST-0005', $change), 6, $amy);
+$q = (int)$entry($f)['Id'];
+$db->query("UPDATE tblLyricLines SET LineText = 'edited meanwhile' WHERE Id = " . $sections('TST-0005')[1]['lineIds'][0]);
+$was = $sections('TST-0005');
+chk('a song changed since is refused', ($decide($q, 'approved', $amy)['body']['reason'] ?? '') === 'song_changed' && $sections('TST-0005') === $was
+    && lyricsQueueGet($db, $q, $amy)['body']['songChanged'] === true);
+chk('later leaves it waiting', $decide($q, 'deferred', $amy)['status'] === 200 && count(array_filter(lyricsQueueList($db, $amy)['body']['entries'],
+    static fn(array $x): bool => $x['queueId'] === $q)) === 1 && $row($f)['State'] === 'correction_sent');
+chk('refusing needs a note', ($decide($q, 'rejected', $amy)['body']['reason'] ?? '') === 'note_required');
+$kept = $row($f)['DraftJson'];
+$r = $decide($q, 'rejected', $amy, 'wrong verse');
+chk('refused: the item comes back with its draft', $r['status'] === 200 && $row($f)['State'] === 'waiting' && $row($f)['DraftJson'] === $kept
+    && $row($f)['SongId'] === null && $count('tblImportItemEvents', "ItemId = {$f} AND Action = 'correction_refused'") === 1
+    && $one("SELECT Status FROM tblLyrics WHERE Id = " . $row($f)['LyricsId']) === 'rejected' && $sections('TST-0005') === $was);
+$old = $sha($q);
+$r = importItemSendCorrection($db, $f, (int)$row($f)['Version'], 'TST-0005', $amy);
+chk('sending again reopens the same entry', $r['status'] === 200 && (int)$entry($f)['Id'] === $q && $entry($f)['ReviewDecision'] === null
+    && $sha($q) !== $old, json_encode($r));
+chk('the earlier proposal can no longer be answered', (lyricsQueueDecide($db, $q, 'approved', null, $amy, ['proposalSha' => $old])['body']['reason'] ?? '') === 'changed_elsewhere');
+chk('needs edits also returns the item', $decide($q, 'needs_edits', $amy, 'check line two')['status'] === 200 && $row($f)['State'] === 'waiting');
+importItemSendCorrection($db, $f, (int)$row($f)['Version'], 'TST-0005', $amy);
+chk('and then it can be approved', ($r = $decide($q, 'approved', $amy))['status'] === 200 && $sections('TST-0005')[0]['lines'][0] === 'first line here,', json_encode($r));
+
+echo "\nwho may approve\n";
+$song('TST-0007', 7);
+[$g] = $send('TST-0007', $draft('TST-0007', $change), 7, $amy);
+$q = (int)$entry($g)['Id'];
+$was = $sections('TST-0007');
+chk('never set means one administrator', importCorrectionApprovalRule($db) === 'one_admin');
+foreach (['second_admin', 'anything else', ''] as $value) {
+    $setting($value);
+    $r = $decide($q, 'approved', $amy);
+    chk("'{$value}': the sender is refused and nothing changes", importCorrectionApprovalRule($db) === 'second_admin' && $r['status'] === 403
+        && $r['body']['reason'] === 'own_correction' && $sections('TST-0007') === $was && $entry($g)['ReviewDecision'] === null, json_encode($r));
+}
+$e1 = lyricsQueueGet($db, $q, $amy)['body'];
+chk('with one administrator the entry says why it waits', $e1['mayApprove'] === false && $e1['reason'] === 'own_correction' && $e1['otherApprovers'] === 0);
+$closed = new mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME, (int)DB_PORT);
+$closed->close();
+$failed = false;
+try { $failed = importCorrectionApprovalRule($closed) === 'second_admin'; } catch (\Throwable $x) { /* must answer, not throw */ }
+$setting('one_admin');
+chk('a read that fails means a second administrator', $failed);
+chk('saved as one administrator', importCorrectionApprovalRule($db) === 'one_admin');
+$setting('second_admin');
+$ben = $user('ben', 'global_admin');
+chk('now there is one other who can', lyricsQueueGet($db, $q, $amy)['body']['otherApprovers'] === 1
+    && lyricsQueueGet($db, $q, $ben)['body']['mayApprove'] === true);
+$db->query("UPDATE tblUsers SET IsActive = 0 WHERE Id = {$ben}");
+chk('a switched-off account may not approve', ($decide($q, 'approved', $ben)['body']['reason'] ?? '') === 'not_allowed');
+$db->query("UPDATE tblUsers SET IsActive = 1 WHERE Id = {$ben}");
+chk('the second administrator approves', ($r = $decide($q, 'approved', $ben))['status'] === 200
+    && (int)$one("SELECT ApprovedBy FROM tblLyrics WHERE Id = " . $row($g)['LyricsId']) === $ben, json_encode($r));
+$setting(null);
+
+echo "\nsong removed, book check taken back\n";
+$song('TST-0008', 8);
+[$h] = $send('TST-0008', $draft('TST-0008', $change), 8, $amy);
+$q = (int)$entry($h)['Id'];
+$db->query("UPDATE tblSongs SET IsDeleted = 1 WHERE SongId = 'TST-0008'");
+chk('a hidden song is not changed', ($decide($q, 'approved', $amy)['body']['reason'] ?? '') === 'song_gone');
+$db->query("UPDATE tblSongs SET IsDeleted = 0 WHERE SongId = 'TST-0008'");
+importCheckRecord($db, $src, 'withdrawn', ['reason' => 'mistake'], $amy);
+chk('a withdrawn book check stops approval', ($decide($q, 'approved', $amy)['body']['reason'] ?? '') === 'not_checked');
+$db->query("DELETE FROM tblSongs WHERE SongId = 'TST-0008'");
+importCheckRecord($db, $src, 'checked', ['ticked' => true], $amy);
+chk('when the song is removed for good the item can be reopened', importItemReopen($db, $h, (int)$row($h)['Version'], $amy)['status'] === 200
+    && $row($h)['State'] === 'waiting', json_encode($row($h)));
+
+echo "\nwho may change the setting\n";
+$page = (string)file_get_contents($web . '/manage/configuration.php');
+$handler = substr($page, (int)strpos($page, "\$action === 'save_import_approval'"), 900);
+chk('the page refuses anyone but a Global Admin before saving',
+    ($p = strpos($handler, "!== 'global_admin'")) !== false && $p < strpos($handler, '$saveSetting('));
+chk('the permission is Admins and Global Admins only, and locked', ENTITLEMENTS['review_lyrics_queue'] === ['admin', 'global_admin']
+    && in_array('review_lyrics_queue', ENTITLEMENTS_LOCKED, true));
+
+importTestDone();

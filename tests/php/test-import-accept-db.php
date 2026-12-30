@@ -173,9 +173,14 @@ chk('"already there" changes no song', importItemAlreadyThere($db, $d, 4, 'TST-0
     && $row($d)['MatchSongId'] === 'TST-0001' && $count('tblSongs') === $songs && $count('tblLyricLines') === $lines && $count('tblSongRevisions') === $revisions);
 chk('…and can be taken back, leaving the machine\'s own match', importItemReopen($db, $d, 5, $uid)['status'] === 200
     && $row($d)['SongId'] === null && $row($d)['MatchSongId'] === 'TST-0001');
-$db->query("UPDATE tblImportItems SET State = 'correction_sent' WHERE Id = {$d}");
+/* A sent correction has an entry in the review list. Sending one is tested in test-lyrics-review-queue-db.php. */
+$db->query("INSERT INTO tblLyrics (SongId, Source, Status) VALUES ('TST-0005', 'scan-import:{$d}', 'pending_review')");
+$lyricsId = (int)$db->insert_id;
+$db->query("INSERT INTO tblLyricsReviewQueue (LyricsId, SongId, Source) VALUES ({$lyricsId}, 'TST-0005', 'scan-import:{$d}')");
+$db->query("UPDATE tblImportItems SET State = 'correction_sent', LyricsId = {$lyricsId} WHERE Id = {$d}");
 chk('a sent correction is answered in the review list', (importItemReopen($db, $d, 6, $uid)['body']['reason'] ?? '') === 'answer_in_queue');
-$db->query("UPDATE tblImportItems SET State = 'waiting' WHERE Id = {$d}");
+$db->query("UPDATE tblImportItems SET State = 'waiting', LyricsId = NULL WHERE Id = {$d}");
+$db->query("DELETE FROM tblLyrics WHERE Id = {$lyricsId}");
 chk('every change has one event row and one log line', $count('tblImportItemEvents', "ItemId = {$d}") === 5 && $count('tblActivityLog', "Action LIKE 'import.item.%' AND EntityId = '{$d}'") === 5);
 
 echo "\ntwo people at once\n";

@@ -103,6 +103,8 @@ const ACTIVITY_LOG_RETENTION_DETAIL_KEYS = [
     'uploaded_by',
     /* a content-restriction line: who or what the rule is aimed at (can be an account number) */
     'targetId',
+    /* a proposed correction: who sent it and who answered it (account numbers, #1766 step 3g) */
+    'sentBy', 'answeredBy',
 ];
 
 /** Keys that are a person's account number ONLY on a line about a user (on a merge line `target_id` is a song or tag id). */

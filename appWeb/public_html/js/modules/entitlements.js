@@ -42,6 +42,7 @@ export const ENTITLEMENTS = {
     confirm_public_domain: ['admin', 'global_admin'],
     /* #1766 — Scan Import (mirror of includes/entitlements.php). */
     import_scanned_books: ['admin', 'global_admin'],
+    review_lyrics_queue: ['admin', 'global_admin'],
     verify_songs:         ['editor', 'admin', 'global_admin'],
 
     /* User management */

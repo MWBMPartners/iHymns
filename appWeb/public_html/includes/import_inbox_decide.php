@@ -14,8 +14,9 @@ declare(strict_types=1);
  * at and their user id, and writes one event row and one activity-log line (ids
  * only, never words). Rows are held in one order everywhere: source, songbook,
  * item, then songs. Permissions are the caller's job (`import_scanned_books`,
- * D-172). Split and join are in import_inbox_split.php; corrections to existing
- * songs are not built yet.
+ * D-172). Split and join are in import_inbox_split.php. A correction to a song
+ * we already have is only SENT here; it changes nothing until it is approved in
+ * the review list (lyrics_review_queue.php).
  *
  * Plan: docs/plans/book-import-inbox-1766.md section 4.7.
  */
@@ -34,6 +35,8 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'ia_client.php';        /* iaMaySho
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'songbook_count.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'activity_log.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'media_language.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_editor_core.php';  /* ed2_currentComponents() */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'lyric_lines_sync.php';  /* lyricLinesCarrySectionExtras() */
 
 /* A decision can still be made about an item in one of these states. */
 const IMPORT_ITEM_STATES_OPEN       = ['waiting', 'set_aside'];
@@ -43,6 +46,10 @@ const IMPORT_NOTE_MAX               = 2000;
 const IMPORT_TITLE_MAX              = 500;
 const IMPORT_CREDIT_NAME_MAX        = 255;
 const IMPORT_TUNE_NAME_MAX          = 120;
+/* How a proposed correction is kept in tblLyricsSourceDocuments, and its version's `Source` in tblLyrics
+   (one per inbox item, so it never clashes with the song's own version). */
+const IMPORT_CORRECTION_FORMAT      = 'import-draft-json';
+const IMPORT_CORRECTION_SOURCE      = 'scan-import:';
 
 /**
  * Run one decision: all or nothing, with the source, its songbook and the item held.
@@ -356,9 +363,13 @@ function _importMove(\mysqli $db, int $itemId, int $version, array $from, string
     ?string $note, ?string $songId = null): array
 {
     return _importOnItem($db, $itemId, static function (array $item, ?string $abbr) use ($db, $version, $from, $to, $action, $userId, $note, $songId): array {
-        /* A sent correction is answered in the review queue, not here. */
+        /* A sent correction is answered in the review queue, not here. When its entry has gone (the song
+           was removed or merged, which removes the entry too) there is nothing to answer, so it reopens. */
         if ($to === 'waiting' && $item['State'] === 'correction_sent') {
-            return importRefusal(409, 'answer_in_queue', 'This correction is waiting in the review list. Answer it there first.');
+            if (_importCorrectionWaiting($db, $item)) {
+                return importRefusal(409, 'answer_in_queue', 'This correction is waiting in the review list. Answer it there first.');
+            }
+            $from = [...$from, 'correction_sent'];
         }
         if (($no = _importRefuseUnless($item, $version, $from)) !== null) { return $no; }
         if ($songId !== null) {
@@ -423,4 +434,224 @@ function importItemReopen(\mysqli $db, int $itemId, int $version, int $userId): 
 {
     return _importLogDecision('reopen', $itemId, $userId,
         _importMove($db, $itemId, $version, IMPORT_ITEM_STATES_REOPENABLE, 'waiting', 'reopened', $userId, null));
+}
+
+/** ELI5: is this item's correction still in the review list? */
+function _importCorrectionWaiting(\mysqli $db, array $item): bool
+{
+    if ($item['LyricsId'] === null) { return false; }
+    $lyricsId = (int)$item['LyricsId'];
+    $s = $db->prepare('SELECT 1 FROM `tblLyricsReviewQueue` WHERE `LyricsId` = ? FOR UPDATE');
+    $s->bind_param('i', $lyricsId);
+    $s->execute();
+    $found = $s->get_result()->fetch_row() !== null;
+    $s->close();
+    return $found;
+}
+
+/** ELI5: has the database got what a correction needs? Line-by-line storage is needed to keep chords and notes in place. */
+function importCorrectionsReady(\mysqli $db): bool
+{
+    try {
+        $row = $db->query("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE()
+                            AND TABLE_NAME IN ('tblLyrics', 'tblLyricsReviewQueue', 'tblLyricsSourceDocuments')")->fetch_row();
+        return (int)$row[0] === 3 && importInboxReady($db) && lyricLinesSyncReady($db);
+    } catch (\Throwable $e) {
+        error_log('[import inbox] correction readiness: ' . $e->getMessage());
+        return false;
+    }
+}
+
+/** ELI5: one short mark for a song's sections as they are now, to notice later that they changed. */
+function importSongFingerprint(array $components): string
+{
+    return hash('sha256', json_encode($components, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+}
+
+/** A list of per-line cells, padded to the number of lines. Null when nothing is in it. */
+function _importCells(mixed $cells, int $lines): ?array
+{
+    $out = [];
+    for ($i = 0; $i < $lines; $i++) {
+        $v = is_array($cells) ? ($cells[$i] ?? null) : null;
+        $out[] = ($v === '' || $v === []) ? null : $v;
+    }
+    return array_filter($out, static fn($v): bool => $v !== null) === [] ? null : $out;
+}
+
+/**
+ * ELI5: what the song's sections would be if the correction were approved.
+ *
+ * Each draft section says, by id, which of the song's sections it came from; that section's name, Work link
+ * and language go with it (rule #51: by identity, never by place). Chords, notes and line languages are sent
+ * only when the edited copy has them: leaving them out keeps them with their lines.
+ *
+ * @param list<array<string,mixed>> $current ed2_currentComponents()
+ * @param list<array<string,mixed>> $sections the draft's sections, already checked
+ * @return array{components:list<array<string,mixed>>,changed:bool}|array{refusal:array}
+ */
+function _importProposal(array $current, array $sections): array
+{
+    $bad = static fn(string $reason, string $sentence): array => ['refusal' => importRefusal(422, $reason, $sentence)];
+    $byId = array_column($current, null, 'id');
+    $used = [];
+    $out = [];
+    foreach ($sections as $section) {
+        $lines = array_values(array_map('strval', (array)($section['lines'] ?? [])));
+        $row = ['type' => mb_substr(trim((string)($section['type'] ?? '')), 0, 20) ?: 'verse',
+            'number' => max(0, (int)($section['number'] ?? 0)), 'lines' => $lines];
+        $was = null;
+        if (($section['id'] ?? null) !== null) {
+            $id = $section['id'];
+            if (!is_int($id) || !isset($byId[$id])) { return $bad('unknown_section', 'The edited song names a section this song does not have.'); }
+            if (isset($used[$id])) { return $bad('repeated_section', 'Two sections say they are the same section of the song.'); }
+            $used[$id] = true;
+            $was = $byId[$id];
+        }
+        $row['label'] = $was['label'] ?? null;
+        $row['sourceWorkId'] = $was['sourceWorkId'] ?? null;
+        $language = trim((string)($section['language'] ?? ''));
+        $row['language'] = $language !== '' ? $language : ($was['language'] ?? null);
+        foreach (['chords', 'notes', 'languages'] as $key) {
+            if (!is_array($section[$key] ?? null)) { continue; }
+            $cells = $section[$key];
+            $fits = array_is_list($cells) && count($cells) <= count($lines) && count(array_filter($cells,
+                static fn($v): bool => $v === null || is_string($v) || ($key === 'chords' && is_array($v)))) === count($cells);
+            if (!$fits) { return $bad('bad_draft', 'The edited song could not be read.'); }
+            $row[$key] = $cells;
+        }
+        $out[] = $row;
+    }
+
+    /* A line's own language follows its words. */
+    $carried = lyricLinesCarrySectionExtras($current, $out);
+    foreach ($out as $i => $row) {
+        if (!isset($row['languages']) && $carried[$i]['languages'] !== null) { $out[$i]['languages'] = $carried[$i]['languages']; }
+    }
+
+    $view = static function (array $c, array $keys): array {
+        $n = count($c['lines']);
+        $v = [(string)$c['type'], (int)$c['number'], array_values($c['lines'])];
+        foreach ($keys as $key) {
+            $v[] = $key === 'language' ? (string)($c['language'] ?? '') : _importCells($c[$key] ?? null, $n);
+        }
+        return $v;
+    };
+    $changed = count($out) !== count($current);
+    foreach ($out as $i => $row) {
+        if ($changed) { break; }
+        /* Only what the edited copy actually says is compared. */
+        $said = array_values(array_filter(['chords', 'notes'], static fn(string $k): bool => isset($row[$k])));
+        if (is_array($sections[$i]['languages'] ?? null)) { $said[] = 'languages'; }
+        if (trim((string)($sections[$i]['language'] ?? '')) !== '') { $said[] = 'language'; }
+        $changed = $view($row, $said) !== $view($current[$i], $said);
+    }
+    return ['components' => $out, 'changed' => $changed];
+}
+
+/**
+ * ELI5: "the song we have should say this instead". The song is not touched: the
+ * proposed words wait in the review list until an administrator approves them.
+ */
+function importItemSendCorrection(\mysqli $db, int $itemId, int $version, string $songId, int $userId): array
+{
+    if (!importInboxReady($db)) { return importNotReady(); }
+    if (!importCorrectionsReady($db)) {
+        return importRefusal(409, 'not_migrated', 'This site needs a database update before corrections can be sent.');
+    }
+    /* An Archive book is asked about again. It uses the network, so before anything is held (D-166). */
+    $s = $db->prepare("SELECT s.`SourceKey` FROM `tblImportItems` i JOIN `tblImportSources` s ON s.`Id` = i.`SourceId`
+         WHERE i.`Id` = ? AND s.`Kind` = 'ia'");
+    $s->bind_param('i', $itemId);
+    $s->execute();
+    $ia = $s->get_result()->fetch_row();
+    $s->close();
+    if ($ia !== null && ($refusal = iaMayShowSaved($db, (string)$ia[0])) !== null) {
+        return importRefusal(409, 'source_closed', $refusal);
+    }
+
+    $answer = _importOnItem($db, $itemId, static function (array $item, ?string $abbr) use ($db, $version, $songId, $userId): array {
+        $id = (int)$item['Id'];
+        if ($item['State'] === 'correction_sent' && $item['SongId'] === $songId) {
+            return importAnswer(200, ['itemId' => $id, 'songId' => $songId, 'alreadySent' => true]);
+        }
+        if (($no = _importRefuseUnless($item, $version, IMPORT_ITEM_STATES_OPEN)) !== null) { return $no; }
+        if (!importSourceIsOpen($db, (int)$item['SourceId'])) {
+            return importRefusal(409, 'not_checked', 'Nothing can be sent until the book has been checked.');
+        }
+        if ($abbr === null) { return importRefusal(409, 'no_songbook', 'Choose the songbook first.'); }
+        $draft = _importItemDraft($item);
+        if (trim((string)($draft['title'] ?? '')) === '') { return importRefusal(422, 'no_title', 'Give the song a title first.'); }
+        if (importDraftTextKey($draft) === '') { return importRefusal(422, 'no_words', 'The song has no words.'); }
+
+        /* Held BEFORE anything is read, so the words read below are today's. */
+        /* @disabled-visible: staff import; the book is usually still hidden.
+           @pd-scope-exempt: staff import (import_scanned_books), never shown to readers. */
+        $s = $db->prepare('SELECT `SongId` FROM `tblSongs` s WHERE s.`SongId` = ? AND s.`SongbookAbbr` = ? AND ' . songVisibleSql($db, 's') . ' FOR UPDATE');
+        $s->bind_param('ss', $songId, $abbr);
+        $s->execute();
+        $found = $s->get_result()->fetch_row();
+        $s->close();
+        if ($found === null) { return importRefusal(422, 'no_song', 'That song is not in this songbook.'); }
+
+        /* The same language and number rules as a new song; public-domain keys are removed. */
+        $checked = importDraftNormalise($draft, $abbr);
+        if (!$checked['ok']) { return importRefusal((int)$checked['status'], (string)$checked['reason'], (string)$checked['error']); }
+        $current = ed2_currentComponents($db, $songId);
+        $proposal = _importProposal($current, $checked['snapshot']['components'] ?? []);
+        if (isset($proposal['refusal'])) { return $proposal['refusal']; }
+        if (!$proposal['changed']) {
+            /* Not 200, so nothing is written; the person is offered "already there". */
+            return importRefusal(409, 'no_change', 'The song already has these words. Mark it as already there instead.',
+                ['existingSongId' => $songId]);
+        }
+        if ($item['CheckResult'] === 'not_checked') {
+            $check = _importRecheck($db, $item, $draft);
+            $flags = json_encode($check['flags'], JSON_THROW_ON_ERROR);
+            $s = $db->prepare('UPDATE `tblImportItems` SET `CheckResult` = ?, `CheckFlags` = CONVERT(? USING utf8mb4) WHERE `Id` = ?');
+            $s->bind_param('ssi', $check['result'], $flags, $id);
+            $s->execute();
+            $s->close();
+        }
+
+        /* The proposed version. No tblLyricLines are written, so no reader can show it by mistake. */
+        $from = IMPORT_CORRECTION_SOURCE . $id;
+        $s = $db->prepare("INSERT INTO `tblLyrics` (`SongId`, `Source`, `IsPrimary`, `Status`, `SubmittedBy`)
+            VALUES (?, ?, 0, 'pending_review', ?)
+            ON DUPLICATE KEY UPDATE `Id` = LAST_INSERT_ID(`Id`), `Status` = 'pending_review', `SubmittedBy` = VALUES(`SubmittedBy`),
+                `ApprovedBy` = NULL, `ApprovedAt` = NULL");
+        $s->bind_param('ssi', $songId, $from, $userId);
+        $s->execute();
+        $lyricsId = (int)$db->insert_id;
+        $s->close();
+
+        /* The item's version makes every sending its own document, so the newest row is the one waiting. */
+        $payload = json_encode(['itemId' => $id, 'version' => $version, 'songId' => $songId, 'components' => $proposal['components']],
+            JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        $sha = hash('sha256', $payload);
+        $format = IMPORT_CORRECTION_FORMAT;
+        $s = $db->prepare('INSERT INTO `tblLyricsSourceDocuments` (`LyricsId`, `Format`, `Source`, `RawPayload`, `Sha256`) VALUES (?, ?, ?, ?, ?)');
+        $s->bind_param('issss', $lyricsId, $format, $from, $payload, $sha);
+        $s->execute();
+        $s->close();
+
+        /* One entry per proposed version: sending again after an answer opens the same entry again. */
+        $s = $db->prepare("INSERT INTO `tblLyricsReviewQueue` (`LyricsId`, `SongId`, `Source`, `QueuedReason`) VALUES (?, ?, ?, 'manual_review')
+            ON DUPLICATE KEY UPDATE `ReviewDecision` = NULL, `ReviewedBy` = NULL, `ReviewedAt` = NULL, `ReviewNote` = NULL");
+        $s->bind_param('iss', $lyricsId, $songId, $from);
+        $s->execute();
+        $s->close();
+
+        $base = importSongFingerprint($current);
+        $s = $db->prepare("UPDATE `tblImportItems` SET `State` = 'correction_sent', `SongId` = ?, `LyricsId` = ?, `BaseFingerprint` = ?,
+                `DecidedBy` = ?, `DecidedAt` = UTC_TIMESTAMP(), `DecisionNote` = NULL, `Version` = `Version` + 1 WHERE `Id` = ?");
+        $s->bind_param('sisii', $songId, $lyricsId, $base, $userId, $id);
+        $s->execute();
+        $s->close();
+        _importEvent($db, $item, 'correction_sent', 'correction_sent', $userId, null, $songId);
+        return importAnswer(200, ['itemId' => $id, 'songId' => $songId, 'version' => $version + 1, 'alreadySent' => false]);
+    });
+
+    if ($answer['status'] !== 200 || $answer['body']['alreadySent']) { return $answer; }
+    return _importLogDecision('correction_sent', $itemId, $userId, $answer, ['songId' => $songId, 'sentBy' => $userId]);
 }

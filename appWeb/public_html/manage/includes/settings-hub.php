@@ -75,6 +75,7 @@ const SETTINGS_HUB_TOPICS = [
             'pd-scope'       => ['Public-domain songs only', 'pd-scope', 'public domain only copyright store app review hide songs'],
             'capture-pause'  => ['Pause screenshot protection', 'capture-pause', 'screenshot recording capture protection pause emergency copyright apps hide words'],
             'pd-threshold'   => ['Public-domain suggestion', 'card-pd-threshold', 'public domain suggestion year threshold author death publication'],
+            'import-approval' => ['Who may approve imported corrections', 'import-approval', 'book import correction approve second administrator review queue lyrics'],
             'feature-gating' => ['Feature gating (content locking switches)', 'feature-gating', 'content locking gating switch rules tiers membership licence access lock'],
         ],
     ],
@@ -163,6 +164,7 @@ const SETTINGS_HUB_ACTIONS = [
     'save_device_signin' => 'device-signin',
     'save_account_deletion' => 'account-deletion',
     'save_account_writes' => 'account-writes',
+    'save_import_approval' => 'import-approval',
 ];
 
 /** The topic a posted action belongs to, or null when the action is unknown. */

@@ -104,6 +104,9 @@ const ENTITLEMENTS = [
        twin. Admin+ only: bringing a book's words in is a copyright judgement.
        Its own key, apart from `edit_songs`; locked (ENTITLEMENTS_LOCKED, D-172). */
     'import_scanned_books' => ['admin', 'global_admin'],
+    /* `review_lyrics_queue` (#1766, D-172/D-185) — see and answer proposed
+       corrections; approving one changes a song's words. Locked. */
+    'review_lyrics_queue'  => ['admin', 'global_admin'],
     'bulk_edit_songs'      => ['editor', 'admin', 'global_admin'],
     'verify_songs'         => ['editor', 'admin', 'global_admin'],
 
@@ -387,8 +390,9 @@ function entitlementLockChipHtml(?string $key): string
  *  - `manage_capture_exceptions` (global admins, #2418 review, D-131): it decides who may take screenshots of
  *    copyrighted songs, so it must not be hand-out-able by somebody who only has `manage_entitlements`.
  *  - `import_scanned_books` (Admins and Global Admins, #1766, D-172): importing a book is a copyright judgement.
+ *  - `review_lyrics_queue` (Admins and Global Admins, D-172, D-185): only they may approve an imported correction.
  */
-const ENTITLEMENTS_LOCKED = ['manage_capture_exceptions', 'import_scanned_books'];
+const ENTITLEMENTS_LOCKED = ['manage_capture_exceptions', 'import_scanned_books', 'review_lyrics_queue'];
 
 /**
  * Return the effective entitlement map, applying any admin overrides
