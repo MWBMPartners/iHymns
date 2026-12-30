@@ -51,7 +51,10 @@ register_shutdown_function(static function (): void {
         return;   /* normal shutdown — nothing to report */
     }
     $where = basename((string)($e['file'] ?? '')) . ':' . (int)($e['line'] ?? 0);
-    error_log('[places-api] FATAL ' . ($e['message'] ?? '') . ' @ ' . $where);
+    $GLOBALS['_ihymnsCrashAnswered'] = true;   /* this handler answers */
+    $GLOBALS['_ihymnsFatalError'] = $e;        /* for the activity log's handler */
+    $rid = function_exists('activityLogRequestId') ? activityLogRequestId() : bin2hex(random_bytes(8));
+    error_log('[places-api rid=' . $rid . '] FATAL ' . ($e['message'] ?? '') . ' @ ' . $where);
     if (!headers_sent()) {
         http_response_code(500);
         header('Content-Type: application/json; charset=UTF-8');
@@ -60,7 +63,7 @@ register_shutdown_function(static function (): void {
        auth gate, so never leak server paths to an unauthenticated caller by default. */
     echo json_encode([
         'error'  => 'Internal error (load).',
-        'detail' => (defined('IHYMNS_DEBUG') && IHYMNS_DEBUG) ? (($e['message'] ?? '') . ' @ ' . $where) : null,
+        'request_id' => $rid,
     ]);
 });
 
