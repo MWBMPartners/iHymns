@@ -43,7 +43,8 @@ require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes'
    the response instead of producing a silent blank page. Every manage
    page requires this file first, so this hook covers the whole admin
    surface in one place. Honoured only on Alpha/Beta with both
-   `?_debug=1` and `?_dev=1` (or the cookie set by either). */
+   `?_debug=1` and `?_dev=1` (or the cookie set by either), and only
+   for a signed-in administrator. */
 require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes'
           . DIRECTORY_SEPARATOR . 'debug_mode.php';
 enableDebugModeIfRequested();

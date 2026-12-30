@@ -1915,7 +1915,7 @@ foreach ($sections as $s) {
 
                     <h3 class="h6">&ldquo;The dashboard / a /manage page is blank.&rdquo;</h3>
                     <p class="small">
-                        This is rare. Try a hard refresh first. If still blank, append <code>?_debug=1&amp;_dev=1</code> to the URL on Alpha or Beta &mdash; the server will print any underlying PHP fatal at the bottom of the response. Capture that and pass it to a developer.
+                        This is rare. Try a hard refresh first. If still blank, sign in as an administrator, then append <code>?_debug=1&amp;_dev=1</code> to the URL on Alpha or Beta &mdash; the server will print any underlying PHP fatal at the bottom of the response. Capture that and pass it to a developer. Nobody else sees it, and it stays off if your sign-in cannot be checked (for example when the database is away); then use the server's error log.
                     </p>
 
                     <h3 class="h6">&ldquo;The setup pages say the service is temporarily unavailable.&rdquo;</h3>
