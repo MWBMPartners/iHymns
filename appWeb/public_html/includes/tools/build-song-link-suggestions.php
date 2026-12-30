@@ -200,7 +200,10 @@ _bsls_out("Loaded {$total} song(s) into " . count($bags) . ' bucket(s).');
 $dismissed = [];
 $res = $db->query('SELECT SongIdA, SongIdB FROM tblSongLinkSuggestionsDismissed');
 while ($res && ($row = $res->fetch_row())) {
-    $dismissed[$row[0] . '|' . $row[1]] = true;
+    /* Keyed lower id first, whatever order the pair was stored in (#2441). */
+    $dismissed[strcmp((string)$row[0], (string)$row[1]) < 0
+        ? (string)$row[0] . '|' . (string)$row[1]
+        : (string)$row[1] . '|' . (string)$row[0]] = true;
 }
 if ($res) $res->close();
 
