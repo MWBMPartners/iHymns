@@ -82,7 +82,21 @@ expect('different words and different titles are not listed', [p('A', 'B', 'diff
 expect('a pair with no stored answer is check, never agree', [p('A', 'B', null)], [], [], 'agree[] check[A / B] differ[]');
 expect('a pair answered none is not shown', [p('A', 'B', 'none')], [], [], 'agree[] check[] differ[]');
 expect('songs already linked are not shown again', [p('A', 'B', 'agree')], [['A', 'B']], [], 'agree[] check[] differ[]');
-expect('a linked pair and a third copy are shown as one', [p('B', 'C', 'agree')], [['A', 'B']], [], 'agree[A+B+C] check[] differ[]');
+expect('a linked pair and a third copy that agrees with both are shown as one', [p('B', 'C', 'agree'), p('A', 'C', 'agree')], [['A', 'B']], [],
+    'agree[A+B+C] check[] differ[]');
+expect('with no answer against one of the linked pair, it is not proven: side by side', [p('B', 'C', 'agree')], [['A', 'B']], [],
+    'agree[] check[A+B / C] differ[]');
+
+/* X holds two languages: it agrees with A and with B, which have different words. A shared code (check) or no
+   stored answer between A and B must keep them apart all the same. */
+$bridge = [p('A', 'X', 'agree', 0.95), p('B', 'X', 'agree', 0.9)];
+expect('a bilingual copy does not bridge two texts that share a code', array_merge($bridge, [p('A', 'B', 'check', 1.0)]), [], [],
+    'agree[A+X] check[A+X / B] differ[]');
+expect('nor two texts with no stored answer', $bridge, [], [], 'agree[A+X] check[A+X / B] differ[]');
+expect('two languages and a copy with no words sharing one code: nothing is joined',
+    [p('A', 'B', 'check', 1.0), p('A', 'W', 'check', 1.0), p('B', 'W', 'check', 1.0)], [], [], 'agree[] check[A / B / W] differ[]');
+expect('even if the copy with no words is said to agree with both', [p('A', 'B', 'check', 1.0), p('A', 'W', 'agree', 0.95), p('B', 'W', 'agree', 0.9)], [], [],
+    'agree[A+W] check[A+W / B] differ[]');
 expect('a third song that differs from one of a linked pair is kept out', [p('B', 'C', 'agree'), p('A', 'C', 'differ')], [['A', 'B']], [],
     'agree[] check[A+B / C] differ[]');
 expect('cards come best first', [p('A', 'B', 'agree', 0.81), p('C', 'D', 'agree', 0.99)], [], [], 'agree[C+D, A+B] check[] differ[]');

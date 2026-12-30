@@ -54,10 +54,12 @@ declare(strict_types=1);
  *              'members'=>[ ['sid'=>string,'book'=>string,'official'=>bool], … ]].
  * @param array $existingGroupOf  sid => existing tblSongLinks GroupId (int).
  * @param array $dismissedPairs   set keyed by "A|B" (canonical A<B) => true.
+ * @param array $groupBooks       GroupId => [songbook => true] for every member of
+ *              each existing group, so a group never gains a second song of a book (D-193).
  * @return array ['decisions'=>[ ['idType','target'=>'new'|int,'insert'=>[sid],'members'=>[sid]] ],
  *                'counts'=>['skippedNotCounterpart','skippedDismissed','skippedConflict','skippedLinked']]
  */
-function autoLinkPlanGroups(array $candidateGroups, array $existingGroupOf, array $dismissedPairs): array
+function autoLinkPlanGroups(array $candidateGroups, array $existingGroupOf, array $dismissedPairs, array $groupBooks = []): array
 {
     $decisions = [];
     $counts = [
@@ -121,6 +123,18 @@ function autoLinkPlanGroups(array $candidateGroups, array $existingGroupOf, arra
             $insert = $sids;
         }
 
+        /* (4) D-193 — a group never gains two songs of one songbook. A book the group already holds takes no
+           more, and of two new songs of one book neither is chosen: a person decides which. */
+        $bookOf = array_column($kept, 'book', 'sid');
+        $held = $target === 'new' ? [] : ($groupBooks[$target] ?? []);
+        foreach ($sids as $sid) {
+            if (isset($existingGroupOf[$sid])) { $held[$bookOf[$sid]] = true; }
+        }
+        $per = array_count_values(array_map(static fn($sid) => $bookOf[$sid], $insert));
+        $insert = array_values(array_filter($insert, static fn($sid) => !isset($held[$bookOf[$sid]]) && $per[$bookOf[$sid]] === 1));
+        if (count($insert) < ($target === 'new' ? 2 : 1)) { $counts['skippedNotCounterpart']++; continue; }
+        $sids = array_values(array_filter($sids, static fn($sid) => isset($existingGroupOf[$sid]) || in_array($sid, $insert, true)));
+
         $decisions[] = [
             'idType'  => (string)($g['idType'] ?? ''),
             'target'  => $target,
@@ -177,6 +191,14 @@ function autoLinkHardIdCounterparts(\mysqli $db, ?int $createdBy): array
     $existingGroupOf = [];
     if ($r = $db->query('SELECT SongId, GroupId FROM tblSongLinks')) {
         while ($row = $r->fetch_assoc()) { $existingGroupOf[(string)$row['SongId']] = (int)$row['GroupId']; }
+        $r->close();
+    }
+
+    /* The songbooks each group already holds (D-193). */
+    $groupBooks = [];
+    /* @disabled-visible: admin surface (#1765) — every member counts, shown or not. */
+    if ($r = $db->query('SELECT l.GroupId, s.SongbookAbbr FROM tblSongLinks l JOIN tblSongs s ON s.SongId = l.SongId')) {
+        while ($row = $r->fetch_assoc()) { $groupBooks[(int)$row['GroupId']][(string)$row['SongbookAbbr']] = true; }
         $r->close();
     }
 
@@ -272,7 +294,7 @@ function autoLinkHardIdCounterparts(\mysqli $db, ?int $createdBy): array
 
         /* Plan against the CURRENT memberships (so a pair already linked by an
            earlier idType pass shows as "already grouped" and is joined/skipped). */
-        $plan = autoLinkPlanGroups($candidateGroups, $existingGroupOf, $dismissedPairs);
+        $plan = autoLinkPlanGroups($candidateGroups, $existingGroupOf, $dismissedPairs, $groupBooks);
         foreach ($plan['counts'] as $k => $v) { $result[$k] += $v; }
 
         $note   = $originCol ? '' : ('auto-link: shared ' . strtoupper($idType));
@@ -312,6 +334,11 @@ function autoLinkHardIdCounterparts(\mysqli $db, ?int $createdBy): array
             }
 
             /* Commit succeeded — reflect it in memory + tally. */
+            foreach ($candidateGroups as $cg) {
+                foreach ($cg['members'] as $m) {
+                    if (in_array($m['sid'], $d['insert'], true)) { $groupBooks[$groupId][$m['book']] = true; }
+                }
+            }
             foreach ($d['insert'] as $sid) { $existingGroupOf[$sid] = $groupId; }
             $cnt = count($d['insert']);
             $typeLinked += $cnt;

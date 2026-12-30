@@ -11,7 +11,7 @@ declare(strict_types=1);
  * counterparts, **Merges** true duplicates, or **Dismisses** false positives.
  *
  * The three lists (#2441, docs/plans/title-and-words-matching-2441.md):
- *   agree  — songs whose words agree, or that share a code;
+ *   agree  — songs whose words are the same, or partly the same;
  *   check  — cannot tell (same title, words not comparable, and the like);
  *   differ — one exact title, different words: Dismiss only.
  * The pairs and the grouping are duplicateSongListData() and
@@ -23,7 +23,8 @@ declare(strict_types=1);
  *   - merge   (manage_duplicate_songs) — repoints every SongId FK to the
  *     survivor, then deletes the duplicate. Irreversible. Same-official-songbook
  *     pairs require force=1 (#1218).
- *   - link    (edit_songs) — write tblSongLinks counterpart group (#1219).
+ *   - link    (edit_songs) — write tblSongLinks counterpart group (#1219). Never
+ *     two songs of one songbook (D-193): the page offers Merge or Dismiss instead.
  *   - unlink  (edit_songs) — remove ONE song from its tblSongLinks group,
  *     cleaning up an orphaned singleton (#1629 — the editor's link CRUD
  *     had no home outside the editor before this; retiring v1 api.php
@@ -234,6 +235,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
            dismissed against each other; only pairs between blocks are (#2441).
            One block (or plain `song_ids`) dismisses every pair in it. */
         $blocks = [];
+        $includeAgreeing = (string)($_POST['include_agreeing'] ?? '') === '1';
         foreach (explode('|', (string)($_POST['blocks'] ?? $_POST['song_ids'] ?? '')) as $part) {
             $block = array_values(array_unique(array_filter(array_map('trim', explode(',', $part)))));
             if ($block !== []) { $blocks[] = $block; }
@@ -257,7 +259,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             );
             $delS = $db->prepare('DELETE FROM tblSongLinkSuggestions WHERE SongIdA = ? AND SongIdB = ?');
             /* One block: every song stands alone, so every pair is written. */
-            if (count($blocks) < 2) { $blocks = array_chunk($ids, 1); }
+            $between = count($blocks) >= 2;
+            if (!$between) { $blocks = array_chunk($ids, 1); }
+            $kept = 0;
             $pairs = [];
             foreach ($blocks as $i => $block) {
                 foreach (array_slice($blocks, $i + 1) as $other) {
@@ -268,6 +272,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             }
             foreach (array_keys($pairs) as $key) {
                 [$a, $b] = explode('|', (string)$key, 2);
+                /* "These groups differ" never throws away a pair whose words agree, unless the card
+                   holds nothing else and the curator was told so. */
+                if ($between && !$includeAgreeing && duplicateSongStoredPairAgrees($db, $a, $b)) { $kept++; continue; }
                 $insD->bind_param('ssis', $a, $b, $by, $reason);
                 $insD->execute();
                 $delS->bind_param('ss', $a, $b);
@@ -275,7 +282,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             }
             $insD->close();
             $delS->close();
-            echo json_encode(['success' => true]);
+            echo json_encode(['success' => true, 'kept' => $kept]);
             exit;
         } catch (\Throwable $e) {
             http_response_code(500);
@@ -343,7 +350,7 @@ const DUPLICATE_SONG_CARDS_PER_PAGE = 25;
 const DUPLICATE_SONG_BLOCKS_PER_CARD = 12;
 
 $lists = [
-    'agree'  => ['Words agree', 'Songs whose words agree, or that share a music-industry code.'],
+    'agree'  => ['Words agree', 'Songs whose words are the same, or partly the same.'],
     'check'  => ['Cannot tell', 'The same title or another reason, but the words could not settle it. Songs whose words agree sit together as one group.'],
     'differ' => ['Same title, different words', 'One group for each set of words. These are not counted as duplicates.'],
 ];
@@ -355,18 +362,29 @@ $page = (int)(is_string($_GET['page'] ?? null) && ctype_digit($_GET['page']) ? $
    The reads probe each optional table, and this catch turns anything else into a
    card that says what to do, never a blank page (#1228). */
 $detectError = null;
-$data = ['songs' => [], 'groups' => ['agree' => [], 'check' => [], 'differ' => []], 'stored' => [], 'groupOf' => [],
+$data = ['songs' => [], 'groups' => ['agree' => [], 'check' => [], 'differ' => []], 'stored' => [], 'agreeing' => [], 'dismissed' => [], 'groupOf' => [],
     'index' => ['ready' => true, 'built' => 1, 'outdated' => 0, 'titlesTooCommon' => 0]];
 $shown = [];
 $compared = [];
 $lyricsCount = [];
 $pageCount = 1;
+/* A card with many groups is shown a part at a time: ?card=<its first song>&part=N. */
+$partCard = (string)(is_string($_GET['card'] ?? null) ? $_GET['card'] : '');
+$partAsked = (int)(is_string($_GET['part'] ?? null) && ctype_digit($_GET['part']) ? $_GET['part'] : 1);
+$tooLarge = false;
 try {
     $data = duplicateSongListData($db);
     $pageCount = max(1, (int)ceil(count($data['groups'][$list]) / DUPLICATE_SONG_CARDS_PER_PAGE));
     if ($page < 1 || $page > $pageCount) { $page = 1; }
     foreach (array_slice($data['groups'][$list], ($page - 1) * DUPLICATE_SONG_CARDS_PER_PAGE, DUPLICATE_SONG_CARDS_PER_PAGE) as $card) {
-        $shown[] = ['blocks' => array_slice($card, 0, DUPLICATE_SONG_BLOCKS_PER_CARD), 'more' => max(0, count($card) - DUPLICATE_SONG_BLOCKS_PER_CARD)];
+        /* Every part starts with the card's first group, so each is compared (and can be
+           dismissed) against the same copy and every group is reachable. */
+        $parts = count($card) <= DUPLICATE_SONG_BLOCKS_PER_CARD ? 1 : (int)ceil((count($card) - 1) / (DUPLICATE_SONG_BLOCKS_PER_CARD - 1));
+        $id = $card[0][0];
+        $part = ($partCard === $id && $partAsked >= 1 && $partAsked <= $parts) ? $partAsked : 1;
+        $blocks = $parts === 1 ? $card : array_merge([$card[0]],
+            array_slice($card, 1 + ($part - 1) * (DUPLICATE_SONG_BLOCKS_PER_CARD - 1), DUPLICATE_SONG_BLOCKS_PER_CARD - 1));
+        $shown[] = ['blocks' => $blocks, 'id' => $id, 'part' => $part, 'parts' => $parts, 'groups' => count($card)];
     }
     $cards = array_column($shown, 'blocks');
     $compared = duplicateSongCompareShown($db, $cards);
@@ -383,6 +401,7 @@ try {
         $stmt->close();
     }
 } catch (\Throwable $e) {
+    $tooLarge = $e instanceof \OverflowException;
     $detectError = $e->getMessage();
     $shown = [];
     error_log('[duplicate-songs] detection failed: ' . $e->getMessage());
@@ -437,7 +456,9 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
         </div>
     </div>
 
-    <?php if ($detectError !== null): ?>
+    <?php if ($tooLarge): ?>
+        <div class="alert alert-danger" role="alert"><?= htmlspecialchars((string)$detectError, ENT_QUOTES) ?> Ask whoever runs the server to raise PHP's memory limit.</div>
+    <?php elseif ($detectError !== null): ?>
         <div class="alert alert-danger" role="alert">
             <i aria-hidden="true" class="bi bi-exclamation-octagon me-1"></i>
             <strong>Duplicate detection couldn't run.</strong>
@@ -484,6 +505,23 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             if ((int)$songs[$sid]['IsOfficial'] === 1) { $books[] = (string)$songs[$sid]['SongbookAbbr']; }
         }
         $guarded = count($books) !== count(array_unique($books));
+    /* Counterparts are in different songbooks (D-193): nothing to link when the card holds one book only. */
+    $linkable = count(array_unique(array_map(static fn(string $sid): string => (string)$songs[$sid]['SongbookAbbr'], $members))) > 1;
+    /* Is every pair this card's Dismiss would separate one whose words agree? Then the button says so. */
+    $open = 0;
+    $openAgreeing = 0;
+    foreach ($blocks as $i => $block) {
+        foreach (array_slice($blocks, $i + 1) as $other) {
+            foreach ($block as $a) {
+                foreach ($other as $b) {
+                    $key = duplicateSongPairKey($a, $b);
+                    if (isset($data['dismissed'][$key])) { continue; }
+                    $open++;
+                    $openAgreeing += isset($data['agreeing'][$key]) ? 1 : 0;
+                }
+            }
+        }
+    }
 
         echo '<div class="card mb-2 dup-cluster" data-list="' . $list . '"><div class="card-body py-2">';
         echo '<h3 class="h6 mb-2">' . htmlspecialchars((string)$songs[$first]['Title'], ENT_QUOTES) . '</h3>';
@@ -491,7 +529,8 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             echo '<p class="text-warning-emphasis small mb-2"><i aria-hidden="true" class="bi bi-exclamation-triangle me-1"></i>'
                . 'Some of these are in the same published songbook. A hymnal rarely lists one hymn twice, so look carefully before merging.</p>';
         }
-        echo '<form class="dup-form" data-blocks="' . htmlspecialchars(implode('|', array_map(static fn(array $b): string => implode(',', $b), $blocks)), ENT_QUOTES) . '">';
+        echo '<form class="dup-form" data-blocks="' . htmlspecialchars(implode('|', array_map(static fn(array $b): string => implode(',', $b), $blocks)), ENT_QUOTES) . '"'
+       . ($open > 0 && $open === $openAgreeing ? ' data-only-agreeing="1"' : '') . '>';
         echo '<table class="table table-sm mb-2 admin-table-responsive"><thead><tr>';
         if ($actions && $canMerge) { echo '<th scope="col" title="Survivor (the song to keep on merge)">Keep</th>'; }
         if ($actions) { echo '<th scope="col" title="Include in the action">Pick</th>'; }
@@ -504,8 +543,20 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
         foreach ($blocks as $n => $block) {
             echo '<tbody>';
             if (count($blocks) > 1) {
+                /* Say the words agree only when every pair was known to and they still do (a
+                   group of already linked songs was put together by a person, not by its words). */
+                $note = '';
+                if (count($block) > 1) {
+                    $proven = true;
+                    foreach ($block as $i => $a) {
+                        foreach (array_slice($block, $i + 1) as $b) { $proven = $proven && isset($data['agreeing'][duplicateSongPairKey($a, $b)]); }
+                        if ($i > 0) { $proven = $proven && in_array($compared[$block[0]][$a]['cmp']['words'] ?? '', ['same', 'altered'], true); }
+                    }
+                    $linkedAll = !in_array(0, array_map(static fn(string $sid): int => $data['groupOf'][$sid] ?? 0, $block), true);
+                    $note = $proven ? ': the words of these ' . count($block) . ' agree' : ($linkedAll ? ': already linked' : '');
+                }
                 echo '<tr><th scope="rowgroup" colspan="' . (4 + ($actions ? ($canMerge ? 2 : 1) : 0)) . '" class="small text-secondary">Group '
-                   . ($n + 1) . (count($block) > 1 ? ': the words of these ' . count($block) . ' agree' : '') . '</th></tr>';
+                   . ($n + 1) . $note . '</th></tr>';
             }
             foreach ($block as $sid) {
                 $s = $songs[$sid];
@@ -558,14 +609,22 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             echo '</tbody>';
         }
         echo '</table>';
-        if ($card['more'] > 0) {
-            echo '<p class="small text-secondary">' . (int)$card['more'] . ' more group(s) on this card are not shown. Dismiss covers only the songs shown.</p>';
+        if ($card['parts'] > 1) {
+            $to = static fn(int $p): string => '?list=' . $list . '&amp;page=' . $page . '&amp;card=' . urlencode($card['id']) . '&amp;part=' . $p;
+            echo '<p class="small text-secondary">This card has ' . (int)$card['groups'] . ' groups, shown in ' . (int)$card['parts']
+               . ' parts; Group 1 is on each. Dismiss covers only the songs shown. Part ' . (int)$card['part'] . ' of ' . (int)$card['parts'] . '.'
+               . ($card['part'] > 1 ? ' <a href="' . $to($card['part'] - 1) . '">Previous groups</a>' : '')
+               . ($card['part'] < $card['parts'] ? ' <a href="' . $to($card['part'] + 1) . '">Next groups</a>' : '') . '</p>';
         }
 
         echo '<div class="d-flex flex-wrap gap-2 align-items-center">';
         if ($actions) {
-            echo '<button type="button" class="btn btn-sm btn-outline-success dup-link-btn" title="Link the ticked songs as counterparts">'
-               . '<i aria-hidden="true" class="bi bi-link-45deg me-1"></i>Link picked as counterparts</button>';
+            if ($linkable) {
+                echo '<button type="button" class="btn btn-sm btn-outline-success dup-link-btn" title="Link the ticked songs as counterparts">'
+                   . '<i aria-hidden="true" class="bi bi-link-45deg me-1"></i>Link picked as counterparts</button>';
+            }
+            echo '<span class="small text-secondary dup-onebook-note" role="status"' . ($linkable ? ' hidden' : '') . '>'
+               . 'Songs in the same songbook cannot be linked as counterparts: Merge them if they are one song, or Dismiss.</span>';
             if ($canMerge && $guarded) {
                 /* Type the kept song id to arm the button; the request then
                    carries force=1 to clear the server block (#1218). */
@@ -599,6 +658,25 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
     'use strict';
     var CSRF = <?= json_encode($csrf) ?>;
     function toast(msg, ok) { window.iHymnsToast.show(msg, ok ? 'success' : 'error'); }
+
+    /* Counterparts are in different songbooks (D-193): true when two ticked songs share one. */
+    function sharesABook(form) {
+        var books = Array.prototype.map.call(form.querySelectorAll('.dup-pick:checked'), function (c) { return c.dataset.book; });
+        return books.some(function (b, i) { return books.indexOf(b) !== i; });
+    }
+    var oneBookMessage = 'Two of the ticked songs are in the same songbook, so they cannot be linked. Merge them if they are one song, or Dismiss.';
+
+    /* For such picks only Merge and Dismiss are offered. */
+    document.querySelectorAll('.dup-form').forEach(function (form) {
+        var link = form.querySelector('.dup-link-btn');
+        var note = form.querySelector('.dup-onebook-note');
+        if (!link || !note) { return; }
+        form.addEventListener('change', function () {
+            var same = sharesABook(form);
+            link.hidden = same;
+            note.hidden = !same;
+        });
+    });
 
     /* Merge: keep the survivor (radio), merge every PICKED other member into it.
        §2 buttons carry data-force="1" to clear the same-official-songbook guard. */
@@ -666,6 +744,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             var form = btn.closest('.dup-form');
             var ids = Array.prototype.map.call(form.querySelectorAll('.dup-pick:checked'), function (c) { return c.value; });
             if (ids.length < 2) { toast('Pick at least two songs to link: tick Pick beside each one.', false); return; }
+            if (sharesABook(form)) { toast(oneBookMessage, false); return; }
             btn.disabled = true;
             postAction({ action: 'link', song_ids: ids.join(',') }).then(function () {
                 toast('Linked ' + ids.length + ' songs as counterparts.', true);
@@ -702,12 +781,22 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
         btn.addEventListener('click', async function () {
             var form = btn.closest('.dup-form');
             var blocks = form.dataset.blocks || '';
+            var agreeing = form.dataset.onlyAgreeing === '1';
             var note = blocks.indexOf('|') === -1
                 ? 'Mark these songs as not the same hymn? They will stop appearing here.'
-                : 'Mark these groups as not the same hymn as each other? Songs inside one group are not affected.';
+                : (agreeing
+                    ? 'The words of the songs left to separate on this card agree. Dismiss them as not the same hymn anyway?'
+                    : 'Mark these groups as not the same hymn as each other? Songs inside one group are not affected, and pairs whose words agree are kept.');
             if (!(await window.iHymnsConfirm.confirm({ body: note, confirmLabel: 'Dismiss', danger: false }))) { return; }
             btn.disabled = true;
-            postAction({ action: 'dismiss', blocks: blocks }).then(function () {
+            var params = { action: 'dismiss', blocks: blocks };
+            if (agreeing) { params.include_agreeing = '1'; }
+            postAction(params).then(function (j) {
+                if (j.kept) {
+                    toast('Dismissed. ' + j.kept + ' pair(s) whose words agree are kept. Reloading…', true);
+                    setTimeout(function () { location.reload(); }, 1500);
+                    return;
+                }
                 toast('Dismissed.', true);
                 var card = btn.closest('.dup-cluster'); if (card) { card.remove(); }
             }).catch(function (e) { btn.disabled = false; toast(e.message || 'Dismiss failed.', false); });

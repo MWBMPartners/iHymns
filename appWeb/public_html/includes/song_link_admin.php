@@ -44,6 +44,64 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_soft_delete.php'; /* songVisibleSql() */
 
 /**
+ * The refusal for a link that would put two songs of one songbook into one
+ * counterpart group, or null when there is none (D-193, #2441).
+ *
+ * ELI5: "counterpart" means the same hymn in ANOTHER songbook.
+ *
+ * DETAILED: every write that links asks here before it writes. It looks at the
+ * group that WOULD result: the chosen songs plus every member of the groups they
+ * are in. Only pairs the link would newly bring together count, so two songs of
+ * one book that were linked before this rule stay as they are and their group
+ * can still gain a song from another book. A removed song still counts, so that
+ * restoring it cannot bring back such a pair.
+ *
+ * @param list<string> $ids
+ * @return array{ok:false,status:int,reason:string,error:string}|null
+ */
+function songLinkSameBookRefusal(\mysqli $db, array $ids): ?array
+{
+    $ids = array_values(array_unique(array_map('strval', $ids)));
+    if (count($ids) < 2) { return null; }
+    $read = static function (string $sql, array $args, string $type) use ($db): array {
+        $st = $db->prepare($sql);
+        $st->bind_param(str_repeat($type, count($args)), ...$args);
+        $st->execute();
+        $rows = $st->get_result()->fetch_all(MYSQLI_NUM);
+        $st->close();
+        return $rows;
+    };
+    $ph = static fn(array $list): string => implode(',', array_fill(0, count($list), '?'));
+    $groupOf = [];
+    foreach ($read('SELECT SongId, GroupId FROM tblSongLinks WHERE SongId IN (' . $ph($ids) . ')', $ids, 's') as [$id, $g]) {
+        $groupOf[(string)$id] = (int)$g;
+    }
+    $groups = array_values(array_unique($groupOf));
+    if ($groups !== []) {
+        foreach ($read('SELECT SongId, GroupId FROM tblSongLinks WHERE GroupId IN (' . $ph($groups) . ')', $groups, 'i') as [$id, $g]) {
+            $groupOf[(string)$id] = (int)$g;
+        }
+    }
+    $all = array_values(array_unique(array_merge($ids, array_map('strval', array_keys($groupOf)))));
+    $byBook = [];
+    /* @disabled-visible: admin surface (#1765) — songs in a disabled songbook can still be linked.
+       @deleted-visible: a removed song in a group still counts, so restoring it cannot bring back a same-book pair. */
+    foreach ($read('SELECT SongId, SongbookAbbr FROM tblSongs WHERE SongId IN (' . $ph($all) . ') ORDER BY SongId', $all, 's') as [$id, $book]) {
+        $id = (string)$id;
+        $side = isset($groupOf[$id]) ? 'g' . $groupOf[$id] : $id;   /* already together, or on its own */
+        foreach ($byBook[(string)$book] ?? [] as $other => $otherSide) {
+            if ($side !== $otherSide) {
+                return ['ok' => false, 'status' => 422, 'reason' => 'same_songbook', 'error' =>
+                    "Not linked: {$other} and {$id} are in the same songbook ({$book}). Counterparts are the same hymn in different songbooks. "
+                    . 'If they are one song, merge them; if not, dismiss the match.'];
+            }
+        }
+        $byBook[(string)$book][$id] = $side;
+    }
+    return null;
+}
+
+/**
  * iHymns — link two songs as cross-book counterparts (first ported from v1
  * api.php's add_song_link).
  *
@@ -119,6 +177,9 @@ function songLinkAdd(\mysqli $db, string $srcId, string $tgtId, string $note, ?i
         /* Different groups. The 409 status IS the contract (rule #35). */
         return ['ok' => false, 'status' => 409, 'error' =>
             'Both songs are already in different counterpart groups. Unlink one before linking, or use the merge tool.'];
+    }
+    if (($refusal = songLinkSameBookRefusal($db, [$srcId, $tgtId])) !== null) {
+        return $refusal;
     }
 
     $db->begin_transaction();
@@ -334,6 +395,9 @@ function songLinkSet(\mysqli $db, array $ids, ?int $createdBy): array
     if (count($groups) >= 2) {
         return ['ok' => false, 'status' => 409, 'error' => 'These songs are already in different counterpart groups. Unlink one first, or join the two groups.'];
     }
+    if (($refusal = songLinkSameBookRefusal($db, $ids)) !== null) {
+        return $refusal;
+    }
 
     $db->begin_transaction();
     try {
@@ -380,6 +444,9 @@ function songLinkJoinGroups(\mysqli $db, array $ids, ?int $createdBy, bool $prev
     sort($groupIds);
     if (count($groupIds) < 2) {
         return ['ok' => false, 'status' => 409, 'error' => 'These songs are not in two different groups. Link them instead.'];
+    }
+    if (($refusal = songLinkSameBookRefusal($db, $ids)) !== null) {
+        return $refusal;
     }
     $added  = array_values(array_diff($ids, array_keys($found['member'])));
     $target = $groupIds[0];

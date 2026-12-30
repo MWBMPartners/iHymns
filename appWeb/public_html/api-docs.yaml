@@ -68,7 +68,8 @@ info:
       #1629), and the cross-book **counterpart** family ported from v1
       (**#1608**): `song_links` (GET — list a song's linked counterparts),
       `song_link_add` / `song_link_remove` (POST — manual link/unlink;
-      `edit_songs`), and `song_link_suggestions` / `song_link_suggestion_dismiss`
+      `edit_songs`; `song_link_add` answers `422` when the link would put two
+      songs of one songbook into one group), and `song_link_suggestions` / `song_link_suggestion_dismiss`
       (GET/POST — the fuzzy scored suggestions from `tblSongLinkSuggestions`,
       scored by the shared `includes/song_similarity.php`; dismissals write
       `tblSongLinkSuggestionsDismissed`). Two further contract changes made in
@@ -18964,6 +18965,10 @@ paths:
         `force: true` is required to merge two songs that sit in the SAME
         *official* songbook (#1218 §2) — without it the request is refused
         with `409` (almost certainly two distinct hymns sharing a title).
+        A `409` with `reason: same_songbook` means the merge would carry the
+        duplicate's counterpart link to a song in the survivor's songbook;
+        unlink the duplicate first, or keep the other one. `force` does not
+        override this.
       security:
         - bearerAuth: []
       parameters:
@@ -19013,7 +19018,9 @@ paths:
         (that file was out of scope for the batch that added this
         endpoint). A pair already split across two DIFFERENT counterpart
         groups stops the batch with a `409` — ids linked before that point
-        stay linked (`linked` in the error body lists them).
+        stay linked (`linked` in the error body lists them). A list that would
+        put two songs of one songbook into one group is refused whole with
+        `422` and `reason: same_songbook`, before anything is written.
       security:
         - bearerAuth: []
       parameters:
@@ -19050,6 +19057,8 @@ paths:
           description: One or both songs were not found
         "409":
           description: Songs already split across different counterpart groups
+        "422":
+          description: "Two of the songs are in the same songbook (`reason: same_songbook`)"
 
   /api.php?action=admin_song_unlink:
     post:

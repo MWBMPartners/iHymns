@@ -504,9 +504,9 @@ $exemptions = [
                   . 'profile page) returns an array status (409 handle_taken / handle_is_username) that api.php '
                   . 'relays as JSON; it never renders a page. includes/password_reset_admin.php (#2300 W3, helping a person '
                   . 'with no email back in) returns an array status (409 not_eligible / has_email / not_ready) that '
-                  . 'api.php relays as JSON; it never renders a page. includes/song_translations_panel.php (#1601, the translation links of the v2 editor) returns an array status (409 changed / not_migrated) that api2.php relays as JSON; it never renders a page. includes/account_deletion.php (#2300 W10, deleting an account in 30 days) returns an array status (409 grace_unavailable / not_waiting / not_ready) that api.php relays as JSON; it never renders a page. includes/user_groups.php (#2419, several groups per person) returns an array status (409 when the multi-group database card has not been applied yet) that api.php and manage/groups.php relay; it never renders a page. includes/capture_protection.php (#2418, direct screenshot exceptions) returns an array status (409 when the exceptions database card has not been applied yet) that api.php and manage/capture-exceptions.php relay; it never renders a page.',
+                  . 'api.php relays as JSON; it never renders a page. includes/song_translations_panel.php (#1601, the translation links of the v2 editor) returns an array status (409 changed / not_migrated) that api2.php relays as JSON; it never renders a page. includes/account_deletion.php (#2300 W10, deleting an account in 30 days) returns an array status (409 grace_unavailable / not_waiting / not_ready) that api.php relays as JSON; it never renders a page. includes/user_groups.php (#2419, several groups per person) returns an array status (409 when the multi-group database card has not been applied yet) that api.php and manage/groups.php relay; it never renders a page. includes/capture_protection.php (#2418, direct screenshot exceptions) returns an array status (409 when the exceptions database card has not been applied yet) that api.php and manage/capture-exceptions.php relay; it never renders a page. includes/song_create.php (#1766, the whole-draft song maker) returns an array status (409 number_taken) that api2.php relays as JSON; it never renders a page.',
         'paths' => [
-            'api.php', 'includes/user_groups.php', 'includes/capture_protection.php', 'includes/account_deletion.php', 'includes/account_write_gate.php', 'includes/password_reset_admin.php', 'includes/account_profile.php', 'includes/public_profile.php', 'includes/api_keys.php', 'includes/duplicate_song_admin.php',
+            'api.php', 'includes/song_create.php', 'includes/user_groups.php', 'includes/capture_protection.php', 'includes/account_deletion.php', 'includes/account_write_gate.php', 'includes/password_reset_admin.php', 'includes/account_profile.php', 'includes/public_profile.php', 'includes/api_keys.php', 'includes/duplicate_song_admin.php',
             'includes/musician_duplicates.php', 'includes/setlist_versions.php', 'includes/song_link_admin.php',
             'includes/song_soft_delete.php', 'includes/song_translations_panel.php', 'manage/api-keys.php',
             'manage/duplicate-songs.php', 'manage/editor/api.php', 'manage/editor/api2.php',
@@ -556,9 +556,9 @@ $exemptions = [
                   . 'refusals on wizard_seed_restrictions (invalid scope / no songbooks picked) — same JSON-only, '
                   . 'no-render shape as the rest of this exemption. #2441: includes/song_editor_core.php\'s '
                   . 'ed2_songSharedFieldClean() returns an array status (year outside 500 to 2100) that api2.php '
-                  . 'relays as JSON; it never renders a page.',
+                  . 'relays as JSON; it never renders a page. includes/song_link_admin.php (#2441, D-193) returns an array status (422 same_songbook, a counterpart link that would put two songs of one songbook in one group) that api.php, api2.php and manage/duplicate-songs.php relay as JSON or show in their own page; it is never an error page.',
         'paths' => [
-            'api.php', 'includes/song_editor_core.php', 'includes/song_soft_delete.php', 'manage/configuration.php', 'manage/editor/api2.php',
+            'api.php', 'includes/song_link_admin.php', 'includes/song_editor_core.php', 'includes/song_soft_delete.php', 'manage/configuration.php', 'manage/editor/api2.php',
             'manage/external-link-types.php', 'manage/gating.php', 'manage/organisations.php',
         ],
     ],

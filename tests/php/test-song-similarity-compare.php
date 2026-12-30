@@ -158,7 +158,7 @@ echo "Why, who and which answer (#2441)\n";
 $kinds = [
     ['different', false, true, 0.6, 'differ'], ['different', false, false, 0.99, 'differ'], ['different', true, true, 1.0, 'check'],
     ['translation', false, true, 0.95, 'check'], ['translation', true, false, 1.0, 'check'],
-    ['same', false, false, 0.95, 'agree'], ['unknown', true, false, 1.0, 'agree'], ['altered', true, false, 1.0, 'agree'],
+    ['same', false, false, 0.95, 'agree'], ['unknown', true, false, 1.0, 'check'], ['altered', true, false, 1.0, 'agree'],
     ['altered', false, false, SONG_SIM_WORDS_ONLY_SCORE, 'none'], ['altered', false, false, SONG_SIM_WORDS_SUPPORTED_SCORE, 'agree'],
     ['unknown', false, true, 0.6, 'check'], ['unknown', false, false, 0.80, 'check'], ['unknown', false, false, 0.79, 'none'],
 ];

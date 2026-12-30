@@ -26167,7 +26167,7 @@ if ($action !== null) {
             try {
                 $verdict = duplicateSongMergeExecute($db, $survivor, $duplicate, $force, $userId);
                 if (!$verdict['ok']) {
-                    sendJson(['error' => $verdict['error']], $verdict['status']);
+                    sendJson(['error' => $verdict['error']] + array_intersect_key($verdict, ['reason' => 1]), $verdict['status']);
                     break;
                 }
                 logActivity('api.admin.song.merge', 'song', $verdict['survivorId'], [
@@ -26220,6 +26220,11 @@ if ($action !== null) {
             }
 
             try {
+                /* The whole list first, so a refusal leaves nothing half linked (D-193). */
+                if (($refusal = songLinkSameBookRefusal($db, $ids)) !== null) {
+                    sendJson(['error' => $refusal['error'], 'reason' => $refusal['reason']], $refusal['status']);
+                    break;
+                }
                 $userId  = (int)($authUser['Id'] ?? 0) ?: null;
                 $groupId = null;
                 $results = [];

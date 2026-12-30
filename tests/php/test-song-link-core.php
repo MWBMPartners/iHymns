@@ -58,10 +58,12 @@ $_SERVER['HTTP_HOST'] = 'example.test'; $_SERVER['SCRIPT_FILENAME'] = 'test';
 require_once $web . '/includes/db_mysql.php';
 require_once $web . '/includes/song_link_admin.php';
 
-$db->query("INSERT IGNORE INTO tblSongbooks (Abbreviation, Name, IsOfficial, SongCount) VALUES ('TST', 'Test', 1, 0)");
-for ($i = 1; $i <= 7; $i++) {
-    $db->query("INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, Language) VALUES ('TST-{$i}', {$i}, 'Song {$i}', 'TST', 'en')");
-}
+/* TST-1..7 are each in a book of their own (a counterpart is in ANOTHER songbook). */
+$add = static function (string $id, int $num, string $book) use ($db): void {
+    $db->query("INSERT IGNORE INTO tblSongbooks (Abbreviation, Name, IsOfficial, SongCount) VALUES ('{$book}', '{$book}', 0, 0)");
+    $db->query("INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, Language) VALUES ('{$id}', {$num}, 'Song {$id}', '{$book}', 'en')");
+};
+for ($i = 1; $i <= 7; $i++) { $add("TST-{$i}", $i, "BK{$i}"); }
 $rows = static function () use ($db): array {
     $out = [];
     $r = $db->query('SELECT SongId, GroupId, Note, Origin FROM tblSongLinks ORDER BY SongId');
@@ -99,6 +101,51 @@ chk('all members of both groups and the free song are in the lower group', $r['o
 chk('a moved row keeps its note and origin', ($after['TST-5']['Note'] ?? '') === 'kept' && ($after['TST-5']['Origin'] ?? '') === 'auto-ccli');
 $r = songLinkJoinGroups($db, ['TST-1', 'TST-7'], null, false);
 chk('songs that are not in two groups are refused with 409', !$r['ok'] && $r['status'] === 409 && $group('TST-7') === 0);
+
+echo "\ntwo songs of one songbook are never linked\n";
+$db->query('DELETE FROM tblSongLinks');
+foreach (['TWO-1' => 'TWO', 'TWO-2' => 'TWO', 'TWO-3' => 'TWO', 'OTH-1' => 'OTH', 'OTH-2' => 'OTH', 'OLD-1' => 'OLD', 'OLD-2' => 'OLD', 'NEW-1' => 'NEW'] as $id => $book) {
+    $add($id, (int)substr($id, 4), $book);
+}
+$refused = static fn(array $r): bool => !$r['ok'] && $r['status'] === 422 && ($r['reason'] ?? '') === 'same_songbook' && str_contains($r['error'], 'same songbook');
+$r = songLinkSet($db, ['TWO-1', 'TWO-2'], null);
+chk('the page core refuses two songs of one book', $refused($r) && $rows() === [], json_encode($r));
+$r = songLinkSet($db, ['TST-1', 'TWO-1', 'TWO-2'], null);
+chk('and a set that holds two such songs, writing nothing', $refused($r) && $rows() === [], json_encode($r));
+$r = songLinkAdd($db, 'TWO-1', 'TWO-2', '', null);
+chk('the pair core (editor and API) refuses them too', $refused($r) && $rows() === [], json_encode($r));
+songLinkSet($db, ['TWO-1', 'TST-1'], null);
+$before = $rows();
+chk('a second song of a book cannot join its group (set)', $refused(songLinkSet($db, ['TST-1', 'TWO-2'], null)) && $rows() === $before);
+chk('nor through the pair core, from either side', $refused(songLinkAdd($db, 'TWO-2', 'TST-1', '', null))
+    && $refused(songLinkAdd($db, 'TST-1', 'TWO-2', '', null)) && $rows() === $before);
+songLinkSet($db, ['TWO-3', 'TST-2'], null);
+$before = $rows();
+chk('two groups holding one book cannot be joined, nor previewed', $refused(songLinkJoinGroups($db, ['TST-1', 'TST-2'], null, true))
+    && $refused(songLinkJoinGroups($db, ['TST-1', 'TST-2'], null, false)) && $rows() === $before);
+chk('one check covers a whole list before anything is written', function_exists('songLinkSameBookRefusal')
+    && $refused(songLinkSameBookRefusal($db, ['OTH-1', 'TST-3', 'OTH-2']) ?? ['ok' => true])
+    && songLinkSameBookRefusal($db, ['OTH-1', 'TST-3']) === null);
+/* A same-book link made before this rule stays, and can still gain a song from another book. */
+$db->query("INSERT INTO tblSongLinks (GroupId, SongId, Note) VALUES (90, 'OLD-1', ''), (90, 'OLD-2', '')");
+$r = songLinkSet($db, ['OLD-1', 'NEW-1'], null);
+chk('an existing same-book link is left alone', $r['ok'] && $group('OLD-1') === 90 && $group('OLD-2') === 90 && $group('NEW-1') === 90, json_encode($r));
+chk('and re-saving its pair changes nothing', songLinkAdd($db, 'OLD-1', 'OLD-2', '', null)['ok'] === true);
+$api = (string)file_get_contents($web . '/api.php');
+$case = substr($api, (int)strpos($api, "case 'admin_song_link':"), 3000);
+chk('admin_song_link checks the whole list before its first write', str_contains($case, 'songLinkSameBookRefusal(')
+    && strpos($case, 'songLinkSameBookRefusal(') < strpos($case, 'songLinkAdd('));
+
+echo "\na merge does not make such a link either\n";
+require_once $web . '/includes/duplicate_song_admin.php';
+$db->query('DELETE FROM tblSongLinks');
+songLinkSet($db, ['TWO-1', 'OTH-1'], null);
+$before = $rows();
+$r = duplicateSongMergeExecute($db, 'OTH-2', 'TWO-1', true, null);
+chk('merging into a song whose book is already in the group is refused', !$r['ok'] && $r['status'] === 409 && ($r['reason'] ?? '') === 'same_songbook'
+    && $rows() === $before && (int)$db->query("SELECT COUNT(*) FROM tblSongs WHERE SongId = 'TWO-1'")->fetch_row()[0] === 1, json_encode($r));
+$r = duplicateSongMergeExecute($db, 'NEW-1', 'TWO-1', false, null);
+chk('any other merge still carries the link over', $r['ok'] && $group('NEW-1') > 0 && $group('NEW-1') === $group('OTH-1'), json_encode($r));
 
 $db->query('DROP DATABASE `' . DB_NAME . '`');
 echo "\n{$pass} passed, {$fail} failed\n";

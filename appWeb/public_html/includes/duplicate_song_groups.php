@@ -8,9 +8,9 @@ declare(strict_types=1);
  * Copyright (c) 2026 iHymns. All rights reserved.
  *
  * ELI5: if song A is the same as B, and B the same as C, that does not make A
- * the same as C. Songs are put in one block only when nothing says any two of
- * them differ; anything less certain shares a card, side by side, for a person
- * to look at. Nothing is linked or merged here.
+ * the same as C. Songs are put in one block only when EVERY two of them are
+ * known to agree; anything less certain shares a card, side by side, for a
+ * person to look at. Nothing is linked or merged here.
  *
  * DETAILED: pure functions, no database. A "block" is songs treated as one; a
  * "card" is a list of blocks. The page feeds in one answer per pair (the
@@ -40,7 +40,9 @@ function duplicateSongPairKey(string $a, string $b): string
  *
  * @param list<array{a:string,b:string,kind?:?string,score?:float,title?:string}> $pairs
  *        `kind` is agree, check, differ or none; a pair with no answer is
- *        check, never agree. `title` is the exact title both songs have (the
+ *        check, never agree. A pair that is not listed, or not `agree`, is not
+ *        proven: its two songs never share a block (except already-linked
+ *        songs, which a person put together). `title` is the exact title both songs have (the
  *        ihymns_normalize_title() fold), or '' when they do not share one.
  * @param list<list<string>>  $linkedSets Songs already linked together.
  * @param array<string,mixed> $dismissed  Keys from duplicateSongPairKey().
@@ -91,7 +93,8 @@ function duplicateSongGroups(array $pairs, array $linkedSets, array $dismissed):
         }
     }
 
-    /* 1. Join what agrees, unless any song of one block is kept apart from any of the other. */
+    /* 1. Join what agrees, only when EVERY song of one block is known to agree with every song of the other.
+       A copy holding two languages agrees with each text; the two texts never agree with each other. */
     $check = [];
     foreach ($edges as $key => $e) {
         if ($e['kind'] !== 'agree' || isset($dismissed[$key])) { continue; }
@@ -102,7 +105,7 @@ function duplicateSongGroups(array $pairs, array $linkedSets, array $dismissed):
         foreach ($blocks[$x] as $p) {
             foreach ($blocks[$y] as $q) {
                 $k = duplicateSongPairKey($p, $q);
-                if (isset($dismissed[$k]) || (($edges[$k]['kind'] ?? '') === 'differ')) { $apart = true; break 2; }
+                if (isset($dismissed[$k]) || (($edges[$k]['kind'] ?? '') !== 'agree')) { $apart = true; break 2; }
             }
         }
         if ($apart) { $check[] = $e; continue; }

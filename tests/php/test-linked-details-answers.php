@@ -122,7 +122,7 @@ if ($dsn === '') {
     require_once $web . '/includes/lyric_lines_sync.php';
     $GLOBALS['_mysqliConnection'] = $db;
 
-    $db->query("INSERT IGNORE INTO tblSongbooks (Abbreviation, Name, IsOfficial, SongCount) VALUES ('AA', 'A', 1, 0), ('BB', 'B', 1, 0), ('MM', 'M', 1, 0), ('ZZ', 'Z', 1, 0)");
+    $db->query("INSERT IGNORE INTO tblSongbooks (Abbreviation, Name, IsOfficial, SongCount) VALUES ('AA', 'A', 1, 0), ('BB', 'B', 1, 0), ('CC', 'C', 1, 0), ('MM', 'M', 1, 0), ('ZZ', 'Z', 1, 0)");
     $db->query("INSERT INTO tblUsers (Id, Username, PasswordHash, Role, IsActive) VALUES (7001, 'ed', 'x', 'editor', 1)");
     $addSong = static function (string $id, array $text) use ($db): void {
         [$book, $number] = explode('-', $id);
@@ -132,10 +132,10 @@ if ($dsn === '') {
     $link = static function (int $group, string ...$ids) use ($db): void {
         foreach ($ids as $id) { $db->query("INSERT INTO tblSongLinks (GroupId, SongId, Note) VALUES ({$group}, '{$id}', '')"); }
     };
-    foreach (['AA-1', 'BB-1', 'BB-2', 'BB-3', 'MM-1'] as $id) { $addSong($id, $lines(40)); }
+    foreach (['AA-1', 'BB-1', 'BB-2', 'CC-3', 'MM-1'] as $id) { $addSong($id, $lines(40)); }
     $addSong('AA-9', $lines(40, 'other'));
     $link(1, 'AA-1', 'BB-1', 'BB-2');
-    $link(2, 'BB-3', 'MM-1');
+    $link(2, 'CC-3', 'MM-1');
 
     $rows = static fn(): array => $db->query('SELECT SongIdA, SongIdB, Kind, Answer, HashA, HashB, AnsweredBy FROM tblSongLinkAnswers ORDER BY Id')->fetch_all(MYSQLI_ASSOC);
     $set = static fn(string $from, string $to, string $kind, string $answer): array => linkedDetailsSetAnswer($db, $from, $to, $kind, $answer, 7001);
@@ -173,7 +173,7 @@ if ($dsn === '') {
         $v = $set($x, $y, $kind, $answer);
         chk("refused as bad_answer: '{$x}' '{$y}' {$kind} {$answer}", ($v['reason'] ?? '') === 'bad_answer' && $v['status'] === 422, json_encode($v));
     }
-    foreach ([['AA-1', 'BB-3'], ['AA-1', 'AA-9'], ['AA-9', 'BB-9']] as [$x, $y]) {
+    foreach ([['AA-1', 'CC-3'], ['AA-1', 'AA-9'], ['AA-9', 'BB-9']] as [$x, $y]) {
         $v = $set($x, $y, 'words', 'same');
         chk("refused as not_linked: {$x} {$y}", ($v['reason'] ?? '') === 'not_linked' && $v['status'] === 409, json_encode($v));
     }

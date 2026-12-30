@@ -106,6 +106,20 @@ check('8 collision-drop → 1 decision', count($p['decisions']) === 1);
 check('8 links only the two clean survivors',
     (($p['decisions'][0]['insert'] ?? []) == ['CH-2', 'SD-3']));
 
+/* ---- 9. Two songs of one songbook never enter a group, official or not. ---- */
+$p = autoLinkPlanGroups(
+    [['idType' => 'ccli', 'members' => [m('MISC-1', 'MISC', false), m('MISC-2', 'MISC', false), m('CH-2', 'CH', true), m('SD-3', 'SDAH', true)]]],
+    [], []
+);
+check('9 the two of one book are left out', ($p['decisions'][0]['insert'] ?? []) == ['CH-2', 'SD-3']);
+
+/* ---- 10. A group that already holds a book takes no second song of it. ---- */
+$p = autoLinkPlanGroups(
+    [['idType' => 'ccli', 'members' => [m('MP-1', 'MP', false), m('CH-2', 'CH', true), m('SD-3', 'SDAH', true)]]],
+    ['CH-2' => 5], [], [5 => ['CH' => true, 'MP' => true]]
+);
+check('10 only the song from a new book joins', ($p['decisions'][0]['insert'] ?? []) == ['SD-3']);
+
 /* ---------------------------------------------------------------------- */
 if ($failures === 0) {
     echo "\nAll auto-link planner assertions passed.\n";

@@ -601,7 +601,8 @@ if (!function_exists('ihymns_sim_kind')) {
      * decides. Nothing is linked or merged because of this answer.
      *
      * DETAILED: the first rule that fits wins. Different words keep two songs
-     * apart unless they share a code, which makes it a question. A score is used
+     * apart unless they share a code, which makes it a question. A shared code
+     * never stands in for words that could not be compared. A score is used
      * only twice: SONG_SIM_WORDS_ONLY_SCORE marks "only some words agree, nothing
      * else does", and 0.80 is today's threshold for a pair whose words cannot be
      * compared.
@@ -614,8 +615,9 @@ if (!function_exists('ihymns_sim_kind')) {
     {
         if ($words === 'different') { return $identifier ? 'check' : 'differ'; }
         if ($words === 'translation') { return 'check'; }
-        if ($identifier || $words === 'same') { return 'agree'; }
-        if ($words === 'altered') { return $score > SONG_SIM_WORDS_ONLY_SCORE ? 'agree' : 'none'; }
+        if ($words === 'same') { return 'agree'; }
+        if ($words === 'altered') { return $identifier || $score > SONG_SIM_WORDS_ONLY_SCORE ? 'agree' : 'none'; }
+        if ($identifier) { return 'check'; }   /* a shared code, but the words were not compared */
         return ($sameTitle || $score >= 0.80) ? 'check' : 'none';
     }
 }

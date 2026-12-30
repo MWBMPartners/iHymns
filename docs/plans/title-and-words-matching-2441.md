@@ -10,7 +10,8 @@ When two titles match, compare the words. Then use the people and the tune to ex
 
 | What is found | Answer | How it is treated |
 |---|---|---|
-| Same or partly the same words, or a shared code (ISWC, CCLI, ISRC) with words that do not disagree | `agree` | May be the same song |
+| Same words, or partly the same (a shared code ISWC, CCLI or ISRC supports a partial match) | `agree` | May be the same song |
+| Shared code but the words could not be compared | `check` | Cannot tell; a person looks |
 | Same title, but one copy has no words, too few words, or an unclear overlap | `check` | Cannot tell; a person looks |
 | Shared code but different words; or a recorded translation | `check` | Cannot tell; a person looks |
 | Different words and no shared code | `differ` | Kept apart, even with the same title, writer and tune |
@@ -40,7 +41,7 @@ Three lists, 25 cards a page:
 
 | List | Holds | Buttons |
 |---|---|---|
-| **Words agree** | Songs whose words agree, or that share a code | Link, Merge, Dismiss |
+| **Words agree** | Songs whose words are the same, or partly the same | Link, Merge, Dismiss |
 | **Cannot tell** | Same title, words not comparable. Songs whose words agree sit together as one block inside the card. | Link, Merge, Dismiss |
 | **Same title, different words** | One block for each set of words. Not counted as duplicates. | Dismiss only |
 
@@ -96,8 +97,8 @@ File: `includes/song_similarity.php`.
 3. Add the pure function `ihymns_sim_kind(string $words, bool $identifier, bool $sameTitle, float $score): string`. First match wins:
    1. words `different`: `check` with an identifier, otherwise `differ`;
    2. `translation`: `check`;
-   3. identifier, or words `same`: `agree`;
-   4. `altered`: `agree` when the score is above `SONG_SIM_WORDS_ONLY_SCORE`, otherwise `none`. This is the one use of a score. That constant marks "nothing else agrees"; it is not a likelihood;
+   3. words `same`: `agree` (a shared code with words that were not compared is `check`);
+   4. `altered`: `agree` with a shared code or when the score is above `SONG_SIM_WORDS_ONLY_SCORE`, otherwise `none`. This is the one use of a score. That constant marks "nothing else agrees"; it is not a likelihood;
    5. words `unknown`: `check` when `sameTitle`, or when the score is 0.80 or more; otherwise `none`.
 
 Tests, in `tests/php/test-song-similarity-compare.php`: every row of `ihymns_sim_kind()`; same title, writer and tune with different words gives `differ`; one copy without words gives `check` and `no_lyrics`; a chorus-only copy gives `partial`; a shared arranger or translator adds a reason but leaves the score unchanged; "Traditional" is never a shared person. Freeze the scores of the existing test pairs before the change and compare them after.
@@ -123,7 +124,7 @@ New file: `includes/duplicate_song_groups.php`. Pure functions, no database.
 `duplicateSongGroups(array $pairs, array $linkedSets, array $dismissed): array` returns `agree`, `check` and `differ` cards. Each card is a list of blocks, and each block is a list of song IDs.
 
 1. Start with each already-linked set as one block.
-2. Take `agree` pairs in order: highest score first, then song IDs, so the result never depends on database order. Join two blocks **unless any song in one is `differ` from, or dismissed against, any song in the other**.
+2. Take `agree` pairs in order: highest score first, then song IDs, so the result never depends on database order. Join two blocks **only when every song in one is `agree` with every song in the other** and none is dismissed against any.
 3. An `agree` pair that could not be joined becomes a `check` pair.
 4. Blocks connected by `check` pairs share a `check` card, but are never joined.
 5. A `differ` pair makes a `differ` card only if both songs have the same exact title (`ihymns_normalize_title()`). Leave the title out if its blocks already share a `check` card.

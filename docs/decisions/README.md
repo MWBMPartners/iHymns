@@ -236,3 +236,4 @@ machine-detectable:
 | [D-190](190-sent-lyrics-never-attach-on-title-when-words-differ.md) | 2026-12-30 | Sent-in lyrics never attach on a title match when the words differ | In force (#2461) |
 | [D-191](191-separate-sent-in-song-is-public-marked-unverified.md) | 2026-12-30 | A separate song from sent-in lyrics is public, marked unverified | In force (#2461) |
 | [D-192](192-sent-lyrics-may-not-use-the-sites-own-source-label.md) | 2026-12-30 | Sent-in lyrics may not use the site's own source label | In force (#2461) |
+| [D-193](193-counterpart-links-never-join-two-songs-of-one-songbook.md) | 2026-12-30 | Two songs of one songbook are never linked as counterparts | In force (#2441) |

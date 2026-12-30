@@ -132,6 +132,20 @@ $song('AAA-95', 'Code holder one', $h('cd', 6));
 $song('BBB-95', 'Quite another', $h('ce', 6));
 $db->query("UPDATE tblSongs SET Ccli = '12345' WHERE SongId IN ('AAA-95', 'BBB-95')");
 
+/* Two texts in two languages, and one copy holding both, all under one title. */
+$en = $h('en', 8); $fr = $h('fr', 8);
+$song('AAA-100', 'Two tongues', $en);
+$song('BBB-100', 'Two tongues', $fr);
+$song('CCC-100', 'Two tongues', array_merge($en, $fr));
+/* Two different texts and a wordless record sharing one code; and two wordless records sharing one code. */
+$song('AAA-101', 'First tongue', $h('one', 6));
+$song('BBB-101', 'Second tongue', $h('two', 6));
+$song('CCC-101', 'No words here', []);
+$db->query("UPDATE tblSongs SET Ccli = '55501' WHERE SongId IN ('AAA-101', 'BBB-101', 'CCC-101')");
+$song('AAA-102', 'Blank one', []);
+$song('BBB-102', 'Blank other', []);
+$db->query("UPDATE tblSongs SET Ccli = '55502' WHERE SongId IN ('AAA-102', 'BBB-102')");
+
 $report = songMatchRebuild($db);
 $db->query("DELETE FROM tblSongLinkSuggestions WHERE SongIdA = 'AAA-95'");
 
@@ -140,7 +154,7 @@ $chk = static function (string $label, bool $cond, string $detail = '') use (&$f
     if ($cond) { $pass++; } else { $fail++; }
     echo ($cond ? '  PASS  ' : '  FAIL  ') . $label . ($cond || $detail === '' ? '' : " - $detail") . "\n";
 };
-$send = static fn(array $req): string => (string)shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__)
+$send = static fn(array $req, string $ini = ''): string => (string)shell_exec(escapeshellarg(PHP_BINARY) . " {$ini} " . escapeshellarg(__FILE__)
     . ' ' . escapeshellarg('--req=' . json_encode($req)) . ' 2>/dev/null');
 /* A list as [html, cards keyed by their songs "ID ID"]. */
 $view = static function (array $get) use ($send): array {
@@ -181,7 +195,11 @@ $twice = $agree['AAA-70 AAA-71'] ?? '';
 $chk('a pair in one songbook is listed and says so', str_contains($line($twice, 'AAA-71'), 'Both are in this songbook.'), $keys($agree));
 $chk('and an official songbook keeps the typed confirmation', str_contains($twice, 'dup-confirm-input') && str_contains($twice, 'data-force="1" disabled'));
 $chk('a card across books is not guarded', !str_contains($agree['AAA-1 CCC-1'] ?? 'dup-confirm-input', 'dup-confirm-input'));
-$chk('these cards offer Link, Merge and Dismiss', str_contains($twice, 'dup-link-btn') && str_contains($twice, 'dup-merge-btn') && str_contains($twice, 'dup-dismiss-btn'));
+$chk('a card within one songbook offers Merge and Dismiss, never Link', !str_contains($twice, 'dup-link-btn') && str_contains($twice, 'dup-merge-btn') && str_contains($twice, 'dup-dismiss-btn')
+    && str_contains($twice, 'cannot be linked as counterparts'));
+$chk('a card across books offers Link too', str_contains($agree['AAA-1 CCC-1'] ?? '', 'dup-link-btn'));
+$out = $send(['post' => ['action' => 'link', 'song_ids' => 'AAA-70,AAA-71']]);
+$chk('and the server refuses the link with 422 and says why', str_starts_with($out, '422|') && str_contains($out, 'same songbook'), $out);
 
 echo "\ncannot tell\n";
 $chk('a copy without words is there, and says which copy has none', isset($check['AAA-80 BBB-80'])
@@ -196,10 +214,49 @@ $chk('different words are listed and said in words', str_contains($line($abide, 
 $chk('beside a real pair the odd one is a group of its own', str_contains($differ['AAA-60 BBB-60 CCC-60'] ?? '', 'data-blocks="AAA-60,BBB-60|CCC-60"'), $keys($differ));
 $chk('no tick box, Keep, Link or Merge there; Dismiss stays', preg_match('/dup-pick|name="survivor"|dup-link-btn" |dup-merge-btn"/', implode('', $differ)) === 0 && str_contains($abide, 'dup-dismiss-btn'));
 
+echo "\nsongs that must not be put together\n";
+/* The groups of a card, from its Dismiss data. */
+$blocksOf = static fn(string $card): array => preg_match('/data-blocks="([^"]*)"/', $card, $m)
+    ? array_map(static fn(string $b): array => explode(',', $b), explode('|', $m[1])) : [];
+$together = static function (string $a, string $b) use (&$agree, &$check, &$differ, $blocksOf): bool {
+    foreach (array_merge(array_values($agree), array_values($check), array_values($differ)) as $card) {
+        foreach ($blocksOf($card) as $block) { if (in_array($a, $block, true) && in_array($b, $block, true)) { return true; } }
+    }
+    return false;
+};
+$find = static function (array $cards, string $id): string {
+    foreach ($cards as $k => $card) { if (in_array($id, explode(' ', (string)$k), true)) { return $card; } }
+    return '';
+};
+$chk('a copy in two languages does not join the two texts', !$together('AAA-100', 'BBB-100') && $find($check, 'BBB-100') !== '', $keys($check));
+$chk('two texts sharing a code stay apart, under cannot tell', !$together('AAA-101', 'BBB-101') && !$together('AAA-101', 'CCC-101')
+    && $find($check, 'AAA-101') !== '' && $find($agree, 'AAA-101') === '', $keys($check) . ' // ' . $keys($agree));
+$chk('copies with no words sharing only a code are cannot tell', isset($check['AAA-102 BBB-102']) && !isset($agree['AAA-102 BBB-102'])
+    && !$together('AAA-102', 'BBB-102'), $keys($check) . ' // ' . $keys($agree));
+$chk('the words agree list does not promise more than the words', !str_contains($agreeHtml, 'or that share a music-industry code'));
+
+$bridge = $find($check, 'BBB-100');
+preg_match('/data-blocks="([^"]*)"/', $bridge, $m);
+$sent = $m[1] ?? '';
+$pairsNow = static fn(): array => array_column($db->query("SELECT CONCAT(SongIdA, '|', SongIdB) FROM tblSongLinkSuggestionsDismissed ORDER BY 1")->fetch_all(MYSQLI_NUM), 0);
+$out = $send(['post' => ['action' => 'dismiss', 'blocks' => $sent]]);
+$chk('Dismiss on that card keeps the pair whose words agree', str_contains($out, '"kept":1') && $pairsNow() === ['AAA-100|BBB-100'], $out . ' ' . implode(',', $pairsNow()));
+$left = $find($view(['list' => 'check'])[1], 'BBB-100');
+$chk('what is left says it is only agreeing songs', str_contains($left, 'data-only-agreeing="1"'), substr($left, 0, 300));
+$chk('a card with a real disagreement does not say that', !str_contains($bridge, 'data-only-agreeing="1"'));
+preg_match('/data-blocks="([^"]*)"/', $left, $m);
+$send(['post' => ['action' => 'dismiss', 'blocks' => $m[1] ?? '', 'include_agreeing' => '1']]);
+$chk('and it can be dismissed when the curator says so', count($pairsNow()) === 2, implode(',', $pairsNow()));
+$db->query('DELETE FROM tblSongLinkSuggestionsDismissed');
+
 echo "\nwords changed since the rebuild\n";
 lyricLinesWriteComponents($db, 'BBB-50', [['type' => 'verse', 'number' => 1, 'lines' => $h('zz', 12)]]);
 $now = $view([])[1]['AAA-50 BBB-50'] ?? '';
 $chk('the line is the fresh comparison and says so', str_contains($line($now, 'BBB-50'), '<strong>Different words</strong>') && str_contains($line($now, 'BBB-50'), 'Words changed since the last rebuild'), $line($now, 'BBB-50'));
+
+lyricLinesWriteComponents($db, 'BBB-60', [['type' => 'verse', 'number' => 1, 'lines' => $h('yy', 6)]]);
+$card = $view(['list' => 'differ'])[1]['AAA-60 BBB-60 CCC-60'] ?? '';
+$chk('a group whose words differ now is not headed as agreeing', $card !== '' && !str_contains($card, 'the words of these'), $card === '' ? 'no card' : 'still says agree');
 
 echo "\nthe index notices\n";
 $chk('a current index has no notice', !str_contains($agreeHtml, 'older matching rules') && !str_contains($agreeHtml, 'has not been built'));
@@ -240,9 +297,36 @@ songMatchRebuild($db);
 $chk('25 cards a page, the rest on the next', count($cardsOne) === 25 && count($cardsTwo) > 0 && array_intersect_key($cardsOne, $cardsTwo) === []
     && str_contains($one, 'Page 1 of 2') && str_contains($one, 'list=agree&amp;page=2'), count($cardsOne) . '/' . count($cardsTwo));
 $chk('a page past the end shows the first', count($view(['page' => '99'])[1]) === 25);
-$long = '';
-foreach ($view(['list' => 'check'])[1] as $k => $card) { if (str_contains($k, 'CCC-300')) { $long = $card; } }
-$chk('a card shows 12 groups and says how many are left', substr_count($long, '<tr data-song=') === 12 && str_contains($long, '2 more group(s)'), (string)substr_count($long, '<tr data-song='));
+$longOn = static function (array $get) use ($view): array {
+    for ($p = 1; $p <= 5; $p++) {
+        foreach ($view($get + ['page' => (string)$p])[1] as $k => $card) { if (str_contains($k, 'CCC-300')) { return [$k, $card]; } }
+    }
+    return ['', ''];
+};
+[$k1, $long] = $longOn(['list' => 'check']);
+$chk('a long card shows 12 groups and says there are more', substr_count($long, '<tr data-song=') === 12 && str_contains($long, 'part=2'), (string)substr_count($long, '<tr data-song='));
+[$k2, $rest] = $longOn(['list' => 'check', 'card' => 'CCC-300', 'part' => '2']);
+$seen = array_unique(array_merge(explode(' ', $k1), explode(' ', $k2)));
+$chk('every group can be reached', count(array_filter($seen, static fn(string $id): bool => str_starts_with($id, 'CCC-3'))) === 14
+    && substr_count($rest, '<tr data-song=') >= 2 && str_contains($rest, 'part=1'), count($seen) . ' seen, ' . substr_count($rest, '<tr data-song='));
+
+echo "\na large catalogue within 128 MB\n";
+$db->query('SET FOREIGN_KEY_CHECKS = 0');
+$values = [];
+for ($i = 1; $i <= 16000; $i++) {
+    $title = $i <= 6000 ? 'Shared name ' . intdiv($i - 1, 100) : "Own name {$i}";   /* 60 titles of 100 songs */
+    $values[] = "('BIG-{$i}', {$i}, '{$title}', '{$title}', 'AAA', 'en')";
+    if (count($values) === 2000) { $db->query('INSERT INTO tblSongs (SongId, Number, Title, NormalizedTitle, SongbookAbbr, Language) VALUES ' . implode(',', $values)); $values = []; }
+}
+for ($i = 1; $i <= 160000; $i++) {
+    $a = 6000 + ($i % 9000); $b = $a + 1 + intdiv($i, 9000);
+    [$x, $y] = strcmp("BIG-{$a}", "BIG-{$b}") < 0 ? ["BIG-{$a}", "BIG-{$b}"] : ["BIG-{$b}", "BIG-{$a}"];
+    /* Half "only some words" (never listed), half different words. */
+    $values[] = $i % 2 ? "('{$x}', '{$y}', 0.8, 'altered')" : "('{$x}', '{$y}', 0.6, 'different')";
+    if (count($values) === 4000) { $db->query('INSERT IGNORE INTO tblSongLinkSuggestions (SongIdA, SongIdB, Score, WordsMatch) VALUES ' . implode(',', $values)); $values = []; }
+}
+$out = $send(['get' => ['list' => 'check']], '-d memory_limit=128M');
+$chk('the page still renders its lists', str_contains($out, 'aria-label="Lists of possible duplicates"') && str_contains($out, 'dup-cluster'), substr(strip_tags($out), 0, 200));
 
 echo "\nno grouping of its own\n";
 $src = (string)file_get_contents($web . '/manage/duplicate-songs.php');

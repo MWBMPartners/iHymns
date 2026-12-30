@@ -41,7 +41,7 @@ const script = page.slice(start + 8, page.indexOf('</script>', start))
 async function press(selector, ticked, keep, yes = false) {
     const seen = { toasts: [], posts: [], asked: 0 };
     let click = null;
-    const boxesOf = ticked.map((value) => ({ value }));
+    const boxesOf = ticked.map((value) => ({ value, dataset: { book: value.split('-')[0] } }));
     const form = {
         dataset: { blocks: 'A-1,B-1|C-1' },
         querySelectorAll: (s) => (s === '.dup-pick:checked' ? boxesOf : []),
@@ -85,6 +85,10 @@ async function press(selector, ticked, keep, yes = false) {
         unticked.asked === 0 && unticked.posts.length === 0 && /keeping/.test(unticked.toasts[0] || ''));
     const merge = await press('.dup-merge-btn', ['A-1', 'B-1'], 'A-1');
     check('Merge with the kept song and one other asks to confirm', merge.asked === 1 && merge.toasts.length === 0);
+
+    const oneBook = await press('.dup-link-btn', ['A-1', 'A-2'], 'A-1');
+    check('Link with two songs of one songbook is refused in words and sends nothing',
+        oneBook.posts.length === 0 && /same songbook/.test(oneBook.toasts[0] || '') && /Merge|Dismiss/.test(oneBook.toasts[0] || ''));
 
     const dismiss = await press('.dup-dismiss-btn', [], null, true);
     check('Dismiss sends the card\'s groups', dismiss.posts.length === 1 && new URLSearchParams(dismiss.posts[0]).get('blocks') === 'A-1,B-1|C-1');
