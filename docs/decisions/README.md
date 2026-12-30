@@ -247,3 +247,6 @@ machine-detectable:
 | [D-201](201-after-a-restore-everybody-is-signed-out-once.md) | 2026-12-30 | After a database restore, everybody is signed out once | In force, built (#2375) |
 | [D-202](202-after-launch-one-long-lived-branch-per-platform.md) | 2026-12-30 | After launch, each platform gets one long-lived work branch | In force, not set up (after launch) |
 | [D-203](203-every-action-and-api-call-is-logged.md) | 2026-12-30 | Every action and API call is recorded in the activity log, success or failure | In force, not built |
+| [D-204](204-live-service-checks-are-logged-as-a-summary.md) | 2026-12-30 | Frequent live-service checks are logged as a summary line | In force, not built |
+| [D-205](205-plain-file-fetches-are-not-logged.md) | 2026-12-30 | Fetching plain files is not recorded in the activity log | In force |
+| [D-206](206-two-small-hardening-fixes-go-live-now.md) | 2026-12-30 | Two small hardening fixes go to all live sites now | In force, being built |
