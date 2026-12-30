@@ -101,6 +101,35 @@ function songLinkSameBookRefusal(\mysqli $db, array $ids): ?array
     return null;
 }
 
+/** The chosen songs and every song in their groups. Read BEFORE the transaction, for songLinkLock(). */
+function songLinkGroupMates(\mysqli $db, array $ids): array
+{
+    $st = $db->prepare('SELECT l.SongId FROM tblSongLinks mine JOIN tblSongLinks l ON l.GroupId = mine.GroupId
+                         WHERE mine.SongId IN (' . implode(',', array_fill(0, count($ids), '?')) . ')');
+    $st->bind_param(str_repeat('s', count($ids)), ...$ids);
+    $st->execute();
+    $mates = array_column($st->get_result()->fetch_all(MYSQLI_NUM), 0);
+    $st->close();
+    return array_values(array_unique(array_merge($ids, array_map('strval', $mates))));
+}
+
+/**
+ * Lock these songs, in SongId order, so that two linkings touching one group
+ * take turns: whatever is read afterwards, the same-songbook check included,
+ * sees what the first one wrote. The caller owns the transaction and must not
+ * have read anything in it yet. The same order as linkedDetailsLock().
+ */
+function songLinkLock(\mysqli $db, array $ids): void
+{
+    /* @deleted-visible: a lock by direct id, staff write path (#1694). */
+    /* @disabled-visible: same reasoning, one predicate over (#1765). */
+    $st = $db->prepare('SELECT SongId FROM tblSongs WHERE SongId IN (' . implode(',', array_fill(0, count($ids), '?')) . ') ORDER BY SongId FOR UPDATE');
+    $st->bind_param(str_repeat('s', count($ids)), ...$ids);
+    $st->execute();
+    $st->get_result()->free();
+    $st->close();
+}
+
 /**
  * iHymns — link two songs as cross-book counterparts (first ported from v1
  * api.php's add_song_link).
@@ -146,44 +175,43 @@ function songLinkAdd(\mysqli $db, string $srcId, string $tgtId, string $note, ?i
         return ['ok' => false, 'status' => 404, 'error' => 'One or both songs were not found.'];
     }
 
-    $lookup = $db->prepare('SELECT SongId, GroupId FROM tblSongLinks WHERE SongId IN (?, ?)');
-    $lookup->bind_param('ss', $srcId, $tgtId);
-    $lookup->execute();
-    $existing = [];
-    $res = $lookup->get_result();
-    while ($r = $res->fetch_assoc()) { $existing[$r['SongId']] = (int)$r['GroupId']; }
-    $lookup->close();
+    $mates = songLinkGroupMates($db, [$srcId, $tgtId]);
+    $db->begin_transaction();
+    try {
+        /* Read, decide and write under the lock, so no other linking can change the answer in between. */
+        songLinkLock($db, $mates);
+        $lookup = $db->prepare('SELECT SongId, GroupId FROM tblSongLinks WHERE SongId IN (?, ?)');
+        $lookup->bind_param('ss', $srcId, $tgtId);
+        $lookup->execute();
+        $existing = [];
+        $res = $lookup->get_result();
+        while ($r = $res->fetch_assoc()) { $existing[$r['SongId']] = (int)$r['GroupId']; }
+        $lookup->close();
 
-    $srcGroup = $existing[$srcId] ?? 0;
-    $tgtGroup = $existing[$tgtId] ?? 0;
+        $srcGroup = $existing[$srcId] ?? 0;
+        $tgtGroup = $existing[$tgtId] ?? 0;
 
-    if ($srcGroup > 0 && $tgtGroup > 0 && $srcGroup === $tgtGroup) {
-        if ($note !== '') {
-            $db->begin_transaction();
-            try {
+        if ($srcGroup > 0 && $tgtGroup > 0 && $srcGroup === $tgtGroup) {
+            if ($note !== '') {
                 $upd = $db->prepare('UPDATE tblSongLinks SET Note = ? WHERE SongId = ?');
                 $upd->bind_param('ss', $note, $tgtId);
                 $upd->execute();
                 $upd->close();
-                $db->commit();
-            } catch (\Throwable $e) {
-                $db->rollback();
-                throw $e;
             }
+            $db->commit();
+            return ['ok' => true, 'groupId' => $srcGroup, 'noop' => true];
         }
-        return ['ok' => true, 'groupId' => $srcGroup, 'noop' => true];
-    }
-    if ($srcGroup > 0 && $tgtGroup > 0) {
-        /* Different groups. The 409 status IS the contract (rule #35). */
-        return ['ok' => false, 'status' => 409, 'error' =>
-            'Both songs are already in different counterpart groups. Unlink one before linking, or use the merge tool.'];
-    }
-    if (($refusal = songLinkSameBookRefusal($db, [$srcId, $tgtId])) !== null) {
-        return $refusal;
-    }
+        if ($srcGroup > 0 && $tgtGroup > 0) {
+            /* Different groups. The 409 status IS the contract (rule #35). */
+            $db->rollback();
+            return ['ok' => false, 'status' => 409, 'error' =>
+                'Both songs are already in different counterpart groups. Unlink one before linking, or use the merge tool.'];
+        }
+        if (($refusal = songLinkSameBookRefusal($db, [$srcId, $tgtId])) !== null) {
+            $db->rollback();
+            return $refusal;
+        }
 
-    $db->begin_transaction();
-    try {
         if ($srcGroup === 0 && $tgtGroup === 0) {
             /* Neither grouped — mint a new GroupId. Wrapped in the
                transaction so two concurrent first-links can't race onto the
@@ -386,21 +414,26 @@ function songLinkForgetSuggestions(\mysqli $db, array $ids): void
  */
 function songLinkSet(\mysqli $db, array $ids, ?int $createdBy): array
 {
-    $found = songLinkMembership($db, $ids);
-    if (!$found['ok']) {
-        return $found;
-    }
-    $member = $found['member'];
-    $groups = array_values(array_unique($member));
-    if (count($groups) >= 2) {
-        return ['ok' => false, 'status' => 409, 'error' => 'These songs are already in different counterpart groups. Unlink one first, or join the two groups.'];
-    }
-    if (($refusal = songLinkSameBookRefusal($db, $ids)) !== null) {
-        return $refusal;
-    }
-
+    $mates = songLinkGroupMates($db, $ids);
     $db->begin_transaction();
     try {
+        songLinkLock($db, $mates);
+        $found = songLinkMembership($db, $ids);
+        if (!$found['ok']) {
+            $db->rollback();
+            return $found;
+        }
+        $member = $found['member'];
+        $groups = array_values(array_unique($member));
+        if (count($groups) >= 2) {
+            $db->rollback();
+            return ['ok' => false, 'status' => 409, 'error' => 'These songs are already in different counterpart groups. Unlink one first, or join the two groups.'];
+        }
+        if (($refusal = songLinkSameBookRefusal($db, $ids)) !== null) {
+            $db->rollback();
+            return $refusal;
+        }
+
         if ($groups !== []) {
             $groupId = $groups[0];
         } else {
@@ -436,25 +469,35 @@ function songLinkJoinGroups(\mysqli $db, array $ids, ?int $createdBy, bool $prev
     if (count($ids) < 2) {
         return ['ok' => false, 'status' => 400, 'error' => 'Pick at least two songs.'];
     }
-    $found = songLinkMembership($db, $ids);
-    if (!$found['ok']) {
-        return $found;
-    }
-    $groupIds = array_values(array_unique($found['member']));
-    sort($groupIds);
-    if (count($groupIds) < 2) {
-        return ['ok' => false, 'status' => 409, 'error' => 'These songs are not in two different groups. Link them instead.'];
-    }
-    if (($refusal = songLinkSameBookRefusal($db, $ids)) !== null) {
-        return $refusal;
-    }
-    $added  = array_values(array_diff($ids, array_keys($found['member'])));
-    $target = $groupIds[0];
-    $ph     = implode(',', array_fill(0, count($groupIds), '?'));
-    $types  = str_repeat('i', count($groupIds));
+    /* Asked once to answer a preview, and again under the lock before writing. */
+    $decide = static function () use ($db, $ids): array {
+        $found = songLinkMembership($db, $ids);
+        if (!$found['ok']) {
+            return $found;
+        }
+        $groupIds = array_values(array_unique($found['member']));
+        sort($groupIds);
+        if (count($groupIds) < 2) {
+            return ['ok' => false, 'status' => 409, 'error' => 'These songs are not in two different groups. Link them instead.'];
+        }
+        return songLinkSameBookRefusal($db, $ids)
+            ?? ['ok' => true, 'groupIds' => $groupIds, 'added' => array_values(array_diff($ids, array_keys($found['member'])))];
+    };
 
+    $mates = $preview ? [] : songLinkGroupMates($db, $ids);
     $db->begin_transaction();
     try {
+        if (!$preview) { songLinkLock($db, $mates); }
+        $now = $decide();
+        if (!$now['ok']) {
+            $db->rollback();
+            return $now;
+        }
+        ['groupIds' => $groupIds, 'added' => $added] = $now;
+        $target = $groupIds[0];
+        $ph     = implode(',', array_fill(0, count($groupIds), '?'));
+        $types  = str_repeat('i', count($groupIds));
+
         /* Locked when writing, so the lists cannot change between reading and moving. */
         $sel = $db->prepare("SELECT SongId, GroupId FROM tblSongLinks WHERE GroupId IN ($ph) ORDER BY SongId"
             . ($preview ? '' : ' FOR UPDATE'));

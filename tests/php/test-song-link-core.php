@@ -131,6 +131,48 @@ $db->query("INSERT INTO tblSongLinks (GroupId, SongId, Note) VALUES (90, 'OLD-1'
 $r = songLinkSet($db, ['OLD-1', 'NEW-1'], null);
 chk('an existing same-book link is left alone', $r['ok'] && $group('OLD-1') === 90 && $group('OLD-2') === 90 && $group('NEW-1') === 90, json_encode($r));
 chk('and re-saving its pair changes nothing', songLinkAdd($db, 'OLD-1', 'OLD-2', '', null)['ok'] === true);
+/* The check is made again once the songs are locked. Another connection holds a
+   member of the group, adds a second song of one book to it, and only then lets
+   go: the link waiting behind it must see that and refuse. */
+echo "\ntwo people linking at once\n";
+$race = static function (string $call, string $locked, string $meanwhile) use ($db, $web): array {
+    $other = new mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME, (int)DB_PORT);
+    $other->begin_transaction();
+    $other->query("SELECT SongId FROM tblSongs WHERE SongId = '{$locked}' FOR UPDATE");
+    $code = '';
+    foreach (['DB_HOST', 'DB_PORT', 'DB_USER', 'DB_PASS', 'DB_NAME'] as $c) { $code .= "define('{$c}', " . var_export(constant($c), true) . ');'; }
+    $code .= "\$_SERVER['HTTP_HOST']='example.test'; \$_SERVER['SCRIPT_FILENAME']='test';"
+        . 'require ' . var_export($web . '/includes/db_mysql.php', true) . ';'
+        . 'require ' . var_export($web . '/includes/song_link_admin.php', true) . ';'
+        . "\$db = getDbMysqli(); echo json_encode({$call});";
+    $child = proc_open([PHP_BINARY, '-r', $code], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+    /* Until the child is waiting for the lock, or has finished without one. */
+    for ($i = 0; $i < 100 && proc_get_status($child)['running']; $i++) {
+        usleep(100000);
+        if ((int)$db->query("SELECT COUNT(*) FROM INFORMATION_SCHEMA.INNODB_TRX WHERE trx_state = 'LOCK WAIT'")->fetch_row()[0] > 0) { break; }
+    }
+    $other->query($meanwhile);
+    $other->commit();
+    $out = (string)stream_get_contents($pipes[1]) ?: (string)stream_get_contents($pipes[2]);
+    proc_close($child);
+    $other->close();
+    return (array)json_decode($out, true) + ['raw' => $out];
+};
+$books = static fn(int $g): int => (int)$db->query("SELECT COUNT(*) FROM tblSongLinks l JOIN tblSongs s ON s.SongId = l.SongId WHERE l.GroupId = {$g} AND s.SongbookAbbr = 'TWO'")->fetch_row()[0];
+$fresh = static function () use ($db): void {
+    $db->query('DELETE FROM tblSongLinks');
+    $db->query("INSERT INTO tblSongLinks (GroupId, SongId, Note) VALUES (5, 'OTH-1', ''), (5, 'TST-1', '')");
+};
+foreach (['the pair core' => "songLinkAdd(\$db, 'TWO-2', 'OTH-1', '', null)", 'the set core' => "songLinkSet(\$db, ['OTH-1', 'TWO-2'], null)"] as $name => $call) {
+    $fresh();
+    $r = $race($call, 'OTH-1', "INSERT INTO tblSongLinks (GroupId, SongId, Note) VALUES (5, 'TWO-1', '')");
+    chk("{$name} checks again after the lock", $refused($r + ['ok' => true, 'error' => '']) && $books(5) === 1, $r['raw']);
+}
+$fresh();
+$db->query("INSERT INTO tblSongLinks (GroupId, SongId, Note) VALUES (6, 'TWO-2', ''), (6, 'TST-2', '')");
+$r = $race("songLinkJoinGroups(\$db, ['TST-1', 'TST-2'], null, false)", 'OTH-1', "INSERT INTO tblSongLinks (GroupId, SongId, Note) VALUES (5, 'TWO-1', '')");
+chk('joining checks again after the lock', $refused($r + ['ok' => true, 'error' => '']) && $books(5) === 1 && $books(6) === 1, $r['raw']);
+
 $api = (string)file_get_contents($web . '/api.php');
 $case = substr($api, (int)strpos($api, "case 'admin_song_link':"), 3000);
 chk('admin_song_link checks the whole list before its first write', str_contains($case, 'songLinkSameBookRefusal(')
