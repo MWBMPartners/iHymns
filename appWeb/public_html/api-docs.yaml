@@ -19111,9 +19111,9 @@ paths:
       tags: [Admin — Duplicate Songs]
       summary: See what copying details would change (#2441)
       description: |
-        Needs `bulk_edit_songs`. Writes nothing. Send back `sourceId`, `choices` and
-        `fingerprints` from the answer to `admin_linked_details_apply` as they are: apply must be
-        given the same `sourceId` the preview used. `warnings` names every copy a person has
+        Needs `bulk_edit_songs`. Writes nothing. Send back `sourceId`, `choices`,
+        `fingerprints` and `previewKey` from the answer to `admin_linked_details_apply` as they
+        are: apply refuses anything else. `warnings` names every copy a person has
         confirmed out of copyright that would be changed; the confirmation is kept, and the
         person is asked to check it is still true (D-194). Show it before applying.
       security:
@@ -19142,6 +19142,7 @@ paths:
                   ok:           { type: boolean, example: true }
                   sourceId:     { type: string }
                   fingerprints: { type: object, description: "By song id, the source included." }
+                  previewKey:   { type: string, description: "What this preview showed would be done. Give it to apply." }
                   plan:         { type: object, description: "By song id and detail: before, after, action, tick, offers, warningCode, warning, note." }
                   choices:      { type: object, description: "By song id and detail: the actions this preview would take." }
                   changes:      { type: integer }
@@ -19167,8 +19168,10 @@ paths:
       tags: [Admin — Duplicate Songs]
       summary: Copy chosen details to linked copies (#2441)
       description: |
-        Needs `bulk_edit_songs`. Everything asked for is written, or nothing is, and only if no
-        song has changed since the preview. `sourceId` must be the one the preview used.
+        Needs `bulk_edit_songs`. Everything asked for is written, or nothing is, only if no
+        song has changed since the preview, and only if this is what the preview showed
+        (`previewKey`): the same source, the same actions, and the same public-domain
+        confirmations on the copies to be changed, so its warnings cannot be missed (D-194).
       security:
         - bearerAuth: []
       parameters:
@@ -19179,11 +19182,12 @@ paths:
           application/json:
             schema:
               type: object
-              required: [sourceId, choices, fingerprints]
+              required: [sourceId, choices, fingerprints, previewKey]
               properties:
                 sourceId:     { type: string }
                 choices:      { type: object, description: "By song id, then detail key: fill, add or replace." }
                 fingerprints: { type: object, description: "By song id, as the preview gave them, for the source and every copy." }
+                previewKey:   { type: string, description: "As the preview gave it." }
       responses:
         "200":
           description: Copied
@@ -19197,7 +19201,7 @@ paths:
                   changed: { type: object, description: "By song id, then detail key: the action taken." }
         "403": { description: "`reason: forbidden`, or `csrf`" }
         "404": { description: "`reason: not_found`" }
-        "409": { description: "`reason: changed_since_preview` (with `songs`), `not_linked` or `not_ready`" }
+        "409": { description: "`reason: changed_since_preview` (with `songs`), `not_as_previewed`, `not_linked` or `not_ready`" }
         "422": { description: "`reason: bad_request`, `nothing_chosen`, `too_many`, `not_offered` (with `blocked`), `bad_value` or `would_not_match`" }
   /api.php?action=admin_linked_details_undo:
     post:

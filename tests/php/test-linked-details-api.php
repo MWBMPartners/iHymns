@@ -122,7 +122,23 @@ $is('an answer that does not exist', [422, 'bad_answer'], $answer($post('admin_l
 echo "\napply and undo\n";
 $is('a preview older than the answer is refused', [409, 'changed_since_preview'], $answer($post('admin_linked_details_apply', $p)));
 $p = $post('admin_linked_details_preview', $want)['data'];
-$r = $post('admin_linked_details_apply', ['sourceId' => $p['sourceId'], 'choices' => $p['choices'], 'fingerprints' => $p['fingerprints']]);
+$send = ['sourceId' => $p['sourceId'], 'choices' => $p['choices'], 'fingerprints' => $p['fingerprints'], 'previewKey' => $p['previewKey'] ?? ''];
+/* Apply is tied to what the preview showed, so its warnings cannot be skipped. */
+$before = $one('CHECKSUM TABLE tblSongWriters');
+$is('apply with no preview key', [422, 'bad_request'], $answer($post('admin_linked_details_apply', array_diff_key($send, ['previewKey' => 1]))));
+$is('...or an empty one', [422, 'bad_request'], $answer($post('admin_linked_details_apply', ['previewKey' => ''] + $send)));
+$db->query("INSERT INTO tblSongWriters (SongId, Name) VALUES ('CC-1', 'Zed Last')");
+$q = $post('admin_linked_details_preview', ['sourceId' => 'AA-1', 'songIds' => ['CC-1'], 'choices' => ['BB-1' => ['writers' => 'fill']]])['data'];
+$is('apply copying from a song the preview did not use', [409, 'not_as_previewed'],
+    $answer($post('admin_linked_details_apply', ['sourceId' => 'CC-1', 'choices' => $q['choices'], 'fingerprints' => $q['fingerprints'], 'previewKey' => $q['previewKey'] ?? 'x'])));
+$db->query("DELETE FROM tblSongWriters WHERE SongId = 'CC-1'");
+$is('apply with fewer actions than previewed', [409, 'not_as_previewed'], $answer($post('admin_linked_details_apply', ['choices' => ['BB-1' => ['writers' => 'fill']]] + $send)));
+$db->query("UPDATE tblSongs SET LyricsPdConfirmedAt = NOW(), LyricsPublicDomain = 1 WHERE SongId = 'CC-1'");
+$is('a copy confirmed out of copyright after the preview', [409, 'not_as_previewed'], $answer($r = $post('admin_linked_details_apply', $send)));
+$is('...says so', 'This is not what the preview showed. Nothing was written. Preview again.', $r['data']['error'] ?? '');
+$db->query("UPDATE tblSongs SET LyricsPdConfirmedAt = NULL, LyricsPublicDomain = 0 WHERE SongId = 'CC-1'");
+$is('...and nothing was written by any of them', $before, $one('CHECKSUM TABLE tblSongWriters'));
+$r = $post('admin_linked_details_apply', $send);
 $batch = (int)($r['data']['batchId'] ?? 0);
 $is('applied', [200, true], [$r['status'], $batch > 0]);
 $is('...to both copies', [1, 1], [$writers('BB-1'), $writers('CC-1')]);

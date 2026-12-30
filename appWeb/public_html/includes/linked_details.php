@@ -1164,12 +1164,13 @@ function linkedDetailsChoices(mixed $raw): array
  *
  * @param array $request `sourceId`; `choices` [songId][fieldKey] => `fill`, `add`
  *   or `replace` (a copy or detail left out is not touched); `fingerprints`
- *   [songId] => the fingerprint the preview showed, for the source and every copy.
+ *   [songId] => the fingerprint the preview showed, for the source and every copy;
+ *   `previewKey` as the preview gave it.
  * @return array{ok:bool,status?:int,reason?:string,error?:string,songs?:list<string>,blocked?:list<array>,batchId?:int,changed?:array<string,array<string,string>>}
  *   `changed`: [songId][fieldKey] => action. Refusals: 422 `bad_request`,
  *   `nothing_chosen`, `too_many`, `not_offered` (with `blocked`), `bad_value`,
  *   `would_not_match`; 404 `not_found`; 409 `not_ready`, `not_linked`,
- *   `changed_since_preview` (with `songs`).
+ *   `changed_since_preview` (with `songs`), `not_as_previewed`.
  */
 function linkedDetailsApply(\mysqli $db, array $request, ?int $userId): array
 {
@@ -1179,7 +1180,8 @@ function linkedDetailsApply(\mysqli $db, array $request, ?int $userId): array
     $sourceId = is_string($request['sourceId'] ?? null) ? trim($request['sourceId']) : '';
     $shown    = is_array($request['fingerprints'] ?? null) ? $request['fingerprints'] : [];
     $choices  = linkedDetailsChoices($request['choices'] ?? null);
-    if ($sourceId === '' || $shown === []) { return $no(422, 'bad_request', 'The song to copy from, or what the preview showed, is missing.'); }
+    $previewKey = is_string($request['previewKey'] ?? null) ? $request['previewKey'] : '';
+    if ($sourceId === '' || $shown === [] || $previewKey === '') { return $no(422, 'bad_request', 'The song to copy from, or what the preview showed, is missing.'); }
     if ($choices === []) { return $no(422, 'nothing_chosen', 'Nothing was chosen to copy.'); }
     if (count($choices) > LINKED_DETAILS_MAX_SONGS - 1) {
         return $no(422, 'too_many', 'At most ' . (LINKED_DETAILS_MAX_SONGS - 1) . ' copies can be changed at a time.');
@@ -1244,6 +1246,11 @@ function linkedDetailsApply(\mysqli $db, array $request, ?int $userId): array
         if ($work === []) {
             $db->rollback();
             return $no(422, 'nothing_chosen', 'Nothing was chosen to copy.');
+        }
+        /* Worked out again from what is here now, under the lock. */
+        if (!hash_equals(linkedDetailsPreviewKey($sourceId, $actions, $songs), $previewKey)) {
+            $db->rollback();
+            return $no(409, 'not_as_previewed', 'This is not what the preview showed. Nothing was written. Preview again.');
         }
 
         $result = linkedDetailsWriteAll($db, $work, $userId, 'linked', false);
@@ -1582,13 +1589,37 @@ function linkedDetailsPdWarnings(array $songs, array $plan): array
 }
 
 /**
+ * One hash of what a preview showed would be done: the song copied from, each
+ * action, and for each copy to be changed whether a person has confirmed its
+ * words or music out of copyright. Apply must be given the same one, so it
+ * cannot do something else, or write onto a copy confirmed since, without the
+ * person seeing the warning (D-194). Pure.
+ *
+ * @param array<string,array<string,string>> $actions [songId][fieldKey] => action.
+ * @param array<string,array>                $songs   As linkedDetailsCompare() returns them.
+ */
+function linkedDetailsPreviewKey(string $sourceId, array $actions, array $songs): string
+{
+    ksort($actions, SORT_STRING);
+    $copies = [];
+    foreach ($actions as $sid => $rows) {
+        ksort($rows, SORT_STRING);
+        $actions[$sid] = $rows;
+        $pd = $songs[$sid]['publicDomain'] ?? [];
+        $copies[] = [(string)$sid, (bool)($pd['words']['confirmed'] ?? false), (bool)($pd['music']['confirmed'] ?? false)];
+    }
+    return md5((string)json_encode([$sourceId, $actions, $copies], JSON_INVALID_UTF8_SUBSTITUTE));
+}
+
+/**
  * What applying would do. Writes nothing.
  *
  * @param array $request `sourceId`; `songIds` (the copies; the songs named in
  *   `choices` are added); `choices` as for linkedDetailsApply(), or null to use
  *   the starting ticks.
- * @return array{ok:bool,status?:int,reason?:string,error?:string,sourceId?:string,fingerprints?:array<string,string>,plan?:object,choices?:object,changes?:int,blocked?:list<array>,warnings?:list<array>}
- *   Send `sourceId`, `choices` and `fingerprints` back to apply as they are.
+ * @return array{ok:bool,status?:int,reason?:string,error?:string,sourceId?:string,fingerprints?:array<string,string>,previewKey?:string,plan?:object,choices?:object,changes?:int,blocked?:list<array>,warnings?:list<array>}
+ *   Send `sourceId`, `choices`, `fingerprints` and `previewKey` back to apply as
+ *   they are.
  */
 function linkedDetailsPreview(\mysqli $db, array $request): array
 {
@@ -1641,6 +1672,7 @@ function linkedDetailsPreview(\mysqli $db, array $request): array
 
     return ['ok' => true, 'sourceId' => $sourceId,
         'fingerprints' => array_map(static fn(array $s): string => $s['fingerprint'], $songs),
+        'previewKey' => linkedDetailsPreviewKey($sourceId, $send, $songs),
         'plan' => (object)$plan, 'choices' => (object)$send, 'changes' => $changes, 'blocked' => $blocked,
         'warnings' => linkedDetailsPdWarnings($songs, $plan)];
 }

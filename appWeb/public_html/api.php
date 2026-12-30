@@ -26686,7 +26686,7 @@ if ($action !== null) {
          * status and a `reason` word.
          * GET  admin_linked_details&song=ID[&source=ID][&song_ids=a,b]
          * POST admin_linked_details_preview { sourceId, songIds?, choices? }
-         * POST admin_linked_details_apply   { sourceId, choices, fingerprints }
+         * POST admin_linked_details_apply   { sourceId, choices, fingerprints, previewKey }
          * POST admin_linked_details_undo    { batchId }
          * POST admin_linked_details_mark    { sourceId, songId, kind, answer, fingerprints }
          * ----------------------------------------------------------------- */

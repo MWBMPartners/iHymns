@@ -98,8 +98,11 @@ $state = static function () use ($db): string {
     }
     return md5((string)json_encode($out));
 };
+/* The key a preview of these choices would give now; a refusal has none. */
+$key = static fn(string $source, array $choices): string
+    => (string)(linkedDetailsPreview($db, ['sourceId' => $source, 'choices' => $choices])['previewKey'] ?? 'none');
 $apply = static fn(array $choices, ?array $fp = null): array
-    => linkedDetailsApply($db, ['sourceId' => 'AA-1', 'choices' => $choices, 'fingerprints' => $fp ?? $shown()], 7001);
+    => linkedDetailsApply($db, ['sourceId' => 'AA-1', 'choices' => $choices, 'fingerprints' => $fp ?? $shown(), 'previewKey' => $key('AA-1', $choices)], 7001);
 
 $all = [
     'BB-1' => ['writers' => 'fill', 'composers' => 'fill', 'tune' => 'replace', 'arrangers' => 'fill', 'firstPublishedYear' => 'fill',
@@ -263,7 +266,8 @@ $pair = static function (int $n, int $group) use ($db): array {
 };
 $copy = static function (string $a, string $b, array $choices) use ($db): array {
     $fp = array_map(static fn(array $s): string => $s['fingerprint'], linkedDetailsCompare($db, [$a, $b], $a)['songs'] ?? []);
-    return linkedDetailsApply($db, ['sourceId' => $a, 'choices' => [$b => $choices], 'fingerprints' => $fp], 7001);
+    $key = linkedDetailsPreview($db, ['sourceId' => $a, 'choices' => [$b => $choices]])['previewKey'] ?? 'none';
+    return linkedDetailsApply($db, ['sourceId' => $a, 'choices' => [$b => $choices], 'fingerprints' => $fp, 'previewKey' => $key], 7001);
 };
 $undo = static function (array $v) use ($db): array {
     try { return linkedDetailsUndo($db, (int)($v['batchId'] ?? 0), 7001); }
