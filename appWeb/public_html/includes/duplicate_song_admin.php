@@ -85,6 +85,7 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_soft_delete.php';   /* songVisibleSql() */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_redirects.php';     /* #1343 — permalink forwarding on merge */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_external_ids.php';  /* #1749 — move the store's rows, don't let the FK cascade eat them */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'duplicate_merge_words.php';  /* #2441 */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_public_id.php';     /* #1343-B — keep the /song/<PublicId> permalink alive too */
 
 /**
@@ -93,10 +94,11 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_public_id.php';     /* #1343-
  * are fixed constants from THIS source (never user input) — safe to
  * interpolate; the SongId VALUES are always bound (rule #5).
  */
+/* tblLyrics and tblSongComponents are not here: see includes/duplicate_merge_words.php (#2441). */
 const DUPLICATE_SONG_MERGE_FK_TABLES_SINGLE = [
     'tblSongbookEntries', 'tblSongWriters', 'tblSongComposers', 'tblSongArrangers',
-    'tblSongAdaptors', 'tblSongTranslators', 'tblSongArtists', 'tblSongComponents',
-    'tblLyrics', 'tblUserFavorites', 'tblSongKeys', 'tblSongHistory', 'tblSongTagMap',
+    'tblSongAdaptors', 'tblSongTranslators', 'tblSongArtists', 'tblUserFavorites',
+    'tblSongKeys', 'tblSongHistory', 'tblSongTagMap',
     'tblSongLinks', 'tblCatalogueSongs', 'tblSongExternalLinks', 'tblSongAlternativeTitles',
     'tblSongLanguages', 'tblSongMedia', 'tblWorkSongs',
 ];
@@ -116,17 +118,20 @@ const DUPLICATE_SONG_MERGE_SOFT_REFS = [
  * Irreversible. Byte-identical extraction of manage/duplicate-songs.php's
  * former `case 'merge'` (#1064/#1218/#1343/#1749) — see the file doc-block.
  *
+ * A kept song with no words takes the merged song's. Any words that would be
+ * deleted are listed in `lost` and need `$confirmWordsLost` (#2441).
+ *
  * Every validation step returns the SAME status/error text the page always
  * returned, so a caller can relay `$verdict['status']`/`$verdict['error']`
  * verbatim (rule #35 — status is the contract).
  *
  * @return array{
- *   ok: bool, status?: int, error?: string,
+ *   ok: bool, status?: int, error?: string, reason?: string, lost?: list<string>,
  *   survivorId?: string, mergedFrom?: string, tables?: int
  * } `tables` (present only on success) is the FK-table count, carried so a
  *   caller's own logActivity() can report it exactly as the page always did.
  */
-function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplicate, bool $force, ?int $userId): array
+function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplicate, bool $force, ?int $userId, bool $confirmWordsLost = false): array
 {
     /* @disabled-visible: admin surface (#1765) — this whole curator merge
        workflow (the page it was extracted from, manage/duplicate-songs.php,
@@ -183,8 +188,29 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
         }
     }
 
+    /* #2441 — what would happen to the words, worked out inside the merge's own
+       transaction. A failure here refuses: merging deletes a song. */
     $db->begin_transaction();
     try {
+        $st = $db->prepare('SELECT SongId FROM tblSongs WHERE SongId IN (?, ?) ORDER BY SongId FOR UPDATE');
+        $st->bind_param('ss', $survivor, $duplicate);
+        $st->execute();
+        $st->get_result()->free();
+        $st->close();
+        $plan = duplicateMergeWordsPlan($db, $survivor, $duplicate);
+    } catch (\Throwable $e) {
+        try { $db->rollback(); } catch (\Throwable $_) {}
+        error_log('[duplicate merge] words not compared: ' . $e->getMessage());
+        return ['ok' => false, 'status' => 500, 'reason' => 'words_unchecked',
+            'error' => 'Not merged: the words of the two songs could not be compared. Nothing was changed.'];
+    }
+    if ($plan['lost'] !== [] && !$confirmWordsLost) {
+        $db->rollback();
+        return ['ok' => false, 'status' => 409, 'reason' => 'words_lost', 'lost' => $plan['lost'],
+            'error' => "Not merged: {$duplicate} has words that {$survivor} does not, and merging would delete them."];
+    }
+    try {
+        duplicateMergeWordsApply($db, $survivor, $duplicate, $plan);
         /* Single-column FK tables. */
         foreach (DUPLICATE_SONG_MERGE_FK_TABLES_SINGLE as $t) {
             $u = $db->prepare("UPDATE IGNORE `{$t}` SET SongId = ? WHERE SongId = ?");
@@ -253,6 +279,9 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
                 $d->close();
             }
         }
+        /* #2441 — a moved pair can now be the wrong way round. */
+        duplicateMergeResortPairs($db, 'tblSongLinkSuggestions', $survivor);
+        duplicateMergeResortPairs($db, 'tblSongLinkSuggestionsDismissed', $survivor);
         /* #1343 — keep the duplicate's permalink alive: forward any
            redirects that already pointed AT the duplicate to the survivor,
            then add the duplicate -> survivor redirect itself. Done before

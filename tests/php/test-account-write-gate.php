@@ -124,6 +124,7 @@ $CASE_EXEMPT = [
     'admin_user_rename'           => 'operator action, as above',
     'admin_user_password_reset'   => 'operator action, as above',
     'admin_user_delete'           => 'operator action, as above',
+    'admin_song_merge'            => 'operator action: merging two songs re-points people\'s marks on the words so they are not lost with the merged song (#2441)',
 ];
 
 /* Cases that must NEVER be gated (getting in and out). */
