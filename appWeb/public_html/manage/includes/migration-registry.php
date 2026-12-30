@@ -5632,7 +5632,8 @@ return [
         'script' => 'migrate-import-inbox.php',
         'card' => [
             'title'  => 'Book import inbox (#1766)',
-            'body'   => 'Adds eight tables that hold scanned books while a person checks their songs.'
+            'body'   => 'Adds eight tables that hold scanned books while a person checks their songs,'
+                      . ' and one songbook column that remembers a hidden book partners have not been told of.'
                       . ' <strong>Nothing already stored is changed.</strong> Additive and idempotent. Safe to re-run.',
             'button' => 'Run Book Import Inbox Migration',
         ],
@@ -5644,7 +5645,8 @@ return [
                 || !_migProbe_tableExists($db, 'tblImportPages')
                 || !_migProbe_tableExists($db, 'tblImportPageTexts')
                 || !_migProbe_tableExists($db, 'tblImportItems')
-                || !_migProbe_tableExists($db, 'tblImportItemEvents');
+                || !_migProbe_tableExists($db, 'tblImportItemEvents')
+                || !_migProbe_columnExists($db, 'tblSongbooks', 'AnnouncementOwed');
         },
     ],
 ];

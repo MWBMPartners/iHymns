@@ -70,6 +70,16 @@ $make = static function (string $abbr, array $extra = []) use ($db): int {
     return songbookAdminCreate($db, $extra + $fields, [])['id'];
 };
 
+/* Run a create in a new process and report "made" or "refused <code>". */
+$inChild = static function (string $create, string $abbr) use ($web): string {
+    $child = sprintf('$_SERVER["SCRIPT_FILENAME"]="test"; define("DB_HOST",%s); define("DB_PORT",%s); define("DB_USER",%s); define("DB_PASS",%s); define("DB_NAME",%s);
+require %s; require %s; $db = getDbMysqli(); [$f] = songbookAdminValidateCreate($db, ["abbreviation"=>%s,"name"=>"x"]);
+try { %s } catch (SongbookAdminHiddenUnavailableException $e) { echo "refused " . $e->getCode(); }',
+        var_export(DB_HOST, true), var_export(DB_PORT, true), var_export(DB_USER, true), var_export(DB_PASS, true), var_export(DB_NAME, true),
+        var_export($web . '/includes/db_mysql.php', true), var_export($web . '/includes/songbook_admin.php', true), var_export($abbr, true), $create);
+    return (string)shell_exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg($child) . ' 2>&1');
+};
+
 echo "\nmaking a book\n";
 $plain = $make('PLN');
 chk('an ordinary book is shown, and partners are told', !$hidden($plain) && $sent('PLN') === 1);
@@ -159,6 +169,58 @@ $item('7', 'waiting', 'clean');
 chk('a later reading does not hide it or stop it being switched', songbookSetDisabled($db, $id, true, $uid)['status'] === 200
     && $try()['status'] === 200 && $sent('NEW') === 1);
 
+echo "\nwho is still owed the announcement\n";
+$owed = static fn(int $id): int => (int)$one("SELECT AnnouncementOwed FROM tblSongbooks WHERE Id = {$id}");
+$link = static function (string $key, int $book) use ($db, $uid): int {
+    $s = (int)importSourceCreate($db, ['kind' => 'pdf', 'sourceKey' => str_repeat($key, 64)], $uid)['body']['sourceId'];
+    importSourceSetTarget($db, $s, $book);
+    importCheckRecord($db, $s, 'checked', ['ticked' => true], $uid);
+    $db->query("INSERT INTO tblImportRuns (SourceId, Route, ClientRef, Status) VALUES ({$s}, 'pdf_text', 'r1', 'finished')");
+    return $s;
+};
+/* Partners already know of this book. A curator hid it, and only then was an import linked. */
+$old = $make('OLD');
+songbookSetDisabled($db, $old, true, $uid);
+$oldSrc = $link('c', $old);
+chk('a book partners know, hidden then linked, holds the hold', (int)$one("SELECT HoldsBookHidden FROM tblImportSources WHERE Id = {$oldSrc}") === 1 && $owed($old) === 0);
+chk('…and switching it on does not announce it a second time', songbookSetDisabled($db, $old, false, $uid)['status'] === 200 && $sent('OLD') === 1, (string)$sent('OLD'));
+
+/* Made hidden and never announced: the switch-on tells partners even with no import link. */
+$lone = $make('LON', ['isDisabled' => true]);
+chk('a book made hidden is owed an announcement', $owed($lone) === 1);
+chk('…and switching it on with no import linked sends it', songbookSetDisabled($db, $lone, false, $uid)['status'] === 200 && $sent('LON') === 1, (string)$sent('LON'));
+chk('…and clears the debt', $owed($lone) === 0);
+songbookSetDisabled($db, $lone, true, $uid);
+songbookSetDisabled($db, $lone, false, $uid);
+chk('…so it is never sent twice', $sent('LON') === 1);
+
+/* The API may rename in the same transaction as the switch-on. */
+$ren = $make('REN', ['isDisabled' => true]);
+$link('d', $ren);
+$db->begin_transaction();
+$sw = songbookSetDisabled($db, $ren, false, $uid, ['inTransaction' => true]);
+$db->query("UPDATE tblSongbooks SET Abbreviation = 'RENB' WHERE Id = {$ren}");
+$db->commit();
+songbookAnnounceOpened($db, $sw);
+$payload = (string)$one("SELECT PayloadJson FROM tblWebhookEvents WHERE EventType = 'songbook.created' AND EntityId = 'RENB'");
+chk('a rename with the switch-on announces the new short name and the title', $sent('REN') === 0 && $sent('RENB') === 1 && str_contains($payload, 'Invented REN'), $payload);
+
+echo "\nupgrading an install that has no AnnouncementOwed column\n";
+$db->query('ALTER TABLE tblSongbooks DROP COLUMN AnnouncementOwed');
+ob_start();
+define('IHYMNS_SETUP_DASHBOARD', true);
+require $root . '/appWeb/.sql/migrate-import-inbox.php';
+require $root . '/appWeb/.sql/migrate-import-inbox.php';
+$log = (string)ob_get_clean();
+chk('the migration adds it, and can run twice', $db->query("SHOW COLUMNS FROM tblSongbooks LIKE 'AnnouncementOwed'")->num_rows === 1 && !str_contains($log, 'ERROR'), $log);
+
+echo "\nno AnnouncementOwed column\n";
+/* The probe remembers its answer for the whole request, so this needs a fresh process. */
+$db->query('ALTER TABLE tblSongbooks DROP COLUMN AnnouncementOwed');
+$out = $inChild('songbookAdminCreate($db, ["isDisabled"=>true] + $f, []); echo "made";', 'NOA');
+chk('a hidden book is refused until the database is updated', $out === 'refused 409' && (int)$one("SELECT COUNT(*) FROM tblSongbooks WHERE Abbreviation = 'NOA'") === 0, $out);
+$db->query('ALTER TABLE tblSongbooks ADD COLUMN AnnouncementOwed TINYINT(1) NOT NULL DEFAULT 0');
+
 echo "\nno inbox tables\n";
 songbookSetDisabled($db, $plain, true, $uid);
 $db->query('SET FOREIGN_KEY_CHECKS = 0');
@@ -168,12 +230,7 @@ chk('a book can be switched on as before', songbookSetDisabled($db, $plain, fals
 echo "\nno IsDisabled column\n";
 /* The readiness probe remembers a yes for the whole request, so this needs a fresh process. */
 $db->query('ALTER TABLE tblSongbooks DROP COLUMN IsDisabled');
-$child = sprintf('$_SERVER["SCRIPT_FILENAME"]="test"; define("DB_HOST",%s); define("DB_PORT",%s); define("DB_USER",%s); define("DB_PASS",%s); define("DB_NAME",%s);
-require %s; require %s; $db = getDbMysqli(); [$f] = songbookAdminValidateCreate($db, ["abbreviation"=>"NOC","name"=>"x"]);
-try { songbookAdminCreate($db, ["isDisabled"=>true] + $f, []); echo "made"; } catch (SongbookAdminHiddenUnavailableException $e) { echo "refused " . $e->getCode(); }',
-    var_export(DB_HOST, true), var_export(DB_PORT, true), var_export(DB_USER, true), var_export(DB_PASS, true), var_export(DB_NAME, true),
-    var_export($web . '/includes/db_mysql.php', true), var_export($web . '/includes/songbook_admin.php', true));
-$out = (string)shell_exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg($child) . ' 2>&1');
+$out = $inChild('songbookAdminCreate($db, ["isDisabled"=>true] + $f, []); echo "made";', 'NOC');
 chk('a hidden book is refused with 409 and none is made', $out === 'refused 409' && (int)$one("SELECT COUNT(*) FROM tblSongbooks WHERE Abbreviation = 'NOC'") === 0, $out);
 
 importTestDone();

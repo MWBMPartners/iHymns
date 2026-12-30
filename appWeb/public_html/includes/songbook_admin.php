@@ -80,7 +80,7 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'songbook_validation.php';     /* validateSongbookAbbr()/…Colour()/…Bcp47() (+ ilidAbbrIsReserved() transitively) */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'media_identifiers.php';      /* mediaIdentifierPublicationClean() — ark_id / openlibrary-work / openlibrary-edition */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'places.php';                 /* placeColumnExists() */
-require_once __DIR__ . DIRECTORY_SEPARATOR . 'songbook_visibility.php';    /* songbookDisableReady() */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'songbook_visibility.php';    /* songbookDisableReady() / …AnnouncementReady() */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'ilyrics_id.php';             /* ilidStampNewRow() — #1860 go-live */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'publisher_helpers.php';      /* publisherResolvePickedOrCreate() — #1865 */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'webhooks.php';               /* webhookEmitSongbookEvent() — #1909 (dormant no-op) */
@@ -261,16 +261,6 @@ function songbookAdminValidateCreate(\mysqli $db, array $in): array
     ], null, 200, null];
 }
 
-/** ELI5: switch the just-inserted row off, then make both steps permanent together (#1766 step 3h). */
-function _songbookAdminHideAndCommit(\mysqli $db, int $newId): void
-{
-    $off = $db->prepare('UPDATE tblSongbooks SET IsDisabled = 1 WHERE Id = ?');
-    $off->bind_param('i', $newId);
-    $off->execute();
-    $off->close();
-    $db->commit();
-}
-
 /**
  * THE ONE CREATOR — inserts a brand-new `tblSongbooks` row plus its four
  * schema-tolerant secondary UPDATEs, the #1865 publisher seed and the
@@ -283,7 +273,7 @@ function _songbookAdminHideAndCommit(\mysqli $db, int $newId): void
  *         make a HIDDEN book (#1766 step 3h): the insert and the switch-off then
  *         happen in one transaction of this function's own (do not call it inside
  *         another), and no partner message is sent until songbookSetDisabled()
- *         releases an import's hold on it.
+ *         first switches it on.
  * @param  array{hasPublishersSchema?:bool,hasPubDomainCol?:bool,hasOpenLibraryCols?:bool} $flags
  *         The caller's own hoisted schema probes — computed ONCE per
  *         request by the page (manage/songbooks.php:845/899-902) and
@@ -297,7 +287,7 @@ function _songbookAdminHideAndCommit(\mysqli $db, int $newId): void
  *         race (1062) — belt-and-braces on top of the pre-check in
  *         songbookAdminValidateCreate().
  * @throws SongbookAdminHiddenUnavailableException when `isDisabled` is asked for and
- *         the column does not exist.
+ *         either column it needs does not exist.
  */
 function songbookAdminCreate(\mysqli $db, array $fields, array $flags): array
 {
@@ -325,7 +315,7 @@ function songbookAdminCreate(\mysqli $db, array $fields, array $flags): array
     $lccn         = $fields['lccn'];
     $lcClass      = $fields['lcClass'];
     $hidden       = !empty($fields['isDisabled']);
-    if ($hidden && !songbookDisableReady($db)) {
+    if ($hidden && !(songbookDisableReady($db) && songbookAnnouncementReady($db))) {
         throw new SongbookAdminHiddenUnavailableException(
             'A hidden songbook needs a database update first. No songbook was made.', 409
         );
@@ -365,7 +355,14 @@ function songbookAdminCreate(\mysqli $db, array $fields, array $flags): array
         );
         $stmt->execute();
         $newId = (int)$db->insert_id;
-        if ($hidden) { _songbookAdminHideAndCommit($db, $newId); }
+        if ($hidden) {
+            /* Switched off, and marked as not yet announced to partners, in the same step. */
+            $off = $db->prepare('UPDATE `tblSongbooks` SET `IsDisabled` = 1, `AnnouncementOwed` = 1 WHERE `Id` = ?');
+            $off->bind_param('i', $newId);
+            $off->execute();
+            $off->close();
+            $db->commit();
+        }
     } catch (\mysqli_sql_exception $e) {
         $stmt->close();
         if ($hidden) { $db->rollback(); }

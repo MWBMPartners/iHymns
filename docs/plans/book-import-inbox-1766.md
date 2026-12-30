@@ -50,7 +50,7 @@ Decisions followed, not re-asked: D-034 (one inbox, evidence, corrections go to 
 
 ## 3. The tables
 
-One migration, `appWeb/.sql/migrate-import-inbox.php`, slug `import-inbox`, creates all eight in the order below. Everything is new. No existing table changes.
+One migration, `appWeb/.sql/migrate-import-inbox.php`, slug `import-inbox`, creates all eight in the order below. Everything is new. The one change to an existing table: `tblSongbooks.AnnouncementOwed` (added in step 3h), set when a book is made hidden and cleared when it is first switched on, which is when partners are told of it.
 
 **Notes for the builder**
 - The table text in `schema.sql` must match the migration exactly. Put it after `tblSongDetailDifferences`, so that every table it links to already exists.
@@ -377,7 +377,7 @@ In a **live** book the song appears as soon as it is accepted. The person's acce
 - One new function, `songbookSetDisabled($db, $songbookId, bool $disabled, ?int $userId)`, in `includes/songbook_visibility.php`. Both existing writers call it, so the page and the API cannot differ.
 - Switching on calls `importInboxBookMayOpen($db, $songbookId)`. For every source with that target and `HoldsBookHidden = 1` that is not archived: the book check is still open; at least one run finished; none running; and no item `not_checked`, `waiting` or `correction_sent`. Otherwise 409 `import_not_finished`, with the counts, so the page can say "12 songs still need a decision".
 - No inbox tables: allowed, as today. A read error: refused. Hiding a book is never blocked.
-- When allowed, set `HoldsBookHidden = 0` in the same transaction and send the delayed `songbook.created` message. After that, new readings of the book do not hide it again.
+- When allowed, set `HoldsBookHidden = 0` in the same transaction. The delayed `songbook.created` message is sent only for a book still marked `AnnouncementOwed` (made hidden), and the mark is cleared in that transaction; a book partners already knew, hidden and later linked, is not announced again. After that, new readings of the book do not hide it again.
 
 ### 4.10 Access
 - `import_scanned_books` for everything except the review queue. Helpers use their normal device sign-in and may only start and claim runs and send pages. The functions in 4.7 are never offered to them.

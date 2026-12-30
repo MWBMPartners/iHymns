@@ -281,6 +281,22 @@ function songServableSql(\mysqli $db, string $songAlias = 's'): string
 }
 
 /**
+ * ELI5: has the database update that remembers "partners have not been told about
+ * this book yet" been run? Without it no hidden book can be made, so nothing can
+ * be owed. A failed read throws: the caller must not guess.
+ */
+function songbookAnnouncementReady(\mysqli $db): bool
+{
+    static $ready = null;
+    if ($ready === null) {
+        $ready = $db->query("SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
+                              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblSongbooks'
+                                AND COLUMN_NAME = 'AnnouncementOwed'")->fetch_row() !== null;
+    }
+    return $ready;
+}
+
+/**
  * THE ONE SWITCH for `tblSongbooks.IsDisabled` on an existing book (#1766 step
  * 3h). `/manage/songbooks` and `admin_songbook_update` both call it, so the page
  * and the API cannot differ.
@@ -289,8 +305,10 @@ function songServableSql(\mysqli $db, string $songAlias = 's'): string
  * import into it still has work left. A failed read refuses too.
  *
  * DETAILED: when an import had held the book hidden, the hold is released in the
- * same transaction, and the `songbook.created` partner message that was not sent
- * when the hidden book was made is sent after the commit. Asking for the state a
+ * same transaction. A book that was MADE hidden still owes partners its
+ * `songbook.created` message (`tblSongbooks.AnnouncementOwed`): switching it on
+ * clears that in the same transaction and sends the message after the commit. A
+ * book partners already know is never announced again, however it was hidden. Asking for the state a
  * book already has changes nothing and checks nothing. Permissions are the
  * caller's job.
  *
@@ -298,7 +316,7 @@ function songServableSql(\mysqli $db, string $songAlias = 's'): string
  *        this BEFORE touching the songbook row (lock order), roll back on any refusal, and after your
  *        commit pass the answer to songbookAnnounceOpened().
  * @return array{status:int, body:array<string,mixed>} 200 `changed`, `disabled`, `announce` (the
- *         abbreviation to announce, or null). Otherwise `reason`: `not_migrated`, `no_songbook`,
+ *         songbook Id to announce, or null). Otherwise `reason`: `not_migrated`, `no_songbook`,
  *         `import_not_finished` (with `counts`) or `check_failed`.
  */
 function songbookSetDisabled(\mysqli $db, int $songbookId, bool $disabled, ?int $userId, array $opts = []): array
@@ -332,7 +350,13 @@ function songbookSetDisabled(\mysqli $db, int $songbookId, bool $disabled, ?int 
         $body['changed'] = true;
         if ($may !== null && $may['body']['holding'] > 0) {
             importInboxBookReleaseHold($db, $songbookId);
-            $body['announce'] = $body['abbreviation'];
+        }
+        if (!$disabled && songbookAnnouncementReady($db)) {
+            $s = $db->prepare('UPDATE `tblSongbooks` SET `AnnouncementOwed` = 0 WHERE `Id` = ? AND `AnnouncementOwed` = 1');
+            $s->bind_param('i', $songbookId);
+            $s->execute();
+            if ($s->affected_rows === 1) { $body['announce'] = $songbookId; }
+            $s->close();
         }
         return importAnswer(200, $body);
     };
@@ -350,11 +374,29 @@ function songbookSetDisabled(\mysqli $db, int $songbookId, bool $disabled, ?int 
     return $answer;
 }
 
-/** ELI5: send the "a new songbook exists" message that was held back while the book was hidden. After the commit only. */
+/**
+ * ELI5: send the "a new songbook exists" message that was held back while the book
+ * was hidden. After the commit only. The book is looked up by Id then, because the
+ * same save may have renamed it.
+ */
 function songbookAnnounceOpened(\mysqli $db, array $answer): void
 {
-    $abbr = $answer['body']['announce'] ?? null;
-    if (!is_string($abbr) || $abbr === '') { return; }
+    $id = $answer['body']['announce'] ?? null;
+    if (!is_int($id)) { return; }
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'webhooks.php';
-    webhookEmitSongbookEvent($db, 'songbook.created', $abbr, [], ['source' => 'admin']);
+    try {
+        /* @disabled-visible: a partner notice about one named book, not a public read. */
+        $s = $db->prepare('SELECT `Abbreviation`, `Name`, `IsOfficial` FROM `tblSongbooks` WHERE `Id` = ?');
+        $s->bind_param('i', $id);
+        $s->execute();
+        $book = $s->get_result()->fetch_assoc();
+        $s->close();
+    } catch (\Throwable $e) {
+        /* The switch is already saved: a failed message must not look like a failed save. */
+        error_log('[songbook switch] announcement not sent for songbook ' . $id . ': ' . $e->getMessage());
+        return;
+    }
+    if ($book === null) { return; }
+    webhookEmitSongbookEvent($db, 'songbook.created', (string)$book['Abbreviation'],
+        ['title' => (string)$book['Name'], 'is_official' => (bool)$book['IsOfficial']], ['source' => 'admin']);
 }

@@ -9,12 +9,13 @@ declare(strict_types=1);
  *
  * PURPOSE (plain words):
  * Adds eight tables that hold a scanned book, the check that it may be used,
- * its pages, the words read from them, and one waiting item per song. Nothing
- * already stored is changed, and nothing uses the tables until later steps.
+ * its pages, the words read from them, and one waiting item per song. It also
+ * adds one column to the songbooks table, so a book made hidden is announced to
+ * partners when it is first switched on. Nothing already stored is changed.
  * Plan: docs/plans/book-import-inbox-1766.md.
  *
- * Additive + IDEMPOTENT (each table checked on its own, so a run that stopped
- * half way completes on the next). Pure DDL, no includes (rule #41). Mirrored
+ * Additive + IDEMPOTENT (each table and the column checked on their own, so a run
+ * that stopped half way completes on the next). Pure DDL, no includes (rule #41). Mirrored
  * in schema.sql (rule #19).
  *
  * @migration-adds tblImportSources
@@ -25,6 +26,7 @@ declare(strict_types=1);
  * @migration-adds tblImportPageTexts
  * @migration-adds tblImportItems
  * @migration-adds tblImportItemEvents
+ * @migration-adds tblSongbooks.AnnouncementOwed
  *
  * USAGE:
  *   CLI:  php appWeb/.sql/migrate-import-inbox.php
@@ -284,6 +286,16 @@ try {
         if (_migImp_exists($mysql, $name)) { _migImp_out("  [SKIP] {$name} already present."); continue; }
         $mysql->query($sql);
         _migImp_out("  [OK]   Created {$name}.");
+    }
+    $has = static function (string $column) use ($mysql): bool {
+        return $mysql->query("SHOW COLUMNS FROM `tblSongbooks` LIKE '{$column}'")->num_rows === 1;
+    };
+    if ($has('AnnouncementOwed')) {
+        _migImp_out('  [SKIP] tblSongbooks.AnnouncementOwed already present.');
+    } else {
+        $mysql->query("ALTER TABLE tblSongbooks ADD COLUMN AnnouncementOwed TINYINT(1)     NOT NULL DEFAULT 0 COMMENT '1 = made hidden and partners not yet told of it; cleared when first switched on (#1766)'"
+            . ($has('IsDisabled') ? ' AFTER IsDisabled' : ''));
+        _migImp_out('  [OK]   Added tblSongbooks.AnnouncementOwed.');
     }
     _migImp_out('Done. Nothing changes for anyone.');
 } catch (\Throwable $e) {
