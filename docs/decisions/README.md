@@ -243,3 +243,5 @@ machine-detectable:
 | [D-197](197-propresenter-album-text-is-built-from-tags.md) | 2026-12-30 | ProPresenter's Album text is built from tags, with a church default, a personal choice and a one-off | In force, not built (#2486) |
 | [D-198](198-approving-a-correction-keeps-a-public-domain-confirmation.md) | 2026-12-30 | Approving a correction on a confirmed public-domain song warns and keeps it confirmed | In force (#1766) |
 | [D-199](199-order-of-work-backend-web-apple-launch-android.md) | 2026-12-30 | Order of work: backend and web, then Apple, testing and launch, then Android | In force |
+| [D-200](200-the-restore-repair-goes-to-the-live-sites-on-its-own.md) | 2026-12-30 | The restore repair goes to the live sites on its own, once built and checked | In force, not built (#2375) |
+| [D-201](201-after-a-restore-everybody-is-signed-out-once.md) | 2026-12-30 | After a database restore, everybody is signed out once | In force, not built (#2375) |
