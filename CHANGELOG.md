@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+- fix(editor): deleting, moving or pasting over sections no longer leaves ids on screen that point at
+  other words, so a later save or delete no longer changes the wrong section. The main and named
+  running orders now move with their sections; where a section cannot be matched, the orders that used
+  it are cleared, their old values logged and the person told (#2493, #2489).
 - fix(admin): Find Duplicates ticks no song; the curator picks what to Link or Merge. Both need at least
   two ticked songs (the one kept in a Merge included), and the server refuses a link or merge that does
   not name two (#2441).
