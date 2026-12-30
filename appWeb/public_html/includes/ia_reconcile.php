@@ -180,6 +180,65 @@ function _iaRecStripRunningHeaders(array $lines): array
     return $lines;
 }
 
+/** ELI5: capitals on every longer word and no commas, as a printed title has and a sung line usually does not. */
+function _iaRecIsTitleCase(string $t): bool
+{
+    return preg_match('/^\P{L}*\p{Lu}/u', $t) === 1 && preg_match('/[,;:!?]/u', $t) !== 1
+        && preg_match('/(?<![\p{L}\'’])\p{Ll}[\p{L}\'’]{3,}/u', $t) !== 1;
+}
+
+/**
+ * ELI5: a line blanked while looking for where songs start may be a page header,
+ * or may be a refrain or "Chorus". Give the words back, leaving out only what the
+ * place on the page shows to be a header.
+ * WHY (#1766): a real header is at the top or foot of the page every time, on
+ * several pages, and printed like a heading. Without page breaks that cannot be
+ * known, so the line stays and, if it looks like a header, is pointed out.
+ *
+ * @param list<string> $lines    before the header pass
+ * @param list<string> $blanked  after it
+ * @param list<int|null> $pageGuess
+ * @return array{0:list<string>,1:array<int,true>} the words to keep, and the kept lines to point out
+ */
+function _iaRecKeepRepeatedLines(array $lines, array $blanked, array $pageGuess): array
+{
+    /* The first and last line of words on each page; bare page numbers do not count. */
+    $first = [];
+    $last = [];
+    foreach ($lines as $i => $line) {
+        $page = $pageGuess[$i] ?? null;
+        if ($page === null || preg_match('/\p{L}/u', $line) !== 1) { continue; }
+        $first[$page] ??= $i;
+        $last[$page] = $i;
+    }
+    $edges = array_flip(array_merge(array_values($first), array_values($last)));
+
+    $seen = [];
+    foreach ($lines as $i => $line) {
+        if ($blanked[$i] !== '' || trim($line) === '') { continue; }
+        $fold = _iaRecFoldHeaderLine(trim($line));
+        $seen[$fold] ??= ['inside' => false, 'pages' => []];
+        if (isset($edges[$i])) { $seen[$fold]['pages'][$pageGuess[$i]] = true; } else { $seen[$fold]['inside'] = true; }
+    }
+
+    $kept = $lines;
+    $pointOut = [];
+    foreach ($lines as $i => $line) {
+        $t = trim($line);
+        if ($blanked[$i] !== '' || $t === '' || preg_match('/\p{L}/u', $t) !== 1 || preg_match('/^\W*(chorus|refrain)\b/iu', $t) === 1) { continue; }
+        $where = $seen[_iaRecFoldHeaderLine($t)];
+        $bare = trim((string)preg_replace('/[0-9]+/', '', $t), ' .');
+        $heading = _iaRecIsAllCaps($t) || (preg_match('/\d/', $t) === 1 && _iaRecIsTitleCase($bare));
+        $atEdges = count($where['pages']) >= IA_REC_HEADER_MIN_REPEATS;
+        if ($atEdges && !$where['inside'] && $heading) {
+            $kept[$i] = '';
+        } elseif ($atEdges || $heading || _iaRecIsTitleCase($t)) {
+            $pointOut[$i] = true;
+        }
+    }
+    return [$kept, $pointOut];
+}
+
 /** Numbered-heading candidate detector regex (§4.1 step 4). Deliberately
  *  permissive — the sequence filter (step 5), not this regex, is what
  *  separates a real hymn heading from an interleaved page number. */
@@ -392,10 +451,12 @@ function _iaRecSuppressIndexRegions(array $lines, array $keptBoundaries): array
  *        index-suppressed by the caller).
  * @param array<int,array{lineIndex:int,number:int,letter:?string,inline:?string}> $numberedInfoByLine
  *        keyed by lineIndex (only for KEPT numbered boundaries).
+ * @param list<string> $kept the words to hand on: $lines with refrains and the like put back.
+ * @param array<int,true> $pointOut kept lines that may be page headers.
  * @return list<array> raw candidates (pre sanity-bounds; carries the
  *         internal _nonBlankCount/_lineCount fields the caller strips).
  */
-function _iaRecAssembleCandidates(array $lines, array $pageGuess, array $boundaries, array $numberedInfoByLine): array
+function _iaRecAssembleCandidates(array $lines, array $pageGuess, array $boundaries, array $numberedInfoByLine, array $kept, array $pointOut): array
 {
     $boundaryIdx = array_keys($boundaries);
     sort($boundaryIdx);
@@ -450,12 +511,17 @@ function _iaRecAssembleCandidates(array $lines, array $pageGuess, array $boundar
             break;
         }
 
-        $bodyText = implode("\n", $segmentLines);
+        /* Title and first line come from the header-free lines above; the words
+           handed on come from the kept ones, so no refrain goes missing. */
+        $keptLines = array_slice($kept, $start, $end - $start);
+        $bodyText = implode("\n", $keptLines);
         $bodyExcerpt = mb_substr($bodyText, 0, 1000, 'UTF-8');
 
         $nonBlankCount = 0;
         $pageEnd = $pageGuess[$start] ?? null;
-        foreach ($segmentLines as $k => $l) {
+        $repeated = [];
+        foreach ($keptLines as $k => $l) {
+            if (isset($pointOut[$start + $k])) { $repeated[trim($l)] = true; }
             if (trim($l) !== '') { $nonBlankCount++; $pageEnd = $pageGuess[$start + $k] ?? $pageEnd; }
         }
 
@@ -469,7 +535,8 @@ function _iaRecAssembleCandidates(array $lines, array $pageGuess, array $boundar
             'lineStart'      => $start,
             'lineEnd'        => $end,
             /* For the import inbox (#1766 step 3); everything else ignores these. */
-            'bodyLines'      => $segmentLines,
+            'bodyLines'      => $keptLines,
+            'repeatedLines'  => array_map('strval', array_keys($repeated)),
             'pageEnd'        => $pageEnd,
             'doubtful'       => null, /* plain text carries no sureness figure */
             '_nonBlankCount' => $nonBlankCount,
@@ -516,7 +583,7 @@ function _iaRecApplySanityBounds(array $candidates, ?array &$dropped = null): ar
 
 /* Which splitter cut a book, and which edition of it. Raise the number whenever
    a change would cut the same book differently. */
-const IA_REC_TEXT_SPLITTER = 'text-1';
+const IA_REC_TEXT_SPLITTER = 'text-2';
 const IA_LAYOUT_SPLITTER   = 'layout-1';
 
 /**
@@ -561,7 +628,7 @@ function iaRecSplitBook(string $identifier, array $metadata, string $text): arra
 function iaRecWithoutFullWords(array $candidates): array
 {
     return array_map(static function (array $c): array {
-        unset($c['bodyLines'], $c['pageEnd'], $c['doubtful']);
+        unset($c['bodyLines'], $c['pageEnd'], $c['doubtful'], $c['repeatedLines']);
         return $c;
     }, $candidates);
 }
@@ -585,7 +652,9 @@ function iaRecSegmentOcr(string $text, array $opts = [], ?array &$dropped = null
     $pageGuess = $prepared['pageGuess'];
 
     $lines = _iaRecDehyphenate($lines);
-    $lines = _iaRecStripRunningHeaders($lines);
+    $whole = $lines;
+    $lines = _iaRecStripRunningHeaders($lines); /* for finding where songs start */
+    [$kept, $pointOut] = _iaRecKeepRepeatedLines($whole, $lines, $pageGuess);
 
     $numbered = _iaRecDetectNumberedCandidates($lines);
     $seq = _iaRecSequenceFilter($numbered);
@@ -604,7 +673,8 @@ function iaRecSegmentOcr(string $text, array $opts = [], ?array &$dropped = null
     $excluded = _iaRecSuppressIndexRegions($lines, $keptBoundaries);
     foreach ($excluded as $i => $_true) {
         $lines[$i] = '';
-        unset($keptBoundaries[$i], $unnumberedBoundaries[$i], $numberedInfoByLine[$i]);
+        $kept[$i] = '';
+        unset($pointOut[$i], $keptBoundaries[$i], $unnumberedBoundaries[$i], $numberedInfoByLine[$i]);
     }
 
     $allBoundaries = $keptBoundaries + $unnumberedBoundaries; /* union of keys */
@@ -612,7 +682,7 @@ function iaRecSegmentOcr(string $text, array $opts = [], ?array &$dropped = null
         return [];
     }
 
-    $raw = _iaRecAssembleCandidates($lines, $pageGuess, $allBoundaries, $numberedInfoByLine);
+    $raw = _iaRecAssembleCandidates($lines, $pageGuess, $allBoundaries, $numberedInfoByLine, $kept, $pointOut);
     return _iaRecApplySanityBounds($raw, $dropped);
 }
 

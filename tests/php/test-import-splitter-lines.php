@@ -60,4 +60,74 @@ $api = (string)file_get_contents($web . '/api.php');
 $case = substr($api, strpos($api, "case 'admin_ia_reconcile_run':"), 7000);
 chk('the API answer strips them', str_contains($case, "'candidates'   => iaRecWithoutFullWords(\$reportResult['candidates'])"));
 
+echo "\nevery sung line reaches the draft, whichever splitter\n";
+$_SERVER['SCRIPT_FILENAME'] = 'test';
+require_once $web . '/includes/import_draft.php';
+$sung = [];
+$hymn = static function (int $n, string $a, string $style) use (&$sung): array {
+    $v = ["The {$a} is rising high", "above the sleepy {$a} lane", "and near the {$a} every window", "the {$a} dances home again"];
+    $w = ["The {$a} lamp is burning low", "beside the quiet {$a} door", "and all the {$a} people", "are singing {$a} as before"];
+    array_push($sung, ...$v, ...$w);
+    $caps = mb_strtoupper($v[0]);
+    $head = ['titled-by-first-line' => ["{$n} {$caps}"], 'printed-no-title' => ["{$n}"], 'inline-title' => ["{$n}. " . ucwords("{$a} song")]][$style];
+    return array_merge($head, ['', "1. {$v[0]},", $v[1], $v[2], $v[3], '', "2. {$w[0]}", $w[1], $w[2], $w[3], '']);
+};
+$xml = static function (array $rows): string {
+    $out = ''; $r = 0;
+    foreach (array_filter($rows) as $row) {
+        $x = 300; $out .= '<LINE>';
+        foreach (explode(' ', $row) as $t) { $out .= sprintf('<WORD coords="%d,%d,%d,%d">%s</WORD>', $x, 130 + $r * 60, $x + strlen($t) * 17, 100 + $r * 60, $t); $x += strlen($t) * 17 + 14; }
+        $out .= '</LINE>'; $r++;
+    }
+    return "<OBJECT>{$out}</OBJECT>";
+};
+$bare = static fn(string $l): string => rtrim((string)preg_replace('/^\d\.\s+/', '', trim($l)), ',');
+foreach (['titled-by-first-line', 'printed-no-title', 'inline-title'] as $style) {
+    foreach ([1, 101] as $from) {
+        $sung = []; $t = ''; $x = '';
+        foreach (['paper kite', 'silver boat', 'copper bell', 'wooden cart', 'velvet moon'] as $i => $a) {
+            $h = $hymn($from + $i * 2, $a, $style); $t .= implode("\n", $h) . "\n\f"; $x .= $xml([mb_strtoupper($h[0])] + $h); /* this splitter finds titles by their capitals */
+        }
+        foreach (['text' => iaRecSegmentOcr($t), 'word-box' => iaLayoutSegment('<?xml version="1.0"?><DjVuXML><BODY>' . $x . '</BODY></DjVuXML>')] as $name => $pieces) {
+            $lost = $pieces === [] ? ['no pieces'] : [];
+            foreach ($pieces as $p) {
+                $d = importDraftFromMachine($p);
+                $have = array_map($bare, array_merge([], ...array_column($d['components'], 'lines')));
+                foreach (array_map($bare, $p['bodyLines']) as $line) {
+                    if (in_array($line, $sung, true) && !in_array($line, $have, true)) { $lost[] = $line; }
+                }
+            }
+            chk("{$style} from {$from}, {$name}", $lost === [], json_encode($lost));
+        }
+    }
+}
+
+echo "\nrepeated lines are not page headers\n";
+$refrain = 'O ring the merry bells!';
+$book = static function (string $join, string $header, bool $chorusLast) use ($refrain): string {
+    $pages = [];
+    foreach (['paper kite', 'silver boat', 'copper bell', 'wooden cart', 'velvet moon'] as $i => $a) {
+        $n = $i + 1;
+        $page = ["{$n}. " . ucwords("{$a} song"), '', "The {$a} is rising high", "above the sleepy {$a} lane", '', 'Chorus', $refrain, "until the {$a} goes to sleep", $refrain];
+        if (!$chorusLast) { $page[] = "the {$a} dances home"; }
+        $pages[] = implode("\n", array_merge($header === '' ? [] : [$header], $page, ['']));
+    }
+    return implode($join, $pages);
+};
+$count = static fn(array $p, string $line): int => count(array_filter($p['bodyLines'], static fn($l) => trim($l) === $line));
+$whole = static fn(array $out): bool => count($out) === 5 && array_sum(array_map(static fn($p) => $count($p, $refrain), $out)) === 10
+    && array_sum(array_map(static fn($p) => $count($p, 'Chorus'), $out)) === 5;
+$out = iaRecSegmentOcr($book("\n", '', true));
+chk('refrains and "Chorus" stay (no page breaks)', $whole($out), json_encode($out[1] ?? null));
+chk('…in the excerpt too', substr_count($out[1]['bodyExcerpt'] ?? '', $refrain) === 2);
+chk('…and a chorus is not called a page header', empty($out[1]['repeatedLines']));
+chk('a refrain at the foot of every page stays', $whole(iaRecSegmentOcr($book("\f", '', true))));
+$out = iaRecSegmentOcr($book("\f", 'THE INVENTED HYMNAL', false));
+chk('a header at the head of every page is removed', $whole($out) && !str_contains(json_encode($out), 'INVENTED HYMNAL'), json_encode($out[1] ?? null));
+$out = iaRecSegmentOcr($book("\n", 'THE INVENTED HYMNAL', false));
+$p = $out[1] ?? [];
+chk('with no page breaks it is kept and pointed out', str_contains(implode("\n", $p['bodyLines'] ?? []), 'INVENTED HYMNAL')
+    && ($p['repeatedLines'] ?? []) === ['THE INVENTED HYMNAL'] && in_array('repeated_line', importDraftFromMachine($p)['flags'], true), json_encode($p));
+chk('…and the comparison answer does not carry the note', !str_contains(json_encode(iaRecWithoutFullWords($out)), 'repeatedLines'));
+
 importTestDone();

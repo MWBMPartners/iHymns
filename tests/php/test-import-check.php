@@ -49,8 +49,12 @@ $open = static function (int $id) use ($db): bool {
 };
 
 echo "\nsources\n";
-$a = importSourceCreate($db, ['kind' => 'ia', 'sourceKey' => 'invented-book', 'title' => 'An invented book', 'publishedText' => '2019'], $uid);
-$b = importSourceCreate($db, ['kind' => 'ia', 'sourceKey' => 'invented-book', 'title' => 'Another name'], $uid);
+$open_ = ['metadata' => ['collection' => ['americana']]];
+chk('a borrow-only book is refused', importSourceCreate($db, ['kind' => 'ia', 'sourceKey' => 'lent', 'metadata' => ['metadata' => ['collection' => ['inlibrary']]]], $uid)['body']['reason'] === 'borrow_only');
+chk('an Archive book with no details is refused', importSourceCreate($db, ['kind' => 'ia', 'sourceKey' => 'unknown'], $uid)['body']['reason'] === 'borrow_only'
+    && (int)$db->query('SELECT COUNT(*) FROM tblImportSources')->fetch_row()[0] === 0);
+$a = importSourceCreate($db, ['kind' => 'ia', 'sourceKey' => 'invented-book', 'title' => 'An invented book', 'publishedText' => '2019', 'metadata' => $open_], $uid);
+$b = importSourceCreate($db, ['kind' => 'ia', 'sourceKey' => 'invented-book', 'title' => 'Another name', 'metadata' => $open_], $uid);
 $src = (int)($a['body']['sourceId'] ?? 0);
 chk('the same book gives the same source, not a second', $a['body']['created'] && !$b['body']['created'] && $b['body']['sourceId'] === $src);
 chk('…and asking again changes nothing', $db->query('SELECT Title FROM tblImportSources')->fetch_row()[0] === 'An invented book');

@@ -1,4 +1,5 @@
 ## [unreleased] — alpha
+- fix(import): book import keeps a hymn's first line, refrains and "Chorus" headings, a second reading keeps (and flags) a song it did not find again, and borrow-only books are refused when a source is created (#1766).
 - feat(links): the match rebuild now compares songs within one songbook, and titles shared by up to 200 songs; the editor's suggestions stay cross-book only (#2441).
 - feat(links): the song scorer also says why two songs match and whether they belong together; songs with different words are kept apart unless they share a code. Scores are unchanged (#2441).
 - fix(admin): Find Duplicates ticks no song; the curator picks what to Link or Merge. Both need at least two ticked songs (the one kept in a Merge included), and the server refuses a link or merge that does not name two (#2441, D-187).

@@ -28,6 +28,7 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
 }
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_relocate.php'; /* songRelocateIsTransactionFatal() */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'import_draft.php';  /* brings the Archive rules: iaAccessRefusal() */
 
 /* The word lists. Each column that holds one is written only with these (rule #20: never ENUM). */
 const IMPORT_SOURCE_KINDS      = ['ia', 'pdf', 'images'];
@@ -107,7 +108,9 @@ function importSourceLock(\mysqli $db, int $sourceId): ?array
  * ELI5: the same book or file gives back the same source, never a second one.
  *
  * @param array{kind?:string,sourceKey?:string,partLabel?:string,title?:string,creator?:?string,publisher?:?string,
- *   publishedText?:?string,sourceUrl?:?string,originalFileName?:?string,originalSha256?:?string,pageCount?:?int} $data
+ *   publishedText?:?string,sourceUrl?:?string,originalFileName?:?string,originalSha256?:?string,pageCount?:?int,
+ *   metadata?:?array} $data  `metadata` is needed for kind `ia`: the Archive's own answer, fetched by the server
+ *   (iaCachedMetadata()), never one sent by the browser. Borrow-only or unreadable is refused (D-166).
  */
 function importSourceCreate(\mysqli $db, array $data, int $userId): array
 {
@@ -116,6 +119,10 @@ function importSourceCreate(\mysqli $db, array $data, int $userId): array
     $key  = trim((string)($data['sourceKey'] ?? ''));
     if (!in_array($kind, IMPORT_SOURCE_KINDS, true) || $key === '' || mb_strlen($key) > 190) {
         return importRefusal(422, 'bad_source', 'The book or file could not be identified.');
+    }
+    if ($kind === 'ia') {
+        $refusal = iaAccessRefusal(is_array($data['metadata'] ?? null) ? $data['metadata'] : []);
+        if ($refusal !== null) { return importRefusal(422, 'borrow_only', $refusal); }
     }
     $cut = static fn(string $k, int $n): ?string =>
         trim((string)($data[$k] ?? '')) === '' ? null : mb_substr(trim((string)$data[$k]), 0, $n);

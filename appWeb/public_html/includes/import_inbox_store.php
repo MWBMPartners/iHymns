@@ -121,6 +121,18 @@ function importRunClaim(\mysqli $db, int $runId): array
 }
 
 /**
+ * ELI5: a picture reference is a name inside the Archive item, never a web
+ * address or a way out of its folder (the server fetches it later).
+ */
+function _importRemoteRefOk(mixed $ref): bool
+{
+    if (!is_string($ref) || !mb_check_encoding($ref, 'UTF-8')) { return false; }
+    $ref = trim($ref);
+    return mb_strlen($ref, 'UTF-8') <= 500
+        && preg_match('~^[a-z][a-z0-9+.-]*:|^/|\\\\|[\x00-\x1F\x7F]|(^|/)\.\.?(/|$)~i', $ref) !== 1;
+}
+
+/**
  * ELI5: keep what was read on up to 20 pages.
  *
  * @param list<array{page?:int,text?:string,words?:?array,confidence?:?float,printedLabel?:?string,remoteRef?:?string}> $pages
@@ -141,8 +153,11 @@ function importPageStore(\mysqli $db, int $runId, array $pages, ?string $claimKe
         }
         if (strlen($text) > IMPORT_PAGE_TEXT_MAX || strlen((string)$words) > IMPORT_PAGE_TEXT_MAX) { return $bad; }
         $confidence = isset($p['confidence']) && is_numeric($p['confidence']) ? max(0.0, min(1.0, (float)$p['confidence'])) : null;
-        $label = trim((string)($p['printedLabel'] ?? '')) === '' ? null : mb_substr(trim((string)$p['printedLabel']), 0, 20);
-        $remote = trim((string)($p['remoteRef'] ?? '')) === '' ? null : mb_substr(trim((string)$p['remoteRef']), 0, 500);
+        $label = $p['printedLabel'] ?? '';
+        $remote = $p['remoteRef'] ?? '';
+        if (!is_scalar($label) || !mb_check_encoding((string)$label, 'UTF-8') || !_importRemoteRefOk($remote)) { return $bad; }
+        $label = trim((string)$label) === '' ? null : mb_substr(trim((string)$label), 0, 20);
+        $remote = trim($remote) === '' ? null : trim($remote);
         $rows[] = [$number, $text, $words, $confidence, $label, $remote, hash('sha256', $text . "\0" . (string)$words)];
     }
 
@@ -154,7 +169,9 @@ function importPageStore(\mysqli $db, int $runId, array $pages, ?string $claimKe
         $already = 0;
         foreach ($rows as [$number, $text, $words, $confidence, $label, $remote, $sha]) {
             $s = $db->prepare('INSERT INTO `tblImportPages` (`SourceId`, `PageNumber`, `PrintedLabel`, `RemoteRef`)
-                VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE `Id` = LAST_INSERT_ID(`Id`)');
+                VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE `Id` = LAST_INSERT_ID(`Id`),
+                    `PrintedLabel` = COALESCE(NULLIF(`PrintedLabel`, \'\'), VALUES(`PrintedLabel`)),
+                    `RemoteRef` = COALESCE(NULLIF(`RemoteRef`, \'\'), VALUES(`RemoteRef`))');
             $s->bind_param('iiss', $sourceId, $number, $label, $remote);
             $s->execute();
             $pageId = (int)$db->insert_id;
@@ -248,9 +265,14 @@ function importItemsStore(\mysqli $db, int $runId, array $pieces, array $options
 {
     $bad = importRefusal(422, 'bad_pieces', 'The songs found in that reading could not be read.');
     if (count($pieces) > IMPORT_PIECES_PER_RUN) { return $bad; }
+    $text = static fn($v): bool => is_string($v) && mb_check_encoding($v, 'UTF-8');
     foreach ($pieces as $piece) {
-        if (!is_array($piece) || !is_array($piece['bodyLines'] ?? null)
-            || !mb_check_encoding((string)($piece['rawTitle'] ?? '') . implode("\n", $piece['bodyLines']), 'UTF-8')) { return $bad; }
+        if (!is_array($piece) || !is_array($piece['bodyLines'] ?? null)) { return $bad; }
+        $doubtful = $piece['doubtful'] ?? [];
+        if (!is_array($doubtful)) { return $bad; }
+        $number = $piece['headingNumber'] ?? '';
+        $strings = [...array_values($piece['bodyLines']), ...array_values($doubtful), $piece['rawTitle'] ?? '', is_int($number) ? '' : $number];
+        if (count(array_filter($strings, $text)) !== count($strings)) { return $bad; }
     }
     $pieces = array_values($pieces);
 
@@ -264,7 +286,7 @@ function importItemsStore(\mysqli $db, int $runId, array $pieces, array $options
         $sourceId = (int)$run['SourceId'];
 
         /* What is already there, held so nobody edits it while we decide. */
-        $s = $db->prepare("SELECT `Id`, `PageStart`, `PageEnd`, `SongNumber`, `TitleKey`, `MachineTitle`, `MachineText`, `State`, `Version`,
+        $s = $db->prepare("SELECT `Id`, `PageStart`, `PageEnd`, `SongNumber`, `TitleKey`, `MachineTitle`, `MachineText`, `State`, `Version`, `CheckFlags`, `PrintedNumber`,
                 `DraftJson` IS NOT NULL AS `HasDraft` FROM `tblImportItems` WHERE `SourceId` = ? AND `State` <> 'replaced' FOR UPDATE");
         $s->bind_param('i', $sourceId);
         $s->execute();
@@ -280,12 +302,14 @@ function importItemsStore(\mysqli $db, int $runId, array $pieces, array $options
             $drafts[] = $d;
             $summaries[] = ['number' => $d['number'], 'titleKey' => ihymns_normalize_title($d['title']), 'textKey' => importDraftTextKey($d)];
         }
+        /* The words of an older item, read the way they were first read. */
+        $oldTextKey = static fn(array $o): string => importDraftTextKey(importDraftFromMachine(['rawTitle' => $o['MachineTitle'],
+            'headingNumber' => $o['PrintedNumber'], 'bodyLines' => explode("\n", (string)$o['MachineText'])]));
         /* Work a person has done, so a second copy of the same song is pointed out. */
         $kept = [];
         foreach ($older as $o) {
             if ($untouched($o)) { continue; }
-            $d = importDraftFromMachine(['rawTitle' => $o['MachineTitle'], 'bodyLines' => explode("\n", (string)$o['MachineText'])]);
-            $kept[] = ['number' => $o['SongNumber'] === null ? null : (int)$o['SongNumber'], 'titleKey' => (string)$o['TitleKey'], 'textKey' => importDraftTextKey($d)];
+            $kept[] = ['number' => $o['SongNumber'] === null ? null : (int)$o['SongNumber'], 'titleKey' => (string)$o['TitleKey'], 'textKey' => $oldTextKey($o)];
         }
 
         $proposals = _importPropose($db, $sourceId, $drafts);
@@ -324,28 +348,50 @@ function importItemsStore(\mysqli $db, int $runId, array $pieces, array $options
                 $firstLine, $text, $machine, $titleKey, $check['result'], $flags, $action, $match, $score);
             $s->execute();
             $s->close();
-            $spans[] = [$pageStart, $pageEnd, $number, $titleKey];
+            $spans[] = [$pageStart, $pageEnd, $number, $titleKey, $summaries[$i]['textKey']];
         }
 
         /* Only now retire the older, untouched items this reading has read again. */
         $from = $run['PageFrom'] === null ? null : (int)$run['PageFrom'];
         $to = $run['PageTo'] === null ? null : (int)$run['PageTo'];
         $replaced = 0;
+        $missed = 0;
         foreach ($older as $o) {
             if (!$untouched($o)) { continue; }
             $start = $o['PageStart'] === null ? null : (int)$o['PageStart'];
             $end = $o['PageEnd'] === null ? $start : (int)$o['PageEnd'];
             /* Never one that reaches outside the pages this run read. */
             if (($from !== null && ($start === null || $start < $from)) || ($to !== null && ($end === null || $end > $to))) { continue; }
+            $textKey = $oldTextKey($o);
             $readAgain = false;
-            foreach ($spans as [$a, $b, $number, $titleKey]) {
-                /* With no page numbers, only the same title or number counts. When unsure, keep both. */
-                $readAgain = $start !== null && $a !== null
-                    ? _importPagesOverlap($start, $end, $a, $b)
-                    : ($o['TitleKey'] !== '' && $o['TitleKey'] === $titleKey) || ($o['SongNumber'] !== null && (int)$o['SongNumber'] === $number);
+            $samePages = false;
+            foreach ($spans as [$a, $b, $number, $titleKey, $words]) {
+                /* The same song is the same title, number or words; where both have
+                   pages they must overlap too. When unsure, keep both. */
+                $paged = $start !== null && $a !== null;
+                $overlap = $paged && _importPagesOverlap($start, $end, $a, $b);
+                $samePages = $samePages || $overlap || !$paged;
+                $same = ($o['TitleKey'] !== '' && $o['TitleKey'] === $titleKey)
+                    || ($o['SongNumber'] !== null && $number !== null && (int)$o['SongNumber'] === $number)
+                    || ($textKey !== '' && $textKey === $words);
+                $readAgain = $same && (!$paged || $overlap);
                 if ($readAgain) { break; }
             }
-            if (!$readAgain) { continue; }
+            if (!$readAgain) {
+                /* Its pages were read and it was not found: keep it and ask a person.
+                   No new Version, so a later reading that finds it can still retire it. */
+                if ($samePages) {
+                    $old = json_decode((string)($o['CheckFlags'] ?? ''), true);
+                    $list = json_encode(array_values(array_unique(array_merge(is_array($old) ? $old : [], ['not_read_again']))), JSON_THROW_ON_ERROR);
+                    $id = (int)$o['Id'];
+                    $s = $db->prepare("UPDATE `tblImportItems` SET `CheckResult` = 'look', `CheckFlags` = CONVERT(? USING utf8mb4) WHERE `Id` = ?");
+                    $s->bind_param('si', $list, $id);
+                    $s->execute();
+                    $s->close();
+                    $missed++;
+                }
+                continue;
+            }
             $id = (int)$o['Id'];
             $db->query("UPDATE `tblImportItems` SET `State` = 'replaced', `Version` = `Version` + 1 WHERE `Id` = {$id}");
             $by = $run['StartedBy'] === null ? null : (int)$run['StartedBy'];
@@ -370,6 +416,6 @@ function importItemsStore(\mysqli $db, int $runId, array $pieces, array $options
         $s->execute();
         $s->close();
 
-        return importAnswer(200, ['alreadyStored' => false, 'items' => count($pieces), 'replaced' => $replaced]);
+        return importAnswer(200, ['alreadyStored' => false, 'items' => count($pieces), 'replaced' => $replaced, 'notReadAgain' => $missed]);
     });
 }

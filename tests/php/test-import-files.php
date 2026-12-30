@@ -46,6 +46,13 @@ foreach (['jpg' => $jpeg, 'png' => $draw(static fn($i) => imagepng($i)), 'webp' 
 $clean = importPictureRedraw($make('gps.jpg', $withData))['body'];
 chk('hidden location data is gone', str_contains($withData, 'INVENTEDLOCATION') && !str_contains($clean['bytes'], 'INVENTEDLOCATION') && !str_contains($clean['bytes'], 'Exif'));
 chk('…and the picture is turned the right way up first', $clean['width'] === 20 && $clean['height'] === 40);
+/* A sideways photo needs a second copy in memory to turn it: room for one copy only must refuse, not crash. */
+$big = static function (): string { $i = imagecreatetruecolor(3000, 2000); ob_start(); imagejpeg($i); return (string)ob_get_clean(); };
+$sideways = $big();
+$sideways = $make('side.jpg', substr($sideways, 0, 2) . "\xFF\xE1" . pack('n', strlen($tiff) + 8) . "Exif\0\0" . $tiff . substr($sideways, 2));
+ini_set('memory_limit', (string)(memory_get_usage(true) + 3000 * 2000 * 7 + 16 * 1024 * 1024));
+chk('a sideways picture too big to turn is refused', $reason($sideways) === 'too_many_pixels');
+ini_set('memory_limit', '-1');
 chk('the default folder is outside the public folder', importFilesRoot() === dirname($web) . '/uploads/imports');
 
 $db = importTestDb('files');

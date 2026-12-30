@@ -59,8 +59,15 @@ function importPictureRedraw(string $path): array
     if ($w < 1 || $h < 1 || $w * $h > IMPORT_PICTURE_MAX_PIXELS) {
         return importRefusal(413, 'too_many_pixels', 'That picture has more than 40 million dots.');
     }
+    /* A phone photo says "which way up" in the hidden data the redraw drops. Read
+       it now: turning needs a second copy of the picture in memory. */
+    $angle = 0;
+    if ($type === IMAGETYPE_JPEG && function_exists('exif_read_data')) {
+        $exif = @exif_read_data($path);
+        $angle = [3 => 180, 6 => -90, 8 => 90][is_array($exif) ? (int)($exif['Orientation'] ?? 1) : 1] ?? 0;
+    }
     $limit = phpMemoryLimitBytes();
-    if ($limit > 0 && memory_get_usage(true) + $w * $h * 5 + 16 * 1024 * 1024 > $limit) {
+    if ($limit > 0 && memory_get_usage(true) + $w * $h * 5 * ($angle === 0 ? 1 : 2) + 16 * 1024 * 1024 > $limit) {
         return importRefusal(413, 'too_many_pixels', 'That picture is too large for this site to process.');
     }
 
@@ -70,12 +77,7 @@ function importPictureRedraw(string $path): array
     unset($data);
     if ($img === false) { return $invalid; }
 
-    /* A phone photo says "which way up" in the hidden data the redraw drops, so apply it first. */
-    if ($type === IMAGETYPE_JPEG && function_exists('exif_read_data')) {
-        $exif = @exif_read_data($path);
-        $angle = [3 => 180, 6 => -90, 8 => 90][is_array($exif) ? (int)($exif['Orientation'] ?? 1) : 1] ?? 0;
-        if ($angle !== 0 && ($turned = @imagerotate($img, $angle, 0)) !== false) { $img = $turned; }
-    }
+    if ($angle !== 0 && ($turned = @imagerotate($img, $angle, 0)) !== false) { $img = $turned; }
     if ($type !== IMAGETYPE_JPEG) { imagepalettetotruecolor($img); imagesavealpha($img, true); }
 
     ob_start();

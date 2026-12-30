@@ -85,6 +85,8 @@ $cases = [
     'odd_characters'      => $run($section(['a', 'b ~^ c', 'c', 'd'])),
     'many_doubtful_words' => $run(['doubtful' => ['a', 'b', 'c']]),
     'sections_unsure'     => $run(['flags' => ['sections_unsure']]),
+    'repeated_line'       => $run(['flags' => ['repeated_line']]),
+    'not_read_again'      => $run(['flags' => ['not_read_again']]),
     'looks_repeated'      => $run([], ['others' => [$other]]),
     'matches_existing'    => $run([], [], ['songId' => 'TST-1']),
 ];
@@ -92,5 +94,27 @@ chk('there is a case for every flag', array_keys($cases) === IMPORT_CHECK_FLAGS)
 foreach ($cases as $flag => $got) {
     chk("flag {$flag}", $got['result'] === 'look' && in_array($flag, $got['flags'], true), json_encode($got));
 }
+
+echo "\nno sung line is lost from the top of a piece\n";
+$words = static fn(array $d): array => array_merge([], ...array_column($d['components'], 'lines'));
+$of = static fn(?string $n, string $title, array $lines): array => importDraftFromMachine(['headingNumber' => $n, 'rawTitle' => $title, 'bodyLines' => $lines]);
+$rise = 'The paper kite is rising high';
+$d = $of('101', 'THE PAPER KITE IS RISING HIGH', ['101 THE PAPER KITE IS RISING HIGH', "1. {$rise},", 'above the sleepy lane']);
+chk('titled by its first line: the verse keeps that line', $words($d) === ["{$rise},", 'above the sleepy lane'], json_encode($d));
+$d = $of('1', "1. {$rise},", ["1. {$rise},", 'above the sleepy lane']);
+chk('verse 1 of hymn 1 with no title line is kept, and the title has no marker', $words($d) === ["{$rise},", 'above the sleepy lane'] && $d['title'] === $rise, json_encode($d));
+$d = $of(null, $rise, [$rise, 'above the sleepy lane']);
+chk('untitled: the first line is words', $words($d) === [$rise, 'above the sleepy lane'], json_encode($d));
+$d = $of('101', $rise, ['101', '', $rise, 'above the sleepy lane']);
+chk('printed number and no title: the first line is words', $words($d) === [$rise, 'above the sleepy lane'], json_encode($d));
+$d = $of('101', 'Paper Kite Song', ['101. Paper Kite Song', '1. Paper kite song', 'above the sleepy lane']);
+chk('number and title on one line: only that line goes', $words($d) === ['Paper kite song', 'above the sleepy lane'], json_encode($d));
+$d = $of(null, 'THE PAPER KITE', ['THE PAPER KITE', 'the paper kite', 'above the sleepy lane']);
+chk('a heading is skipped once only', $words($d) === ['the paper kite', 'above the sleepy lane'], json_encode($d));
+$d = $of('7', 'Kite', ['7. Kite', '1. Chorus of kites above the lane', 'Chorus of angels in the morning', 'Refrain, my soul, from sorrow', 'Chorus. O pull the string', 'Refrain', 'and let it sing']);
+chk('a sung line starting "Chorus" or "Refrain" loses no word', $words($d) === ['Chorus of kites above the lane', 'Chorus of angels in the morning', 'Refrain, my soul, from sorrow', 'O pull the string', 'and let it sing'], json_encode($d));
+$d = $of('7', 'Kite', ['7. Kite', 'MEADOW VALE. 8.7.8.7.', '1. we count the kites', 'We count 1, 2, 3 together', 'we march 10 10 10', 'as in 1999 we did']);
+chk('a sung line with numbers stays in the words', $words($d) === ['we count the kites', 'We count 1, 2, 3 together', 'we march 10 10 10', 'as in 1999 we did']
+    && $d['hints'] === ['writers' => [], 'tunes' => ['MEADOW VALE. 8.7.8.7.']], json_encode($d));
 
 importTestDone();

@@ -37,7 +37,9 @@ const IMPORT_CHECK_ODD_RE         = '/[\x{FFFD}|~^\\\\{}<>=*#@_]/u';
 
 const IMPORT_CHECK_FLAGS = ['no_title', 'no_words', 'very_short', 'very_long', 'number_missing', 'number_not_whole',
     'number_repeated', 'number_out_of_order', 'verse_gap', 'odd_characters', 'many_doubtful_words', 'sections_unsure',
-    'looks_repeated', 'matches_existing'];
+    'repeated_line', 'not_read_again', 'looks_repeated', 'matches_existing'];
+/* Flags raised while reading or storing, which the check passes on. */
+const IMPORT_CHECK_CARRIED_FLAGS = ['sections_unsure', 'repeated_line', 'not_read_again'];
 
 /* The credit lists a draft may carry: the keys of the editor's ED2_CREDIT_TABLES (a test keeps the two equal). */
 const IMPORT_DRAFT_CREDIT_ROLES = ['writers', 'composers', 'arrangers', 'adaptors', 'translators', 'artists'];
@@ -50,13 +52,30 @@ function _importDraftFold(string $line): string
     return trim((string)preg_replace('/^[\d\s]+|[\d\s]+$/u', '', ihymns_normalize_title($line)));
 }
 
+/**
+ * ELI5: does the line hold ordinary small-letter words, as singing does? A tune
+ * name or a writer's line with numbers in it does not.
+ */
+function _importDraftIsSung(string $line): bool
+{
+    preg_match_all('/(?<![\p{L}\'’])\p{Ll}{2,}/u', (string)preg_replace(IA_REC_TUNE_SIGNATURE_RE, ' ', $line), $m);
+    return array_diff($m[0], ['with', 'and', 'of', 'the', 'refrain', 'chorus', 'irregular', 'tune', 'meter', 'metre', 'born', 'died', 'circa']) !== [];
+}
+
+/** ELI5: is this a tune or metre line? Sung words with numbers in them are not. */
+function _importDraftIsTune(string $line): bool
+{
+    return _iaRecIsTuneLine($line) && !_importDraftIsSung($line);
+}
+
 /** ELI5: is this a credit line, such as "A. B. Writer." or "Words by …"? */
 function _importDraftIsCredit(string $line): bool
 {
     /* "Words by", "Tune:", "Arr." — never a bare "words …", which may be sung. */
     if (preg_match('/^(words|music|tune|arranged|translated|adapted)\b\s*(:|by\b|and music\b)|^(arr|tr|alt|harm)\.|\b(words|music) by\b/iu', $line) === 1) { return true; }
     if (preg_match('/^\p{Lu}\.\s?(\p{Lu}\.\s?)?\p{Lu}\p{Ll}+/u', $line) === 1) { return true; }
-    return preg_match('/\b(1[5-9]\d{2}|20\d{2})\b/', $line) === 1 && count(preg_split('/\s+/u', $line) ?: []) <= 8;
+    return preg_match('/\b(1[5-9]\d{2}|20\d{2})\b/', $line) === 1 && count(preg_split('/\s+/u', $line) ?: []) <= 8
+        && !_importDraftIsSung($line);
 }
 
 /** ELI5: does a verse or chorus start here? @return array{0:string,1:?int,2:string}|null type, number, rest */
@@ -65,16 +84,39 @@ function _importDraftMarker(string $line): ?array
     if (preg_match('/^(\d{1,2})\s?[.,)]?(?:\s+(\p{L}.*|["“‘\'].*))?$/u', $line, $m) === 1) {
         return ['verse', (int)$m[1], trim($m[2] ?? '')];
     }
-    if (preg_match('/^(chorus|refrain)\b\s*[.:\x{2014}-]*\s*(.*)$/iu', $line, $m) === 1) {
-        return [mb_strtolower($m[1]), null, trim($m[2])];
+    /* The word alone, or followed by punctuation. "Chorus of angels…" and "Refrain, my soul…" are sung. */
+    if (preg_match('/^(chorus|refrain)(?:\s*(?:[.:\x{2013}\x{2014}]|-(?=[\s-]|$))+\s*(.*))?$/iu', $line, $m) === 1) {
+        return [mb_strtolower($m[1]), null, trim($m[2] ?? '')];
     }
     return null;
 }
 
 /**
+ * ELI5: is the line that matches the title a heading of its own, or the first
+ * line of the words? A hymn with no title line is named by its first line, and
+ * that line must stay. When in doubt it stays.
+ *
+ * @param list<string> $lines trimmed
+ */
+function _importDraftIsHeading(array $lines, int $i, ?string $printed): bool
+{
+    /* "1. The paper kite…" starts a verse unless 1 is this hymn's own number. */
+    $marker = _importDraftMarker($lines[$i]);
+    if ($marker !== null && ($marker[1] === null || (string)$marker[1] !== $printed)) { return false; }
+    $text = (string)preg_replace('/^[\d\s.,)\]#]+/u', '', $lines[$i]);
+    if (_iaRecIsAllCaps($text)) { return true; }
+    for ($k = $i + 1; $k < count($lines); $k++) {
+        if ($lines[$k] === '') { continue; }
+        if (_importDraftMarker($lines[$k]) !== null || _importDraftIsTune($lines[$k]) || _importDraftIsCredit($lines[$k])) { return true; }
+        break;
+    }
+    return _iaRecIsTitleCase($text);
+}
+
+/**
  * ELI5: one piece in, one draft song out.
  *
- * @param array{rawTitle?:string,headingNumber?:?string,bodyLines?:list<string>} $piece
+ * @param array{rawTitle?:string,headingNumber?:?string,bodyLines?:list<string>,repeatedLines?:list<string>} $piece
  * @return array{title:string,number:?int,printedNumber:?string,language:string,
  *   components:list<array{type:string,number:int,lines:list<string>}>,
  *   hints:array{writers:list<string>,tunes:list<string>},flags:list<string>}
@@ -93,15 +135,25 @@ function importDraftFromMachine(array $piece): array
 
     /* The head: number, title, credit and tune lines before the words begin. */
     $start = 0;
+    $headingSeen = false;
     for (; $start < count($lines); $start++) {
         $line = $lines[$start];
         if ($line === '') { continue; }
         $isNumber = preg_match('/^(hymn|no\.?)?\s*#?\s*\d{1,4}\s*[a-z]?\s*[.)\]]?$/iu', $line) === 1
             && ($printed === null || preg_match('/' . preg_quote($printed, '/') . '/i', $line) === 1);
         if ($isNumber) { continue; }
-        if ($folded !== '' && _importDraftFold($line) === $folded) { continue; }
+        /* The heading goes once only, and only when it is plainly a heading. */
+        if (!$headingSeen && $folded !== '' && _importDraftFold($line) === $folded) {
+            if (!_importDraftIsHeading($lines, $start, $printed)) {
+                /* The song is named by its first line: the title loses the verse number. */
+                if (preg_match('/^1\s?[.,)]\s+(.+)$/u', $title, $m) === 1) { $title = rtrim($m[1], ' ,;:'); }
+                break;
+            }
+            $headingSeen = true;
+            continue;
+        }
         if (_importDraftMarker($line) !== null) { break; }
-        if (_iaRecIsTuneLine($line)) { $tunes[] = $line; continue; }
+        if (_importDraftIsTune($line)) { $tunes[] = $line; continue; }
         if (_importDraftIsCredit($line)) { $writers[] = $line; continue; }
         break;
     }
@@ -114,7 +166,7 @@ function importDraftFromMachine(array $piece): array
         $line = $body[count($body) - 1];
         if ($line === '') { array_pop($body); continue; }
         if (_importDraftMarker($line) !== null) { break; }
-        if (_iaRecIsTuneLine($line)) { array_unshift($tailTunes, array_pop($body)); continue; }
+        if (_importDraftIsTune($line)) { array_unshift($tailTunes, array_pop($body)); continue; }
         if (_importDraftIsCredit($line)) { array_unshift($tailWriters, array_pop($body)); continue; }
         break;
     }
@@ -134,6 +186,8 @@ function importDraftFromMachine(array $piece): array
             if ($current !== null) { $sections[] = $current; }
             $current = ['type' => $marker[0], 'number' => $marker[1] ?? 0, 'lines' => $marker[2] === '' ? [] : [$marker[2]]];
         } else {
+            /* "Chorus twice through" may be a heading or a sung line: keep it and ask. */
+            if (preg_match('/^(chorus|refrain)\b/iu', $line) === 1) { $unsure = true; }
             /* Words after a gap inside a chorus may be the next verse with its number lost. */
             if ($blank && $current !== null && $current['type'] !== 'verse' && $current['lines'] !== []) { $unsure = true; }
             $current ??= ['type' => 'verse', 'number' => 0, 'lines' => []];
@@ -155,7 +209,7 @@ function importDraftFromMachine(array $piece): array
         'title' => $title, 'number' => $number, 'printedNumber' => $printed, 'language' => 'und',
         'components' => $sections,
         'hints' => ['writers' => $writers, 'tunes' => $tunes],
-        'flags' => $unsure ? ['sections_unsure'] : [],
+        'flags' => array_merge($unsure ? ['sections_unsure'] : [], empty($piece['repeatedLines']) ? [] : ['repeated_line']),
     ];
 }
 
@@ -260,7 +314,7 @@ function importItemCheck(array $item, array $neighbours, ?array $match): array
     $doubtful = count((array)($item['doubtful'] ?? []));
     $words = $textKey === '' ? 0 : count(explode(' ', $textKey));
     if ($doubtful >= IMPORT_CHECK_MIN_DOUBTFUL && $doubtful >= $words * IMPORT_CHECK_DOUBTFUL_SHARE) { $flags[] = 'many_doubtful_words'; }
-    if (in_array('sections_unsure', (array)($item['flags'] ?? []), true)) { $flags[] = 'sections_unsure'; }
+    array_push($flags, ...array_values(array_intersect(IMPORT_CHECK_CARRIED_FLAGS, (array)($item['flags'] ?? []))));
     if ($match !== null) { $flags[] = 'matches_existing'; }
 
     $flags = array_values(array_unique($flags));

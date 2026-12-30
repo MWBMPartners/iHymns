@@ -21,7 +21,7 @@ $db = importTestDb('store');
 $db->query("INSERT INTO tblUsers (Username, DisplayName, PasswordHash, Role) VALUES ('curator', 'Curator', 'x', 'admin')");
 $uid = (int)$db->insert_id;
 $count = static fn(string $t, string $where = '1'): int => (int)$db->query("SELECT COUNT(*) FROM {$t} WHERE {$where}")->fetch_row()[0];
-$src = (int)importSourceCreate($db, ['kind' => 'ia', 'sourceKey' => 'invented-book'], $uid)['body']['sourceId'];
+$src = (int)importSourceCreate($db, ['kind' => 'ia', 'sourceKey' => 'invented-book', 'metadata' => ['metadata' => ['collection' => ['americana']]]], $uid)['body']['sourceId'];
 $ref = static fn(int $n): string => sprintf('00000000-0000-0000-0000-%012d', $n);
 $start = static fn(int $n, array $more = []): array => importRunStart($db, $src, $more + ['route' => 'archive', 'clientRef' => $ref($n)], $uid);
 $piece = static fn(string $title, int $number, int $page, string $word = 'kite'): array => [
@@ -122,5 +122,44 @@ chk('the same words as we have are suggested as already there', $count('tblImpor
 
 importCheckRecord($db, $src, 'withdrawn', ['reason' => 'wrong book'], $uid);
 chk('after the check is taken back nothing more is stored', $start(6)['body']['reason'] === 'not_checked');
+
+echo "\nwhat a second reading did not find, page details, and broken answers\n";
+$s2 = (int)importSourceCreate($db, ['kind' => 'images', 'sourceKey' => 'invented-scan'], $uid)['body']['sourceId'];
+importCheckRecord($db, $s2, 'checked', ['ticked' => true], $uid);
+$go = static fn(int $n): int => (int)importRunStart($db, $s2, ['route' => 'archive', 'clientRef' => $ref($n)], $uid)['body']['runId'];
+$one = $go(20);
+importPageStore($db, $one, [['page' => 1, 'text' => 'x']]);
+$pg = static fn(): array => $db->query("SELECT PrintedLabel, RemoteRef FROM tblImportPages WHERE SourceId = {$s2} AND PageNumber = 1")->fetch_assoc();
+importPageStore($db, $one, [['page' => 1, 'text' => 'x', 'printedLabel' => 'xii', 'remoteRef' => 'leaf/1.jpg']]);
+chk('an empty page label and picture reference are filled later', $pg() === ['PrintedLabel' => 'xii', 'RemoteRef' => 'leaf/1.jpg'], json_encode($pg()));
+importPageStore($db, $one, [['page' => 1, 'text' => 'x', 'printedLabel' => 'other', 'remoteRef' => 'leaf/2.jpg']]);
+chk('…and a filled one is never changed', $pg() === ['PrintedLabel' => 'xii', 'RemoteRef' => 'leaf/1.jpg']);
+foreach (['https://example.invalid/a.jpg', '//example.invalid/a', '/etc/passwd', 'a/../../b', 'a\\b', "a\nb", "a\xff", str_repeat('a', 501), ['x']] as $i => $bad) {
+    chk("picture reference {$i} is refused", importPageStore($db, $one, [['page' => 2, 'text' => 'y', 'remoteRef' => $bad]])['body']['reason'] === 'bad_pages');
+}
+chk('a broken page label is refused', importPageStore($db, $one, [['page' => 2, 'text' => 'y', 'printedLabel' => "\xff"]])['body']['reason'] === 'bad_pages');
+
+importItemsStore($db, $one, [$piece('Alpha Kite', 1, 1), $piece('Beta Barrow', 2, 1, 'barrow'), $piece('Gamma Gate', 3, 1, 'gate'), $piece('Delta Door', 4, 1, 'door')]);
+$of = static fn(string $t): array => $db->query("SELECT State, Version, CheckResult, CheckFlags FROM tblImportItems WHERE RunId = {$one} AND MachineTitle = '{$t}'")->fetch_assoc();
+$renamed = static fn(array $p, string $title, int $number): array => ['rawTitle' => $title, 'headingNumber' => (string)$number] + $p;
+/* Alpha by title, Gamma by number, Delta by its words; Beta is missed. */
+$r = importItemsStore($db, $go(21), [$renamed($piece('Alpha Kite', 1, 1), 'Alpha Kite', 11), $renamed($piece('Gamma Gate', 3, 1, 'other'), 'Gxmma', 3),
+    array_replace($renamed($piece('Delta Door', 4, 1, 'door'), 'Dxlta', 44), ['bodyLines' => ['44. Dxlta', ...array_slice($piece('Delta Door', 4, 1, 'door')['bodyLines'], 1)]])]);
+chk('a match by title, number or words retires the old one', ($r['body']['replaced'] ?? -1) === 3
+    && $of('Alpha Kite')['State'] === 'replaced' && $of('Gamma Gate')['State'] === 'replaced' && $of('Delta Door')['State'] === 'replaced', json_encode($r));
+$beta = $of('Beta Barrow');
+chk('one the new reading missed is kept and flagged', $beta['State'] === 'waiting' && (int)$beta['Version'] === 1 && $beta['CheckResult'] === 'look'
+    && in_array('not_read_again', json_decode($beta['CheckFlags'], true), true), json_encode($beta));
+importItemsStore($db, $go(22), [$piece('Beta Barrow', 2, 1, 'barrow')]);
+chk('…and can still be retired when it is read again', $of('Beta Barrow')['State'] === 'replaced');
+
+$three = $go(23);
+foreach (['doubtful' => [["\xff"], 'word', [['x']]], 'headingNumber' => ["1\xff", ['1']], 'rawTitle' => [['x']], 'bodyLines' => [[['x']]]] as $key => $values) {
+    foreach ($values as $i => $value) {
+        $threw = '';
+        try { $r = importItemsStore($db, $three, [[$key => $value] + $piece('G', 5, 9)]); } catch (\Throwable $e) { $threw = get_class($e); $r = []; }
+        chk("broken {$key} {$i} is refused, not an error", ($r['body']['reason'] ?? '') === 'bad_pieces', $threw . json_encode($r));
+    }
+}
 
 importTestDone();
