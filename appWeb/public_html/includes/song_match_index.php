@@ -267,7 +267,7 @@ function songMatchStorePairs(\mysqli $db, array $pairs, string $runId, float $mi
             /* The three part-scores the review screens show are today's formula. */
             $old = ihymns_sim_score(...array_map(static fn(array $s): array => [
                 'normTitle' => ihymns_sim_normalise($s['title']), 'normFirstLine' => ihymns_sim_normalise($s['firstLine']),
-                'authors' => implode('|', array_merge($s['writers'], $s['composers'])),
+                'authors' => ihymns_sim_author_list(array_merge($s['writers'], $s['composers'])),
                 'iswc' => $s['iswc'], 'ccli' => $s['ccli'], 'isrc' => $s['isrc'],
             ], [$sa, $sb]));
             $score = $new['score'];

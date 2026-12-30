@@ -265,6 +265,18 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
                 $d->close();
             }
         }
+        /* #1766 — import inbox items follow the surviving song. NOT in the
+           lists above: those delete what cannot be moved, and an inbox item
+           must never be deleted. The table is absent until its migration. */
+        if ($db->query("SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE()
+                         AND TABLE_NAME = 'tblImportItems'")->fetch_row() !== null) {
+            foreach (['SongId', 'MatchSongId'] as $c) {
+                $u = $db->prepare("UPDATE `tblImportItems` SET `{$c}` = ? WHERE `{$c}` = ?");
+                $u->bind_param('ss', $survivor, $duplicate);
+                $u->execute();
+                $u->close();
+            }
+        }
         /* #1343 — keep the duplicate's permalink alive: forward any
            redirects that already pointed AT the duplicate to the survivor,
            then add the duplicate -> survivor redirect itself. Done before
@@ -331,6 +343,13 @@ function duplicateSongRebuildSuggestions(): array
     }
 }
 
+/** WordsMatch arrived with the "linked song details" migration. */
+function duplicateSongHasWordsColumn(\mysqli $db): bool
+{
+    return $db->query("SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+        AND TABLE_NAME = 'tblSongLinkSuggestions' AND COLUMN_NAME = 'WordsMatch'")->fetch_row() !== null;
+}
+
 /**
  * The pre-scored pairs that may form groups on the Find Duplicates page, best
  * first.
@@ -338,10 +357,11 @@ function duplicateSongRebuildSuggestions(): array
  * ELI5: which pairs from the last rebuild are strong enough to show together.
  *
  * DETAILED: under 0.80 waits for a list of its own (#2441). So does a pair
- * whose only grounds are that some of the words are the same (two hymns with
- * one closing doxology): a group here is ticked ready to link or merge. Such a
- * pair scores exactly 0.80 with no shared identifier; anything that lifts it
- * higher lists it. `more` says the limit cut the list short.
+ * whose only supporting reason is that some of the words are the same (two hymns
+ * with one closing doxology): a group here is ticked ready to link or merge.
+ * ihymns_sim_compare() scores such a pair SONG_SIM_WORDS_ONLY_SCORE, and higher
+ * when a title, first line, writer or identifier supports it too. `more` says
+ * the limit cut the list short.
  *
  * @return array{pairs:list<array{0:string,1:string}>, more:bool}
  */
@@ -349,10 +369,10 @@ function duplicateSongSuggestedPairs(\mysqli $db, bool $dismissedTableExists, in
 {
     /* WordsMatch arrived with the "linked song details" migration; before it no
        pair could be scored from altered words. */
-    $hasWords = $db->query("SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
-        AND TABLE_NAME = 'tblSongLinkSuggestions' AND COLUMN_NAME = 'WordsMatch'")->fetch_row() !== null;
     $where = 's.Score >= 0.800';
-    if ($hasWords) { $where .= " AND NOT (s.WordsMatch = 'altered' AND s.`Signal` = 'fuzzy' AND s.Score <= 0.800)"; }
+    if (duplicateSongHasWordsColumn($db)) {
+        $where .= " AND NOT (s.WordsMatch = 'altered' AND s.`Signal` = 'fuzzy' AND s.Score <= " . sprintf('%.3F', SONG_SIM_WORDS_ONLY_SCORE) . ')';
+    }
     if ($dismissedTableExists) {
         $where .= ' AND NOT EXISTS (SELECT 1 FROM tblSongLinkSuggestionsDismissed d WHERE d.SongIdA = s.SongIdA AND d.SongIdB = s.SongIdB)';
     }
@@ -367,18 +387,19 @@ function duplicateSongSuggestedPairs(\mysqli $db, bool $dismissedTableExists, in
  * The stored score of every pair among these songs.
  *
  * @param list<string> $ids
- * @return array<string, array{score:float, confidence:string}> keyed "lowerId|higherId"
+ * @return array<string, array{score:float, confidence:string, words:string}> keyed "lowerId|higherId"
  */
 function duplicateSongStoredScores(\mysqli $db, array $ids): array
 {
     $out = [];
+    $words = duplicateSongHasWordsColumn($db) ? 'WordsMatch' : "'unknown'";
     foreach (array_chunk($ids, 200) as $chunk) {
         $ph = implode(',', array_fill(0, count($chunk), '?'));
-        $st = $db->prepare("SELECT SongIdA, SongIdB, Score, Confidence FROM tblSongLinkSuggestions WHERE SongIdA IN ({$ph})");
+        $st = $db->prepare("SELECT SongIdA, SongIdB, Score, Confidence, {$words} AS WordsMatch FROM tblSongLinkSuggestions WHERE SongIdA IN ({$ph})");
         $st->bind_param(str_repeat('s', count($chunk)), ...$chunk);
         $st->execute();
         foreach ($st->get_result()->fetch_all(MYSQLI_ASSOC) as $r) {
-            $out[$r['SongIdA'] . '|' . $r['SongIdB']] = ['score' => (float)$r['Score'], 'confidence' => (string)$r['Confidence']];
+            $out[$r['SongIdA'] . '|' . $r['SongIdB']] = ['score' => (float)$r['Score'], 'confidence' => (string)$r['Confidence'], 'words' => (string)$r['WordsMatch']];
         }
         $st->close();
     }

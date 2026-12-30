@@ -100,6 +100,31 @@ chk('under 30 words cannot be called different', ihymns_sim_compare(song(['lines
 chk('under 30 words a high overlap is not called the same', ihymns_sim_compare(song(['lines' => hymn('a', 2)]), song(['lines' => hymn('a', 3)]))['words'] === 'unknown');
 chk('a recorded translation wins', ihymns_sim_compare(song(['lines' => $full, 'translation' => true]), song(['lines' => $full]))['words'] === 'translation');
 
+echo "One song inside a much longer one, and what else supports shared words\n";
+$dox = hymn('d', 4);
+$long = array_merge(hymn('e', 12), $dox);
+$run = static fn(array $a, array $b): array => ihymns_sim_compare(song($a), song($b));
+$r = $run(['title' => 'Doxology', 'lines' => $dox], ['title' => 'Morning psalm', 'lines' => $long]);
+chk('a doxology inside a long hymn is not the same words, and scores as words alone', $r['words'] === 'altered' && $r['score'] === SONG_SIM_WORDS_ONLY_SCORE, $r['words'] . ' ' . $r['score']);
+$r = $run(['title' => 'Doxology', 'lines' => $dox, 'writers' => ['Thomas Ken']], ['title' => 'Morning psalm', 'lines' => $long, 'writers' => ['Thomas Ken']]);
+chk('a shared writer does not make that part the same', $r['words'] === 'altered' && $r['score'] === SONG_SIM_WORDS_ONLY_SCORE, $r['words'] . ' ' . $r['score']);
+foreach (['title' => ['title' => 'Morning psalm'], 'identifier' => ['ccli' => '9'], 'first line' => ['firstLine' => $amazing]] as $what => $over) {
+    $r = $run($over + ['title' => 'Doxology', 'lines' => $dox], $over + ['title' => 'Morning psalm', 'lines' => $long]);
+    chk("with the same {$what} it is still the same words", $r['words'] === 'same' && $r['score'] >= 0.95, $r['words'] . ' ' . $r['score']);
+}
+foreach ([[4, 3], [3, 2], [4, 5]] as [$x, $y]) {
+    $r = $run(['title' => 'One', 'lines' => hymn('f', $x * 4)], ['title' => 'Two', 'lines' => hymn('f', $y * 4)]);
+    chk("a duplicate of {$x} and {$y} verses is found", $r['words'] === 'same' && $r['score'] >= 0.95, $r['words'] . ' ' . $r['score']);
+}
+$half = array_merge(array_slice(hymn('g'), 0, 4), array_slice($full, 0, 4));
+$only = $run(['title' => 'One', 'lines' => $full], ['title' => 'Two', 'lines' => $half]);
+chk('altered words and nothing else: words-only score', $only['words'] === 'altered' && $only['score'] === SONG_SIM_WORDS_ONLY_SCORE, (string)$only['score']);
+foreach (['first line' => ['firstLine' => $amazing], 'writer' => ['writers' => ['John Newton']]] as $what => $over) {
+    $r = $run($over + ['title' => 'One', 'lines' => $full], $over + ['title' => 'Two', 'lines' => $half]);
+    chk("altered words and the same {$what}: scored above words alone", $r['words'] === 'altered' && $r['score'] > SONG_SIM_WORDS_ONLY_SCORE, (string)$r['score']);
+}
+chk('stand-in names are left out of the authors value', ihymns_sim_author_list(['Traditional', 'John Newton', '', 'Anon']) === 'John Newton');
+
 echo "Placeholder writers and very short words\n";
 foreach (['Traditional', 'Trad.', 'Anonymous', 'Anon', 'Unknown', 'Unknown Author', 'Public Domain', 'Traditional Welsh Melody'] as $who) {
     $x = song(['title' => 'One', 'firstLine' => $amazing, 'writers' => [$who], 'composers' => [$who]]);

@@ -425,6 +425,9 @@ $unionGroup = static function (array $ids) use ($union): void {
     for ($i = 1; $i < $n; $i++) { $union($ids[0], $ids[$i]); }
 };
 
+/* Songs with a reason beyond the title to be in their group. */
+$grounded = [];
+
 /* (a) Exact normalised-title classes. */
 $byNorm = [];
 foreach ($songs as $sid => $row) {
@@ -446,7 +449,7 @@ foreach (['Isrc', 'Iswc', 'Ccli'] as $col) {
         $byId[mb_strtolower($v, 'UTF-8')][] = $sid;
     }
     foreach ($byId as $ids) {
-        if (count($ids) >= 2) { $unionGroup($ids); }
+        if (count($ids) >= 2) { $unionGroup($ids); $grounded += array_fill_keys($ids, true); }
     }
 }
 
@@ -465,7 +468,7 @@ if ($extLinksTableExists) {
         while ($row = $lr->fetch_assoc()) {
             $ids = array_values(array_unique(array_filter(explode(',', (string)$row['SongIds']))));
             $ids = array_values(array_filter($ids, static fn($id) => isset($songs[$id])));
-            if (count($ids) >= 2) { $unionGroup($ids); }
+            if (count($ids) >= 2) { $unionGroup($ids); $grounded += array_fill_keys($ids, true); }
         }
         $lr->close();
     }
@@ -477,7 +480,7 @@ if ($suggTableExists) {
     $suggested = duplicateSongSuggestedPairs($db, $dismissedTableExists);
     $moreSuggestions = $suggested['more'];
     foreach ($suggested['pairs'] as [$a, $b]) {
-        if (isset($songs[$a], $songs[$b])) { $union($a, $b); }
+        if (isset($songs[$a], $songs[$b])) { $union($a, $b); $grounded[$a] = $grounded[$b] = true; }
     }
 }
 
@@ -560,7 +563,7 @@ foreach (array_chunk($candidateIds, 200) as $chunk) {
         $feat[$sid] = [
             'normTitle'     => ihymns_sim_normalise((string)($s['Title'] ?? '')),
             'normFirstLine' => ihymns_sim_normalise($firstLine),
-            'authors'       => trim((string)$row['Writers'] . '|' . (string)$row['Composers'], '|'),
+            'authors'       => ihymns_sim_author_list(explode('|', (string)$row['Writers'] . '|' . (string)$row['Composers'])),
             'isrc'          => trim((string)($s['Isrc'] ?? '')),
             'iswc'          => trim((string)($s['Iswc'] ?? '')),
             'ccli'          => trim((string)($s['Ccli'] ?? '')),
@@ -601,12 +604,14 @@ foreach ($clusters as $members) {
     $best = ['score' => 0.0, 'title' => 0.0, 'lyrics' => 0.0, 'authors' => 0.0, 'signal' => 'fuzzy', 'confidence' => 'low'];
     $signalsFired = [];
     $allDismissed = true;
+    $differs = [];   // songs whose words a rebuild found to differ from another member's
     $n = count($members);
     for ($i = 0; $i < $n; $i++) {
         for ($j = $i + 1; $j < $n; $j++) {
             $pa = $members[$i]; $pb = $members[$j];
             if (strcmp($pa, $pb) > 0) { [$pa, $pb] = [$pb, $pa]; }
             $s = duplicateSongPairScore($feat[$members[$i]] ?? [], $feat[$members[$j]] ?? [], $storedScores[$pa . '|' . $pb] ?? null);
+            if (($s['words'] ?? '') === 'different') { $differs[$pa] = $differs[$pb] = true; }
             if ($s['signal'] !== 'fuzzy') { $signalsFired[$s['signal']] = true; }
             if ($s['score'] > $best['score']) { $best = $s; }
             if (!isset($dismissedPairs[$pa . '|' . $pb])) { $allDismissed = false; }
@@ -646,6 +651,8 @@ foreach ($clusters as $members) {
         'best'     => $best,
         'signals'  => array_keys($signalsFired),
         'distinct' => $distinct,
+        /* Only the title says these belong, and their words say otherwise. */
+        'titleOnly' => array_diff_key($differs, $grounded),
         'hasOfficialCollision' => $hasOfficialCollision,
     ];
 }
@@ -795,8 +802,10 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             $isDistinct = !empty($cl['distinct'][$sid]);
             $abbr = (string)$s['SongbookAbbr'];
             $official = (int)($s['IsOfficial'] ?? 0) === 1;
-            /* Default "Pick" = checked, except a same-official-book "distinct?" row. */
-            $checked = $isDistinct ? '' : ' checked';
+            /* Default "Pick" = checked, except a same-official-book "distinct?" row
+               and one that only shares a title with songs of different words. */
+            $titleOnly = isset($cl['titleOnly'][$sid]);
+            $checked = ($isDistinct || $titleOnly) ? '' : ' checked';
 
             /* #1150/#1151 — the "Keep"/"Pick" <th> headers give these columns a
                VISUAL label, but a <th> is not an accessible NAME source for a
@@ -816,6 +825,9 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             echo '<td data-col-priority="primary"><a href="/manage/editor/?song=' . urlencode($sid) . '" target="_blank" rel="noopener">' . $songLabel($s) . '</a>';
             if ($isDistinct) {
                 echo ' <span class="badge bg-warning text-dark" title="Another song shares this title in the same official songbook — probably a different hymn">distinct?</span>';
+            }
+            if ($titleOnly) {
+                echo ' <span class="badge bg-warning text-dark" title="Only the title matches and the words are different, so this song is not ticked">different words</span>';
             }
             /* #1629 — this song is already a member of an existing
                tblSongLinks group. Surface it + offer Unlink right here,

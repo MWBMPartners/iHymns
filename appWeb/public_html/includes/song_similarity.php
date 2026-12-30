@@ -475,14 +475,25 @@ if (!function_exists('ihymns_sim_words')) {
     }
 }
 
+/* The score of a pair whose ONLY supporting reason is that some of the words are
+   the same, and of one that something else supports too. The Find Duplicates page
+   groups only the second (duplicateSongSuggestedPairs()). */
+if (!defined('SONG_SIM_WORDS_ONLY_SCORE')) {
+    define('SONG_SIM_WORDS_ONLY_SCORE', 0.800);
+    define('SONG_SIM_WORDS_SUPPORTED_SCORE', 0.801);
+}
+
 if (!function_exists('ihymns_sim_words_answer')) {
     /**
-     * same | altered | different | unknown, from two ihymns_sim_words() results.
+     * same | part | altered | different | unknown, from two ihymns_sim_words() results.
      *
      * ELI5: how much of the shorter song's wording is also in the other one?
      *
-     * DETAILED: 'same' = same fingerprint, or 80% of the shorter copy's phrases,
-     * in either case with 30 words in each; 'altered' = 40% up to 80%; 'different' = 30 words
+     * DETAILED: 'same' = same fingerprint, or 80% of the shorter copy's phrases
+     * that are also 60% of the longer's, in either case with 30 words in each;
+     * 'part' = the shorter is nearly all inside the longer but is not most of it
+     * (a doxology stored on its own, against a hymn that ends with it), which
+     * ihymns_sim_compare() turns into 'same' or 'altered'; 'altered' = 40% up to 80%; 'different' = 30 words
      * in each and under 20%; anything else (including no lyrics) is 'unknown'.
      */
     function ihymns_sim_words_answer(array $a, array $b): string
@@ -492,8 +503,13 @@ if (!function_exists('ihymns_sim_words_answer')) {
         /* A line or two can be the whole of two different hymns' records. */
         if ($a['key'] === $b['key']) { return $enough ? 'same' : 'unknown'; }
         $shorter = min(count($a['phrases']), count($b['phrases']));
-        $overlap = $shorter > 0 ? count(array_intersect_key($a['phrases'], $b['phrases'])) / $shorter : 0.0;
-        if ($overlap >= 0.80) { return $enough ? 'same' : 'unknown'; }
+        $common  = count(array_intersect_key($a['phrases'], $b['phrases']));
+        $overlap = $shorter > 0 ? $common / $shorter : 0.0;
+        if ($overlap >= 0.80) {
+            if (!$enough) { return 'unknown'; }
+            /* A missing or added verse still leaves most of the longer copy. */
+            return $common / max(count($a['phrases']), count($b['phrases'])) >= 0.60 ? 'same' : 'part';
+        }
         if ($overlap >= 0.40) { return 'altered'; }
         return ($enough && $overlap < 0.20) ? 'different' : 'unknown';
     }
@@ -515,6 +531,19 @@ if (!function_exists('ihymns_sim_is_placeholder_name')) {
         $folded = ihymns_sim_name_normalise($name);
         $word = '(?:trad|traditional|traditionnel|tradicional|anon|anonymous|anonyme|anonimo|anonymus|unknown)';
         return preg_match('/^' . $word . '\b|\b' . $word . '$|^(?:public domain|various|various authors)$/', $folded) === 1;
+    }
+}
+
+if (!function_exists('ihymns_sim_author_list')) {
+    /**
+     * The pipe-joined `authors` value ihymns_sim_score() takes, stand-ins left out,
+     * so two hymns marked "Traditional" never show a shared writer.
+     *
+     * @param list<string> $names
+     */
+    function ihymns_sim_author_list(array $names): string
+    {
+        return implode('|', array_filter($names, static fn($n): bool => trim((string)$n) !== '' && !ihymns_sim_is_placeholder_name((string)$n)));
     }
 }
 
@@ -608,9 +637,6 @@ if (!function_exists('ihymns_sim_compare')) {
         $old = ihymns_sim_score($fa['old'], $fb['old']);
         $identifier = $old['signal'] !== 'fuzzy';
 
-        $sameWords = ihymns_sim_words_answer($fa['words'], $fb['words']);
-        $words = (!empty($a['translation']) || !empty($b['translation'])) ? 'translation' : $sameWords;
-
         $tuneA = (int)($a['tuneId'] ?? 0);
         $tuneB = (int)($b['tuneId'] ?? 0);
         $music = ($tuneA > 0 && $tuneB > 0) ? ($tuneA === $tuneB ? 'same' : 'different') : 'unknown';
@@ -630,6 +656,15 @@ if (!function_exists('ihymns_sim_compare')) {
         };
         $titleIsLine = $startsLine($fa, $fb) || $startsLine($fb, $fa);
 
+        /* One song wholly inside a much longer one is the same words only when a
+           title, first line or identifier agrees; a shared writer is not enough. */
+        $answer = ihymns_sim_words_answer($fa['words'], $fb['words']);
+        $part = $answer === 'part';
+        $agrees = $identifier || $sameTitle || $sameFirst || $titleIsLine;
+        $sameWords = $part ? ($agrees ? 'same' : 'altered') : $answer;
+        $translation = !empty($a['translation']) || !empty($b['translation']);
+        $words = $translation ? 'translation' : $sameWords;
+
         $people = static fn(array $s): bool => array_merge((array)($s['writers'] ?? []), (array)($s['composers'] ?? [])) !== [];
         $comparable = $people($a) && $people($b);
         $shared = $comparable ? ihymns_sim_shared_person($a, $b) : null;
@@ -643,7 +678,8 @@ if (!function_exists('ihymns_sim_compare')) {
             ($shared !== null && $sameTitle && $oneHasNoLyrics) ? 0.85 : 0.0,
             (!$comparable && $sameFirst) ? 0.82 : 0.0,
             (!$comparable && $titleIsLine) ? 0.80 : 0.0,
-            $sameWords === 'altered' ? 0.80 : 0.0,
+            $sameWords !== 'altered' ? 0.0
+                : (($agrees || $translation || ($shared !== null && !$part)) ? SONG_SIM_WORDS_SUPPORTED_SCORE : SONG_SIM_WORDS_ONLY_SCORE),
             ($sameTitle && $music === 'same') ? 0.75 : 0.0,
             $sameTitle ? 0.60 : 0.0,
         );
