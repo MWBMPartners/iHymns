@@ -124,14 +124,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         }
         $survivor  = trim((string)($_POST['survivor_id'] ?? ''));
         $duplicate = trim((string)($_POST['duplicate_id'] ?? ''));
-        if ($survivor === '' || $duplicate === '') {
+        if ($survivor === '' || $duplicate === '' || $survivor === $duplicate) {
             http_response_code(400);
-            echo json_encode(['error' => 'survivor_id and duplicate_id are required.']);
-            exit;
-        }
-        if ($survivor === $duplicate) {
-            http_response_code(400);
-            echo json_encode(['error' => 'A song cannot be merged into itself.']);
+            echo json_encode(['error' => 'Pick at least two songs to merge: the one to keep and at least one other.']);
             exit;
         }
 
@@ -1104,8 +1099,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             $isDistinct = !empty($cl['distinct'][$sid]);
             $abbr = (string)$s['SongbookAbbr'];
             $official = (int)($s['IsOfficial'] ?? 0) === 1;
-            /* Default "Pick" = checked, except a same-official-book "distinct?" row. */
-            $checked = $isDistinct ? '' : ' checked';
+            /* No box arrives ticked: the curator ticks what they mean to Link or Merge. */
 
             /* #1150/#1151 — the "Keep"/"Pick" <th> headers give these columns a
                VISUAL label, but a <th> is not an accessible NAME source for a
@@ -1121,7 +1115,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             if ($canMerge) {
                 echo '<td><input type="radio" name="survivor" value="' . htmlspecialchars($sid, ENT_QUOTES) . '"' . ($first ? ' checked' : '') . ' aria-label="Keep ' . $ariaSongLabel . ' as the survivor"></td>';
             }
-            echo '<td><input type="checkbox" class="dup-pick" value="' . htmlspecialchars($sid, ENT_QUOTES) . '" data-book="' . htmlspecialchars($abbr, ENT_QUOTES) . '" data-official="' . ($official ? '1' : '0') . '"' . $checked . ' aria-label="Include ' . $ariaSongLabel . ' in this action"></td>';
+            echo '<td><input type="checkbox" class="dup-pick" value="' . htmlspecialchars($sid, ENT_QUOTES) . '" data-book="' . htmlspecialchars($abbr, ENT_QUOTES) . '" data-official="' . ($official ? '1' : '0') . '" aria-label="Include ' . $ariaSongLabel . ' in this action"></td>';
             echo '<td data-col-priority="primary"><a href="/manage/editor/?song=' . urlencode($sid) . '" target="_blank" rel="noopener">' . $songLabel($s) . '</a>';
             if ($isDistinct) {
                 echo ' <span class="badge bg-warning text-dark" title="Another song shares this title in the same official songbook — probably a different hymn">distinct?</span>';
@@ -1222,9 +1216,11 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             var keep = form.querySelector('input[name="survivor"]:checked');
             if (!keep) { toast('Choose which song to keep.', false); return; }
             var survivor = keep.value;
-            var dups = Array.prototype.map.call(form.querySelectorAll('.dup-pick:checked'), function (c) { return c.value; })
-                .filter(function (id) { return id !== survivor; });
-            if (!dups.length) { toast('Tick at least one other song to merge in.', false); return; }
+            var picked = Array.prototype.map.call(form.querySelectorAll('.dup-pick:checked'), function (c) { return c.value; });
+            if (picked.length < 2) { toast('Pick at least two songs to merge: tick the song you are keeping and each one to merge into it.', false); return; }
+            /* Nothing is ticked for the curator, so the pre-selected Keep song may not be one they chose. */
+            if (picked.indexOf(survivor) === -1) { toast('Tick the song you are keeping as well, or choose Keep on one of the ticked songs.', false); return; }
+            var dups = picked.filter(function (id) { return id !== survivor; });
             if (!confirm('Merge ' + dups.length + ' song(s) into ' + survivor + '? This re-points all references and deletes the other song(s). This cannot be undone.')) { return; }
             btn.disabled = true;
             var chain = Promise.resolve();
@@ -1276,7 +1272,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
         btn.addEventListener('click', function () {
             var form = btn.closest('.dup-form');
             var ids = Array.prototype.map.call(form.querySelectorAll('.dup-pick:checked'), function (c) { return c.value; });
-            if (ids.length < 2) { toast('Tick at least two songs to link as counterparts.', false); return; }
+            if (ids.length < 2) { toast('Pick at least two songs to link: tick Pick beside each one.', false); return; }
             btn.disabled = true;
             postAction({ action: 'link', song_ids: ids.join(',') }).then(function () {
                 toast('Linked ' + ids.length + ' songs as counterparts.', true);
