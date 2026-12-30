@@ -194,10 +194,15 @@ class SongMediaStorage
      * bytes share one file. 'created' says whether THIS call made it; see
      * discardStaged().
      *
-     * @return array{backend:string, path:?string, content:?string, sha256:string, created:bool}
-     * @throws \RuntimeException on any FS error.
+     * For a file on disk this also takes that file's turn (a named lock on
+     * $db), so no delete can remove it before the caller's row is committed.
+     * The caller MUST release() it after the commit, or after discardStaged().
+     * Take it before the transaction: nothing holding row locks waits for it.
+     *
+     * @return array{backend:string, path:?string, content:?string, sha256:string, created:bool, lock:?string}
+     * @throws \RuntimeException on any FS error, or when the turn did not come.
      */
-    public static function stage(string $bytes, string $kind, string $extension): array
+    public static function stage(string $bytes, string $kind, string $extension, \mysqli $db): array
     {
         $backend = self::backendForKind($kind);
         $sha256  = hash('sha256', $bytes);
@@ -209,6 +214,7 @@ class SongMediaStorage
                 'content' => $bytes,
                 'sha256'  => $sha256,
                 'created' => false,
+                'lock'    => null,
             ];
         }
 
@@ -220,12 +226,16 @@ class SongMediaStorage
         if (!is_dir($dir) && !@mkdir($dir, 0750, true) && !is_dir($dir)) {
             throw new \RuntimeException("Could not create media dir: {$dir}");
         }
+        if (!self::lockFile($db, $rel)) {
+            throw new \RuntimeException('This file is being saved or removed just now. Try again.');
+        }
         clearstatcache(true, $abs);
         $created = !is_file($abs);
         /* Do not rewrite a good shared file: a write that fails half way would damage it. */
         if ($created || hash_file('sha256', $abs) !== $sha256) {
             if (file_put_contents($abs, $bytes) !== strlen($bytes)) {
                 if ($created) { @unlink($abs); }
+                self::unlockFile($db, $rel);
                 throw new \RuntimeException("Could not write media file: {$abs}");
             }
         }
@@ -237,7 +247,45 @@ class SongMediaStorage
             'content' => null,
             'sha256'  => $sha256,
             'created' => $created,
+            'lock'    => $rel,
         ];
+    }
+
+    /** Give back the turn stage() took. Safe to call twice, or with null. */
+    public static function release(\mysqli $db, ?array &$staged): void
+    {
+        if (empty($staged['lock'])) return;
+        self::unlockFile($db, (string) $staged['lock']);
+        $staged['lock'] = null;
+    }
+
+    /* One named lock per stored file and database. The same connection may
+       take it twice (delete inside its own upload).
+       https://dev.mysql.com/doc/refman/8.0/en/locking-functions.html */
+    private const LOCK_NAME = "CONCAT('songmedia:', MD5(CONCAT(DATABASE(), ':', ?)))";
+
+    private static function lockFile(\mysqli $db, string $path): bool
+    {
+        $wait = defined('SONG_MEDIA_LOCK_WAIT') ? (int) SONG_MEDIA_LOCK_WAIT : 30;
+        $stmt = $db->prepare('SELECT GET_LOCK(' . self::LOCK_NAME . ', ?)');
+        $stmt->bind_param('si', $path, $wait);
+        $stmt->execute();
+        $got = (int) ($stmt->get_result()->fetch_row()[0] ?? 0);
+        $stmt->close();
+        return $got === 1;
+    }
+
+    private static function unlockFile(\mysqli $db, string $path): void
+    {
+        try {
+            $stmt = $db->prepare('SELECT RELEASE_LOCK(' . self::LOCK_NAME . ')');
+            $stmt->bind_param('s', $path);
+            $stmt->execute();
+            $stmt->close();
+        } catch (\Throwable $e) {
+            /* A lost connection has already given its locks back. */
+            error_log('[song-media] could not give back a file lock: ' . $e->getMessage());
+        }
     }
 
     /**
@@ -325,7 +373,7 @@ class SongMediaStorage
     /**
      * Remove a row's file, but only when no tblSongMedia row still uses it
      * (files are shared between songs). Call AFTER the row is deleted or
-     * rolled back. DB content goes with the row, so only FS rows matter.
+     * rolled back, never inside a transaction. DB content goes with the row, so only FS rows matter.
      * If the check cannot be made, the file is kept.
      *
      * @return bool True when the file was removed.
@@ -335,18 +383,29 @@ class SongMediaStorage
         if ((string) ($row['StorageBackend'] ?? '') !== 'filesystem') return false;
         $path = (string) ($row['StoragePath'] ?? '');
         if ($path === '') return false;
+        /* The check and the delete are one step: an upload of the same file
+           holds this turn until its row is in. */
+        $locked = false;
         try {
+            $locked = self::lockFile($db, $path);
+            if (!$locked) {
+                error_log('[song-media] file kept, it is busy: ' . $path);
+                return false;
+            }
             $stmt = $db->prepare('SELECT 1 FROM tblSongMedia WHERE StoragePath = ? LIMIT 1');
             $stmt->bind_param('s', $path);
             $stmt->execute();
             $used = $stmt->get_result()->fetch_row() !== null;
             $stmt->close();
+            $abs = self::fsRoot() . DIRECTORY_SEPARATOR . $path;
+            clearstatcache(true, $abs);
+            return !$used && is_file($abs) && @unlink($abs);
         } catch (\Throwable $e) {
             error_log('[song-media] file kept, could not check who uses it: ' . $e->getMessage());
             return false;
+        } finally {
+            if ($locked) { self::unlockFile($db, $path); }
         }
-        $abs = self::fsRoot() . DIRECTORY_SEPARATOR . $path;
-        return !$used && is_file($abs) && @unlink($abs);
     }
 
     /**

@@ -20,6 +20,7 @@ $inc = $repo . '/appWeb/public_html/includes/';
 require __DIR__ . '/fixtures/import_db.php';
 require __DIR__ . '/lib/live_http_harness.php';
 $_SERVER['SCRIPT_FILENAME'] = 'test';
+define('SONG_MEDIA_LOCK_WAIT', 1);
 ini_set('error_log', '/dev/null');
 
 $db = importTestDb('mediacleanup');
@@ -92,6 +93,13 @@ $allThere = static function () use ($paths, $store): bool {
     return $paths !== [];
 };
 chk('the shared file is there', $allThere());
+$lockFree = static function (string $path) use ($db): bool {
+    $st = $db->prepare("SELECT IS_FREE_LOCK(CONCAT('songmedia:', MD5(CONCAT(DATABASE(), ':', ?))))");
+    $st->bind_param('s', $path);
+    $st->execute();
+    return (int)$st->get_result()->fetch_row()[0] === 1;
+};
+chk('the import gives back every file turn', array_filter($paths, static fn(string $p): bool => !$lockFree($p)) === []);
 
 /* The same media in another book, so the preview sees a new song. */
 $preview = static function () use ($bundle, $uid): void {
@@ -114,15 +122,35 @@ chk('the warning has no database error text', !preg_match('/zzsecret|tblSongMedi
 
 /* A new file whose row fails is removed again. */
 $png = "\x89PNG\r\n\x1a\n" . hex2bin('0000000d4948445200000001000000010806000000') . random_bytes(24);
-$staged = SongMediaStorage::stage($png, 'image', 'png');
+$staged = SongMediaStorage::stage($png, 'image', 'png', $db);
 $abs = $store . DIRECTORY_SEPARATOR . $staged['path'];
 chk('a new file is marked as made by this call', ($staged['created'] ?? null) === true);
-chk('staging the same bytes again is not', (SongMediaStorage::stage($png, 'image', 'png')['created'] ?? null) === false);
-SongMediaStorage::discardStaged($db, ['created' => false] + $staged);
+$again = SongMediaStorage::stage($png, 'image', 'png', $db);
+chk('staging the same bytes again is not', ($again['created'] ?? null) === false);
+SongMediaStorage::release($db, $again);
+$other = ['created' => false] + $staged;
+SongMediaStorage::discardStaged($db, $other);
 chk('a file this call did not make is kept', is_file($abs));
 SongMediaStorage::discardStaged($db, $staged);
 clearstatcache();
 chk('an unused file this call made is removed', !is_file($abs));
+SongMediaStorage::release($db, $staged);
+
+echo "\na delete while another upload is between its file and its row\n";
+$second = new mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME, (int)DB_PORT);
+$late = SongMediaStorage::stage($png . 'late', 'image', 'png', $db);
+$lateAbs = $store . DIRECTORY_SEPARATOR . $late['path'];
+$lateRow = ['StorageBackend' => 'filesystem', 'StoragePath' => $late['path']];
+$gone = SongMediaStorage::deleteIfUnused($second, $lateRow);
+clearstatcache();
+chk('the file is kept while the upload holds it', !$gone && is_file($lateAbs));
+$refused = false;
+try { SongMediaStorage::stage($png . 'late', 'image', 'png', $second); } catch (\RuntimeException $e) { $refused = true; }
+chk('a second upload of the same file waits, then says so', $refused);
+SongMediaStorage::release($db, $late);
+chk('once released, the unused file can be removed', SongMediaStorage::deleteIfUnused($second, $lateRow));
+chk('…and the delete gives its turn back', $lockFree($late['path']));
+$second->close();
 $db->query('DROP TRIGGER t_nomedia');
 
 echo "\nthe editor's delete and failed upload\n";
@@ -131,7 +159,8 @@ $ctx = lh_boot($lhName);
 $seed = lh_seed($ctx);
 $web = $ctx['db'];
 $GLOBALS['_mysqliConnection'] = $db;
-$staged = SongMediaStorage::stage($png, 'image', 'png');
+$staged = SongMediaStorage::stage($png, 'image', 'png', $db);
+SongMediaStorage::release($db, $staged);
 foreach (['CP-1', 'CP-2'] as $song) {
     $web->query("INSERT INTO tblSongMedia (SongId, Kind, StorageBackend, FileName, MimeType, SizeBytes, Sha256, StoragePath)
                  VALUES ('{$song}', 'image', 'filesystem', 'a.png', 'image/png', " . strlen($png) . ", '{$staged['sha256']}', '" . $web->real_escape_string($staged['path']) . "')");

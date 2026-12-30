@@ -916,7 +916,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             postAction({ action: 'auto_link', groups: keys.join(',') }).then(function (j) {
                 var msg = 'Linked ' + j.songsLinked + ' song(s): ' + j.groupsCreated + ' new group(s)';
                 if (j.joined) { msg += ', ' + j.joined + ' joined existing'; }
-                if (j.failed) { msg += '; ' + j.failed + ' group(s) failed'; }
+                if (j.failed) { msg += '; ' + j.failed + ' group(s) failed (' + ((j.failures || [])[0] || 'see the log') + ')'; }
                 toast(msg + '. Reloading…', !j.failed);
                 setTimeout(function () { location.reload(); }, 1500);
             }).catch(function (e) { go.disabled = false; toast(e.message || 'Link failed.', false); });

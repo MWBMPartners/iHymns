@@ -7549,7 +7549,7 @@ function _bulkImport_pp7IngestMedia(
             $dup->close();
             if ($already) { $counts['duplicate']++; @unlink($tmpPath); $tmpPath = null; continue; }
 
-            $staged   = SongMediaStorage::stage($bytes, $kind, $meta['extension']);
+            $staged   = SongMediaStorage::stage($bytes, $kind, $meta['extension'], $db);
             $baseName = _bulkImport_pp7Basename((string)($entry['name'] ?? 'media'));
             $fileName = mb_substr(preg_replace('/[\x00-\x1f\x7f]/', '', $baseName) ?: 'media', 0, 255);
             $annotation = mb_substr('ProPresenter import: ' . $baseName, 0, 255);
@@ -7612,6 +7612,7 @@ function _bulkImport_pp7IngestMedia(
             $warnings[] = 'a bundled media file could not be imported (it could not be saved): '
                         . _bulkImport_pp7Basename((string)($entry['name'] ?? ''));
         } finally {
+            SongMediaStorage::release($db, $staged);
             if ($tmpPath !== null && is_file($tmpPath)) { @unlink($tmpPath); }
         }
     }

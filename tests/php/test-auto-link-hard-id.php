@@ -218,6 +218,63 @@ if ($dsn === '') {
     check('16 overlapping ticked groups are refused together', count($keys) === 2 && !$r['ok'] && ($r['reason'] ?? '') === 'groups_changed' && $links() === $before);
     check('16 the refusal names the shared song', str_contains($r['error'] ?? '', 'share Copper kettle (AAA-4)'));
 
+    /* 17. The list is only a picture: what a group holds is checked again, in turn, before writing. */
+    $lockSql = "CONCAT('songlinkgroup:', MD5(DATABASE()))";
+    $holder = new mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME, (int)DB_PORT);
+    /* Another linking holds the turn; $meanwhile runs once ours is waiting for it. */
+    $race = static function (array $keys, callable $meanwhile) use ($holder, $repo, $lockSql): array {
+        $holder->query("SELECT GET_LOCK({$lockSql}, 0)")->free();
+        $code = '';
+        foreach (['DB_HOST', 'DB_PORT', 'DB_USER', 'DB_PASS', 'DB_NAME', 'DB_CHARSET', 'DB_PREFIX'] as $c) { $code .= "define('{$c}', " . var_export(constant($c), true) . ');'; }
+        $code .= '$_SERVER["HTTP_HOST"] = "example.test"; ini_set("error_log", "/dev/null"); mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);';
+        foreach (['db_mysql', 'duplicate_song_admin'] as $f) { $code .= 'require ' . var_export("{$repo}/appWeb/public_html/includes/{$f}.php", true) . ';'; }
+        $code .= 'echo json_encode(duplicateSongAutoLink(getDbMysqli(), null, ' . var_export($keys, true) . '));';
+        $p = proc_open([PHP_BINARY, '-r', $code], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        $waited = false;
+        for ($i = 0; $i < 200 && !$waited && proc_get_status($p)['running']; $i++) {
+            usleep(50000);
+            $waited = (int)$holder->query("SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE DB = DATABASE() AND STATE = 'User lock'")->fetch_row()[0] > 0;
+        }
+        $meanwhile();
+        $holder->query("SELECT RELEASE_LOCK({$lockSql})")->free();
+        $out = (string)stream_get_contents($pipes[1]);
+        proc_close($p);
+        return [$waited, json_decode($out, true) ?? ['raw' => $out]];
+    };
+    $free = static fn(): bool => (int)$holder->query("SELECT IS_FREE_LOCK({$lockSql})")->fetch_row()[0] === 1;
+    $keyOf = static fn(string $id): string => $groupWith(duplicateSongAutoLink($db, null, null), $id)['key'];
+    $joinSet = static function (string $n, int $gid) use ($db, $song, $h): void {
+        $ccli = str_repeat($n, 5);
+        foreach (['AAA', 'BBB', 'CCC'] as $b) { $song("{$b}-{$n}", $ccli, $h("j{$n}")); }
+        $db->query("INSERT INTO tblSongLinks (GroupId, SongId, Note) VALUES ({$gid}, 'AAA-{$n}', ''), ({$gid}, 'BBB-{$n}', '')");
+    };
+
+    $joinSet('6', 60);
+    [$waited, $r] = $race([$keyOf('CCC-6')], static function () use ($holder): void { $holder->query('DELETE FROM tblSongLinks WHERE GroupId = 60'); });
+    check('17 joining an existing group waits its turn', $waited);
+    check('17 a group emptied meanwhile is not joined, and counts as failed with a reason',
+        ($r['failed'] ?? null) === 1 && ($r['songsLinked'] ?? null) === 0 && str_contains(json_encode($r['failures'] ?? []), 'CCC-6') && !isset($links()['CCC-6']));
+
+    $joinSet('7', 70);
+    $song('DDD-7', '', $h('other'));
+    [, $r] = $race([$keyOf('CCC-7')], static function () use ($holder): void { $holder->query("INSERT INTO tblSongLinks (GroupId, SongId, Note) VALUES (70, 'DDD-7', '')"); });
+    check('18 a group that gained a song meanwhile is not joined', ($r['failed'] ?? null) === 1 && !isset($links()['CCC-7']));
+
+    $joinSet('8', 80);
+    $key = $keyOf('CCC-8');
+    [, $r] = $race([$key], static function (): void {});
+    check('19 an unchanged group is still joined, and the turn is given back', ($r['joined'] ?? null) === 1 && ($links()['CCC-8'] ?? null) == 80 && $free());
+
+    $joinSet('9', 90);
+    $key = $keyOf('CCC-9');
+    $broken = new class (DB_HOST, DB_USER, DB_PASS, DB_NAME, (int)DB_PORT) extends mysqli {
+        public function begin_transaction(int $flags = 0, ?string $name = null): bool { throw new mysqli_sql_exception('no transaction'); }
+    };
+    ini_set('error_log', '/dev/null');
+    try { $r = autoLinkHardIdGroups($broken, [$key], null); } catch (\Throwable $e) { $r = ['threw' => $e->getMessage()]; }
+    check('20 a transaction that cannot start counts as failed and leaves no turn taken', ($r['failed'] ?? null) === 1 && $free(), json_encode($r) ?: '');
+    $broken->close();
+
     $db->query('DROP DATABASE `' . DB_NAME . '`');
 }
 

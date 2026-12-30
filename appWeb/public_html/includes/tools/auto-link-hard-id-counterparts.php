@@ -346,6 +346,7 @@ function autoLinkDescribeGroups(\mysqli $db, array $proposals): array
                 'codes'    => $p['codes'],
                 'target'   => $p['target'],
                 'insert'   => $p['insert'],
+                'held'     => array_values(array_diff($p['all'], $p['insert'])),   /* every song of the group being joined, removed ones too */
                 'songs'    => array_map(static fn(string $id): array => ['id' => $id, 'title' => (string)$songs[$id]['title'],
                     'songbook' => (string)$songs[$id]['songbook'], 'linked' => !in_array($id, $p['insert'], true)], $present),
                 'pairs'    => $pairs,
@@ -366,11 +367,12 @@ function autoLinkDescribeGroups(\mysqli $db, array $proposals): array
 
 /**
  * Link the ticked groups. Every tick is checked against the list as it is now
- * before anything is written.
+ * before anything is written. Each group is then written in turn with every
+ * other linking; one whose link group changed in between counts as failed.
  *
  * @param list<string> $keys      `key` of each ticked group, from autoLinkListHardIdGroups().
  * @param int|null     $createdBy tblUsers.Id of the operator (audit), or null.
- * @return array{ok:bool, status?:int, reason?:string, error?:string, groupsCreated?:int, songsLinked?:int, joined?:int, failed?:int}
+ * @return array{ok:bool, status?:int, reason?:string, error?:string, groupsCreated?:int, songsLinked?:int, joined?:int, failed?:int, failures?:list<string>}
  */
 function autoLinkHardIdGroups(\mysqli $db, array $keys, ?int $createdBy): array
 {
@@ -406,7 +408,7 @@ function autoLinkHardIdGroups(\mysqli $db, array $keys, ?int $createdBy): array
     }
 
     $has = static function (string $sql) use ($db): bool { return $db->query($sql)->fetch_row() !== null; };
-    require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'song_link_admin.php';   /* songLinkNumberLock() */
+    require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'song_link_admin.php';   /* songLinkNumberLock(), songLinkLock() */
     $originCol  = $has("SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblSongLinks' AND COLUMN_NAME = 'Origin'");
     $suggExists = $has("SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblSongLinkSuggestions'");
 
@@ -418,21 +420,39 @@ function autoLinkHardIdGroups(\mysqli $db, array $keys, ?int $createdBy): array
     }
     $delSugg = $suggExists ? $db->prepare('DELETE FROM tblSongLinkSuggestions WHERE SongIdA = ? AND SongIdB = ?') : null;
 
-    $result = ['ok' => true, 'groupsCreated' => 0, 'songsLinked' => 0, 'joined' => 0, 'failed' => 0];
+    $result = ['ok' => true, 'groupsCreated' => 0, 'songsLinked' => 0, 'joined' => 0, 'failed' => 0, 'failures' => []];
+    $fail = static function (array $g, string $why) use (&$result): void {
+        $result['failed']++;
+        $result['failures'][] = implode(', ', $g['insert']) . ': ' . $why;
+        error_log('[auto-link] group not linked (' . implode(', ', $g['insert']) . '): ' . $why);
+    };
     foreach ($ticked as $g) {
         $idType = $g['codes'][0];
         $note   = $originCol ? '' : ('auto-link: shared ' . strtoupper($idType));
         $origin = 'auto-' . $idType;
         $isNew  = $g['target'] === 'new';
-        /* A new group number is made in turn with every other linking. */
-        if ($isNew && !songLinkNumberLock($db)) { $result['failed']++; continue; }
-        $db->begin_transaction();
+        /* Joining as well as a new number: the list was read without the turn, so what it says may be old. */
+        if (!songLinkNumberLock($db)) { $fail($g, 'other songs were being linked. Try again.'); continue; }
         try {
+            $db->begin_transaction();
+            /* Before any read, so the reads below see what an earlier linking wrote. */
+            songLinkLock($db, array_column($g['songs'], 'id'));
             if ($isNew) {
                 /* MAX+1, as the manual link actions; safe under songLinkNumberLock(). */
                 $groupId = (int)$db->query('SELECT COALESCE(MAX(GroupId), 0) + 1 FROM tblSongLinks')->fetch_row()[0];
             } else {
                 $groupId = (int)$g['target'];
+                $sel = $db->prepare('SELECT SongId FROM tblSongLinks WHERE GroupId = ? FOR UPDATE');
+                $sel->bind_param('i', $groupId);
+                $sel->execute();
+                $there = array_column($sel->get_result()->fetch_all(MYSQLI_NUM), 0);
+                $sel->close();
+                /* Exactly those listed: a newcomer's words and songbook were never checked. */
+                if (array_diff($there, $g['held']) !== [] || array_diff($g['held'], $there) !== []) {
+                    $db->rollback();
+                    $fail($g, 'the group it was to join has changed. Open the list again.');
+                    continue;
+                }
             }
             foreach ($g['insert'] as $sid) {
                 if ($originCol) {
@@ -445,11 +465,11 @@ function autoLinkHardIdGroups(\mysqli $db, array $keys, ?int $createdBy): array
             $db->commit();
         } catch (\Throwable $e) {
             try { $db->rollback(); } catch (\Throwable $_) {}
-            error_log('[auto-link] group not linked: ' . $e->getMessage());
-            $result['failed']++;   /* a UNIQUE race or a vanished song does not abort the others */
+            error_log('[auto-link] ' . $e->getMessage());   /* may name tables: logged, not shown */
+            $fail($g, 'it could not be saved.');   /* a UNIQUE race or a vanished song does not abort the others */
             continue;
         } finally {
-            if ($isNew) { songLinkNumberUnlock($db); }
+            songLinkNumberUnlock($db);
         }
 
         $result['songsLinked'] += count($g['insert']);
