@@ -32,6 +32,9 @@ export const STORAGE_CUSTOM_TAGS    = 'ihymns_custom_tags';
 /* What ProPresenter's Album box says (#2486). manage/editor/pp7-looks.js is a
    classic script and spells the same key itself (tests/test-pp7-looks.js). */
 export const STORAGE_PP7_ALBUM = 'ihymns_pp7_album';
+/* Set when the Album choice was saved on a page with no account sync (the
+   editors), so the next page that has it sends the choice on. */
+export const STORAGE_PP7_ALBUM_UNSENT = 'ihymns_pp7_album_unsent';
 export const STORAGE_OWNER_ID       = 'ihymns_owner_id';
 
 /* Per-device flag: set once the local recently-viewed history has been

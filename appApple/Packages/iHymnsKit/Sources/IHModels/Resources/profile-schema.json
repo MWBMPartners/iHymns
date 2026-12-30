@@ -1,5 +1,5 @@
 {
-    "schemaVersion": 5,
+    "schemaVersion": 6,
     "entries": [
         {
             "id": "appearance.theme",
@@ -605,6 +605,76 @@
             "cookie": false,
             "legacyWebKey": "ihymns_offline_progress_push",
             "since": 5
+        },
+        {
+            "id": "export.pp7Album",
+            "section": "export",
+            "key": "pp7Album",
+            "type": "json",
+            "default": null,
+            "scope": "account",
+            "platforms": [
+                "web"
+            ],
+            "sync": "profile_sync",
+            "cap": null,
+            "claim": true,
+            "clearAtSignOut": false,
+            "cookie": false,
+            "legacyWebKey": "ihymns_pp7_album",
+            "since": 6,
+            "shape": {
+                "mode": {
+                    "type": "enum",
+                    "allowed": [
+                        "off",
+                        "own",
+                        "org"
+                    ]
+                },
+                "org": {
+                    "type": "int",
+                    "min": 1,
+                    "max": 2147483647,
+                    "step": 1,
+                    "from": 1
+                },
+                "parts": {
+                    "type": "list",
+                    "maxItems": 12,
+                    "item": {
+                        "type": "json",
+                        "shape": {
+                            "k": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z][A-Za-z0-9]{0,30}(\\.[A-Za-z][A-Za-z0-9]{0,30}){0,2}$",
+                                "maxLength": 94
+                            },
+                            "join": {
+                                "type": "string",
+                                "pattern": "^[^\\x00-\\x1F\\x7F]*$",
+                                "maxLength": 12
+                            },
+                            "before": {
+                                "type": "string",
+                                "pattern": "^[^\\x00-\\x1F\\x7F]*$",
+                                "maxLength": 12
+                            },
+                            "after": {
+                                "type": "string",
+                                "pattern": "^[^\\x00-\\x1F\\x7F]*$",
+                                "maxLength": 12
+                            },
+                            "v": {
+                                "type": "string",
+                                "pattern": "^[^\\x00-\\x1F\\x7F]*$",
+                                "maxLength": 60
+                            }
+                        }
+                    }
+                }
+            },
+            "maxBytes": 4096
         },
         {
             "id": "history.searches",

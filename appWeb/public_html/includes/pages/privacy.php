@@ -116,7 +116,7 @@ $appUrl = $app["Application"]["Website"]["URL"];
                 </li>
                 <li><strong>Role &amp; access tier</strong> — your permission level and content-access tier; for organisation members, your organisation membership and any licence (e.g. CCLI) held by that organisation.</li>
                 <li><strong>Synced content</strong> — favourites and set lists you save are synchronised to your account so they follow you across devices. Set lists may be shared via a link or collaborated on if you choose to.</li>
-                <li><strong>Your choices</strong> — settings you pick while signed in follow your account to your other devices: display settings, chord style, the songbooks you opened lately, and the key, capo and octave you choose for a song.</li>
+                <li><strong>Your choices</strong> — settings you pick while signed in follow your account to your other devices: display settings, chord style, the songbooks you opened lately, the key, capo and octave you choose for a song, and what you want written in ProPresenter&rsquo;s Album box when you export (including any words you type for it, and which church&rsquo;s default you follow).</li>
                 <li>
                     <strong>Songs you open</strong> — while you are signed in we record which song you opened, when,
                     and whether it was on the website or in an app. This gives you your <strong>recently viewed</strong>
@@ -168,7 +168,7 @@ $appUrl = $app["Application"]["Website"]["URL"];
             <p>
                 <strong>When you sign out.</strong> Once saving to your account is switched on for the site you are
                 using, signing out on purpose also clears your personal data from <em>that browser</em>: your
-                favourites, set lists, tags, history, recent songbooks and, if you keep them in your account, your recent
+                favourites, set lists, tags, history, recent songbooks, your ProPresenter Album choice and, if you keep them in your account, your recent
                 searches. They stay safe in your account and come back when you sign in again. (Until saving to your
                 account is switched on for that site, signing out leaves your lists in the browser, as it always did.)
                 So that nothing is lost, we first send anything that has not reached your account yet; if something is

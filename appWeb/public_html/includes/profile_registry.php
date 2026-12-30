@@ -79,8 +79,8 @@ declare(strict_types=1);
 
 /* ===== The vocabularies. The test checks every entry uses only these. ===== */
 
-/** Bump when an entry is ADDED (never for a change to an existing one). Version 2 (PR 2b, #2177) added the `map` type and four entries. Version 3 (#2300 W14) added `privacy.pauseHistory`. Version 4 (#2300 W3) added `privacy.resetHelpAsked`. Version 5 (#2416 W4) added `offline.finishAlert` and `offline.progressPush`. */
-const PROFILE_REGISTRY_SCHEMA_VERSION = 5;
+/** Bump when an entry is ADDED (never for a change to an existing one). Version 2 (PR 2b, #2177) added the `map` type and four entries. Version 3 (#2300 W14) added `privacy.pauseHistory`. Version 4 (#2300 W3) added `privacy.resetHelpAsked`. Version 5 (#2416 W4) added `offline.finishAlert` and `offline.progressPush`. Version 6 (#2486) added `export.pp7Album`. */
+const PROFILE_REGISTRY_SCHEMA_VERSION = 6;
 
 const PROFILE_TYPES     = ['bool', 'int', 'float', 'enum', 'string', 'json', 'list', 'map'];
 const PROFILE_SCOPES    = ['device', 'account', 'shared'];
@@ -285,6 +285,26 @@ function profileRegistry(): array
         ]),
         _profileAccount('offline', 'progressPush', 'bool', [
             'default' => false, 'platforms' => ['web'], 'legacyWebKey' => 'ihymns_offline_progress_push', 'since' => 5,
+        ]),
+        /* #2486 (D-197), schema version 6: what the person wants written in ProPresenter's Album box. `off`; `own` with a row of
+           parts (a tag or fixed text, each with its punctuation); or `org` with the number of the church whose default to follow.
+           A tag name is checked by SHAPE, not against a list, so an older page keeps a choice holding a newer tag. The browser's
+           maker (manage/editor/pp7-album-text.js) and the server's church-default check use the same limits. It can hold the
+           person's own words and their church, so it is set aside at sign-out (PERSONAL_DATA_KEYS). Web only. */
+        _profileAccount('export', 'pp7Album', 'json', [
+            'shape' => [
+                'mode'  => ['type' => 'enum', 'allowed' => ['off', 'own', 'org']],
+                'org'   => ['type' => 'int', 'min' => 1, 'max' => 2147483647, 'step' => 1, 'from' => 1],
+                'parts' => ['type' => 'list', 'maxItems' => 12, 'item' => ['type' => 'json', 'shape' => [
+                    'k'      => ['type' => 'string', 'pattern' => '^[A-Za-z][A-Za-z0-9]{0,30}(\\.[A-Za-z][A-Za-z0-9]{0,30}){0,2}$', 'maxLength' => 94],
+                    'join'   => ['type' => 'string', 'pattern' => '^[^\\x00-\\x1F\\x7F]*$', 'maxLength' => 12],
+                    'before' => ['type' => 'string', 'pattern' => '^[^\\x00-\\x1F\\x7F]*$', 'maxLength' => 12],
+                    'after'  => ['type' => 'string', 'pattern' => '^[^\\x00-\\x1F\\x7F]*$', 'maxLength' => 12],
+                    'v'      => ['type' => 'string', 'pattern' => '^[^\\x00-\\x1F\\x7F]*$', 'maxLength' => 60],
+                ]]],
+            ],
+            'maxBytes' => 4096, 'default' => null, 'platforms' => ['web'], 'legacyWebKey' => 'ihymns_pp7_album',
+            'claim' => true, 'since' => 6,
         ]),
         /* The recent searches themselves. Only ever sent while privacy.syncSearchHistory is on; cleared at sign-out. */
         _profileAccount('history', 'searches', 'list', [

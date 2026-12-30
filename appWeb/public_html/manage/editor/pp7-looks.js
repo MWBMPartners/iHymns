@@ -29,6 +29,7 @@
 
     var STORAGE_KEY = 'ihymns_pp7_options';
     var ALBUM_KEY = 'ihymns_pp7_album';
+    var ALBUM_UNSENT_KEY = 'ihymns_pp7_album_unsent';   /* STORAGE_PP7_ALBUM_UNSENT */
     var albumThisPage;   /* for when storage is blocked: the choice lasts this page */
 
     var PRE_SLIDES = [
@@ -109,19 +110,39 @@
             var saved = global.localStorage.getItem(ALBUM_KEY);
             if (saved !== null) return album.normalise(JSON.parse(saved));
             var old = JSON.parse(global.localStorage.getItem(STORAGE_KEY) || '{}') || {};
-            if (old.albumSongbook === true) return saveAlbum({ mode: 'own', parts: album.STYLES[0].parts });
+            if (old.albumSongbook === true) {
+                /* Carried over once and the old tick taken away, so it cannot come
+                   back for the next person on a shared computer. Not a change the
+                   person made, so it is not sent over their account's own choice. */
+                var carried = storeAlbum(album.normalise({ mode: 'own', parts: album.STYLES[0].parts }));
+                delete old.albumSongbook;
+                global.localStorage.setItem(STORAGE_KEY, JSON.stringify(old));
+                return carried;
+            }
         } catch (e) { /* storage blocked or damaged: nothing saved */ }
         return null;
     }
 
-    function saveAlbum(choice) {
-        var album = albumText();
-        var next = album ? album.normalise(choice) : null;
-        if (!next) return null;
+    function storeAlbum(next) {
         try {
             global.localStorage.setItem(ALBUM_KEY, JSON.stringify(next));
             albumThisPage = undefined;
         } catch (e) { albumThisPage = next; }
+        return next;
+    }
+
+    /* Keep a choice the person made, and tell the account sync. */
+    function saveAlbum(choice) {
+        var album = albumText();
+        var next = album ? album.normalise(choice) : null;
+        if (!next) return null;
+        storeAlbum(next);
+        var app = global.iHymnsApp;
+        if (app && typeof app.syncStorage === 'function') {
+            app.syncStorage(ALBUM_KEY);
+        } else {
+            try { global.localStorage.setItem(ALBUM_UNSENT_KEY, '1'); } catch (e) { /* nothing to send later */ }
+        }
         return next;
     }
 
@@ -151,7 +172,7 @@
     var api = {
         STORAGE_KEY: STORAGE_KEY, LOOKS: LOOKS, PRE_SLIDES: PRE_SLIDES,
         SECTION_COLOURS: SECTION_COLOURS, findLook: findLook, read: read, save: save,
-        ALBUM_KEY: ALBUM_KEY, readAlbum: readAlbum, saveAlbum: saveAlbum
+        ALBUM_KEY: ALBUM_KEY, ALBUM_UNSENT_KEY: ALBUM_UNSENT_KEY, readAlbum: readAlbum, saveAlbum: saveAlbum
     };
 
     global.iHymnsPP7Looks = api;

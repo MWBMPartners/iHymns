@@ -47,7 +47,7 @@ import {
     STORAGE_PROFILE_OUTBOX, STORAGE_PROFILE_CURSOR, STORAGE_ADMIN_DRAFT_PREFIX,
     STORAGE_SETLISTS_UNSENT, STORAGE_FAVORITES_UNSENT, STORAGE_CUSTOM_TAGS_UNSENT, STORAGE_SERVICE_MODE,
     STORAGE_SET_ASIDE_LOCAL, STORAGE_MERGE_ASK_PENDING, STORAGE_PAUSE_HISTORY, STORAGE_HISTORY_OPS_UNSENT,
-    STORAGE_RESET_HELP_ASKED,
+    STORAGE_RESET_HELP_ASKED, STORAGE_PP7_ALBUM, STORAGE_PP7_ALBUM_UNSENT,
 } from '../constants.js';
 
 /** The personal-content keys that belong to ONE person. Stashed, cleared, restored. */
@@ -67,6 +67,8 @@ export const PERSONAL_DATA_KEYS = Object.freeze([
     STORAGE_PAUSE_HISTORY, STORAGE_HISTORY_OPS_UNSENT,
     /* #2300 W3: which churches this person has already been asked about being helped back in. */
     STORAGE_RESET_HELP_ASKED,
+    /* #2486: the ProPresenter Album choice (it can hold the person's own words and their church), and its "not sent yet" mark. */
+    STORAGE_PP7_ALBUM, STORAGE_PP7_ALBUM_UNSENT,
     /* PR 2c review: the "has edits the account has not seen" marks. They describe the lists above, so they travel and clear with them. */
     STORAGE_SETLISTS_UNSENT, STORAGE_FAVORITES_UNSENT, STORAGE_CUSTOM_TAGS_UNSENT,
     /* #2305 (W2a): the service being run (which own set list, which slot). Names a person's own list, so it is cleared with the rest. */

@@ -46,7 +46,7 @@
 import {
     STORAGE_PROFILE_OUTBOX, STORAGE_PROFILE_CURSOR, STORAGE_PROFILE_SCHEMA,
     EVT_AUTH_CHANGED, EVT_PROFILE_APPLIED, EVT_PROFILE_ACTIVE_CHANGED, ACCOUNT_WRITES_OFF_REASON,
-    STORAGE_SEARCH_HISTORY, STORAGE_SYNC_SEARCH_HISTORY,
+    STORAGE_SEARCH_HISTORY, STORAGE_SYNC_SEARCH_HISTORY, STORAGE_PP7_ALBUM, STORAGE_PP7_ALBUM_UNSENT,
 } from '../constants.js';
 import { apiFetch } from '../utils/api-client.js';
 import { createPullGate } from '../utils/pull-gate.js';
@@ -240,6 +240,19 @@ export class ProfileSync {
     /* ============================ local changes ============================ */
 
     /**
+     * Queue a change made on a page that has no account sync (the editors save the ProPresenter Album
+     * choice, #2486). Done before anything is read or flushed, so the account's older value never
+     * overwrites it. Needs `providers`, so callers run it after the settings list has loaded.
+     */
+    _queueFromElsewhere() {
+        let marked = null;
+        try { marked = this.storage.getItem(STORAGE_PP7_ALBUM_UNSENT); } catch (_e) { return; }
+        if (marked === null || !this.isActive() || !this.providers) return;
+        this.recordLocalChange(STORAGE_PP7_ALBUM);
+        try { this.storage.removeItem(STORAGE_PP7_ALBUM_UNSENT); } catch (_e) { /* sent again next time: harmless */ }
+    }
+
+    /**
      * A local setting changed. Called from `app.syncStorage(key, opts)`.
      * Origin 'account' means "this value came FROM the account": never queued, so it is never sent back.
      *
@@ -310,6 +323,7 @@ export class ProfileSync {
      * @returns {Promise<boolean>} true when nothing is left in the outbox
      */
     async flushNow() {
+        if (this.isActive() && (await this.ensureSchema())) this._queueFromElsewhere();
         if (this.pendingCount() === 0) return true;
         if (this._pushTimer) { this._clearTimer(this._pushTimer); this._pushTimer = null; }
         try { await this.push(); } catch (_e) { /* the count below says what is left */ }
@@ -459,6 +473,7 @@ export class ProfileSync {
     async _pullLocked() {
         if (!this.isActive()) return false;
         if (!(await this.ensureSchema())) return false;
+        this._queueFromElsewhere();
         const uid = this._uid();
         const rec0 = this._getCursorRecord();
         /* The first read of this person on this device is a FULL read from 0 (whatever the saved cursor says), because the

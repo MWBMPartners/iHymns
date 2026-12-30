@@ -126,7 +126,8 @@
                 copy[affixes[a]] = text;
             }
             if (part.k === 'text') {
-                if (!shortText(part.v, LIMITS.text)) return null;
+                /* Words are what a text part is for, so one without any is damaged. */
+                if (!part.v || !shortText(part.v, LIMITS.text)) return null;
                 copy.v = part.v;
             }
             out.push(copy);
