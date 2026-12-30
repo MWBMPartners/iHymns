@@ -29,6 +29,10 @@ test('the standard style drops each empty part with its punctuation', () => {
     assert.equal(render(STANDARD, {}), '');
     assert.equal(render(STANDARD, { ...song, songbook: ' zed book ' }), 'Zed Book #42',
         'an abbreviation that is the name is not said twice');
+    const same = { songbookName: 'MP', songbook: 'MP', number: 1008 };
+    assert.equal(render(style('abbr-hash'), same), 'MP #1008',
+        'a style without the name still shows an abbreviation equal to it');
+    assert.equal(render(STANDARD, same), 'MP #1008');
 });
 
 test('every combination of missing values leaves no stray punctuation', () => {

@@ -127,14 +127,14 @@ $abs = $store . DIRECTORY_SEPARATOR . $staged['path'];
 chk('a new file is marked as made by this call', ($staged['created'] ?? null) === true);
 $again = SongMediaStorage::stage($png, 'image', 'png', $db);
 chk('staging the same bytes again is not', ($again['created'] ?? null) === false);
-SongMediaStorage::release($db, $again);
+SongMediaStorage::releaseStaged($db, $again);
 $other = ['created' => false] + $staged;
 SongMediaStorage::discardStaged($db, $other);
 chk('a file this call did not make is kept', is_file($abs));
 SongMediaStorage::discardStaged($db, $staged);
 clearstatcache();
 chk('an unused file this call made is removed', !is_file($abs));
-SongMediaStorage::release($db, $staged);
+SongMediaStorage::releaseStaged($db, $staged);
 
 echo "\na delete while another upload is between its file and its row\n";
 $second = new mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME, (int)DB_PORT);
@@ -147,7 +147,7 @@ chk('the file is kept while the upload holds it', !$gone && is_file($lateAbs));
 $refused = false;
 try { SongMediaStorage::stage($png . 'late', 'image', 'png', $second); } catch (\RuntimeException $e) { $refused = true; }
 chk('a second upload of the same file waits, then says so', $refused);
-SongMediaStorage::release($db, $late);
+SongMediaStorage::releaseStaged($db, $late);
 chk('once released, the unused file can be removed', SongMediaStorage::deleteIfUnused($second, $lateRow));
 chk('…and the delete gives its turn back', $lockFree($late['path']));
 $second->close();
@@ -160,7 +160,7 @@ $seed = lh_seed($ctx);
 $web = $ctx['db'];
 $GLOBALS['_mysqliConnection'] = $db;
 $staged = SongMediaStorage::stage($png, 'image', 'png', $db);
-SongMediaStorage::release($db, $staged);
+SongMediaStorage::releaseStaged($db, $staged);
 foreach (['CP-1', 'CP-2'] as $song) {
     $web->query("INSERT INTO tblSongMedia (SongId, Kind, StorageBackend, FileName, MimeType, SizeBytes, Sha256, StoragePath)
                  VALUES ('{$song}', 'image', 'filesystem', 'a.png', 'image/png', " . strlen($png) . ", '{$staged['sha256']}', '" . $web->real_escape_string($staged['path']) . "')");

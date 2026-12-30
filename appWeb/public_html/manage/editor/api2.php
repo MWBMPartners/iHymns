@@ -1125,7 +1125,12 @@ try {
         $ob->close();
 
         /* #2486 — the song's book as the export's Album tags read it (name and the rest). */
-        $bookDetails = \SongData::songbookExportDetails($db, [$songbookAbbr])[$songbookAbbr] ?? [];
+        $bookDetails = [];
+        try {
+            $bookDetails = \SongData::songbookExportDetails($db, [$songbookAbbr])[$songbookAbbr] ?? [];
+        } catch (\Throwable $e) {   /* @lock-check-ignore: songbook display details only; no song is hidden or shown by them. */
+            error_log('[load_song] songbook details: ' . $e->getMessage());   /* those Album tags write nothing */
+        }
 
         ed2_respond(array_merge(['ok' => true], $snapshot, $bookDetails, [
             'songbookIsOfficial' => $songbookIsOfficial,
@@ -4049,7 +4054,7 @@ try {
                 $db->rollback();
                 throw $e;
             }
-            SongMediaStorage::release($db, $staged);   /* the row is in; ed2_respond() exits, so no finally */
+            SongMediaStorage::releaseStaged($db, $staged);   /* the row is in; ed2_respond() exits, so no finally */
 
             /* #1862 — a new media row can flip HasAudio/HasSheetMusic; recompute
                the derived UNION post-commit (own failure boundary, never throws —
@@ -4070,7 +4075,7 @@ try {
         } catch (\Throwable $e) {
             /* Remove a file this upload made, unless a song uses it (files are shared). */
             SongMediaStorage::discardStaged($db, $staged);
-            SongMediaStorage::release($db, $staged);
+            SongMediaStorage::releaseStaged($db, $staged);
             /* mysqli_sql_exception is a RuntimeException: its text names tables, so keep it out of the reply. */
             $userFacing = !($e instanceof \mysqli_sql_exception)
                 && ($e instanceof \RuntimeException || $e instanceof \InvalidArgumentException);

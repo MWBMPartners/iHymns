@@ -45,11 +45,12 @@
     /* Release album and its year are not here: we hold no album titles (#2487). */
     var TAGS = [
         tag('songbook.name', 'Songbook name', 'Songbook', function (s) { return clean(s.songbookName); }),
-        tag('songbook.abbr', 'Songbook abbreviation', 'Songbook', function (s) {
+        tag('songbook.abbr', 'Songbook abbreviation', 'Songbook', function (s, showsName) {
             var abbr = clean(s.songbookDisplayAbbr) || clean(s.songbook);
-            /* The same as the book's name: saying it twice helps nobody
-               (as ihymns_songbook_show_abbr() does on the site). */
-            return abbr.toLowerCase() === clean(s.songbookName).toLowerCase() ? '' : abbr;
+            /* The same as the book's name, in a style that shows the name too:
+               saying it twice helps nobody (as ihymns_songbook_show_abbr()
+               does on the site). */
+            return showsName && abbr.toLowerCase() === clean(s.songbookName).toLowerCase() ? '' : abbr;
         }),
         tag('song.number', 'Song number', 'Songbook', function (s) { return number(s.number); }),
         tag('songbook.publisher', 'Songbook publisher', 'Songbook', function (s) { return clean(s.songbookPublisher); }),
@@ -180,6 +181,7 @@
         var out = '';
         var tags = 0;
         var filled = 0;
+        var showsName = parts.some(function (part) { return part.k === 'songbook.name'; });
         parts.forEach(function (part) {
             var value = '';
             if (part.k === 'text') {
@@ -187,7 +189,7 @@
             } else {
                 tags++;
                 var known = findTag(part.k);
-                value = known ? known.value(song) : '';
+                value = known ? known.value(song, showsName) : '';
                 if (value) filled++;
             }
             if (!value) return;   /* its punctuation goes with it */

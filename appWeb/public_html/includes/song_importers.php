@@ -7612,7 +7612,7 @@ function _bulkImport_pp7IngestMedia(
             $warnings[] = 'a bundled media file could not be imported (it could not be saved): '
                         . _bulkImport_pp7Basename((string)($entry['name'] ?? ''));
         } finally {
-            SongMediaStorage::release($db, $staged);
+            SongMediaStorage::releaseStaged($db, $staged);
             if ($tmpPath !== null && is_file($tmpPath)) { @unlink($tmpPath); }
         }
     }

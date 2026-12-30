@@ -196,7 +196,7 @@ class SongMediaStorage
      *
      * For a file on disk this also takes that file's turn (a named lock on
      * $db), so no delete can remove it before the caller's row is committed.
-     * The caller MUST release() it after the commit, or after discardStaged().
+     * The caller MUST releaseStaged() it after the commit, or after discardStaged().
      * Take it before the transaction: nothing holding row locks waits for it.
      *
      * @return array{backend:string, path:?string, content:?string, sha256:string, created:bool, lock:?string}
@@ -252,7 +252,7 @@ class SongMediaStorage
     }
 
     /** Give back the turn stage() took. Safe to call twice, or with null. */
-    public static function release(\mysqli $db, ?array &$staged): void
+    public static function releaseStaged(\mysqli $db, ?array &$staged): void
     {
         if (empty($staged['lock'])) return;
         self::unlockFile($db, (string) $staged['lock']);

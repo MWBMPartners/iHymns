@@ -1,6 +1,6 @@
 # ProPresenter export: what the Album box says (#2486, part of #2296)
 
-Written 2026-12-30 by an Opus planning agent from the real code. **Status: steps 1 to 3 built 2026-12-30, not yet reviewed; steps 4 to 9 not built.**
+Written 2026-12-30 by an Opus planning agent from the real code. **Status: steps 1 to 3 built 2026-12-30 and checked (no serious fault); steps 4 to 9 not built.**
 
 Decisions followed, not re-asked: D-197 (this feature), D-170 (blank unless switched on), D-169 (translators and Notes), D-146 to D-152 (what may be exported), D-017 to D-020 (public-domain rule).
 
@@ -54,7 +54,7 @@ Example, standard style: `songbook.name`; `songbook.abbr` with join " ", before 
 | No songbook name | `(MP) #1008` |
 | Nothing known | blank |
 
-When the abbreviation is the same as the songbook's name, the abbreviation counts as empty (as `ihymns_songbook_show_abbr()` already does on the site).
+When the abbreviation is the same as the songbook's name and the chosen style also shows the name, the abbreviation counts as empty (as `ihymns_songbook_show_abbr()` already does on the site).
 
 **Ready-made styles**
 1. `Mission Praise (MP) #1008` (standard)
