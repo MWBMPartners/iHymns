@@ -23,7 +23,7 @@ if ($child) {
     define('DB_HOST', $o['host']); define('DB_PORT', $o['port']); define('DB_USER', $o['user']); define('DB_PASS', $o['pass']); define('DB_NAME', $argv[2]);
     require_once $web . '/includes/import_inbox_decide.php';
     $db = getDbMysqli();
-    echo json_encode(importItemAccept($db, (int)$argv[3], 1, (int)$argv[4]));
+    echo json_encode(importItemAccept($db, (int)$argv[3], (int)($argv[5] ?? 1), (int)$argv[4]));
     exit(0);
 }
 
@@ -122,10 +122,30 @@ foreach ([['title' => ['x']], ['language' => 'not a language!'], ['components' =
     $r = importItemEdit($db, $c, 4, $bad + $edit, $uid);
     chk("a broken edit {$i} is refused", $r['status'] === 422 && (int)$row($c)['Version'] === 4, json_encode($r));
 }
+$db->query("INSERT INTO tblMusicians (Name, DeathDate) VALUES ('Invented Writer', '1850-01-01') ON DUPLICATE KEY UPDATE DeathDate = VALUES(DeathDate)");
+/* Too long is refused, never cut. */
+foreach (['title_too_long' => ['title' => str_repeat('é', 501)], 'name_too_long' => ['credits' => ['writers' => [['name' => str_repeat('é', 256), 'confirmed' => true]]]],
+    'language_invalid' => ['components' => [['type' => 'verse', 'lines' => ['a b'], 'language' => 'not a language!']]]] as $why => $long) {
+    $r = importItemEdit($db, $c, 4, $long + $edit, $uid);
+    chk("an edit is refused: {$why}", $r['status'] === 422 && $r['body']['reason'] === $why && (int)$row($c)['Version'] === 4, json_encode($r));
+}
+foreach (['a long tune name' => ['tune' => ['name' => str_repeat('a', 121), 'confirmed' => true]]] as $label => $long) {
+    chk("{$label} is refused", (importItemEdit($db, $c, 4, $long + $edit, $uid)['body']['reason'] ?? '') === 'name_too_long');
+}
+foreach (['languages' => [['x']], 'language' => ['x']] as $key => $bad) {
+    $r = importItemEdit($db, $c, 4, ['components' => [['type' => 'verse', 'lines' => ['a b'], $key => $bad]]] + $edit, $uid);
+    chk("a section {$key} that is not text is refused", ($r['body']['reason'] ?? '') === 'language_invalid', json_encode($r));
+}
+$r = importItemEdit($db, $c, 4, ['components' => [['type' => 'verse', 'lines' => ['a b'], 'languages' => ['not a language!']]]] + $edit, $uid);
+chk('a line language that cannot be read is refused', ($r['body']['reason'] ?? '') === 'language_invalid', json_encode($r));
+$db->query("UPDATE tblImportItems SET DraftJson = JSON_SET(DraftJson, '$.components[0].language', 'not a language!') WHERE Id = {$c}");
+chk('a bad language already stored is refused on accept', (importItemAccept($db, $c, 4, $uid)['body']['reason'] ?? '') === 'language_invalid' && $row($c)['State'] === 'waiting');
+$db->query("UPDATE tblImportItems SET DraftJson = JSON_REMOVE(DraftJson, '$.components[0].language') WHERE Id = {$c}");
 /* Public-domain keys planted straight in the stored draft must still not reach the song. */
 $db->query("UPDATE tblImportItems SET DraftJson = JSON_SET(DraftJson, '$.LyricsPublicDomain', 1, '$.MusicPublicDomain', 1, '$.LyricsPdConfirmedAt', '2026-01-01') WHERE Id = {$c}");
 $db->query("UPDATE tblImportItems SET CheckResult = 'not_checked' WHERE Id = {$c}");
 $r = importItemAccept($db, $c, 4, $uid);
+chk('the year hint is worked out after accepting', $count('tblSongs', "SongId = 'TST-0012' AND LyricsPdFromYear IS NOT NULL") === 1);
 chk('the edited song goes in, never public domain', ($r['body']['songId'] ?? '') === 'TST-0012' && $count('tblSongs', "SongId = 'TST-0012' AND LyricsPublicDomain = 0
     AND MusicPublicDomain = 0 AND LyricsPdConfirmedAt IS NULL") === 1, json_encode($r));
 chk('only the confirmed name is saved', array_column($db->query("SELECT Name FROM tblSongWriters WHERE SongId = 'TST-0012'")->fetch_all(MYSQLI_ASSOC), 'Name') === ['Invented Writer']);
@@ -145,12 +165,14 @@ chk('"already there" needs a song in this book', (importItemAlreadyThere($db, $d
 $db->query("INSERT INTO tblSongbooks (Abbreviation, Name, IsOfficial, SongCount) VALUES ('OTH', 'Other', 0, 1)");
 $db->query("INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, Language) VALUES ('OTH-0001', 1, 'Elsewhere', 'OTH', 'und')");
 chk('…not a song in another book', (importItemAlreadyThere($db, $d, 4, 'OTH-0001', $uid)['body']['reason'] ?? '') === 'no_song');
+$db->query("UPDATE tblImportItems SET MatchSongId = 'TST-0001' WHERE Id = {$d}");
 $songs = $count('tblSongs');
 $lines = $count('tblLyricLines');
 $revisions = $count('tblSongRevisions');
-chk('"already there" changes no song', importItemAlreadyThere($db, $d, 4, 'TST-0005', $uid)['status'] === 200 && $row($d)['MatchSongId'] === 'TST-0005'
-    && $row($d)['SongId'] === null && $count('tblSongs') === $songs && $count('tblLyricLines') === $lines && $count('tblSongRevisions') === $revisions);
-chk('…and can be taken back', importItemReopen($db, $d, 5, $uid)['status'] === 200);
+chk('"already there" changes no song', importItemAlreadyThere($db, $d, 4, 'TST-0005', $uid)['status'] === 200 && $row($d)['SongId'] === 'TST-0005'
+    && $row($d)['MatchSongId'] === 'TST-0001' && $count('tblSongs') === $songs && $count('tblLyricLines') === $lines && $count('tblSongRevisions') === $revisions);
+chk('…and can be taken back, leaving the machine\'s own match', importItemReopen($db, $d, 5, $uid)['status'] === 200
+    && $row($d)['SongId'] === null && $row($d)['MatchSongId'] === 'TST-0001');
 $db->query("UPDATE tblImportItems SET State = 'correction_sent' WHERE Id = {$d}");
 chk('a sent correction is answered in the review list', (importItemReopen($db, $d, 6, $uid)['body']['reason'] ?? '') === 'answer_in_queue');
 $db->query("UPDATE tblImportItems SET State = 'waiting' WHERE Id = {$d}");
@@ -176,9 +198,28 @@ foreach ($procs as [$p, $pipes]) {
 $ids = array_column(array_column($answers, 'body'), 'songId');
 chk('both get the same song, and there is one', count($ids) === 2 && $ids[0] === $ids[1] && $count('tblSongs') === $songs + 1, json_encode($answers));
 
+echo "\na missing table\n";
+$h = $item($src, 'The Tin Whistle', 45, 'whistle');
+importItemEdit($db, $h, 1, ['title' => 'The Tin Whistle', 'number' => 45, 'altTitles' => ['Another Invented Name'],
+    'components' => [['type' => 'verse', 'number' => 1, 'lines' => ['the tin whistle', 'plays along']]]], $uid);
+$db->query('RENAME TABLE tblSongAlternativeTitles TO tblSongAlternativeTitles_away');
+$songs = $count('tblSongs');
+/* A fresh process: whether the table exists is remembered for the life of one. */
+$p = proc_open([PHP_BINARY, __FILE__, 'child', DB_NAME, (string)$h, (string)$uid, '2'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+$answer = json_decode((string)stream_get_contents($pipes[1]), true);
+proc_close($p);
+$db->query('RENAME TABLE tblSongAlternativeTitles_away TO tblSongAlternativeTitles');
+chk('other titles without their table ask for a database update', ($answer['status'] ?? 0) === 409 && $answer['body']['reason'] === 'not_migrated'
+    && $count('tblSongs') === $songs && $row($h)['State'] === 'waiting', json_encode($answer));
+
 echo "\nthe book check\n";
 $f = $item($src, 'The Silver Reed', 40, 'reed');
-importCheckRecord($db, $src, 'withdrawn', ['reason' => 'wrong book'], $uid);
+/* One "already there" item, whose song was not taken from this book. */
+$db->query("INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, Language) VALUES ('TST-ALREADY', 900, 'Was here', 'TST', 'und')");
+importItemAlreadyThere($db, $item($src, 'Was Here', 901, 'owl'), 1, 'TST-ALREADY', $uid);
+$withdrawn = importCheckRecord($db, $src, 'withdrawn', ['reason' => 'wrong book'], $uid);
+chk('the songs reported as taken do not include "already there" ones', !in_array('TST-ALREADY', $withdrawn['body']['songsAlreadyTaken'], true)
+    && $withdrawn['body']['songsAlreadyTaken'] === array_column($db->query("SELECT DISTINCT SongId FROM tblImportItems WHERE SourceId = {$src} AND State = 'accepted' ORDER BY SongId")->fetch_all(MYSQLI_ASSOC), 'SongId'));
 chk('after the check is taken back nothing is accepted', (importItemAccept($db, $f, 1, $uid)['body']['reason'] ?? '') === 'not_checked' && $row($f)['State'] === 'waiting');
 chk('…or edited', (importItemEdit($db, $f, 1, $edit, $uid)['body']['reason'] ?? '') === 'not_checked' && $row($f)['DraftJson'] === null);
 chk('…but it can still be turned down', importItemReject($db, $f, 1, 'wrong book', $uid)['status'] === 200);

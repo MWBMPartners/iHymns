@@ -260,7 +260,9 @@ function importCheckRecord(\mysqli $db, int $sourceId, string $kind, array $data
         $body = ['sourceId' => $sourceId, 'checkId' => $checkId];
         if ($kind === 'withdrawn') {
             /* Songs already accepted are not touched; a person is told which they are. */
-            $s = $db->prepare('SELECT DISTINCT `SongId` FROM `tblImportItems` WHERE `SourceId` = ? AND `SongId` IS NOT NULL ORDER BY `SongId`');
+            /* Not "already there": that song was not taken from this book. */
+            $taken = "'" . implode("','", IMPORT_ITEM_STATES_SENT) . "'"; /* constants from this file only */
+            $s = $db->prepare("SELECT DISTINCT `SongId` FROM `tblImportItems` WHERE `SourceId` = ? AND `SongId` IS NOT NULL AND `State` IN ({$taken}) ORDER BY `SongId`");
             $s->bind_param('i', $sourceId);
             $s->execute();
             $body['songsAlreadyTaken'] = array_column($s->get_result()->fetch_all(MYSQLI_ASSOC), 'SongId');

@@ -156,6 +156,20 @@ function songDraftNormalise(array $body): array
             $snapshot[$key] = array_values($rawSnap[$key]);
         }
     }
+    /* A language code the site cannot read is refused, never stored as typed or cut short (#2137).
+       The shared helper judges text only, so the shape is checked first. */
+    $isTag = static fn($v): bool => $v === null || is_string($v);
+    foreach ($snapshot['components'] ?? [] as $component) {
+        if (!is_array($component)) { continue; }
+        $lines = $component['languages'] ?? null;
+        if (!$isTag($component['language'] ?? null)
+            || ($lines !== null && (!is_array($lines) || count(array_filter($lines, $isTag)) !== count($lines)))) {
+            return $fail(422, 'language_invalid', 'A language in the draft could not be read.');
+        }
+    }
+    $refusal = mediaLanguageFirstRefusalInComponents($snapshot['components'] ?? null);
+    if ($refusal !== null) { return $fail(422, 'language_invalid', $refusal); }
+
     /* The identity is decided here, never by the browser's copy of it. */
     $song = isset($snapshot['song']) && is_array($snapshot['song']) ? $snapshot['song'] : [];
     unset($song['SongId'], $song['SongbookAbbr'], $song['IsDeleted'], $song['PublicId']);

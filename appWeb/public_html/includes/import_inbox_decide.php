@@ -27,6 +27,7 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'import_inbox.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'import_draft.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_create.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_alt_titles.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_soft_delete.php';  /* songVisibleSql() */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'ia_client.php';        /* iaMayShowSaved() */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'songbook_count.php';
@@ -37,6 +38,10 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'media_language.php';
 const IMPORT_ITEM_STATES_OPEN       = ['waiting', 'set_aside'];
 const IMPORT_ITEM_STATES_REOPENABLE = ['set_aside', 'rejected', 'already_there'];
 const IMPORT_NOTE_MAX               = 2000;
+/* The widths of the columns these end up in: tblSongs.Title, the six credit tables' Name, tblTunes.Name. */
+const IMPORT_TITLE_MAX              = 500;
+const IMPORT_CREDIT_NAME_MAX        = 255;
+const IMPORT_TUNE_NAME_MAX          = 120;
 
 /**
  * Run one decision: all or nothing, with the source, its songbook and the item held.
@@ -162,6 +167,25 @@ function _importCleanDraft(array $draft): ?array
     return $clean;
 }
 
+/** ELI5: is anything too long to be saved whole? Refused here, never cut short. */
+function _importTooLong(array $draft): ?array
+{
+    if (mb_strlen((string)($draft['title'] ?? '')) > IMPORT_TITLE_MAX) {
+        return importRefusal(422, 'title_too_long', 'The title is longer than ' . IMPORT_TITLE_MAX . ' characters.');
+    }
+    foreach ((array)($draft['credits'] ?? []) as $list) {
+        foreach ((array)$list as $credit) {
+            if (mb_strlen((string)($credit['name'] ?? '')) > IMPORT_CREDIT_NAME_MAX) {
+                return importRefusal(422, 'name_too_long', 'A name is longer than ' . IMPORT_CREDIT_NAME_MAX . ' characters.');
+            }
+        }
+    }
+    if (mb_strlen((string)($draft['tune']['name'] ?? '')) > IMPORT_TUNE_NAME_MAX) {
+        return importRefusal(422, 'name_too_long', 'The tune name is longer than ' . IMPORT_TUNE_NAME_MAX . ' characters.');
+    }
+    return null;
+}
+
 /**
  * The automatic check, run again on the song as it stands. It only raises flags.
  *
@@ -202,6 +226,7 @@ function importItemEdit(\mysqli $db, int $itemId, int $version, array $draft, in
     $bad = importRefusal(422, 'bad_draft', 'The edited song could not be read.');
     $clean = _importCleanDraft($draft);
     if ($clean === null) { return $bad; }
+    if (($no = _importTooLong($clean)) !== null) { return $no; }
     /* The number and other titles are judged by the same rules as a new song. */
     $checked = importDraftNormalise($clean, 'X');
     if (!$checked['ok']) { return importRefusal((int)$checked['status'], (string)$checked['reason'], (string)$checked['error']); }
@@ -287,6 +312,10 @@ function importItemAccept(\mysqli $db, int $itemId, int $version, int $userId, b
 
         $new = importDraftNormalise($draft, $abbr);
         if (!$new['ok']) { return importRefusal((int)$new['status'], (string)$new['reason'], (string)$new['error']); }
+        /* The editor's save would answer this the same way; without it this would be a server error. */
+        if ($new['altTitles'] !== [] && !songAltTitlesTableExists($db)) {
+            return importRefusal(409, 'not_migrated', 'This site needs a database update before other titles can be saved.');
+        }
         /* A new song has no earlier sections to point back to. */
         $new['snapshot']['components'] = array_map(static fn(array $c): array => array_diff_key($c, ['id' => true]),
             $new['snapshot']['components'] ?? []);
@@ -314,6 +343,7 @@ function importItemAccept(\mysqli $db, int $itemId, int $version, int $userId, b
     });
 
     if ($answer['status'] !== 200 || $answer['body']['alreadyAccepted']) { return $answer; }
+    songCreateAfterCommit($db, (string)$answer['body']['songId']);   /* #1862 — the public-domain year hint */
     /* Saved already: a failed recount puts itself right later and must not undo anything. */
     try { songbookRecomputeSongCount($db, (string)$answer['body']['songbook']); }
     catch (\Throwable $e) { error_log('[import inbox] song count: ' . $e->getMessage()); }
@@ -342,12 +372,14 @@ function _importMove(\mysqli $db, int $itemId, int $version, array $from, string
             if ($found === null) { return importRefusal(422, 'no_song', 'That song is not in this songbook.'); }
         }
         $id = (int)$item['Id'];
-        $match = $songId ?? $item['MatchSongId'];
+        /* The song a person names ("already there") goes in SongId, so `MatchSongId` stays the
+           machine's own match and reopening gives that back. None of the states moved from here
+           has a SongId of its own, so every other move writes blank. */
         $by = $to === 'waiting' ? null : $userId;
         $why = $to === 'waiting' ? null : $note;
-        $s = $db->prepare('UPDATE `tblImportItems` SET `State` = ?, `MatchSongId` = ?, `DecidedBy` = ?, `DecidedAt` = IF(? IS NULL, NULL, UTC_TIMESTAMP()),
+        $s = $db->prepare('UPDATE `tblImportItems` SET `State` = ?, `SongId` = ?, `DecidedBy` = ?, `DecidedAt` = IF(? IS NULL, NULL, UTC_TIMESTAMP()),
                 `DecisionNote` = ?, `Version` = `Version` + 1 WHERE `Id` = ?');
-        $s->bind_param('ssiisi', $to, $match, $by, $by, $why, $id);
+        $s->bind_param('ssiisi', $to, $songId, $by, $by, $why, $id);
         $s->execute();
         $s->close();
         _importEvent($db, $item, $action, $to, $userId, $note, $songId);

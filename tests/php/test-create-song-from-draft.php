@@ -94,6 +94,12 @@ foreach ([0, -3, 'abc', '1.5', 1.5, 2147483648, true, [1]] as $bad) {
 $alts = songDraftNormalise(['songbook' => 'MP', 'altTitles' => ['A', ' A ', '', 'B']]);
 ok('alternative titles are trimmed, de-duplicated and blanks dropped', $alts['altTitles'] === ['A', 'B']);
 ok('21 alternative titles refused', songDraftNormalise(['songbook' => 'MP', 'altTitles' => array_fill(0, 21, 'x')])['reason'] === 'alt_titles_invalid');
+foreach (['language' => 'not a language!', 'languages' => ['en', 'not a language!']] as $key => $bad) {
+    ok("a section {$key} that cannot be read is refused", (songDraftNormalise(['songbook' => 'MP',
+        'snapshot' => ['components' => [['type' => 'verse', 'lines' => ['a'], $key => $bad]]]])['reason'] ?? '') === 'language_invalid');
+}
+ok('a readable or blank section language is accepted', songDraftNormalise(['songbook' => 'MP',
+    'snapshot' => ['components' => [['type' => 'verse', 'lines' => ['a'], 'language' => '', 'languages' => [null, 'cy']]]]])['ok'] === true);
 ok('a non-text alternative title refused', songDraftNormalise(['songbook' => 'MP', 'altTitles' => [['x']]])['reason'] === 'alt_titles_invalid');
 $snap = songDraftNormalise([
     'songbook' => 'MP', 'title' => 'T', 'number' => 3,
@@ -141,6 +147,7 @@ ok('a bad alternative title answers 422', (bool)preg_match("/'reason' => 'alt_ti
 ok('an unknown songbook answers 400 songbook_not_found', (bool)preg_match("/'status' => 400, 'reason' => 'songbook_not_found'/", $core));
 ok('a refusal from the shared function rolls back, then answers with its status and reason', (bool)preg_match("/if \(!\\\$made\['ok'\]\) \{\s*\\\$db->rollback\(\);\s*ed2_respond\(\['ok' => false, 'error' => \\\$made\['error'\], 'reason' => \\\$made\['reason'\]\]/", $case) && str_contains($case, "(int)\$made['status']"));
 ok('any other failure rolls back and rethrows', (bool)preg_match('/catch \(\\\\Throwable \$e\) \{\s*\$db->rollback\(\);\s*throw \$e;/', $case));
+ok('the year hint is worked out after the commit', $pos('songCreateAfterCommit($db, $songId)') > $pos('$db->commit()'));
 ok('the song count is recomputed after the commit, best-effort', $pos('songbookRecomputeSongCount($db, $abbr)') > $pos('$db->commit()'));
 ok('success answers songId, title, songbook and number', (bool)preg_match("/'ok' => true, 'songId' => \\\$songId, 'title' => \\\$title, 'songbook' => \\\$abbr, 'number' => \\\$number/", $case));
 ok('the activity log records it as a song.create from a draft', str_contains($case, "logActivity('song.create', 'song', \$songId,") && str_contains($case, "'fromDraft' => true"));
