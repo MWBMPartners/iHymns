@@ -127,6 +127,8 @@ function accountExportDenyColumns(): array
         'verifytoken'             => 'webhook verification token',
         'licencekey'              => 'licence key',
         'localhash'               => 'internal hash of a synced record',
+        'hasha'                   => 'internal fingerprint of the first song of a linked pair',
+        'hashb'                   => 'internal fingerprint of the second song of a linked pair',
     ];
 }
 

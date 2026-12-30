@@ -2679,8 +2679,6 @@ CREATE TABLE IF NOT EXISTS tblSongLinks (
     Verified     TINYINT(1)    NOT NULL DEFAULT 0,
     Origin       VARCHAR(20)   NOT NULL DEFAULT 'manual'
                  COMMENT 'How this link was created: manual (curator click) or auto-iswc/auto-ccli/auto-isrc (#1125 hard-key auto-promotion). VARCHAR not ENUM (rule #20).',
-    WordsMatch      VARCHAR(20) NOT NULL DEFAULT 'unknown' COMMENT 'Are the words of this copy the same? A person can correct it (#2441)',
-    MusicMatch      VARCHAR(20) NOT NULL DEFAULT 'unknown' COMMENT 'Is the music of this copy the same? A person can correct it (#2441)',
     CreatedBy    INT UNSIGNED  NULL DEFAULT NULL
                  COMMENT 'tblUsers.Id of the curator who linked this row, if signed in',
     CreatedAt    TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -6150,7 +6148,7 @@ CREATE TABLE IF NOT EXISTS tblUserSongMarkup (
   COMMENT='Per-user private song markup — notes + highlights, dormant until Phase 2 UI (#1266).';
 
 
--- Linked song details (#2441): match keys, apply-to-copies history and accepted differences.
+-- Linked song details (#2441): match keys, apply-to-copies history, accepted differences and answers.
 CREATE TABLE IF NOT EXISTS tblSongMatchKeys (
     Id        BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     SongId    VARCHAR(20)  NOT NULL,
@@ -6215,6 +6213,24 @@ CREATE TABLE IF NOT EXISTS tblSongDetailDifferences (
     CONSTRAINT fk_DetailDiff_AcceptedBy FOREIGN KEY (AcceptedBy) REFERENCES tblUsers (Id) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   COMMENT='"This difference is correct" marks on a copy (#2441).';
+
+CREATE TABLE IF NOT EXISTS tblSongLinkAnswers (
+    Id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    SongIdA    VARCHAR(20)  NOT NULL,
+    SongIdB    VARCHAR(20)  NOT NULL,
+    Kind       VARCHAR(10)  NOT NULL COMMENT 'words | music',
+    Answer     VARCHAR(20)  NOT NULL COMMENT 'words: same | altered | different; music: same | different',
+    HashA      CHAR(32)     NOT NULL COMMENT 'What SongIdA held when the person answered',
+    HashB      CHAR(32)     NOT NULL COMMENT 'What SongIdB held when the person answered',
+    AnsweredBy INT UNSIGNED NULL DEFAULT NULL,
+    AnsweredAt TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_pair_kind (SongIdA, SongIdB, Kind),
+    KEY idx_song_b (SongIdB),
+    CONSTRAINT fk_LinkAnswer_SongA FOREIGN KEY (SongIdA) REFERENCES tblSongs (SongId) ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT fk_LinkAnswer_SongB FOREIGN KEY (SongIdB) REFERENCES tblSongs (SongId) ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT fk_LinkAnswer_By FOREIGN KEY (AnsweredBy) REFERENCES tblUsers (Id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  COMMENT='A person''s answer about whether two linked songs share words or music (#2441).';
 
 
 -- =====================================================================

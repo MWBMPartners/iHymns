@@ -123,6 +123,7 @@ $CLASS = [
     'tblSongIdentityMap'   => 'exempt: catalogue editing (attribution)',
     'tblSongDetailBatches' => 'exempt: catalogue editing (attribution)',
     'tblSongDetailDifferences' => 'exempt: catalogue editing (attribution)',
+    'tblSongLinkAnswers'   => 'exempt: catalogue editing (attribution)',
     'tblSongQualityFindings' => 'exempt: catalogue editing (attribution)',
     'tblSongRevisions'     => 'exempt: catalogue editing (attribution)',
     'tblSongTagMap'        => 'exempt: catalogue editing (attribution)',

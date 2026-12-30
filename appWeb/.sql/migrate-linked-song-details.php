@@ -9,10 +9,11 @@ declare(strict_types=1);
  *
  * PURPOSE (plain words):
  * Adds the tables that remember which songs are worth comparing, what each
- * "apply to the other copies" action changed (so it can be undone) and which
- * differences a person has accepted; and the "same words? same music?" columns
- * on the link and suggestion tables. Nothing uses them until the screens are
- * built, and nothing already stored is changed.
+ * "apply to the other copies" action changed (so it can be undone), which
+ * differences a person has accepted and what a person answered about two
+ * copies ("same words? same music?"); and the columns for the same questions
+ * on the suggestion table. Nothing uses them until the screens are built, and
+ * nothing already stored is changed.
  *
  * Additive + IDEMPOTENT (each table and column checked on its own). Pure DDL,
  * no includes (rule #41). Mirrored in schema.sql (rule #19).
@@ -22,12 +23,11 @@ declare(strict_types=1);
  * @migration-adds tblSongDetailBatches
  * @migration-adds tblSongDetailBatchItems
  * @migration-adds tblSongDetailDifferences
+ * @migration-adds tblSongLinkAnswers
  * @migration-adds tblSongLinkSuggestions.ReasonsJson
  * @migration-adds tblSongLinkSuggestions.WordsMatch
  * @migration-adds tblSongLinkSuggestions.MusicMatch
  * @migration-adds tblSongLinkSuggestions.RunId
- * @migration-adds tblSongLinks.WordsMatch
- * @migration-adds tblSongLinks.MusicMatch
  *
  * USAGE:
  *   CLI:  php appWeb/.sql/migrate-linked-song-details.php
@@ -140,6 +140,24 @@ $tables = [
     CONSTRAINT fk_DetailDiff_AcceptedBy FOREIGN KEY (AcceptedBy) REFERENCES tblUsers (Id) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   COMMENT='\"This difference is correct\" marks on a copy (#2441).'",
+    'tblSongLinkAnswers' =>
+        "CREATE TABLE tblSongLinkAnswers (
+    Id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    SongIdA    VARCHAR(20)  NOT NULL,
+    SongIdB    VARCHAR(20)  NOT NULL,
+    Kind       VARCHAR(10)  NOT NULL COMMENT 'words | music',
+    Answer     VARCHAR(20)  NOT NULL COMMENT 'words: same | altered | different; music: same | different',
+    HashA      CHAR(32)     NOT NULL COMMENT 'What SongIdA held when the person answered',
+    HashB      CHAR(32)     NOT NULL COMMENT 'What SongIdB held when the person answered',
+    AnsweredBy INT UNSIGNED NULL DEFAULT NULL,
+    AnsweredAt TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_pair_kind (SongIdA, SongIdB, Kind),
+    KEY idx_song_b (SongIdB),
+    CONSTRAINT fk_LinkAnswer_SongA FOREIGN KEY (SongIdA) REFERENCES tblSongs (SongId) ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT fk_LinkAnswer_SongB FOREIGN KEY (SongIdB) REFERENCES tblSongs (SongId) ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT fk_LinkAnswer_By FOREIGN KEY (AnsweredBy) REFERENCES tblUsers (Id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  COMMENT='A person''s answer about whether two linked songs share words or music (#2441).'",
 ];
 $columns = [
     ['tblSongLinkSuggestions', 'ReasonsJson',
@@ -150,10 +168,6 @@ $columns = [
         "ALTER TABLE tblSongLinkSuggestions ADD COLUMN MusicMatch VARCHAR(20) NOT NULL DEFAULT 'unknown' COMMENT 'same | different | unknown (#2441)' AFTER WordsMatch"],
     ['tblSongLinkSuggestions', 'RunId',
         "ALTER TABLE tblSongLinkSuggestions ADD COLUMN RunId VARCHAR(32) NULL DEFAULT NULL COMMENT 'Rebuild run that last saw this pair; older rows go only when a run finishes (#2441)' AFTER MusicMatch"],
-    ['tblSongLinks', 'WordsMatch',
-        "ALTER TABLE tblSongLinks ADD COLUMN WordsMatch VARCHAR(20) NOT NULL DEFAULT 'unknown' COMMENT 'Are the words of this copy the same? A person can correct it (#2441)' AFTER Origin"],
-    ['tblSongLinks', 'MusicMatch',
-        "ALTER TABLE tblSongLinks ADD COLUMN MusicMatch VARCHAR(20) NOT NULL DEFAULT 'unknown' COMMENT 'Is the music of this copy the same? A person can correct it (#2441)' AFTER WordsMatch"],
 ];
 
 try {

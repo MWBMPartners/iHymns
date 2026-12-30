@@ -44,7 +44,7 @@ $db->select_db(DB_NAME);
 $db->multi_query((string)file_get_contents($repo . '/appWeb/.sql/schema.sql'));
 do { if ($r = $db->store_result()) { $r->free(); } } while ($db->more_results() && $db->next_result());
 
-$new = ['tblSongMatchKeys', 'tblSongMatchState', 'tblSongDetailBatches', 'tblSongDetailBatchItems', 'tblSongDetailDifferences'];
+$new = ['tblSongMatchKeys', 'tblSongMatchState', 'tblSongDetailBatches', 'tblSongDetailBatchItems', 'tblSongDetailDifferences', 'tblSongLinkAnswers'];
 $all = array_merge($new, ['tblSongLinks', 'tblSongLinkSuggestions']);
 /* Columns, keys and links, without the order the server happens to list keys in. */
 $shape = static function () use ($db, $all): array {
@@ -60,7 +60,6 @@ $shape = static function () use ($db, $all): array {
 $fresh = $shape();
 
 foreach (array_reverse($new) as $t) { $db->query("DROP TABLE `{$t}`"); }
-$db->query('ALTER TABLE tblSongLinks DROP COLUMN WordsMatch, DROP COLUMN MusicMatch');
 $db->query('ALTER TABLE tblSongLinkSuggestions DROP COLUMN ReasonsJson, DROP COLUMN WordsMatch, DROP COLUMN MusicMatch, DROP COLUMN RunId');
 
 /* The probes use two helpers that live in the setup page, which cannot be
@@ -86,6 +85,10 @@ chk('the first run reports no error', !str_contains($first, 'ERROR'), $first);
 $second = $run();
 chk('a second run changes nothing', !str_contains($second, 'ERROR') && !str_contains($second, '[OK]'), $second);
 chk('the card is applied after it runs', $entry !== null && $entry['probe']($db) === false);
+$db->query('DROP TABLE tblSongLinkAnswers');
+chk('the card is pending again when only the answers table is missing', $entry !== null && $entry['probe']($db) === true);
+$run();
+chk('...and running it again brings the table back', $entry !== null && $entry['probe']($db) === false);
 foreach ($shape() as $t => $sql) { chk("{$t} is the same as on a new install", $sql === $fresh[$t], "\n" . $sql . "\n-- expected --\n" . $fresh[$t]); }
 
 echo "\nmoving a song\n";
@@ -102,6 +105,8 @@ $db->query("INSERT INTO tblSongDetailBatches (Kind, SourceSongId) VALUES ('detai
 $batch = (int)$db->insert_id;
 $db->query("INSERT INTO tblSongDetailBatchItems (BatchId, SongId, FieldKey) VALUES ({$batch}, 'TST-1', 'writers')");
 $db->query("INSERT INTO tblSongDetailDifferences (SongId, FieldKey, ValueHash) VALUES ('TST-1', 'writers', MD5('v'))");
+$db->query("INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, Language) VALUES ('TST-2', 2, 'Two', 'TST', 'en')");
+$db->query("INSERT INTO tblSongLinkAnswers (SongIdA, SongIdB, Kind, Answer, HashA, HashB) VALUES ('TST-1', 'TST-2', 'words', 'same', MD5('a'), MD5('b')), ('TST-2', 'TST-1', 'music', 'same', MD5('b'), MD5('a'))");
 $db->begin_transaction();
 $moved = songRelocate($db, 'TST-1', 'OTH', null);
 $db->commit();
@@ -110,6 +115,10 @@ foreach (['tblSongMatchKeys' => 'SongId', 'tblSongMatchState' => 'SongId', 'tblS
           'tblSongDetailBatchItems' => 'SongId', 'tblSongDetailDifferences' => 'SongId'] as $t => $col) {
     $got = (string)($db->query("SELECT `{$col}` FROM `{$t}` LIMIT 1")->fetch_row()[0] ?? '');
     chk("{$t} follows the song to its new id", str_starts_with($got, 'OTH-'), "got '{$got}' new '{$newId}'");
+}
+foreach (['words' => 'SongIdA', 'music' => 'SongIdB'] as $kind => $col) {
+    $got = (string)($db->query("SELECT `{$col}` FROM tblSongLinkAnswers WHERE Kind = '{$kind}'")->fetch_row()[0] ?? '');
+    chk("tblSongLinkAnswers.{$col} follows the song to its new id", str_starts_with($got, 'OTH-'), "got '{$got}'");
 }
 $db->query('DROP DATABASE `' . DB_NAME . '`');
 echo "\n{$pass} passed, {$fail} failed\n";
