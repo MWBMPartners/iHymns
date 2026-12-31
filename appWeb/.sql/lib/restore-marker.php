@@ -41,8 +41,7 @@ function ihymnsRestoreMarkerSet(\mysqli $db): string
  * Remove a note. Pass this run's name when the database is only back as it was
  * (which may itself be what an earlier cut-off run left), or null after a
  * restore that loaded a whole backup, which removes every note. Never throws.
- * Returns false when it could not do so: a note left behind holds the daily
- * account deletion run.
+ * Returns false when it could not do so, so that the restore can say so.
  */
 function ihymnsRestoreMarkerClear(\mysqli $db, ?string $token): bool
 {
