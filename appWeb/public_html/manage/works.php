@@ -760,6 +760,7 @@ if ($hasSchema) {
         foreach ($extraColNames as $extraCol) {
             $extraSelectParts[] = isset($worksExtraCols[$extraCol]) ? "w.{$extraCol}" : "NULL AS {$extraCol}";
         }
+        $extraSelectParts[] = songTitleAsTypedReady($db, 'tblWorks') ? 'w.TitleAsTyped' : '0 AS TitleAsTyped';   /* #2544 */
         $extraListSelect = ', ' . implode(', ', $extraSelectParts);
 
         $res = $db->query(
@@ -924,6 +925,7 @@ if ($hasSchema) {
                                 'id'         => $wid,
                                 'parent_id'  => $r['ParentWorkId'],
                                 'title'      => (string)$r['Title'],
+                                'title_as_typed' => (int)($r['TitleAsTyped'] ?? 0),
                                 'slug'       => (string)$r['Slug'],
                                 'iswc'       => (string)($r['Iswc'] ?? ''),
                                 'notes'      => (string)($r['Notes'] ?? ''),
@@ -1043,6 +1045,14 @@ if ($hasSchema) {
                            class="form-control form-control-sm"
                            maxlength="255" required
                            placeholder="e.g. Amazing Grace">
+                    <?php if (songTitleAsTypedReady($db, 'tblWorks')): ?>
+                        <!-- #2544 — the title is saved in Title Case unless this is ticked. -->
+                        <input type="hidden" name="title_as_typed_sent" value="1">
+                        <div class="form-check mt-1">
+                            <input type="checkbox" class="form-check-input" name="title_as_typed" value="1" id="create-title-as-typed">
+                            <label class="form-check-label small" for="create-title-as-typed">Keep my capitals exactly as typed</label>
+                        </div>
+                    <?php endif; ?>
                 </div>
                 <div class="col-sm-3">
                     <?= ihymns_slug_advanced_field([
@@ -1210,6 +1220,14 @@ if ($hasSchema) {
                                     <label class="form-label" for="edit-work-title">Title</label>
                                     <input type="text" name="title" id="edit-work-title"
                                            class="form-control" maxlength="255" required>
+                                    <?php if (songTitleAsTypedReady($db, 'tblWorks')): ?>
+                                        <!-- #2544 — the title is saved in Title Case unless this is ticked. -->
+                                        <input type="hidden" name="title_as_typed_sent" value="1">
+                                        <div class="form-check mt-1">
+                                            <input type="checkbox" class="form-check-input" name="title_as_typed" value="1" id="edit-work-title-as-typed">
+                                            <label class="form-check-label small" for="edit-work-title-as-typed">Keep my capitals exactly as typed</label>
+                                        </div>
+                                    <?php endif; ?>
                                 </div>
                                 <div class="col-md-3">
                                     <?= ihymns_slug_advanced_field([
@@ -1828,6 +1846,8 @@ if ($hasSchema) {
             document.getElementById('edit-work-id').value           = row.id;
             document.getElementById('edit-work-title').value        = row.title || '';
             document.getElementById('edit-work-title-label').textContent = row.title || '';
+            const keepBox = document.getElementById('edit-work-title-as-typed');   // absent without the database card
+            if (keepBox) keepBox.checked = !!row.title_as_typed;
             document.getElementById('edit-work-slug').value         = row.slug  || '';
             document.getElementById('edit-work-iswc').value         = row.iswc  || '';
             document.getElementById('edit-work-notes').value        = row.notes || '';

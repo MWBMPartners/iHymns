@@ -202,7 +202,8 @@ export const editorApi = {
     deleteSong:        (songId)                  => postJson('delete_song', { songId: songId }),
 
     /* Metadata — one scalar field at a time */
-    updateMetadata:    (songId, field, value)    => postJson('metadata_field_update', { songId: songId, field: field, value: value }),
+    /* `extra` (#2544): a title save may carry { titleAsTyped } to set the "keep my capitals" tick with it. */
+    updateMetadata:    (songId, field, value, extra) => postJson('metadata_field_update', Object.assign({ songId: songId, field: field, value: value }, extra || {})),
 
     /* Components */
     upsertComponent:   (songId, component)       => postJson('component_upsert', { songId: songId, component: component }),

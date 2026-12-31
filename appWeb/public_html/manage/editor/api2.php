@@ -2040,7 +2040,14 @@ try {
            fields. */
         ed2_respond(['ok' => true, 'field' => $field, 'value' => $isrcFinal ?? $value]
             + ($titleTyped !== null && $titleTyped !== $value ? ['typed' => $titleTyped] : [])
-            + ($workAutolink !== null ? ['workAutolink' => $workAutolink] : []));
+            + ($workAutolink !== null ? ['workAutolink' => $workAutolink] : [])
+            /* #2544 — a new language can mean other capitals. Offered, never applied. */
+            + ($column === 'Language' ? (static function () use ($db, $songId): array {
+                $now = songTitleStored($db, $songId);
+                if ($now === null || $now['asTyped']) { return []; }
+                $title = songTitleForSave($now['title'], $now['language']);
+                return $title === $now['title'] ? [] : ['titleSuggestion' => $title];
+            })() : []));
         break;
     }
 

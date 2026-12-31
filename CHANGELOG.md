@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- feat(songs): song titles are saved in Title Case on every way of typing or importing them, with each language’s own small words (German, Turkish and Azerbaijani stay as typed) and a "keep my capitals" tick; stored titles are not changed by this (#2544, D-227, D-228).
 - chore(deps): glob (used only by the build tools) moved to 15, closing the three open Dependabot warnings (#38, #39, #43).
 - fix(logging): a log line is no longer set aside for later while a change that may be undone is in progress, confirmation lines no longer use up the per-request log limit, and a list sent among the song ids is ignored without a warning (#2441).
 - feat(admin): Database setup has an "Empty copies of sections" card. It counts and lists songs an old merge left with a second, wordless verse or chorus, then backs up the database and removes only exact copies that hold nothing of their own (#2506, D-224).

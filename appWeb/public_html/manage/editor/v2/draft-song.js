@@ -78,6 +78,7 @@ export function makeDraft(seed = {}) {
         number: Number.isFinite(num) && num > 0 ? num : null,
         title: String(seed.title || ''),
         altTitles: Array.isArray(seed.altTitles) ? seed.altTitles.map((t) => String(t)).filter((t) => t.trim() !== '') : [],
+        titleAsTyped: seed.titleAsTyped === true,   // #2544 "keep my capitals exactly as typed"
         components: cleanSections(seed.components),
     };
 }
@@ -113,6 +114,7 @@ export function draftToRequest(draft) {
         number: draft.number,
         altTitles: (draft.altTitles || []).map((t) => String(t).trim()).filter((t) => t !== ''),
         snapshot: { song: {}, components: cleanSections(draft.components) },
+        ...(draft.titleAsTyped === true ? { titleAsTyped: true } : {}),
     };
 }
 
@@ -223,6 +225,18 @@ export function mountDraftPanel(p, ctx) {
     inTitle.type = 'text'; inTitle.id = uid + '-title'; inTitle.maxLength = 500; inTitle.placeholder = 'Song title';
     inTitle.value = draft.title;
     rowT.append(lblT, inTitle);
+    rowT.appendChild(el('div', 'form-text small', 'The title is saved in Title Case.'));
+    /* #2544 — the tick is offered only where the site can store it. */
+    if (window._iHymnsTitleAsTypedReady) {
+        const keepRow = el('div', 'form-check mt-1');
+        const keep = el('input', 'form-check-input');
+        keep.type = 'checkbox'; keep.id = uid + '-title-keep'; keep.checked = draft.titleAsTyped === true;
+        const keepLabel = el('label', 'form-check-label small', 'Keep my capitals exactly as typed');
+        keepLabel.htmlFor = keep.id;
+        keep.addEventListener('change', () => { draft.titleAsTyped = keep.checked; changed(); });
+        keepRow.append(keep, keepLabel);
+        rowT.appendChild(keepRow);
+    }
     meta.appendChild(rowT);
 
     const rowA = el('div', 'mb-2');

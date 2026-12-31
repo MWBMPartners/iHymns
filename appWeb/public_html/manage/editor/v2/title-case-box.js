@@ -1,0 +1,93 @@
+/**
+ * iHymns — v2 editor: title-case-box.js (#2544, D-227)
+ * Copyright (c) 2026 MWBM Partners Ltd.
+ *
+ * ELI5: the server saves song titles in Title Case. This little helper sits under
+ * the Title box and says so: "Saved as "X"", with a button to keep what you typed,
+ * and a tick "Keep my capitals exactly as typed". When the song's language changes
+ * it offers the title that language's rule would give. It never saves by itself:
+ * every change joins the tab's waiting list and goes out on Save (decision D-024).
+ *
+ * The rule itself lives only on the server (includes/song_title_case.php).
+ *
+ * @see docs/plans/title-case-song-titles.md section 3
+ */
+
+/**
+ * @param {object}   o
+ * @param {HTMLInputElement} o.input   the Title box
+ * @param {boolean}  o.ready           the site has the "keep my capitals" column (the tick is hidden without it)
+ * @param {boolean}  o.asTyped         the tick as it is stored now
+ * @param {Function} o.onTick          (0|1) => void, queues the tick
+ * @param {Function} o.onTitle         (string) => void, queues a title
+ * @returns {{asTyped: function(): (boolean|undefined), saved: Function, suggest: Function}}
+ */
+export function mountTitleCaseBox(o) {
+    const input = o.input;
+    const note = document.createElement('div');
+    note.id = 'meta-title-case-note';
+    note.className = 'form-text small';
+    note.setAttribute('role', 'status');
+    let box = null;
+    let wrap = null;
+    if (o.ready) {
+        wrap = document.createElement('div');
+        wrap.className = 'form-check mt-1';
+        box = document.createElement('input');
+        box.type = 'checkbox';
+        box.className = 'form-check-input';
+        box.id = 'meta-titleAsTyped';
+        box.checked = !!o.asTyped;
+        const label = document.createElement('label');
+        label.className = 'form-check-label small';
+        label.htmlFor = box.id;
+        label.textContent = 'Keep my capitals exactly as typed';
+        wrap.append(box, label);
+        box.addEventListener('change', () => { o.onTick(box.checked ? 1 : 0); });
+        input.after(wrap, note);
+    } else {
+        input.after(note);
+    }
+
+    function show(text, buttonLabel, onClick) {
+        note.textContent = text;
+        if (!buttonLabel) { return; }
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'btn btn-link btn-sm p-0 ms-2 align-baseline';
+        b.textContent = buttonLabel;
+        b.addEventListener('click', onClick);
+        note.appendChild(b);
+    }
+    function put(title) {
+        input.value = title;
+        o.onTitle(title);
+    }
+    input.addEventListener('input', () => { note.textContent = ''; });
+
+    return {
+        /** What to send with a title save: the tick, or undefined when the site has no column. */
+        asTyped: () => (box ? box.checked : undefined),
+        /** The server answered a title save: show what it saved when that differs from what was sent. */
+        saved(sent, res) {
+            if (!res || typeof res.value !== 'string' || res.value === sent) { note.textContent = ''; return; }
+            /* Somebody may have typed on while this was on its way: leave their words alone. */
+            if (input.value !== sent) { return; }
+            input.value = res.value;
+            show('Saved as "' + res.value + '".', box ? 'Keep what I typed' : '', () => {
+                box.checked = true;
+                o.onTick(1);
+                put(res.typed || sent);
+                note.textContent = 'Press Save to keep what you typed.';
+            });
+        },
+        /** The language changed: offer (never apply) the title that language's rule gives. */
+        suggest(title) {
+            if (!title || (box && box.checked)) { return; }
+            show('For this language the title would be "' + title + '".', 'Use it', () => {
+                put(title);
+                note.textContent = 'Press Save to use this title.';
+            });
+        },
+    };
+}

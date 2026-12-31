@@ -180,6 +180,10 @@ $songPartTypesForJs = songPartTypesForPicker(getDbMysqli());
 require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'vocal_parts.php';
 $vocalPartKindsForJs = vocalPartsTablesReady(getDbMysqli()) ? vocalPartsKindsProjection() : [];
 
+/* #2544 — the editor offers "keep my capitals" only where the column exists. */
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_title_store.php';
+$titleAsTypedReady = songTitleAsTypedReady(getDbMysqli());
+
 /* #1862 (epic #1863) — server-derived config for the Metadata tab's
    public-domain suggestion hint, shipped the SAME "server-derive the vocab/
    config, no second list" convention as the three registries above
@@ -652,6 +656,9 @@ $pdSuggestForJs = [
     <!-- #1769 P4 — licence vocabulary (key -> {label,description}) for the Metadata tab's
          rights-panel.js pickers. Same emit shape + flags + "classic global registry map"
          convention as the two above. -->
+    <!-- #2544 — whether this site can store "keep my capitals exactly as typed". -->
+    <script>window._iHymnsTitleAsTypedReady = <?= $titleAsTypedReady ? 'true' : 'false' ?>;</script>
+
     <script>window._iHymnsLicenceTypes = <?= json_encode($licenceTypesForJs, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
 
     <!-- #1869 — song-part type vocabulary (list of {slug,name}, SortOrder-ordered) for
@@ -1010,7 +1017,10 @@ $pdSuggestForJs = [
                 const book = sidebar.getSongbooks().find((b) => b.abbr === res.songbook);
                 sidebar.addSong({ id: res.songId, number: res.number, title: res.title, songbook: res.songbook, songbookName: book ? book.name : res.songbook });
                 await loadSong(res.songId, { force: true });
-                toast('Saved. "' + res.title + '" is now in ' + res.songbook + '.', 'success');
+                /* #2544 — say so when the server changed the capitals. */
+                const typedTitle = String(d.title || '').trim();
+                toast('Saved. "' + res.title + '" is now in ' + res.songbook + '.'
+                    + (typedTitle !== '' && typedTitle !== res.title ? ' The title was put into Title Case.' : ''), 'success');
                 return true;
             } catch (e) {
                 const problem = draftSaveProblem(e, d);

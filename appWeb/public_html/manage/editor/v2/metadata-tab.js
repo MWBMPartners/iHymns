@@ -48,6 +48,7 @@
 import { bootIetfLanguagePicker } from '../../../js/modules/ietf-language-picker.js';
 
 import { createPendingWrites } from './pending-writes.js';
+import { mountTitleCaseBox } from './title-case-box.js';   // #2544
 import { confirmDialog } from '../../../js/utils/confirm-dialog.js';
 
 /* field key (api2 ED2_META_FIELDS) -> [label, tblSongs column, input kind, block]
@@ -281,6 +282,7 @@ export function mountMetadataTab(container, opts) {
        re-established with it — same reason as every teardown above. */
     let mediaLineOff = null;
     let pdLineOff = null;   /* #2280 — unsubscribes the confirmation-line refresher */
+    let titleBox = null;    /* #2544 — the Title Case note and tick of the current render */
     /* #1862 — reassigned inside render() (to refreshDerivedLines, a function
        declared in that scope) so save()'s echo-handling below — which lives
        in the OUTER mountMetadataTab scope, not inside render() — can still
@@ -305,7 +307,16 @@ export function mountMetadataTab(container, opts) {
            #1851 — resolves TRUE on success, FALSE on failure (never
            rejects); flushPending() sums the FALSEs into a failure count for
            the shell's Save-button outcome report. */
-        return api.updateMetadata(liveSongId, field, value).then((res) => {
+        /* #2544 — a title goes with the "keep my capitals" tick, so the server applies it to these words. */
+        const keep = field === 'title' && titleBox ? titleBox.asTyped() : undefined;
+        return api.updateMetadata(liveSongId, field, value, keep === undefined ? undefined : { titleAsTyped: keep }).then((res) => {
+            if (field === 'title' && titleBox) {
+                const s = store.get('song');
+                if (s && res && typeof res.value === 'string' && s.Title === value) { s.Title = res.value; }
+                titleBox.saved(value, res);
+                if (res && typeof res.value === 'string') { value = res.value; }   // what the server holds now
+            }
+            if (field === 'language' && titleBox && res) { titleBox.suggest(res.titleSuggestion); }
             /* #1679 — changing the songbook RE-KEYS the SongId server-side
                (`tblSongbooks.Abbreviation` IS the id prefix, rule #27). Every id
                this tab captured at mount — and the shell's ?song= URL, the
@@ -734,6 +745,16 @@ export function mountMetadataTab(container, opts) {
                     input.addEventListener('change', () => { queueWorkAutolink(); });
                 }
                 col.append(lab, input);
+                if (field === 'title') {
+                    loadedBase.titleAsTyped = Number(song.TitleAsTyped) ? 1 : 0;
+                    titleBox = mountTitleCaseBox({
+                        input,
+                        ready: !!window._iHymnsTitleAsTypedReady,
+                        asTyped: !!Number(song.TitleAsTyped),
+                        onTick: (v) => { song.TitleAsTyped = v; queueValue('titleAsTyped', v); },
+                        onTitle: (v) => { song.Title = v; debouncedSave('title', v); },
+                    });
+                }
             }
             (BLOCKS[block] || identity.row).appendChild(col);
         });
