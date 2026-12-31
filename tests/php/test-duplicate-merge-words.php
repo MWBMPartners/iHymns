@@ -285,6 +285,39 @@ $want = [
 $r = duplicateSongMergeExecute($db, 'AAA-15', 'BBB-15', false, null);
 chk('words moved: whole-song note survives and the line note keeps its lines', $r['ok'] && !$there('BBB-15') && $marks($want) === $want, json_encode([$r, $marks($want)]));
 
+/* #2508 — a translation link between the two songs goes with the merge; it must not end up naming one song twice. */
+$song('AAA-16', $h('p'));
+$song('BBB-16', $h('p'));
+$song('CCC-16', $h('q'));
+$db->query("INSERT INTO tblSongTranslations (SourceSongId, TranslatedSongId, TargetLanguage) VALUES ('AAA-16', 'BBB-16', 'cy'), ('BBB-16', 'CCC-16', 'fr')");
+$r = duplicateSongMergeExecute($db, 'AAA-16', 'BBB-16', false, null);
+$links = $db->query("SELECT CONCAT(SourceSongId, '>', TranslatedSongId) FROM tblSongTranslations WHERE SourceSongId LIKE '%-16' ORDER BY 1")->fetch_all(MYSQLI_NUM);
+chk('no song is left as a translation of itself', $r['ok'] && $links === [['AAA-16>CCC-16']], json_encode([$r, $links]));
+
+/* #2508 — a confirmation was about the words that were there; words that arrive need their own. */
+$confirm = static fn(string $id) => $db->query("UPDATE tblSongs SET LyricsPublicDomain = 1, LyricsPdConfirmedAt = UTC_TIMESTAMP(), LyricsPdConfirmedBy = 1 WHERE SongId = '{$id}'");
+$confirmed = static fn(string $id): bool => $one("SELECT COUNT(*) FROM tblSongs WHERE SongId = '{$id}' AND LyricsPdConfirmedAt IS NOT NULL") === 1;
+$song('AAA-17', []);
+$song('BBB-17', $h('r'));
+$confirm('AAA-17');
+$r = duplicateSongMergeExecute($db, 'AAA-17', 'BBB-17', false, null);
+chk('arriving unconfirmed words are not shown under the old confirmation', $r['ok'] && !$confirmed('AAA-17'), json_encode($r));
+$song('AAA-18', []);
+$song('BBB-18', $h('s'));
+$confirm('AAA-18');
+$confirm('BBB-18');
+$r = duplicateSongMergeExecute($db, 'AAA-18', 'BBB-18', false, null);
+chk('words confirmed on both songs stay confirmed', $r['ok'] && $confirmed('AAA-18'), json_encode($r));
+
+/* #2508 — a rejected copy is not shown to anybody, so words held only there are not kept. */
+$song('AAA-19', ['Silver morning']);
+$song('BBB-19', ['Silver morning', 'Golden evening']);
+$db->query("INSERT INTO tblLyrics (SongId, Source, Status) VALUES ('AAA-19', 'other', 'rejected')");
+$lyr = (int)$db->insert_id;
+$db->query("INSERT INTO tblLyricLines (LyricsId, SortOrder, LineText) VALUES ({$lyr}, 0, 'Golden evening')");
+$r = duplicateSongMergeExecute($db, 'AAA-19', 'BBB-19', false, null, true);
+chk('a rejected copy does not count as keeping the words', !$r['ok'] && ($r['lost'] ?? []) === ['Golden evening'] && $there('BBB-19'), json_encode($r));
+
 $db->query('DROP DATABASE `' . DB_NAME . '`');
 echo "\n{$pass} passed, {$fail} failed\n";
 exit($fail ? 1 : 0);

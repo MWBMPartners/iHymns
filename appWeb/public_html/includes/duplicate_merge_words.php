@@ -34,6 +34,7 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'lyric_lines_read.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'running_orders.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'pd_confirm.php';
 
 /** Words only: lower case, no punctuation, single spaces. */
 function duplicateMergeNorm(string $text): string
@@ -57,13 +58,13 @@ function duplicateMergeTableExists(\mysqli $db, string $table): bool
 /**
  * Every lyrics version of a song.
  *
- * @return array<string, array{id:int, lines:list<string>, text:bool, content:bool}> keyed by lower-case Source.
+ * @return array<string, array{id:int, rejected:bool, lines:list<string>, text:bool, content:bool}> keyed by lower-case Source.
  *         `text` = some line has words; `content` = words, chords or a note.
  */
 function duplicateMergeVersions(\mysqli $db, string $songId): array
 {
     /* @lyrics-version-exempt: every version is wanted here, not only the primary one. */
-    $st = $db->prepare('SELECT Id, Source FROM tblLyrics WHERE SongId = ? ORDER BY Id FOR UPDATE');
+    $st = $db->prepare('SELECT Id, Source, Status FROM tblLyrics WHERE SongId = ? ORDER BY Id FOR UPDATE');
     $st->bind_param('s', $songId);
     $st->execute();
     $rows = $st->get_result()->fetch_all(MYSQLI_ASSOC);
@@ -75,7 +76,9 @@ function duplicateMergeVersions(\mysqli $db, string $songId): array
         $id = (int)$r['Id'];
         $lines->bind_param('i', $id);
         $lines->execute();
-        $v = ['id' => $id, 'lines' => [], 'text' => false, 'content' => false];
+        /* Nobody is shown a rejected extra copy (#2508). The song's own words are shown whatever it says. */
+        $rejected = $r['Status'] === 'rejected' && mb_strtolower((string)$r['Source']) !== 'ihymns';
+        $v = ['id' => $id, 'rejected' => $rejected, 'lines' => [], 'text' => false, 'content' => false];
         foreach ($lines->get_result()->fetch_all(MYSQLI_ASSOC) as $l) {
             if (trim((string)$l['LineText']) !== '') {
                 $v['lines'][] = trim((string)$l['LineText']);
@@ -150,12 +153,12 @@ function duplicateMergeWordsPlan(\mysqli $db, string $survivor, string $duplicat
     $heldLines = [];
     $heldIds = [];
     foreach ($kept as $k) {
-        if (in_array($k['id'], $plan['remove'], true)) { continue; }
+        if (in_array($k['id'], $plan['remove'], true) || $k['rejected']) { continue; }
         $heldIds[] = $k['id'];
         array_push($heldLines, ...$k['lines']);
     }
     foreach ($going as $d) {
-        if (!in_array($d['id'], $plan['move'], true)) { continue; }
+        if (!in_array($d['id'], $plan['move'], true) || $d['rejected']) { continue; }
         $heldIds[] = $d['id'];
         array_push($heldLines, ...$d['lines']);
     }
@@ -217,6 +220,16 @@ function duplicateMergeWordsApply(\mysqli $db, string $survivor, string $duplica
         $st->close();
     }
     if ($keptBefore === null) { return; }
+
+    /* #2508 — a public-domain confirmation was about the words that were there. Words arriving
+       from a song whose own words nobody confirmed need confirming again (#2280). */
+    if (pdConfirmColsReady($db)) {
+        $st = $db->prepare('UPDATE tblSongs s, tblSongs d SET s.LyricsPdConfirmedAt = NULL, s.LyricsPdConfirmedBy = NULL
+             WHERE s.SongId = ? AND d.SongId = ? AND d.LyricsPdConfirmedAt IS NULL');
+        $st->bind_param('ss', $survivor, $duplicate);
+        $st->execute();
+        $st->close();
+    }
 
     /* The kept song's sections that hold no line at all make way for the ones arriving. */
     $st = $db->prepare('DELETE FROM tblSongComponents WHERE SongId = ?

@@ -384,6 +384,11 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
                 $d->close();
             }
         }
+        /* #2508 — a link between the two songs now names the kept one twice. */
+        $self = $db->prepare('DELETE FROM tblSongTranslations WHERE SourceSongId = ? AND TranslatedSongId = ?');
+        $self->bind_param('ss', $survivor, $survivor);
+        $self->execute();
+        $self->close();
         /* Soft references (no FK constraint → repoint explicitly or they
            dangle after the delete). Same UPDATE IGNORE + DELETE-leftover. */
         foreach (DUPLICATE_SONG_MERGE_SOFT_REFS as $t => $cols) {
