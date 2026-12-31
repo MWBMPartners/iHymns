@@ -31,10 +31,11 @@
  *   - Whole-LINE highlight (StartLineId only — no sub-line offsets; the
  *     schema's StartOffset/EndOffset/MetaJson stay dormant, per
  *     includes/user_markup.php's own doc-block).
- *   - One per-line note, one song-level note (StartLineId NULL) surfaced
- *     through this UI. The backend technically allows many rows of the same
- *     kind against one line/song; this client always upserts by `id` once it
- *     has seen one, so it never accidentally MINTS duplicates of its own.
+ *   - This UI makes one note per line and one song-level note (StartLineId
+ *     NULL), and always upserts by `id` once it has seen one, so it never
+ *     MINTS duplicates of its own. A merge of two songs (#2507) or a removed
+ *     line can still leave several song-level notes, or a highlight with no
+ *     line: the panel above the song shows every one of them (#2512).
  *   - Signed-in users only. No anonymous affordance, no entitlement check —
  *     every signed-in user gets their own private layer.
  *
@@ -118,6 +119,7 @@ let currentSongId = null;      // its SongId
 let markupModeOn = false;      // is the "add/edit" toggle currently on?
 let lineState = new Map();     // lineId (string) -> { highlight: row|null, note: row|null }
 let songNotes = [];            // note rows with StartLineId === null (song-level)
+let lostHighlights = [];       // highlight rows with StartLineId === null (their line has gone)
 
 let popoverEl = null;          // the single reused popover DOM node (on <body>)
 let closePopoverFn = null;     // openModalDialog()'s returned close(), or null when shut
@@ -210,6 +212,7 @@ export function teardownSongMarkup() {
     markupModeOn = false;
     lineState = new Map();
     songNotes = [];
+    lostHighlights = [];
     currentPopoverLineId = null;
     currentHighlightId = null;
     currentNoteId = null;
@@ -237,11 +240,12 @@ function renderAll(rows, pageEl) {
     clearRendered(pageEl);
     lineState = new Map();
     songNotes = [];
+    lostHighlights = [];
 
     rows.forEach((row) => {
         const key = row.startLineId != null ? String(row.startLineId) : null;
         if (row.kind === 'highlight') {
-            if (key === null) { return; } /* nothing to anchor a song-level highlight onto in v1 */
+            if (key === null) { lostHighlights.push(row); return; }
             const st = lineState.get(key) || {};
             st.highlight = row;
             lineState.set(key, st);
@@ -347,19 +351,18 @@ function setLineNoteState(lineIdStr, row) {
 }
 
 /**
- * Renders (or removes) the song-level note panel above `.song-lyrics`. Shown
- * whenever there is at least one song-level note, OR markup mode is on (so
- * the "+ Add a note about this song" affordance is reachable). v1 exposes at
- * most ONE song-level note through this UI — the backend permits more, but
- * nothing here creates a second; editing always targets `songNotes[0]`.
+ * Renders (or removes) the panel above `.song-lyrics`: every note about the
+ * whole song, then every highlight that has lost its line (#2512). Shown when
+ * there is at least one of either, OR markup mode is on (so the "+ Add a note
+ * about this song" button is reachable). The button is offered only while
+ * there is no song-level note, so this UI never creates a second one.
  */
 function renderSongNotePanel() {
     const lyricsEl = pageElRef?.querySelector('.song-lyrics');
     if (!lyricsEl) { return; }
 
     let panel = document.getElementById('song-markup-note-panel');
-    const hasNotes = songNotes.length > 0;
-    if (!hasNotes && !markupModeOn) {
+    if (songNotes.length === 0 && lostHighlights.length === 0 && !markupModeOn) {
         if (panel) { panel.remove(); }
         return;
     }
@@ -370,7 +373,7 @@ function renderSongNotePanel() {
     }
     panel.innerHTML = '';
 
-    songNotes.slice(0, 1).forEach((row) => {
+    songNotes.forEach((row) => {
         const details = document.createElement('details');
         details.className = 'song-markup-note-item';
         details.open = true;
@@ -391,13 +394,15 @@ function renderSongNotePanel() {
             editBtn.textContent = 'Edit note';
             editBtn.addEventListener('click', (e) => {
                 e.preventDefault();
-                openPopover({ lineId: null, anchorEl: editBtn });
+                openPopover({ lineId: null, anchorEl: editBtn, note: row });
             });
             details.appendChild(editBtn);
         }
 
         panel.appendChild(details);
     });
+
+    lostHighlights.forEach((row) => panel.appendChild(buildLostHighlightEl(row)));
 
     if (markupModeOn && songNotes.length === 0) {
         const addBtn = document.createElement('button');
@@ -414,6 +419,50 @@ function renderSongNotePanel() {
     if (!panel.parentNode) {
         lyricsEl.insertAdjacentElement('beforebegin', panel);
     }
+}
+
+/** A highlight whose line has gone: its colour, any text kept with it, and in
+ *  markup mode a button to remove it. */
+function buildLostHighlightEl(row) {
+    const item = document.createElement('div');
+    item.className = 'song-markup-note-item song-markup-lost-highlight';
+
+    const label = document.createElement('span');
+    label.className = row.colour ? 'markup-hl-' + row.colour : '';
+    label.textContent = row.colour
+        ? `A ${row.colour} highlight whose line is no longer in this song`
+        : 'A highlight whose line is no longer in this song';
+    item.appendChild(label);
+
+    if (row.body) {
+        const body = document.createElement('div');
+        body.className = 'song-markup-note-body';
+        body.textContent = row.body;
+        item.appendChild(body);
+    }
+
+    if (markupModeOn) {
+        const removeBtn = document.createElement('button');
+        removeBtn.type = 'button';
+        removeBtn.className = 'btn btn-link btn-sm p-0 d-block song-markup-remove-lost-highlight';
+        removeBtn.textContent = 'Remove highlight';
+        removeBtn.addEventListener('click', async () => {
+            removeBtn.disabled = true;
+            try {
+                await postJson('/api?action=user_markup_delete', { id: row.id });
+                lostHighlights = lostHighlights.filter((h) => h.id !== row.id);
+                renderSongNotePanel();
+                announce('Highlight removed.');
+            } catch (err) {
+                removeBtn.disabled = false;
+                announce('Could not remove the highlight. Please try again.');
+                onMarkupActionError(err, item);
+            }
+        });
+        item.appendChild(removeBtn);
+    }
+
+    return item;
 }
 
 /* =========================================================================
@@ -546,9 +595,10 @@ function buildPopover() {
 /**
  * Open the popover for one line (`lineId` a string/number) or for the
  * song-level note (`lineId` null/undefined) — pre-filled from the already-
- * fetched `lineState` / `songNotes`, so opening never re-fetches.
+ * fetched `lineState`, or from the song-level `note` passed in (none for a new
+ * one), so opening never re-fetches.
  */
-function openPopover({ lineId, anchorEl }) {
+function openPopover({ lineId, anchorEl, note = null }) {
     if (!currentSongId) { return; }
     const el = buildPopover();
     const isLineMode = lineId !== null && lineId !== undefined;
@@ -558,7 +608,7 @@ function openPopover({ lineId, anchorEl }) {
 
     const st = isLineMode
         ? (lineState.get(currentPopoverLineId) || {})
-        : { note: songNotes[0] || null };
+        : { note };
 
     currentHighlightId = st.highlight ? st.highlight.id : null;
     currentNoteId = st.note ? st.note.id : null;
@@ -713,7 +763,8 @@ async function onSaveNoteClick() {
         if (currentPopoverLineId !== null) {
             setLineNoteState(currentPopoverLineId, row || null);
         } else if (row) {
-            songNotes = [row];
+            const at = songNotes.findIndex((n) => n.id === row.id);
+            if (at === -1) { songNotes.push(row); } else { songNotes[at] = row; }
             renderSongNotePanel();
         }
         el.querySelector('.song-markup-delete-note').hidden = !row;
