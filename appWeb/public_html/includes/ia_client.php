@@ -135,6 +135,9 @@ const IA_FULLTEXT_TTL_SECONDS = 2592000;  /* 30 days — a finished scan's OCR i
    same size of file, so the book import fetches it piece by piece (#1766). */
 const IA_PART_BYTES   = 2097152;
 const IA_PART_TIMEOUT = 25;
+/** One page picture (#1766 step 5). */
+const IA_PICTURE_TIMEOUT = 30;
+const IA_MAX_PICTURE_BYTES = 12582912;
 
 /* Book search (#1766): fields asked for, and how many rows a page holds. */
 const IA_SEARCH_ROWS      = 20;
@@ -800,6 +803,63 @@ function iaFetchPart(string $identifier, array $metadata, array $picked, int $fr
 }
 
 /**
+ * ELI5: one page of an open book as a picture, or null when it cannot be had.
+ *
+ * DETAILED: `$remoteRef` is `{name}_jp2.zip/{name}_jp2/{page}.jp2`, built by this site from the
+ * page name, and its zip must still be listed for the book. The picture comes from the item's own
+ * server: the archive.org/download address redirects, and redirects are never followed. The book
+ * is checked first, so nothing is asked for from a book that is only lent (D-166).
+ */
+function iaFetchPagePicture(string $identifier, array $metadata, string $remoteRef): ?string
+{
+    if (!iaIdentifierValid($identifier) || iaAccessRefusal($metadata) !== null
+        || preg_match('~^([^/]+_jp2\.zip)/([^/]+_jp2/[^/]+\.jp2)$~', $remoteRef, $part) !== 1) {
+        return null;
+    }
+    $listed = false;
+    foreach ((array)($metadata['files'] ?? []) as $file) {
+        $listed = $listed || (is_array($file) && ($file['name'] ?? null) === $part[1]);
+    }
+    $zip   = _iaSanitizePath($part[1]);
+    $inner = _iaSanitizePath($part[2]);
+    $dir   = _iaSanitizePath((string)($metadata['dir'] ?? ''));
+    if (!$listed || $zip === null || $inner === null || $dir === null) {
+        return null;
+    }
+    $query = '/BookReader/BookReaderImages.php?zip=' . $dir . $zip . '&file=' . substr($inner, 1)
+        . '&id=' . rawurlencode($identifier) . '&scale=2&rotate=0';
+
+    /* The loopback stand-in used by tests, exactly as _iaDialUrl() decides it. */
+    $base  = _iaBaseUrl();
+    $parts = parse_url($base);
+    $stub  = _iaAllowLoopback() && is_array($parts) && strtolower((string)($parts['scheme'] ?? '')) === 'http'
+        && in_array(strtolower((string)($parts['host'] ?? '')), ['127.0.0.1', '::1', 'localhost'], true);
+
+    $urls = [];
+    if ($stub) {
+        $resolved = _iaResolveUrl($base, $query, true);
+        if ($resolved !== null) {
+            $urls[] = $resolved[0];
+        }
+    } else {
+        foreach (['server', 'd1', 'd2'] as $hostKey) {
+            $host = strtolower(trim((string)($metadata[$hostKey] ?? '')));
+            if ($host !== '' && preg_match('/^[a-z0-9.-]+$/', $host) === 1 && !str_contains($host, '..')
+                && str_ends_with($host, IA_DATANODE_SUFFIX) && !in_array('https://' . $host . $query, $urls, true)) {
+                $urls[] = 'https://' . $host . $query;
+            }
+        }
+    }
+    foreach ($urls as $url) {
+        $resp = _iaHttpGet($url, IA_PICTURE_TIMEOUT, IA_MAX_PICTURE_BYTES);
+        if ($resp !== null && $resp['status'] === 200 && $resp['bytes'] !== '' && strlen($resp['bytes']) <= IA_MAX_PICTURE_BYTES) {
+            return $resp['bytes'];
+        }
+    }
+    return null;
+}
+
+/**
  * ELI5: a title search for books. Null when the Archive did not answer.
  *
  * DETAILED: only letters and digits of what was typed reach the query, so it
@@ -1118,11 +1178,13 @@ function iaCachedFulltext(\mysqli $db, string $identifier, bool $forceRefresh = 
  * it is now. Not reachable, or told to slow down, counts as no. Nothing saved
  * is deleted.
  *
+ * @param int $reuseSeconds 0 asks live. Only showing and fetching may reuse an answer (#1766
+ *            step 5: at most 10 minutes); storing, accepting and sending never do.
  * @return string|null plain text (NOT HTML — escape before printing)
  */
-function iaMayShowSaved(\mysqli $db, string $identifier): ?string
+function iaMayShowSaved(\mysqli $db, string $identifier, int $reuseSeconds = 0): ?string
 {
-    $metadata = iaCachedMetadata($db, $identifier, true);
+    $metadata = iaCachedMetadata($db, $identifier, $reuseSeconds <= 0, $reuseSeconds > 0 ? $reuseSeconds : null);
     if ($metadata === null) {
         return 'The Internet Archive could not be asked whether this book is still open, so the saved '
             . 'results are not shown. Try again later.';

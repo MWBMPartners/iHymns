@@ -46,6 +46,8 @@ const IMPORT_ITEM_STATES       = ['waiting', 'set_aside', 'accepted', 'correctio
 /* Items in these states have put (or are putting) words into the songbook. */
 const IMPORT_ITEM_STATES_SENT  = ['accepted', 'correction_sent', 'corrected'];
 
+/* Seconds an "it is still open" answer may be reused while showing or fetching (never when storing or accepting). */
+const IMPORT_OPEN_CHECK_REUSE = 600;
 const IMPORT_TABLES = ['tblImportSources', 'tblImportChecks', 'tblImportRuns', 'tblImportFiles', 'tblImportPages',
     'tblImportPageTexts', 'tblImportItems', 'tblImportItemEvents'];
 

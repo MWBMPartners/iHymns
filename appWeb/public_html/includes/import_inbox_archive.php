@@ -35,7 +35,6 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'identifier_normalize.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'activity_log.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'media_language.php';
 
-const IMPORT_OPEN_CHECK_REUSE = 600;   /* seconds an "it is still open" answer may be reused while fetching */
 const IMPORT_STEP_SECONDS     = 10;    /* how long one step works before answering */
 const IMPORT_WORK_FILE_HOURS  = 24;    /* a half-read book's file is removed after this */
 const IMPORT_DAMAGED_LIMIT    = 2;     /* damaged downloads of one file before the reading ends */
@@ -249,6 +248,69 @@ function importArchiveCheck(\mysqli $db, int $sourceId, string $kind, bool $tick
         logActivity('import.source.' . $kind, 'import_source', (string)$sourceId, ['checkId' => $answer['body']['checkId']], 'success', $userId);
     }
     return $answer;
+}
+
+/**
+ * ELI5: get the picture of one page, keeping a copy so it is fetched once.
+ *
+ * @param array{root?:string} $options `root` is for tests
+ */
+function importPagePicture(\mysqli $db, int $sourceId, int $page, int $userId, array $options = []): array
+{
+    if (!importInboxReady($db)) {
+        return importNotReady();
+    }
+    $none = importRefusal(404, 'no_picture', 'There is no picture of that page.');
+    $source = _importArchiveSourceRow($db, $sourceId);
+    if ($source === null) {
+        return importRefusal(404, 'no_source', 'That book is not in the inbox.');
+    }
+    if ($source['Kind'] !== 'ia') {
+        return $none;
+    }
+    $asked = _importArchiveAsk($db, $source['SourceKey'], IMPORT_OPEN_CHECK_REUSE);
+    if ($asked['refusal'] !== null) {
+        if ($asked['refusal']['body']['reason'] === 'borrow_only') {
+            return importRefusal(409, 'source_closed', $asked['refusal']['body']['error']);
+        }
+        return $asked['refusal'];
+    }
+    $s = $db->prepare('SELECT p.`RemoteRef`, f.`Id` AS `FileId`, f.`StoragePath` FROM `tblImportPages` p
+        LEFT JOIN `tblImportFiles` f ON f.`Id` = p.`FileId` WHERE p.`SourceId` = ? AND p.`PageNumber` = ?');
+    $s->bind_param('ii', $sourceId, $page);
+    $s->execute();
+    $row = $s->get_result()->fetch_assoc();
+    $s->close();
+    if (!$row) {
+        return $none;
+    }
+    $root = (string)($options['root'] ?? importFilesRoot());
+    if ($row['FileId'] !== null && is_file($root . DIRECTORY_SEPARATOR . $row['StoragePath'])) {
+        return importAnswer(200, ['fileId' => (int)$row['FileId']]);
+    }
+    if ((string)$row['RemoteRef'] === '') {
+        return $none;
+    }
+    /* Asked before downloading; importFileStore() asks again, holding the source. */
+    if (!importSourceIsOpen($db, $sourceId)) {
+        return importRefusal(409, 'not_checked', 'Nothing can be stored until the book has been checked.');
+    }
+    $bytes = iaFetchPagePicture($source['SourceKey'], $asked['metadata'], (string)$row['RemoteRef']);
+    if ($bytes === null) {
+        return _importArchiveSilent();
+    }
+    $temporary = (string)tempnam(sys_get_temp_dir(), 'ihymns_page_');
+    try {
+        if ($temporary === '' || file_put_contents($temporary, $bytes) !== strlen($bytes)) {
+            return importRefusal(507, 'storage_full', 'The site could not save the picture. It may be out of disk space.');
+        }
+        $kept = importFileStore($db, $sourceId, $temporary, $userId, ['pageNumber' => $page, 'root' => $root]);
+    } finally {
+        if ($temporary !== '') {
+            @unlink($temporary);
+        }
+    }
+    return $kept['status'] === 200 ? importAnswer(200, ['fileId' => $kept['body']['fileId']]) : $kept;
 }
 
 /* ---- reading a book, a step at a time --------------------------------- */

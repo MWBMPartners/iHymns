@@ -201,6 +201,7 @@ These are enforced conventions; new code must follow them (see
   host-bound to archive.org, size-capped with an aborting write-callback, follows
   no redirects, and keeps SSL verification on (the same house pattern as
   `intapps_client.php` / `cuercode_client.php`).
+- **Page pictures of an imported book** (#1766) are served only by `/manage/import-file` to signed-in staff with the import permission, with `nosniff` and a sandboxing content policy, and only while the book is still openly downloadable.
 - **Outbound admin-configured service URLs are checked against private/internal
   addresses** (2026-08-30 audit finding L-2) — an admin-typed base URL for
   CueRCode, IntApps or the Internet Archive client used to be treated as safe

@@ -297,7 +297,9 @@ $reconcileRequirers = requiringFiles($allPublicPhp, 'ia_reconcile.php', $reconci
    whether the book may still be saved (D-166). That one function and no other. */
 $allowedRel = ['manage/ia-reconcile.php', 'includes/ia_reconcile.php', 'api.php', 'includes/import_inbox_decide.php',
     /* #1766 step 4: finds, checks and reads a book; refused books are turned away by the client itself. */
-    'includes/import_inbox_archive.php'];
+    'includes/import_inbox_archive.php',
+    /* #1766 step 5: a stored page picture is shown only while its book is still open. */
+    'includes/import_inbox_files.php'];
 function relPath(string $repoRoot, string $abs): string
 {
     return ltrim(str_replace($repoRoot . '/appWeb/public_html/', '', $abs), '/');

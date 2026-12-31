@@ -74,15 +74,19 @@ function _importOnItem(\mysqli $db, int $itemId, callable $work): array
         $source = importSourceLock($db, $sourceId);
         if ($source === null) { return $noItem; }
         $abbr = null;
+        $switchedOnEarly = false;
         if ($source['TargetSongbookId'] !== null) {
             $bookId = (int)$source['TargetSongbookId'];
+            $hidden = $db->query("SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+                AND TABLE_NAME = 'tblSongbooks' AND COLUMN_NAME = 'IsDisabled'")->fetch_row() !== null ? '`IsDisabled`' : '1';
             /* @disabled-visible: staff import (#1766) — a hidden book is the normal target of a new import. */
-            $s = $db->prepare('SELECT `Abbreviation` FROM `tblSongbooks` WHERE `Id` = ? FOR UPDATE');
+            $s = $db->prepare("SELECT `Abbreviation`, {$hidden} FROM `tblSongbooks` WHERE `Id` = ? FOR UPDATE");
             $s->bind_param('i', $bookId);
             $s->execute();
             $book = $s->get_result()->fetch_row();
             $s->close();
             $abbr = $book === null ? null : (string)$book[0];
+            $switchedOnEarly = $book !== null && (int)$source['HoldsBookHidden'] === 1 && (int)$book[1] === 0;
         }
         $s = $db->prepare('SELECT * FROM `tblImportItems` WHERE `Id` = ? FOR UPDATE');
         $s->bind_param('i', $itemId);
@@ -90,7 +94,10 @@ function _importOnItem(\mysqli $db, int $itemId, callable $work): array
         $item = $s->get_result()->fetch_assoc();
         $s->close();
         /* The language new songs of this source are in, for an item nobody has edited. */
-        if ($item) { $item['SourceLanguage'] = $source['Language']; }
+        if ($item) {
+            $item['SourceLanguage'] = $source['Language'];
+            $item['SwitchedOnEarly'] = $switchedOnEarly;
+        }
         return $item ? $work($item, $abbr) : $noItem;
     });
 }
@@ -295,6 +302,12 @@ function importItemAccept(\mysqli $db, int $itemId, int $version, int $userId, b
             return importRefusal(409, 'not_checked', 'Nothing can be accepted until the book has been checked.');
         }
         if ($abbr === null) { return importRefusal(409, 'no_songbook', 'Choose the songbook first.'); }
+        /* The import still holds this book switched off, yet it is on: an older copy of the site did
+           that (#2551). Accepting now would put a song on the site before the book was finished. */
+        if ($item['SwitchedOnEarly']) {
+            return importRefusal(409, 'book_switched_on', 'This songbook was switched on before the import was finished, '
+                . 'so a song accepted now would be on the site at once. Switch the songbook off, then accept.');
+        }
         $draft = _importItemDraft($item);
         /* Checked here: songDraftNormalise() would call a blank title "New Song". */
         if (trim((string)($draft['title'] ?? '')) === '') { return importRefusal(422, 'no_title', 'Give the song a title first.'); }

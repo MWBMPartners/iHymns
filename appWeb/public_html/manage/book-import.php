@@ -10,11 +10,12 @@ declare(strict_types=1);
  * ELI5: find an openly downloadable hymn book on the Internet Archive, choose the songbook its
  * songs will go into, tick that you have checked its words may be published, and read it into
  * the import inbox. `?source=ID` opens one book; with no `source`, the page finds books and
- * lists the ones already in the inbox.
+ * lists the ones already in the inbox. `&show=` lists the songs read from that book and `&item=ID`
+ * reviews one of them beside the picture of its page (step 5).
  *
  * DETAILED: a thin page — gate, navigation, headings and empty containers. All data comes from
  * /api (the `admin_import_*` actions, as a native app would use) and the screen is
- * js/modules/book-import.js. Gate: import_scanned_books (D-172), the same entitlement the nav
+ * js/modules/book-import.js (book-review.js for the songs). Gate: import_scanned_books (D-172), the same entitlement the nav
  * entry and the API use. Making a new songbook also needs manage_songbooks. A book the Archive
  * only lends is refused by the server (D-166).
  * Plan: docs/plans/book-import-screens-1766.md section 5.
@@ -45,9 +46,20 @@ if (is_string($_GET['source'] ?? null) && ctype_digit($_GET['source'])) {
     $source = (int)$_GET['source'];
 }
 
+$item = 0;
+if ($source > 0 && is_string($_GET['item'] ?? null) && ctype_digit($_GET['item'])) {
+    $item = (int)$_GET['item'];
+}
+$show = '';
+if ($source > 0 && $item === 0 && is_string($_GET['show'] ?? null) && preg_match('/^[a-z_]{1,20}$/', $_GET['show']) === 1) {
+    $show = $_GET['show'];
+}
+$reviewing = $item > 0 || $show !== '';
+
 $modules = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'js' . DIRECTORY_SEPARATOR . 'modules' . DIRECTORY_SEPARATOR;
 $script = $modules . 'book-import.js';
 $search = $modules . 'place-search.js';
+$review = $modules . 'book-review.js';
 
 ?>
 <!DOCTYPE html>
@@ -63,7 +75,8 @@ $search = $modules . 'place-search.js';
     <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-nav.php'; ?>
 
     <div class="container-admin py-4" id="book-import" data-source="<?= (int)$source ?>"
-         data-can-make-book="<?= $canMakeBook ? '1' : '0' ?>">
+         data-can-make-book="<?= $canMakeBook ? '1' : '0' ?>" data-item="<?= (int)$item ?>"
+         data-show="<?= htmlspecialchars($show, ENT_QUOTES, 'UTF-8') ?>">
         <h1 class="h4 mb-1"><i class="bi bi-journal-arrow-down me-2" aria-hidden="true"></i>Import a book</h1>
         <p class="text-secondary small mb-3">
             Read an openly downloadable Internet Archive book into the import inbox. Nothing goes into a songbook until a person accepts it.
@@ -102,6 +115,45 @@ $search = $modules . 'place-search.js';
                 </table>
             </div>
         </div>
+        <?php elseif ($item > 0): ?>
+        <div id="br-song" hidden>
+            <div id="br-head"></div>
+            <div id="br-restore"></div>
+            <div class="row g-3">
+                <div class="col-lg-6"><div id="br-pages" class="br-pages"></div></div>
+                <div class="col-lg-6">
+                    <form id="br-form" data-unsaved="off" data-unsaved-reason="Tracked by book-review.js, which saves through the API">
+                        <div class="mb-2">
+                            <label class="form-label" for="br-title">Title</label>
+                            <input type="text" class="form-control" id="br-title" maxlength="500" autocomplete="off">
+                            <div class="form-text" id="br-as-read"></div>
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label" for="br-number">Number</label>
+                            <input type="text" class="form-control" id="br-number" inputmode="numeric" maxlength="10">
+                        </div>
+                        <div id="br-language">
+                        <?php
+                            $idPrefix = 'breview';
+                            $name = 'songLanguage';
+                            $tag = '';
+                            $label = 'Language of this song';
+                            $help = '';
+                            require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'partials' . DIRECTORY_SEPARATOR . 'ietf-language-picker.php';
+                            unset($idPrefix, $name, $tag, $label, $help);
+                        ?>
+                        </div>
+                        <div id="br-sections"></div>
+                        <button type="button" class="btn btn-sm btn-outline-secondary mb-3" id="br-add-section">Add a section</button>
+                        <div id="br-more-panels"></div>
+                    </form>
+                    <div id="br-match" class="mt-3"></div>
+                </div>
+            </div>
+        </div>
+        <?php elseif ($show !== ''): ?>
+        <p><a href="/manage/book-import?source=<?= (int)$source ?>">The book</a></p>
+        <div id="br-list"></div>
         <?php else: ?>
         <div id="bi-book" hidden>
             <p><a href="/manage/book-import">All books</a></p>
@@ -168,6 +220,7 @@ $search = $modules . 'place-search.js';
             <section class="card-admin mb-3 p-3" aria-labelledby="bi-h-read">
                 <h2 class="h5" id="bi-h-read">4. Read the book</h2>
                 <p class="small">You can close this page and carry on later.</p>
+                <p><a href="/manage/book-import?source=<?= (int)$source ?>&amp;show=waiting">Review the songs</a></p>
                 <p id="bi-read-wait" class="small"></p>
                 <div class="d-flex gap-2 mb-2">
                     <button type="button" class="btn btn-primary" id="bi-read" hidden>Read this book</button>
@@ -189,7 +242,11 @@ $search = $modules . 'place-search.js';
     <?php if ($ready): ?>
     <!-- The shared search box the language picker uses. -->
     <script src="/js/modules/place-search.js?v=<?= (int)filemtime($search) ?>"></script>
+    <?php if ($reviewing): ?>
+    <script type="module" src="/js/modules/book-review.js?v=<?= (int)filemtime($review) ?>"></script>
+    <?php else: ?>
     <script type="module" src="/js/modules/book-import.js?v=<?= (int)filemtime($script) ?>"></script>
+    <?php endif; ?>
     <!-- Sortable headings (#1786). The same address as the screen's own import, so it loads once. -->
     <script type="module">
         import { bootSortableTables } from '/js/modules/admin-table-sort.js';

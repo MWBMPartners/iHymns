@@ -301,6 +301,8 @@ $mayCall = [
     /* The page only asks whether the tables are there. */
     'public_html/manage/book-import.php'           => ['importInboxReady'],
     'public_html/manage/configuration.php'         => ['importCorrectionApprovalRule'],
+    /* #1766 step 5: hands out one stored page picture, to import_scanned_books only. */
+    'public_html/manage/import-file.php'           => ['importFileServeRow'],
 ];
 $found = [];
 foreach ($stripped as $rel => $code) {

@@ -40,7 +40,35 @@ function importApi(\mysqli $db, string $action, array $query, array $body, int $
         return is_string($value) && ctype_digit($value) ? (int)$value : 0;
     };
 
+    /* Every decision about a song names the song and the version the person was looking at. */
+    $itemId = $number($body, 'itemId');
+    $version = $number($body, 'version');
+    if (str_starts_with($action, 'admin_import_item_') && ($itemId < 1 || $version < 1)) {
+        return $bad;
+    }
+
     switch ($action) {
+        case 'admin_import_items':
+            return $number($query, 'source') > 0 ? importItemsList($db, $number($query, 'source'),
+                ['show' => $text($query, 'show'), 'after' => $number($query, 'after')]) : $bad;
+        case 'admin_import_item':
+            return $number($query, 'id') > 0 ? importItemView($db, $number($query, 'id')) : $bad;
+        case 'admin_import_page_picture':
+            return $number($body, 'sourceId') > 0 && $number($body, 'page') > 0
+                ? importPagePicture($db, $number($body, 'sourceId'), $number($body, 'page'), $userId) : $bad;
+        case 'admin_import_item_edit':
+            return is_array($body['draft'] ?? null) ? importItemEdit($db, $itemId, $version, $body['draft'], $userId) : $bad;
+        case 'admin_import_item_accept':
+            return importItemAccept($db, $itemId, $version, $userId, ($body['confirmDifferent'] ?? false) === true);
+        case 'admin_import_item_reject':
+            return importItemReject($db, $itemId, $version, $text($body, 'note'), $userId);
+        case 'admin_import_item_set_aside':
+            return importItemSetAside($db, $itemId, $version, $userId, $text($body, 'note'));
+        case 'admin_import_item_already_there':
+            return $text($body, 'songId') !== ''
+                ? importItemAlreadyThere($db, $itemId, $version, $text($body, 'songId'), $userId) : $bad;
+        case 'admin_import_item_reopen':
+            return importItemReopen($db, $itemId, $version, $userId);
         case 'admin_import_search':
             return importArchiveSearch($db, $text($query, 'q'), max(1, $number($query, 'page')));
         case 'admin_import_look':

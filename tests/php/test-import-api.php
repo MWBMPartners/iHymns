@@ -124,7 +124,8 @@ echo "who is let in\n";
 preg_match_all("/case '(admin_import_\w+)':/", (string)file_get_contents("$repo/appWeb/public_html/api.php"), $m);
 $actions = $m[1];
 chk('the actions are found in api.php (' . count($actions) . ')', count($actions) >= 11);
-$reads = ['admin_import_search', 'admin_import_look', 'admin_import_sources', 'admin_import_source'];
+$reads = ['admin_import_search', 'admin_import_look', 'admin_import_sources', 'admin_import_source',
+    'admin_import_items', 'admin_import_item'];
 foreach ($actions as $action) {
     $isRead = in_array($action, $reads, true);
     $call = static fn(?string $role): array => $isRead ? $get($action, '', $role) : $post($action, [], $role);
@@ -186,6 +187,56 @@ $is('the language is changed', 200, $post('admin_import_source_update', ['source
 $is('...an old page is told so', 409, $post('admin_import_source_update', ['sourceId' => $sid, 'version' => $version, 'partLabel' => '', 'language' => 'en'])['status']);
 $is('stopping a finished read is refused', 409, $post('admin_import_read_stop', ['runId' => $run])['status']);
 $is('a book that is not there', 404, $get('admin_import_source', '&id=999999')['status']);
+
+echo "\nthe page picture address\n";
+$picture = "$repo/appWeb/uploads/imports/zz-test-" . getmypid();
+mkdir($picture, 0750, true);
+$img = imagecreatetruecolor(4, 4);
+imagejpeg($img, "$picture/p.jpg");
+register_shutdown_function(static function () use ($picture): void { @unlink("$picture/p.jpg"); @rmdir($picture); });
+$rel = basename($picture) . '/p.jpg';
+$sha = str_repeat('a', 64);
+$db->query("INSERT INTO tblImportFiles (SourceId, Kind, UploadSha256, Sha256, StoragePath, MimeType, SizeBytes) VALUES ({$sid}, 'page_picture', '{$sha}', '{$sha}', '{$rel}', 'image/jpeg', 1)");
+$fileId = (int)$db->insert_id;
+$fetch = static function (int $id, ?string $role) use ($ctx, $tokens): array {
+    $ch = curl_init($ctx['servers']['alpha'] . '/manage/import-file.php?id=' . $id);
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_HEADER => true, CURLOPT_TIMEOUT => 20,
+        CURLOPT_HTTPHEADER => $role === null ? [] : ['Cookie: ihymns_auth=' . $tokens[$role]]]);
+    $raw = (string)curl_exec($ch);
+    $size = (int)curl_getinfo($ch, CURLINFO_HEADER_SIZE);
+    return [(int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE), strtolower(substr($raw, 0, $size)), substr($raw, $size)];
+};
+[$code, , $sent] = $fetch($fileId, null);
+$is('signed out: 403 and nothing', [403, ''], [$code, $sent]);
+[$code, , $sent] = $fetch($fileId, 'editor');
+$is('an editor: 403 and nothing', [403, ''], [$code, $sent]);
+[$code, $headers, $sent] = $fetch($fileId, 'admin');
+$is('an admin gets the picture', [200, (string)file_get_contents("$picture/p.jpg")], [$code, $sent]);
+foreach (['content-type: image/jpeg', 'x-content-type-options: nosniff', "content-security-policy: default-src 'none'; sandbox",
+    'cache-control: private, max-age=600', 'content-disposition: inline'] as $want) {
+    chk("...with {$want}", str_contains($headers, $want), $headers);
+}
+[$code, , $sent] = $fetch(999999, 'admin');
+$is('no such file: 404 and nothing', [404, ''], [$code, $sent]);
+$db->query("UPDATE tblImportFiles SET StoragePath = '../../public_html/index.php' WHERE Id = {$fileId}");
+[$code, , $sent] = $fetch($fileId, 'admin');
+$is('a path outside the folder: 404 and nothing', [404, ''], [$code, $sent]);
+
+echo "\nreviewing over the API\n";
+$r = $get('admin_import_items', "&source={$sid}");
+$itemId = (int)($r['data']['items'][0]['itemId'] ?? 0);
+chk('the songs are listed', $r['status'] === 200 && $itemId > 0, $r['raw']);
+$r = $get('admin_import_item', "&id={$itemId}");
+$is('one song is shown', [200, $itemId], [$r['status'], $r['data']['item']['itemId'] ?? null]);
+$draft = $r['data']['item']['draft'] ?? [];
+$draft['title'] = 'Paper Boats';
+$r = $post('admin_import_item_edit', ['itemId' => $itemId, 'version' => 1, 'draft' => $draft]);
+$is('it is edited', [200, 2], [$r['status'], $r['data']['version'] ?? null]);
+$is('set aside', 200, $post('admin_import_item_set_aside', ['itemId' => $itemId, 'version' => 2])['status']);
+$is('opened again', 200, $post('admin_import_item_reopen', ['itemId' => $itemId, 'version' => 3])['status']);
+$is('turning down needs a reason', 422, $post('admin_import_item_reject', ['itemId' => $itemId, 'version' => 4])['status']);
+$r = $post('admin_import_item_accept', ['itemId' => $itemId, 'version' => 4]);
+chk('accepted', $r['status'] === 200 && ($r['data']['songId'] ?? '') !== '', $r['raw']);
 
 echo "\n{$pass} passed, {$fail} failed\n";
 exit($fail ? 1 : 0);

@@ -1160,14 +1160,19 @@ foreach ($sections as $s) {
                         <span class="badge bg-danger">Global Admin</span>
                     </p>
                     <p>
-                        Read an openly downloadable book from the Internet Archive into the <strong>import inbox</strong>. Nothing goes into a songbook until a person accepts each song. The screen for reviewing and accepting songs is not built yet.
+                        Read an openly downloadable book from the Internet Archive into the <strong>import inbox</strong>. Nothing goes into a songbook until a person accepts each song.
                     </p>
                     <ol>
                         <li><strong>Find the book:</strong> paste its archive.org link or ID, or type part of its title. A book the Archive only lends is refused.</li>
                         <li><strong>Songbook:</strong> choose the exact edition, or make a new one. A new one stays hidden until you are done.</li>
                         <li><strong>Checked:</strong> tick that you have checked we may publish the words in this book on this website. A church's song licence does not necessarily cover that. You can take the check back; songs already accepted stay.</li>
                         <li><strong>Read the book:</strong> it is read a piece at a time. You can close the page and press <strong>Carry on</strong> later, or <strong>Stop</strong>. Short or very long pieces that were not turned into songs are counted, with their pages, so you can check them.</li>
+                        <li><strong>Review the songs:</strong> press <strong>Review the songs</strong>, or open the book and follow the link. The picture of the page is beside the words; press a word the scan was unsure of to find it. Change what was read wrongly and press <strong>Save</strong>.</li>
+                        <li><strong>Decide, one song at a time:</strong> <strong>Accept as a new song</strong> adds it to the songbook. Or <strong>Set aside</strong> (decide later), <strong>Already there</strong>, or <strong>Turn down</strong> with a reason. There is no button that accepts them all.</li>
                     </ol>
+                    <p>
+                        Writers and tune names read from the page are saved only if you tick <strong>This name is right</strong>. Lines that have chords or notes are changed in the song editor after accepting. If someone switches the songbook on before the import is finished, songs cannot be accepted until it is switched off again.
+                    </p>
                 </section>
 
                 <section id="ia-reconcile" class="help-section card-admin mb-4">

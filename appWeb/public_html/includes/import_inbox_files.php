@@ -11,7 +11,7 @@ declare(strict_types=1);
  * name made from its own contents.
  *
  * JPEG, PNG and WebP only; no SVG. Size and pixel count are checked BEFORE the
- * picture is decoded. Nothing here serves or removes files (plan step 5).
+ * picture is decoded. A stored picture is handed out only through importFileServeRow(). Nothing here removes files.
  *
  * Plan: docs/plans/book-import-inbox-1766.md section 4.5.
  */
@@ -23,6 +23,7 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'import_inbox.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'php_limits.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'ia_client.php'; /* iaMayShowSaved() */
 
 const IMPORT_PICTURE_MAX_BYTES  = 12 * 1024 * 1024;
 const IMPORT_PICTURE_MAX_PIXELS = 40000000;
@@ -158,4 +159,30 @@ function importFileStore(\mysqli $db, int $sourceId, string $path, int $userId, 
         }
         return importAnswer(200, ['fileId' => $fileId, 'alreadyHad' => $already]);
     });
+}
+
+/**
+ * ELI5: where a stored picture is, if it may be shown now. Null for anything else.
+ *
+ * DETAILED: the path must really be inside the pictures folder, the type must be a picture type,
+ * and an Archive book must still be open (an answer up to 10 minutes old is used, D-166 as read in
+ * docs/plans/book-import-screens-1766.md section 3).
+ *
+ * @return array{path:string,mime:string,size:int}|null
+ */
+function importFileServeRow(\mysqli $db, int $fileId, ?string $root = null): ?array
+{
+    if ($fileId < 1 || !importInboxReady($db)) { return null; }
+    $s = $db->prepare("SELECT f.`StoragePath`, f.`MimeType`, s.`Kind`, s.`SourceKey` FROM `tblImportFiles` f
+        JOIN `tblImportSources` s ON s.`Id` = f.`SourceId` WHERE f.`Id` = ? AND f.`Kind` = 'page_picture'");
+    $s->bind_param('i', $fileId);
+    $s->execute();
+    $row = $s->get_result()->fetch_assoc();
+    $s->close();
+    if (!$row || !in_array($row['MimeType'], array_column(IMPORT_PICTURE_TYPES, 0), true)) { return null; }
+    $base = realpath($root === null ? importFilesRoot() : $root);
+    $path = $base === false ? false : realpath($base . DIRECTORY_SEPARATOR . $row['StoragePath']);
+    if ($path === false || !str_starts_with($path, $base . DIRECTORY_SEPARATOR) || !is_file($path)) { return null; }
+    if ($row['Kind'] === 'ia' && iaMayShowSaved($db, (string)$row['SourceKey'], IMPORT_OPEN_CHECK_REUSE) !== null) { return null; }
+    return ['path' => $path, 'mime' => (string)$row['MimeType'], 'size' => (int)filesize($path)];
 }

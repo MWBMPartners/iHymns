@@ -19365,7 +19365,7 @@ paths:
         - { name: action, in: query, required: true, schema: { type: string, enum: [admin_import_source] } }
         - { name: id, in: query, required: true, schema: { type: integer }, description: "sourceId." }
       responses:
-        "200": { description: "source, songbook, check, runs (with `dropped`: what was not turned into songs), counts, toCheck, version, wordsVisibleToEveryone." }
+        "200": { description: "source, songbook, check, runs (with `dropped`: what was not turned into songs), counts, toCheck, version, wordsVisibleToEveryone, switchedOnEarly (the songbook was switched on before the import was finished)." }
         "401": { description: "`reason: signed_out`" }
         "403": { description: "`reason: forbidden` (or `csrf` for a cookie without the same-origin header)" }
         "404": { description: "`reason: no_source`" }
@@ -19599,6 +19599,279 @@ paths:
         "404": { description: "`reason: no_run`" }
         "405": { description: "POST required" }
         "409": { description: "`reason: run_closed` or `not_migrated`" }
+        "422": { description: "`reason: bad_request`" }
+        "500": { description: "`reason: server_error`" }
+  /api.php?action=admin_import_items:
+    get:
+      operationId: adminImportItems
+      tags: [Admin — Book import]
+      summary: The songs read from one book
+      description: |
+        A page of 100 songs in reading order.
+        Needs `import_scanned_books` (Admins and Global Admins).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: action, in: query, required: true, schema: { type: string, enum: [admin_import_items] } }
+        - { name: source, in: query, required: true, schema: { type: integer }, description: "sourceId." }
+        - { name: show, in: query, required: false, schema: { type: string }, description: "waiting (default), look, all, or one state." }
+        - { name: after, in: query, required: false, schema: { type: integer }, description: "The `next` of the call before." }
+      responses:
+        "200": { description: "items, next, show, source, songbook, switchedOnEarly, counts." }
+        "401": { description: "`reason: signed_out`" }
+        "403": { description: "`reason: forbidden` (or `csrf` for a cookie without the same-origin header)" }
+        "404": { description: "`reason: no_source`" }
+        "405": { description: "GET required" }
+        "409": { description: "`reason: not_migrated`" }
+        "422": { description: "`reason: bad_request`" }
+        "500": { description: "`reason: server_error`" }
+  /api.php?action=admin_import_item:
+    get:
+      operationId: adminImportItem
+      tags: [Admin — Book import]
+      summary: One song to review
+      description: |
+        The draft, the flags, the page pictures and doubtful-word boxes, the matching song and the songs either side.
+        Needs `import_scanned_books` (Admins and Global Admins).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: action, in: query, required: true, schema: { type: string, enum: [admin_import_item] } }
+        - { name: id, in: query, required: true, schema: { type: integer }, description: "itemId." }
+      responses:
+        "200": { description: "item, source (with `open`), songbook, switchedOnEarly, match, pages, previous, next, nextWaiting, before, after." }
+        "401": { description: "`reason: signed_out`" }
+        "403": { description: "`reason: forbidden` (or `csrf` for a cookie without the same-origin header)" }
+        "404": { description: "`reason: no_item`" }
+        "405": { description: "GET required" }
+        "409": { description: "`reason: source_closed` (the book is only lent or locked) or `not_migrated`" }
+        "422": { description: "`reason: bad_request`" }
+        "500": { description: "`reason: server_error`" }
+        "429": { description: "`reason: slow_down`" }
+        "502": { description: "`reason: archive_unreachable`" }
+  /api.php?action=admin_import_page_picture:
+    post:
+      operationId: adminImportPagePicture
+      tags: [Admin — Book import]
+      summary: Fetch and keep the picture of one page
+      description: |
+        Asked for when a page is first shown. The picture is then read at `/manage/import-file?id=` by signed-in staff.
+        Needs `import_scanned_books` (Admins and Global Admins).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: action, in: query, required: true, schema: { type: string, enum: [admin_import_page_picture] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sourceId, page]
+              properties:
+                sourceId: { type: integer }
+                page: { type: integer }
+      responses:
+        "200": { description: "fileId." }
+        "429": { description: "`reason: slow_down`" }
+        "502": { description: "`reason: archive_unreachable`" }
+        "507": { description: "`reason: storage_full`" }
+        "401": { description: "`reason: signed_out`" }
+        "403": { description: "`reason: forbidden` (or `csrf` for a cookie without the same-origin header)" }
+        "404": { description: "`reason: no_source` or `no_picture`" }
+        "405": { description: "POST required" }
+        "409": { description: "`reason: source_closed`, `not_checked` or `not_migrated`" }
+        "422": { description: "`reason: bad_request`" }
+        "500": { description: "`reason: server_error`" }
+  /api.php?action=admin_import_item_edit:
+    post:
+      operationId: adminImportItemEdit
+      tags: [Admin — Book import]
+      summary: Save the edited song
+      description: |
+        The words read by machine are never changed; this saves what a person typed.
+        Needs `import_scanned_books` (Admins and Global Admins).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: action, in: query, required: true, schema: { type: string, enum: [admin_import_item_edit] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [itemId, version, draft]
+              properties:
+                itemId: { type: integer }
+                version: { type: integer, description: "The version that was loaded." }
+                draft: { type: object, description: "The whole song: title, number, language, components, credits, tune, altTitles." }
+      responses:
+        "200": { description: "version (the new one)." }
+        "401": { description: "`reason: signed_out`" }
+        "403": { description: "`reason: forbidden` (or `csrf` for a cookie without the same-origin header)" }
+        "404": { description: "`reason: no_item`" }
+        "405": { description: "POST required" }
+        "409": { description: "`reason: already_decided`, `changed_elsewhere` (with `version`) or `not_migrated`, or `not_checked`" }
+        "422": { description: "`reason: bad_request`, `bad_draft`, `title_too_long` or `name_too_long`" }
+        "500": { description: "`reason: server_error`" }
+  /api.php?action=admin_import_item_accept:
+    post:
+      operationId: adminImportItemAccept
+      tags: [Admin — Book import]
+      summary: Accept one song into its songbook
+      description: |
+        One song at a time; there is no accept-all.
+        Needs `import_scanned_books` (Admins and Global Admins).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: action, in: query, required: true, schema: { type: string, enum: [admin_import_item_accept] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [itemId, version]
+              properties:
+                itemId: { type: integer }
+                version: { type: integer, description: "The version that was loaded." }
+                confirmDifferent: { type: boolean, description: "true when the person says it is a different hymn from the one with the same title." }
+      responses:
+        "200": { description: "itemId, songId, songbook and alreadyAccepted." }
+        "401": { description: "`reason: signed_out`" }
+        "403": { description: "`reason: forbidden` (or `csrf` for a cookie without the same-origin header)" }
+        "404": { description: "`reason: no_item`" }
+        "405": { description: "POST required" }
+        "409": { description: "`reason: already_decided`, `changed_elsewhere` (with `version`) or `not_migrated`, `source_closed`, `not_checked`, `no_songbook`, `book_switched_on` (the songbook was switched on before the import was finished), `same_title` or `number_taken` (with `existingSongId`)" }
+        "422": { description: "`reason: bad_request`, `no_title` or `no_words`" }
+        "500": { description: "`reason: server_error`" }
+  /api.php?action=admin_import_item_reject:
+    post:
+      operationId: adminImportItemReject
+      tags: [Admin — Book import]
+      summary: Turn one song down
+      description: |
+        Nothing goes into the songbook.
+        Needs `import_scanned_books` (Admins and Global Admins).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: action, in: query, required: true, schema: { type: string, enum: [admin_import_item_reject] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [itemId, version, note]
+              properties:
+                itemId: { type: integer }
+                version: { type: integer, description: "The version that was loaded." }
+                note: { type: string, description: "Why." }
+      responses:
+        "200": { description: "The song is turned down." }
+        "401": { description: "`reason: signed_out`" }
+        "403": { description: "`reason: forbidden` (or `csrf` for a cookie without the same-origin header)" }
+        "404": { description: "`reason: no_item`" }
+        "405": { description: "POST required" }
+        "409": { description: "`reason: already_decided`, `changed_elsewhere` (with `version`) or `not_migrated`" }
+        "422": { description: "`reason: bad_request` or `note_required`" }
+        "500": { description: "`reason: server_error`" }
+  /api.php?action=admin_import_item_set_aside:
+    post:
+      operationId: adminImportItemSetAside
+      tags: [Admin — Book import]
+      summary: Set one song aside
+      description: |
+        Leave it for later.
+        Needs `import_scanned_books` (Admins and Global Admins).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: action, in: query, required: true, schema: { type: string, enum: [admin_import_item_set_aside] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [itemId, version]
+              properties:
+                itemId: { type: integer }
+                version: { type: integer, description: "The version that was loaded." }
+                note: { type: string }
+      responses:
+        "200": { description: "The song is set aside." }
+        "401": { description: "`reason: signed_out`" }
+        "403": { description: "`reason: forbidden` (or `csrf` for a cookie without the same-origin header)" }
+        "404": { description: "`reason: no_item`" }
+        "405": { description: "POST required" }
+        "409": { description: "`reason: already_decided`, `changed_elsewhere` (with `version`) or `not_migrated`" }
+        "422": { description: "`reason: bad_request`" }
+        "500": { description: "`reason: server_error`" }
+  /api.php?action=admin_import_item_already_there:
+    post:
+      operationId: adminImportItemAlreadyThere
+      tags: [Admin — Book import]
+      summary: Say the songbook already has this song
+      description: |
+        Nothing is added.
+        Needs `import_scanned_books` (Admins and Global Admins).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: action, in: query, required: true, schema: { type: string, enum: [admin_import_item_already_there] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [itemId, version, songId]
+              properties:
+                itemId: { type: integer }
+                version: { type: integer, description: "The version that was loaded." }
+                songId: { type: string, description: "A song of the chosen songbook." }
+      responses:
+        "200": { description: "The song is marked." }
+        "401": { description: "`reason: signed_out`" }
+        "403": { description: "`reason: forbidden` (or `csrf` for a cookie without the same-origin header)" }
+        "404": { description: "`reason: no_item`" }
+        "405": { description: "POST required" }
+        "409": { description: "`reason: already_decided`, `changed_elsewhere` (with `version`) or `not_migrated`, `no_songbook` or `answer_in_queue`" }
+        "422": { description: "`reason: bad_request` or `no_song`" }
+        "500": { description: "`reason: server_error`" }
+  /api.php?action=admin_import_item_reopen:
+    post:
+      operationId: adminImportItemReopen
+      tags: [Admin — Book import]
+      summary: Open a decided song again
+      description: |
+        For songs turned down, set aside or marked as already there.
+        Needs `import_scanned_books` (Admins and Global Admins).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: action, in: query, required: true, schema: { type: string, enum: [admin_import_item_reopen] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [itemId, version]
+              properties:
+                itemId: { type: integer }
+                version: { type: integer, description: "The version that was loaded." }
+      responses:
+        "200": { description: "The song is waiting again." }
+        "401": { description: "`reason: signed_out`" }
+        "403": { description: "`reason: forbidden` (or `csrf` for a cookie without the same-origin header)" }
+        "404": { description: "`reason: no_item`" }
+        "405": { description: "POST required" }
+        "409": { description: "`reason: already_decided`, `changed_elsewhere` (with `version`) or `not_migrated`" }
         "422": { description: "`reason: bad_request`" }
         "500": { description: "`reason: server_error`" }
 

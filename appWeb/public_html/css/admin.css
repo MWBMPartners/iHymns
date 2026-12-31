@@ -1347,3 +1347,13 @@ body:has(.navbar-admin) .modal-content.bg-dark {
     .linked-songs .ls-table td { display: block; width: 100%; }
     .linked-songs .ls-table td::before { content: attr(data-label); display: block; font-weight: 600; font-size: 0.8em; opacity: 0.8; }
 }
+
+/* Book import review (#1766 step 5): the page picture and its doubtful words. */
+.br-scroll { overflow: auto; max-height: 80vh; }
+.br-picture-frame { position: relative; width: 100%; }
+.br-zoomed .br-picture-frame { width: 220%; }
+.br-picture { display: block; width: 100%; height: auto; }
+.br-box { position: absolute; border: 2px solid #b45309; background: rgba(245, 158, 11, 0.22); pointer-events: none; }
+.br-pre { white-space: pre-wrap; }
+.br-words { font-family: inherit; }
+@media (min-width: 992px) { .br-pages { position: sticky; top: 4.5rem; } }
