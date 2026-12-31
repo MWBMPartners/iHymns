@@ -196,7 +196,7 @@ $api = static function (string $action, array $body) use ($port, $read): array {
         . "Content-Type: application/json\r\nContent-Length: " . strlen($json) . "\r\n\r\n" . $json);
     return $read($s);
 };
-$register = static fn(string $u): array => $api('auth_register', ['username' => $u, 'password' => 'password123']);
+$register = static fn(string $u): array => $api('auth_register', ['username' => $u, 'password' => 'password123', 'email' => $u . '@example.org']);
 $code = static function (string $email) use (&$db, $api): array {
     $db->query("INSERT INTO tblEmailLoginTokens (Email, Token, Code, ExpiresAt)
         VALUES ('$email', SHA2(UUID(), 256), '123456', DATE_ADD(NOW(), INTERVAL 10 MINUTE))");
