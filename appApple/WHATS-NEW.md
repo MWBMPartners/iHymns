@@ -36,7 +36,7 @@ Plain-language notes for the iPhone, iPad, Mac, Apple TV, Apple Watch and Apple 
 - On iPad and iPhone Duo, open a second window to read another song or a set list.
 - On iPhone Duo, the song you tapped stays on screen when you open or close the phone.
 - On iPhone, iPad and Mac, the app icon follows your light, dark, clear or tinted icon style.
-- On iPhone and iPad, you can choose a black-and-white, high-contrast app icon under Settings, Appearance.
+- On iPhone and iPad, you can choose a black-and-white, high-contrast app icon under Settings, Appearance. It works best with the light or dark icon style.
 
 ### Apple TV
 

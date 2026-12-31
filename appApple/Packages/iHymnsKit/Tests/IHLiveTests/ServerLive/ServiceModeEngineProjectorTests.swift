@@ -53,8 +53,7 @@ struct ServiceModeEngineProjectorTests {
     }
 
     private func makeEngine(queue: ActionResponseQueue, sleeps: SleepRecorder) -> (ServiceModeEngine, APIClient) {
-        MockURLProtocol.requestHandler = { queue.handle($0) }
-        let client = APIClient(environment: .dev, session: MockURLProtocol.makeSession())
+        let client = APIClient(environment: .dev, session: MockURLProtocol.makeSession(handler: { queue.handle($0) }))
         let config = LiveSyncConfiguration(sleep: { duration in
             sleeps.record(duration)
             try await Task.sleep(nanoseconds: 200_000)
@@ -71,7 +70,6 @@ struct ServiceModeEngineProjectorTests {
             let queue = ActionResponseQueue()
             queue.enqueue(action: "service_join", body: Self.joinBody(revision: 1, pollIntervalMs: 1_000))
             queue.enqueue(action: "service_poll", body: Self.unchangedPollBody(revision: 1))
-            defer { MockURLProtocol.requestHandler = nil }
 
             let sleeps = SleepRecorder()
             let (engine, _) = makeEngine(queue: queue, sleeps: sleeps)
@@ -91,10 +89,8 @@ struct ServiceModeEngineProjectorTests {
         try await MockTransportLock.shared.withLock {
             let queue = ActionResponseQueue()
             queue.enqueue(action: "service_poll", body: Self.unchangedPollBody(revision: 1))
-            defer { MockURLProtocol.requestHandler = nil }
-            MockURLProtocol.requestHandler = { queue.handle($0) }
 
-            let client = APIClient(environment: .dev, session: MockURLProtocol.makeSession())
+            let client = APIClient(environment: .dev, session: MockURLProtocol.makeSession(handler: { queue.handle($0) }))
             let persistence = LiveSyncPersistence(defaults: UserDefaults(suiteName: UUID().uuidString)!)
             persistence.saveServicePresence(token: Self.presenceToken, revision: 1, joinedAt: Date(), pollIntervalMs: 1_000)
             let sleeps = SleepRecorder()
@@ -117,10 +113,8 @@ struct ServiceModeEngineProjectorTests {
         try await MockTransportLock.shared.withLock {
             let queue = ActionResponseQueue()
             queue.enqueue(action: "service_poll", body: Self.unchangedPollBody(revision: 1))
-            defer { MockURLProtocol.requestHandler = nil }
-            MockURLProtocol.requestHandler = { queue.handle($0) }
 
-            let client = APIClient(environment: .dev, session: MockURLProtocol.makeSession())
+            let client = APIClient(environment: .dev, session: MockURLProtocol.makeSession(handler: { queue.handle($0) }))
             let defaults = UserDefaults(suiteName: UUID().uuidString)!
             // A hand-built record in the PRE-PR-15 shape — no `pollIntervalMs`
             // key at all, proving `Optional`'s missing-key-decodes-to-nil

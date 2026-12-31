@@ -75,7 +75,7 @@ struct ProjectionViewModelTests {
     @Test("selectSong success publishes exactly one canonical state and loads the song")
     func selectSongSuccessPublishesOnce() async throws {
         let song = Self.makeSongDetail(id: "MP-7001", componentLineCounts: [3])
-        let viewModel = ProjectionViewModel(fetchSongDetail: { _ in song })
+        let viewModel = ProjectionViewModel(notificationCenter: NotificationCenter(), fetchSongDetail: { _ in song })
         let (collector, consumer) = makeCollector(for: viewModel)
         defer { consumer.cancel() }
 
@@ -91,7 +91,7 @@ struct ProjectionViewModelTests {
     @Test("a gated selectSong (APIError.unauthorized) leaves state untouched and returns .unavailable")
     func selectSongGatedReturnsUnavailable() async throws {
         let songId = SongID(rawValue: "MP-5001") ?? SongID(songbookAbbreviation: "MP", number: 5001)
-        let viewModel = ProjectionViewModel(fetchSongDetail: { _ in throw APIError.unauthorized })
+        let viewModel = ProjectionViewModel(notificationCenter: NotificationCenter(), fetchSongDetail: { _ in throw APIError.unauthorized })
         let (collector, consumer) = makeCollector(for: viewModel)
         defer { consumer.cancel() }
 
@@ -105,7 +105,7 @@ struct ProjectionViewModelTests {
     @Test("an offline selectSong (APIError.offline) leaves state untouched and returns .failed")
     func selectSongOfflineReturnsFailed() async throws {
         let songId = SongID(rawValue: "MP-5002") ?? SongID(songbookAbbreviation: "MP", number: 5002)
-        let viewModel = ProjectionViewModel(fetchSongDetail: { _ in throw APIError.offline })
+        let viewModel = ProjectionViewModel(notificationCenter: NotificationCenter(), fetchSongDetail: { _ in throw APIError.offline })
         let (collector, consumer) = makeCollector(for: viewModel)
         defer { consumer.cancel() }
 
@@ -125,7 +125,7 @@ struct ProjectionViewModelTests {
     func selectSongRepositionsWithoutRefetch() async throws {
         let song = Self.makeSongDetail(id: "MP-6001", componentLineCounts: [2, 3])
         let counter = LockedCounter()
-        let viewModel = ProjectionViewModel(fetchSongDetail: Self.makeCountingFetcher(songs: [song], counter: counter))
+        let viewModel = ProjectionViewModel(notificationCenter: NotificationCenter(), fetchSongDetail: Self.makeCountingFetcher(songs: [song], counter: counter))
         let (collector, consumer) = makeCollector(for: viewModel)
         defer { consumer.cancel() }
 
@@ -146,7 +146,7 @@ struct ProjectionViewModelTests {
     func prepareThenSelectIsACacheHit() async throws {
         let song = Self.makeSongDetail(id: "MP-2001", componentLineCounts: [2])
         let counter = LockedCounter()
-        let viewModel = ProjectionViewModel(fetchSongDetail: Self.makeCountingFetcher(songs: [song], counter: counter))
+        let viewModel = ProjectionViewModel(notificationCenter: NotificationCenter(), fetchSongDetail: Self.makeCountingFetcher(songs: [song], counter: counter))
         let (collector, consumer) = makeCollector(for: viewModel)
         defer { consumer.cancel() }
 
@@ -167,7 +167,7 @@ struct ProjectionViewModelTests {
     func prepareEvictsOldestBeyondCapacity() async throws {
         let songs = (1...4).map { Self.makeSongDetail(id: "MP-800\($0)", componentLineCounts: [2]) }
         let counter = LockedCounter()
-        let viewModel = ProjectionViewModel(fetchSongDetail: Self.makeCountingFetcher(songs: songs, counter: counter))
+        let viewModel = ProjectionViewModel(notificationCenter: NotificationCenter(), fetchSongDetail: Self.makeCountingFetcher(songs: songs, counter: counter))
         let (collector, consumer) = makeCollector(for: viewModel)
         defer { consumer.cancel() }
 
@@ -194,7 +194,7 @@ struct ProjectionViewModelTests {
         let songA = Self.makeSongDetail(id: "MP-9001", componentLineCounts: [2])
         let songB = Self.makeSongDetail(id: "MP-9002", componentLineCounts: [2])
         let fetcher = GatedFetcher(songs: [songA, songB])
-        let viewModel = ProjectionViewModel(fetchSongDetail: { try await fetcher.fetch($0) })
+        let viewModel = ProjectionViewModel(notificationCenter: NotificationCenter(), fetchSongDetail: { try await fetcher.fetch($0) })
         let (collector, consumer) = makeCollector(for: viewModel)
         defer { consumer.cancel() }
 
@@ -243,7 +243,7 @@ struct ProjectionViewModelTests {
     @Test("relative intents publish on real movement, dedupe on a clamped no-op")
     func relativeIntentsPublishOnRealMovementOnly() async throws {
         let song = Self.makeSongDetail(id: "MP-3001", componentLineCounts: [2])
-        let viewModel = ProjectionViewModel(fetchSongDetail: { _ in song })
+        let viewModel = ProjectionViewModel(notificationCenter: NotificationCenter(), fetchSongDetail: { _ in song })
         let (collector, consumer) = makeCollector(for: viewModel)
         defer { consumer.cancel() }
         _ = await viewModel.selectSong(songId: song.songId)
@@ -267,7 +267,7 @@ struct ProjectionViewModelTests {
     @Test("setDisplayState publishes on real change, no-ops on the same value, and frozen pins the picture while canonical state keeps moving")
     func displayStateAndFrozenSemantics() async throws {
         let song = Self.makeSongDetail(id: "MP-4001", componentLineCounts: [3])
-        let viewModel = ProjectionViewModel(fetchSongDetail: { _ in song })
+        let viewModel = ProjectionViewModel(notificationCenter: NotificationCenter(), fetchSongDetail: { _ in song })
         let (collector, consumer) = makeCollector(for: viewModel)
         defer { consumer.cancel() }
         _ = await viewModel.selectSong(songId: song.songId)
@@ -304,7 +304,7 @@ struct ProjectionViewModelTests {
 
     @Test("setAppearance clamps textScale, leaves nil fields untouched, and never publishes")
     func setAppearanceClampsAndNeverPublishes() async throws {
-        let viewModel = ProjectionViewModel(fetchSongDetail: { _ in throw APIError.offline })
+        let viewModel = ProjectionViewModel(notificationCenter: NotificationCenter(), fetchSongDetail: { _ in throw APIError.offline })
         let (collector, consumer) = makeCollector(for: viewModel)
         defer { consumer.cancel() }
 

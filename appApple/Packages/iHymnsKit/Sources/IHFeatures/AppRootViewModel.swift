@@ -157,6 +157,10 @@ public final class AppRootViewModel {
     /// `profileSync` switches (PR 3b); `captchaConfig` above is the same read.
     public internal(set) var appStatus: AppStatus?
 
+    /// Where content-scope resets are posted. The default in the app; tests give their own.
+    @ObservationIgnored
+    var contentScopeCenter = NotificationCenter.default
+
     /// Every favourited song this device knows about, most-recently-added
     /// first — an OFFLINE-FIRST mirror of `IHPersistence.OfflineStore`'s
     /// `favorite` table (#181), NOT a `LoadState`-gated network read: it's

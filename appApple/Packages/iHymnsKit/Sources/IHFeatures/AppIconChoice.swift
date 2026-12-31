@@ -40,8 +40,11 @@ enum IHAppIconChoice: String, CaseIterable, Sendable {
     }
 
     static let explanation = "High Contrast is a black-and-white icon that is easier to pick out. "
-        + "It changes the icon on this device only."
+        + "It works best with the light or dark icon style. It changes the icon on this device only."
     static let failure = "The icon could not be changed. Please try again."
+
+    /// Posted after a change, so a row open in another window reads the system's choice again.
+    static let didChange = Notification.Name("app.ihymns.appIconChoiceDidChange")
 }
 
 #if os(iOS)
@@ -52,6 +55,7 @@ struct AppIconChoiceRow: View {
     @State private var choice = IHAppIconChoice.standard
     @State private var failed = false
     @State private var isChanging = false
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         // Some devices and managed profiles do not allow another icon; show nothing there.
@@ -63,17 +67,27 @@ struct AppIconChoiceRow: View {
                     }
                 }
                 .disabled(isChanging)
-                .accessibilityHint(IHAppIconChoice.explanation)
+                // Read by VoiceOver as its own item, so the picker needs no hint saying the same thing.
                 Text(failed ? IHAppIconChoice.failure : IHAppIconChoice.explanation)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            .onAppear { choice = IHAppIconChoice(alternateName: UIApplication.shared.alternateIconName) }
+            // The icon belongs to the whole app, so another iPad window may have changed it since this
+            // row appeared. Side by side, both windows stay active, hence the notification as well.
+            .onAppear { readSystemChoice() }
+            .onChange(of: scenePhase) { _, phase in if phase == .active { readSystemChoice() } }
+            .onReceive(NotificationCenter.default.publisher(for: IHAppIconChoice.didChange)) { _ in readSystemChoice() }
         }
     }
 
+    private func readSystemChoice() {
+        choice = IHAppIconChoice(alternateName: UIApplication.shared.alternateIconName)
+    }
+
     private func change(to new: IHAppIconChoice) {
-        guard new != choice, !isChanging else { return }
+        guard !isChanging else { return }
+        // Compare with what the system has, not with what this row last showed.
+        guard new.alternateName != UIApplication.shared.alternateIconName else { return readSystemChoice() }
         isChanging = true
         failed = false
         Task { @MainActor in
@@ -85,8 +99,9 @@ struct AppIconChoiceRow: View {
                 AccessibilityNotification.Announcement(IHAppIconChoice.failure).post()
             }
             // Show what the system really has, not what was asked for.
-            choice = IHAppIconChoice(alternateName: UIApplication.shared.alternateIconName)
+            readSystemChoice()
             isChanging = false
+            NotificationCenter.default.post(name: IHAppIconChoice.didChange, object: nil)
         }
     }
 }

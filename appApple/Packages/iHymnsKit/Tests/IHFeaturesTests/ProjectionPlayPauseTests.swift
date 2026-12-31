@@ -29,7 +29,7 @@ struct ProjectionPlayPauseTests {
             components: components, tags: [], alternativeTitles: [], links: [], works: [], media: [],
             translations: nil, annotations: nil, royaltyIds: nil, subtitle: nil, disambiguation: nil, firstPublishedYear: nil, copyrightYears: nil, copyrightHolder: nil, externalIds: nil
         )
-        return ProjectionViewModel(fetchSongDetail: { _ in song })
+        return ProjectionViewModel(notificationCenter: NotificationCenter(), fetchSongDetail: { _ in song })
     }
 
     @Test("a short press goes to the next section and never blanks")

@@ -50,7 +50,7 @@ struct TVProjectionBridgeTests {
     @Test(".selectSong with a succeeding fetcher returns nil and loads the song into the view model")
     func selectSongSuccessAppliesToViewModel() async {
         let song = Self.makeSongDetail(id: "MP-7001", componentLineCounts: [3])
-        let viewModel = ProjectionViewModel(fetchSongDetail: { _ in song })
+        let viewModel = ProjectionViewModel(notificationCenter: NotificationCenter(), fetchSongDetail: { _ in song })
 
         let reply = await TVProjectionBridge.apply(.selectSong(songId: song.songId, componentIndex: nil, lineIndex: nil), to: viewModel)
 
@@ -61,7 +61,7 @@ struct TVProjectionBridgeTests {
     @Test(".selectSong whose fetcher throws .unauthorized maps to .error(.contentUnavailable, nil) — the §2.4.3 gating handoff")
     func selectSongUnauthorizedMapsToContentUnavailable() async {
         let songId = SongID(songbookAbbreviation: "MP", number: 7002)
-        let viewModel = ProjectionViewModel(fetchSongDetail: { _ in throw APIError.unauthorized })
+        let viewModel = ProjectionViewModel(notificationCenter: NotificationCenter(), fetchSongDetail: { _ in throw APIError.unauthorized })
 
         let reply = await TVProjectionBridge.apply(.selectSong(songId: songId, componentIndex: nil, lineIndex: nil), to: viewModel)
 
@@ -72,7 +72,7 @@ struct TVProjectionBridgeTests {
     @Test(".selectSong whose fetcher throws .offline maps to .error(.internalError, nil) — never a leaked user-facing string")
     func selectSongOfflineMapsToInternalErrorNoMessage() async {
         let songId = SongID(songbookAbbreviation: "MP", number: 7003)
-        let viewModel = ProjectionViewModel(fetchSongDetail: { _ in throw APIError.offline })
+        let viewModel = ProjectionViewModel(notificationCenter: NotificationCenter(), fetchSongDetail: { _ in throw APIError.offline })
 
         let reply = await TVProjectionBridge.apply(.selectSong(songId: songId, componentIndex: nil, lineIndex: nil), to: viewModel)
 
@@ -90,7 +90,7 @@ struct TVProjectionBridgeTests {
     @Test(".nextLine/.setDisplayState/.scroll/.jumpLine mutate the view model exactly as calling it directly would")
     func navigationIntentsMutateViewModelDirectly() async {
         let song = Self.makeSongDetail(id: "MP-7004", componentLineCounts: [4, 4])
-        let viewModel = ProjectionViewModel(fetchSongDetail: { _ in song })
+        let viewModel = ProjectionViewModel(notificationCenter: NotificationCenter(), fetchSongDetail: { _ in song })
         _ = await viewModel.selectSong(songId: song.songId)
 
         // `.nextLine` — component mode (line nil) at component 0 enters
@@ -119,7 +119,7 @@ struct TVProjectionBridgeTests {
     @Test(".ping/.hello/.endControl/.pairConfirm never touch the view model")
     func transportAndPairingCasesAreNoOps() async {
         let song = Self.makeSongDetail(id: "MP-7005", componentLineCounts: [2])
-        let viewModel = ProjectionViewModel(fetchSongDetail: { _ in song })
+        let viewModel = ProjectionViewModel(notificationCenter: NotificationCenter(), fetchSongDetail: { _ in song })
         let positionBefore = viewModel.position
 
         let pingReply = await TVProjectionBridge.apply(.ping, to: viewModel)

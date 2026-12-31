@@ -33,7 +33,7 @@ struct TVServiceFollowRunTests {
     }
 
     private func make(hold: Duration = .seconds(60)) -> (TVServiceFollowCoordinator, ProjectionViewModel) {
-        let viewModel = ProjectionViewModel(fetchSongDetail: { id in Self.makeSong(id.rawValue) })
+        let viewModel = ProjectionViewModel(notificationCenter: NotificationCenter(), fetchSongDetail: { id in Self.makeSong(id.rawValue) })
         let engine = ServiceModeEngine(apiClient: APIClient(environment: .dev), persistence: LiveSyncPersistence(defaults: UserDefaults(suiteName: "ihymns.test.follow.\(UUID().uuidString)") ?? .standard, keyPrefix: "test."))
         return (TVServiceFollowCoordinator(projectionViewModel: viewModel, engine: engine, orderNoticeHold: hold), viewModel)
     }

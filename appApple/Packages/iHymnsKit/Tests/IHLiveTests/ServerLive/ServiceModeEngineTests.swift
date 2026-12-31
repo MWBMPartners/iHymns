@@ -45,8 +45,7 @@ struct ServiceModeEngineTests {
         sleeps: SleepRecorder,
         now: @escaping @Sendable () -> Date = { Date() }
     ) -> (ServiceModeEngine, APIClient) {
-        MockURLProtocol.requestHandler = { queue.handle($0) }
-        let client = APIClient(environment: .dev, session: MockURLProtocol.makeSession())
+        let client = APIClient(environment: .dev, session: MockURLProtocol.makeSession(handler: { queue.handle($0) }))
         let config = LiveSyncConfiguration(
             now: now,
             sleep: { duration in
@@ -66,7 +65,6 @@ struct ServiceModeEngineTests {
             let queue = ActionResponseQueue()
             queue.enqueue(action: "service_join", body: Self.joinBody())
             queue.enqueue(action: "service_poll", body: Self.unchangedPollBody(revision: 1))
-            defer { MockURLProtocol.requestHandler = nil }
 
             let (engine, client) = makeEngine(queue: queue, sleeps: SleepRecorder())
             let collector = EventCollector<ServiceModeEvent>()
@@ -115,7 +113,6 @@ struct ServiceModeEngineTests {
             queue.enqueue(action: "service_poll", body: Self.unchangedPollBody(revision: 1))
             queue.enqueue(action: "service_poll", body: Self.changedPollBody(revision: 2, songId: "MP-0031", componentIndex: 1))
             queue.enqueue(action: "service_poll", body: Self.inactivePollBody)
-            defer { MockURLProtocol.requestHandler = nil }
 
             let (engine, client) = makeEngine(queue: queue, sleeps: SleepRecorder())
             let collector = EventCollector<ServiceModeEvent>()
@@ -158,7 +155,6 @@ struct ServiceModeEngineTests {
             queue.enqueue(action: "service_poll", body: Self.unchangedPollBody(revision: 1))
             queue.enqueue(action: "service_poll", body: Self.changedPollBody(revision: 2, songId: "MP-0031", componentIndex: 1))
             queue.enqueue(action: "service_poll", body: Self.unchangedPollBody(revision: 2))
-            defer { MockURLProtocol.requestHandler = nil }
 
             let (engine, _) = makeEngine(queue: queue, sleeps: SleepRecorder())
             _ = try await engine.join(code: "ABC123")
@@ -178,7 +174,6 @@ struct ServiceModeEngineTests {
             queue.enqueue(action: "service_join", body: Self.joinBody(revision: 1))
             queue.enqueue(action: "service_poll", body: Self.unchangedPollBody(revision: 1))
             queue.enqueue(action: "service_leave", body: Data(#"{"ok":true}"#.utf8))
-            defer { MockURLProtocol.requestHandler = nil }
 
             let (engine, client) = makeEngine(queue: queue, sleeps: SleepRecorder())
             _ = try await engine.join(code: "ABC123")
@@ -197,7 +192,6 @@ struct ServiceModeEngineTests {
             let queue = ActionResponseQueue()
             queue.enqueue(action: "service_join", body: Self.joinBody(revision: 1, pollIntervalMs: 2500))
             queue.enqueue(action: "service_poll", body: Self.unchangedPollBody(revision: 1))
-            defer { MockURLProtocol.requestHandler = nil }
 
             let sleeps = SleepRecorder()
             let (engine, _) = makeEngine(queue: queue, sleeps: sleeps)
@@ -218,10 +212,8 @@ struct ServiceModeEngineTests {
         try await MockTransportLock.shared.withLock {
             let queue = ActionResponseQueue()
             queue.enqueue(action: "service_poll", body: Self.changedPollBody(revision: 3, songId: "MP-0031", componentIndex: 2))
-            defer { MockURLProtocol.requestHandler = nil }
-            MockURLProtocol.requestHandler = { queue.handle($0) }
 
-            let client = APIClient(environment: .dev, session: MockURLProtocol.makeSession())
+            let client = APIClient(environment: .dev, session: MockURLProtocol.makeSession(handler: { queue.handle($0) }))
             let persistence = LiveSyncPersistence(defaults: UserDefaults(suiteName: UUID().uuidString)!)
             persistence.saveServicePresence(token: Self.presenceToken, revision: 1, joinedAt: Date())
             let config = LiveSyncConfiguration(sleep: { _ in try await Task.sleep(nanoseconds: 200_000) })
@@ -249,10 +241,8 @@ struct ServiceModeEngineTests {
         try await MockTransportLock.shared.withLock {
             let queue = ActionResponseQueue()
             queue.enqueue(action: "service_poll", body: Self.inactivePollBody)
-            defer { MockURLProtocol.requestHandler = nil }
-            MockURLProtocol.requestHandler = { queue.handle($0) }
 
-            let client = APIClient(environment: .dev, session: MockURLProtocol.makeSession())
+            let client = APIClient(environment: .dev, session: MockURLProtocol.makeSession(handler: { queue.handle($0) }))
             let persistence = LiveSyncPersistence(defaults: UserDefaults(suiteName: UUID().uuidString)!)
             persistence.saveServicePresence(token: Self.presenceToken, revision: 1, joinedAt: Date())
             let config = LiveSyncConfiguration(sleep: { _ in try await Task.sleep(nanoseconds: 200_000) })
@@ -275,10 +265,8 @@ struct ServiceModeEngineTests {
     func resumeSkipsNetworkPastHardCeiling() async throws {
         try await MockTransportLock.shared.withLock {
             let queue = ActionResponseQueue()
-            defer { MockURLProtocol.requestHandler = nil }
-            MockURLProtocol.requestHandler = { queue.handle($0) }
 
-            let client = APIClient(environment: .dev, session: MockURLProtocol.makeSession())
+            let client = APIClient(environment: .dev, session: MockURLProtocol.makeSession(handler: { queue.handle($0) }))
             let persistence = LiveSyncPersistence(defaults: UserDefaults(suiteName: UUID().uuidString)!)
             persistence.saveServicePresence(token: Self.presenceToken, revision: 1, joinedAt: Date().addingTimeInterval(-5 * 3_600))
             let engine = ServiceModeEngine(apiClient: client, persistence: persistence)
@@ -295,7 +283,6 @@ struct ServiceModeEngineTests {
         try await MockTransportLock.shared.withLock {
             let queue = ActionResponseQueue()
             queue.enqueue(action: "service_join", status: 404, body: Self.notActiveJoinBody)
-            defer { MockURLProtocol.requestHandler = nil }
 
             let (engine, _) = makeEngine(queue: queue, sleeps: SleepRecorder())
             await #expect(throws: LiveSyncError.codeNotActive) {
@@ -309,7 +296,6 @@ struct ServiceModeEngineTests {
         try await MockTransportLock.shared.withLock {
             let queue = ActionResponseQueue()
             queue.enqueue(action: "service_join", status: 503, body: Data("{}".utf8))
-            defer { MockURLProtocol.requestHandler = nil }
 
             let (engine, _) = makeEngine(queue: queue, sleeps: SleepRecorder())
             await #expect(throws: LiveSyncError.temporarilyUnavailable) {

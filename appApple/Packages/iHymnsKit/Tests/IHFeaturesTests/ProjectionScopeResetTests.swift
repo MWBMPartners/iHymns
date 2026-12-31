@@ -36,7 +36,7 @@ struct ProjectionScopeResetTests {
     @Test("reset clears the song, prepared songs and the frozen picture")
     func resetClears() async {
         let s = Self.song("MP-7001")
-        let vm = ProjectionViewModel(fetchSongDetail: { _ in s })
+        let vm = ProjectionViewModel(notificationCenter: NotificationCenter(), fetchSongDetail: { _ in s })
         await vm.selectSong(songId: s.songId)
         await vm.prepare(songId: SongID(rawValue: "MP-7002")!)
         vm.setDisplayState(.frozen)
@@ -52,7 +52,7 @@ struct ProjectionScopeResetTests {
     func signedInRetries() async {
         let s = Self.song("MP-7001")
         let gate = Gate()
-        let vm = ProjectionViewModel(fetchSongDetail: { _ in
+        let vm = ProjectionViewModel(notificationCenter: NotificationCenter(), fetchSongDetail: { _ in
             if gate.isOpen { return s }
             throw APIError.unauthorized
         })
@@ -67,7 +67,7 @@ struct ProjectionScopeResetTests {
     @Test("a song still refused after sign-in is never shown")
     func hiddenStaysHidden() async {
         let s = Self.song("MP-7001")
-        let vm = ProjectionViewModel(fetchSongDetail: { _ in throw APIError.unauthorized })
+        let vm = ProjectionViewModel(notificationCenter: NotificationCenter(), fetchSongDetail: { _ in throw APIError.unauthorized })
         await vm.selectSong(songId: s.songId)
         await vm.handleScopeReset(reason: ContentScopeReset.Reason.signedIn.rawValue)
         #expect(vm.song == nil)
@@ -78,7 +78,7 @@ struct ProjectionScopeResetTests {
     func noRetryOtherwise() async {
         let s = Self.song("MP-7001")
         let gate = Gate()
-        let vm = ProjectionViewModel(fetchSongDetail: { _ in
+        let vm = ProjectionViewModel(notificationCenter: NotificationCenter(), fetchSongDetail: { _ in
             if gate.isOpen { return s }
             throw APIError.unauthorized
         })
@@ -94,9 +94,10 @@ struct ProjectionScopeResetTests {
     @Test("the notification empties a projected song")
     func notificationClears() async throws {
         let s = Self.song("MP-7001")
-        let vm = ProjectionViewModel(fetchSongDetail: { _ in s })
+        let center = NotificationCenter()
+        let vm = ProjectionViewModel(notificationCenter: center, fetchSongDetail: { _ in s })
         await vm.selectSong(songId: s.songId)
-        NotificationCenter.default.post(name: .ihContentScopeDidReset, object: nil,
+        center.post(name: .ihContentScopeDidReset, object: nil,
                                         userInfo: [ContentScopeReset.reasonKey: ContentScopeReset.Reason.signedOut.rawValue])
         for _ in 0..<50 where vm.song != nil { try await Task.sleep(nanoseconds: 20_000_000) }
         #expect(vm.song == nil)

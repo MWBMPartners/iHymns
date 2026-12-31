@@ -204,7 +204,7 @@ expectBad('typed web address', addressFromServer([{ file: 'TVSignInView.swift', 
 expectBad('token saved in the view', oneSignInPath([{ file: 'TVSignInView.swift', code: 'try await tokenStore.save(t)' }]));
 expectBad('reason word renamed', reasonWords('case a = "authorization_pendin"\ncase b = "slow_down"\ncase c = "access_denied"\ncase d = "expired_token"\ncase e = "invalid_request"', apiPhp));
 expectBad('sentence matching', noSentenceMatching([{ file: 'DeviceCodeSignInModel.swift', code: 'if message == "slow down" {}' }]));
-expectBad('post removed from sign-out', resetPosted(scopeCode.replace(/ContentScopeReset\.post\(\.signedOut\)/, '')));
+expectBad('post removed from sign-out', resetPosted(scopeCode.replace(/ContentScopeReset\.post\(\.signedOut[^)]*\)/, '')));
 expectBad('projection listener removed', projectionListens(files.map((f) => ({ file: f.file, code: f.code.replace(/ihContentScopeDidReset/g, 'x') }))));
 expectBad('two settings rows', oneSettingsRow('TVAccountView(a) TVAccountView(b)'));
 

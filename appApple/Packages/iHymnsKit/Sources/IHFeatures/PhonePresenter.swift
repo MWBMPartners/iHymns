@@ -44,8 +44,11 @@ public final class PhonePresenter {
     /// Counts "show" and "clear" requests, so an answer that arrives after a newer request is ignored.
     @ObservationIgnored private var generation: UInt64 = 0
 
-    public init(fetchSongDetail: @escaping @Sendable (SongID) async throws -> SongDetail) {
-        projection = ProjectionViewModel(fetchSongDetail: fetchSongDetail)
+    public init(
+        notificationCenter: NotificationCenter = .default,
+        fetchSongDetail: @escaping @Sendable (SongID) async throws -> SongDetail
+    ) {
+        projection = ProjectionViewModel(notificationCenter: notificationCenter, fetchSongDetail: fetchSongDetail)
     }
 
     /// True when this system can draw on a second screen at all (iOS 27.0 or later on iPhone/iPad).

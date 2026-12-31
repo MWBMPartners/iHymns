@@ -162,7 +162,7 @@ struct TVServiceFollowBridgeTests {
         // `ProjectionViewModelTestSupport.swift`) rather than a raced
         // `Task.yield()` — deterministic, no sleep, matches this package's
         // "injected-clock / bounded-wait, never a wall-clock race" rule.
-        let viewModel = ProjectionViewModel(fetchSongDetail: { _ in try await Task.sleep(for: .seconds(60)); throw APIError.offline })
+        let viewModel = ProjectionViewModel(notificationCenter: NotificationCenter(), fetchSongDetail: { _ in try await Task.sleep(for: .seconds(60)); throw APIError.offline })
         let (collector, consumer) = makeCollector(for: viewModel)
         defer { consumer.cancel() }
         let snapshot = LiveBroadcastSnapshot(
@@ -181,7 +181,7 @@ struct TVServiceFollowBridgeTests {
 
     @Test("apply(): no selection implied → returns nil and never calls the fetcher at all")
     func applyWithNoSelectionNeverFetches() async {
-        let viewModel = ProjectionViewModel(fetchSongDetail: { _ in Issue.record("fetchSongDetail must not be called"); throw APIError.offline })
+        let viewModel = ProjectionViewModel(notificationCenter: NotificationCenter(), fetchSongDetail: { _ in Issue.record("fetchSongDetail must not be called"); throw APIError.offline })
         let snapshot = LiveBroadcastSnapshot(songId: nil, componentIndex: nil, state: LiveBroadcastState(displayStateRaw: "logo"), revision: 1)
 
         let result = await TVServiceFollowBridge.apply(snapshot, to: viewModel)
@@ -191,7 +191,7 @@ struct TVServiceFollowBridgeTests {
 
     @Test("apply(): a gated song (fetcher throws .unauthorized) returns .unavailable, VM state untouched")
     func applyGatedSongReturnsUnavailableStateUntouched() async {
-        let viewModel = ProjectionViewModel(fetchSongDetail: { _ in throw APIError.unauthorized })
+        let viewModel = ProjectionViewModel(notificationCenter: NotificationCenter(), fetchSongDetail: { _ in throw APIError.unauthorized })
         let snapshot = LiveBroadcastSnapshot(songId: "MP-0031", componentIndex: 0, state: nil, revision: 1)
 
         let result = await TVServiceFollowBridge.apply(snapshot, to: viewModel)
@@ -202,7 +202,7 @@ struct TVServiceFollowBridgeTests {
     @Test("apply(): a successful selection returns .shown and loads the song into the view model")
     func applySuccessfulSelectionAppliesToViewModel() async {
         let song = Self.makeSongDetail(id: "MP-7010", componentLineCounts: [3])
-        let viewModel = ProjectionViewModel(fetchSongDetail: { _ in song })
+        let viewModel = ProjectionViewModel(notificationCenter: NotificationCenter(), fetchSongDetail: { _ in song })
         let snapshot = LiveBroadcastSnapshot(songId: song.songId.rawValue, componentIndex: 0, state: nil, revision: 1)
 
         let result = await TVServiceFollowBridge.apply(snapshot, to: viewModel)

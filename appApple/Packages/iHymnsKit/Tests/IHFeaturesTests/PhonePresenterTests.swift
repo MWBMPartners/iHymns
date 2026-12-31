@@ -44,7 +44,7 @@ struct PhonePresenterTests {
 
     @Test("a song the reader may see is shown and the screen is switched on")
     func showsAllowedSong() async {
-        let presenter = PhonePresenter(fetchSongDetail: Self.fetcher(allowing: Self.allowed))
+        let presenter = PhonePresenter(notificationCenter: NotificationCenter(), fetchSongDetail: Self.fetcher(allowing: Self.allowed))
         let result = await presenter.show(songId: Self.allowed.songId)
         #expect(result == .shown)
         #expect(presenter.isOn)
@@ -55,7 +55,7 @@ struct PhonePresenterTests {
     @Test("D-017: a song the server hides is never put on the screen, and nothing from before stays up")
     func hiddenSongLeavesScreenEmpty() async throws {
         let hidden = try #require(SongID(rawValue: "MP-0002"))
-        let presenter = PhonePresenter(fetchSongDetail: Self.fetcher(allowing: Self.allowed))
+        let presenter = PhonePresenter(notificationCenter: NotificationCenter(), fetchSongDetail: Self.fetcher(allowing: Self.allowed))
         _ = await presenter.show(songId: Self.allowed.songId)
         let result = await presenter.show(songId: hidden)
         #expect(result == .unavailable)
@@ -66,7 +66,7 @@ struct PhonePresenterTests {
 
     @Test("a failed song fetch also leaves the screen empty and says why")
     func failureLeavesScreenEmpty() async throws {
-        let presenter = PhonePresenter(fetchSongDetail: { _ in throw APIError.decoding })
+        let presenter = PhonePresenter(notificationCenter: NotificationCenter(), fetchSongDetail: { _ in throw APIError.decoding })
         let id = try #require(SongID(rawValue: "MP-0001"))
         let result = await presenter.show(songId: id)
         guard case .failed = result else { Issue.record("expected .failed, got \(result)"); return }
@@ -76,7 +76,7 @@ struct PhonePresenterTests {
 
     @Test("clear() empties a shown, even frozen, song but keeps the screen switched on")
     func clearEmptiesEvenFrozen() async {
-        let presenter = PhonePresenter(fetchSongDetail: Self.fetcher(allowing: Self.allowed))
+        let presenter = PhonePresenter(notificationCenter: NotificationCenter(), fetchSongDetail: Self.fetcher(allowing: Self.allowed))
         _ = await presenter.show(songId: Self.allowed.songId)
         presenter.projection.setDisplayState(.frozen)
         #expect(presenter.projection.renderedContent.song != nil)
@@ -90,7 +90,7 @@ struct PhonePresenterTests {
 
     @Test("clear() also drops songs fetched ahead of time, so a changed scope cannot bring one back")
     func clearDropsPreparedSongs() async {
-        let presenter = PhonePresenter(fetchSongDetail: Self.fetcher(allowing: Self.allowed))
+        let presenter = PhonePresenter(notificationCenter: NotificationCenter(), fetchSongDetail: Self.fetcher(allowing: Self.allowed))
         _ = await presenter.projection.prepare(songId: Self.allowed.songId)
         #expect(!presenter.projection.preparedSongs.isEmpty)
         presenter.clear()
@@ -99,7 +99,7 @@ struct PhonePresenterTests {
 
     @Test("stop() switches the screen off and empties it")
     func stopSwitchesOff() async {
-        let presenter = PhonePresenter(fetchSongDetail: Self.fetcher(allowing: Self.allowed))
+        let presenter = PhonePresenter(notificationCenter: NotificationCenter(), fetchSongDetail: Self.fetcher(allowing: Self.allowed))
         _ = await presenter.show(songId: Self.allowed.songId)
         presenter.stop()
         #expect(!presenter.isOn)
@@ -110,7 +110,7 @@ struct PhonePresenterTests {
     func lateFetchAfterClearIsDropped() async throws {
         let gate = AsyncStream<Void>.makeStream()
         let song = Self.allowed
-        let presenter = PhonePresenter(fetchSongDetail: { _ in
+        let presenter = PhonePresenter(notificationCenter: NotificationCenter(), fetchSongDetail: { _ in
             for await _ in gate.stream { break }
             return song
         })
@@ -126,7 +126,7 @@ struct PhonePresenterTests {
     func olderShowCannotWipeNewer() async throws {
         let a = Self.song("MP-0001"), b = Self.song("MP-0002")
         let gate = AsyncStream<Void>.makeStream()
-        let presenter = PhonePresenter(fetchSongDetail: { id in
+        let presenter = PhonePresenter(notificationCenter: NotificationCenter(), fetchSongDetail: { id in
             if id == a.songId { for await _ in gate.stream { break }; return a }
             return b
         })

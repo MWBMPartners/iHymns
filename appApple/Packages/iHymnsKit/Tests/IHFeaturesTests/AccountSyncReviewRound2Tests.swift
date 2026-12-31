@@ -21,13 +21,17 @@ private final class ScopeResets: @unchecked Sendable {
     private let lock = NSLock()
     private var reasons: [String] = []
     private var token: NSObjectProtocol?
-    init() {
-        token = NotificationCenter.default.addObserver(forName: .ihContentScopeDidReset, object: nil, queue: nil) { [self] note in
+    private let center = NotificationCenter()
+    /// Listens on a private centre and makes `viewModel` post there, so other tests' resets are not counted.
+    @MainActor
+    init(_ viewModel: AppRootViewModel) {
+        viewModel.contentScopeCenter = center
+        token = center.addObserver(forName: .ihContentScopeDidReset, object: nil, queue: nil) { [self] note in
             lock.lock(); defer { lock.unlock() }
             reasons.append(note.userInfo?[ContentScopeReset.reasonKey] as? String ?? "")
         }
     }
-    deinit { if let token { NotificationCenter.default.removeObserver(token) } }
+    deinit { if let token { center.removeObserver(token) } }
     var seen: [String] { lock.lock(); defer { lock.unlock() }; return reasons }
 }
 
@@ -71,7 +75,7 @@ struct AccountSyncReviewRound2Tests {
             defer { MockURLProtocol.requestHandler = nil }
             let viewModel = try await offlineViewModel()
             try await makeConnecting(viewModel)
-            let resets = ScopeResets()
+            let resets = ScopeResets(viewModel)
             answer(all: 503, me: 401)
             await viewModel.syncAccount()
             #expect(await viewModel.sessionController.state == .signedOut)

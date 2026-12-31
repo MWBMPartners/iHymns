@@ -30,7 +30,7 @@ import IHModels
 struct TVServiceFollowCoordinatorTests {
 
     private func makeCoordinator() -> (TVServiceFollowCoordinator, ProjectionViewModel) {
-        let viewModel = ProjectionViewModel(fetchSongDetail: { _ in throw APIError.offline })
+        let viewModel = ProjectionViewModel(notificationCenter: NotificationCenter(), fetchSongDetail: { _ in throw APIError.offline })
         let engine = ServiceModeEngine(apiClient: APIClient(environment: .dev))
         return (TVServiceFollowCoordinator(projectionViewModel: viewModel, engine: engine), viewModel)
     }

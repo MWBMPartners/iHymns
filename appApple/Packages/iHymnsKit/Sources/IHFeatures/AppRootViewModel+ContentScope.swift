@@ -34,10 +34,10 @@ public enum ContentScopeReset {
 
     /// Posts the notification.
     @MainActor
-    static func post(_ reason: Reason) {
+    static func post(_ reason: Reason, on center: NotificationCenter) {
         // H2 (#2344): the Top Shelf banner is seen by the whole room, so it is emptied before anything else hears of the change.
         TopShelfClearing.clearNow()
-        NotificationCenter.default.post(name: .ihContentScopeDidReset, object: nil, userInfo: [reasonKey: reason.rawValue])
+        center.post(name: .ihContentScopeDidReset, object: nil, userInfo: [reasonKey: reason.rawValue])
     }
 }
 
@@ -68,7 +68,7 @@ extension AppRootViewModel {
         appStatus = status
         await applyContentScope(status.contentScope)
         // S1 (#2333): the TV may be showing a "sign in" notice for a song; tell it to try again.
-        ContentScopeReset.post(.signedIn)
+        ContentScopeReset.post(.signedIn, on: contentScopeCenter)
     }
 
     /// Sign-out: whoever signs in next on this device may be an unlicensed reader, so if the last
@@ -81,7 +81,7 @@ extension AppRootViewModel {
         }
         memory.forget()
         // Always: the song on screen may be there only because of the account that just left.
-        ContentScopeReset.post(.signedOut)
+        ContentScopeReset.post(.signedOut, on: contentScopeCenter)
     }
 
     /// Empties every store that can hold song titles or words for the other kind of reader.
@@ -92,6 +92,6 @@ extension AppRootViewModel {
         recentlyViewedStore.clear()
         recentlyViewedSongs = recentlyViewedStore.load()
         await spotlightIndexer.removeAll()
-        if post { ContentScopeReset.post(.scopeChanged) }
+        if post { ContentScopeReset.post(.scopeChanged, on: contentScopeCenter) }
     }
 }

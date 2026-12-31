@@ -11,11 +11,10 @@
 // `ActionResponseQueue`/`SleepRecorder`/`EventCollector`/`waitUntil`
 // (`ServerLiveTestSupport.swift`, also used by `ServiceModeEngineTests`).
 // Every test that starts a background loop (`goLive`/`join`) explicitly
-// stops it (`endHosting()`/`leaveFollow()`) before returning — a stray loop
-// left running would keep firing against the process-wide
-// `MockURLProtocol.requestHandler` static and could contaminate whichever
-// test runs next (the exact bug class this file's sibling suite's own
-// history records).
+// stops it (`endHosting()`/`leaveFollow()`) before returning. Stopping does
+// not wait for a request already on its way, so each engine also gets a
+// session with its OWN handler: with the shared static handler, a late poll
+// from the previous test took the next test's queued reply.
 import Foundation
 import Testing
 import IHAPITestSupport
@@ -61,8 +60,7 @@ struct LiveFollowEngineLoopTests {
     private static let endedPollBody = Data(#"{"active":false}"#.utf8)
 
     private func makeEngine(queue: ActionResponseQueue, sleeps: SleepRecorder) -> LiveFollowEngine {
-        MockURLProtocol.requestHandler = { queue.handle($0) }
-        let client = APIClient(environment: .dev, session: MockURLProtocol.makeSession(), bearerToken: "deadbeef")
+        let client = APIClient(environment: .dev, session: MockURLProtocol.makeSession(handler: { queue.handle($0) }), bearerToken: "deadbeef")
         let config = LiveSyncConfiguration(sleep: { duration in
             sleeps.record(duration)
             try await Task.sleep(nanoseconds: 200_000)
@@ -80,7 +78,6 @@ struct LiveFollowEngineLoopTests {
             queue.enqueue(action: "live_follow_create", body: Self.createBody())
             queue.enqueue(action: "live_follow_heartbeat", body: Self.heartbeatAliveBody)
             queue.enqueue(action: "live_follow_leave", body: Self.leaveOkBody)
-            defer { MockURLProtocol.requestHandler = nil }
 
             let sleeps = SleepRecorder()
             let engine = makeEngine(queue: queue, sleeps: sleeps)
@@ -111,7 +108,6 @@ struct LiveFollowEngineLoopTests {
             let queue = ActionResponseQueue()
             queue.enqueue(action: "live_follow_create", body: Self.createBody())
             queue.enqueue(action: "live_follow_heartbeat", body: Self.heartbeatDeadBody)
-            defer { MockURLProtocol.requestHandler = nil }
 
             let engine = makeEngine(queue: queue, sleeps: SleepRecorder())
             let collector = EventCollector<LiveFollowEvent>()
@@ -136,7 +132,6 @@ struct LiveFollowEngineLoopTests {
             queue.enqueue(action: "live_follow_update", body: Self.updateOkBody(revision: 2))
             queue.enqueue(action: "live_follow_heartbeat", body: Self.heartbeatAliveBody)
             queue.enqueue(action: "live_follow_leave", body: Self.leaveOkBody)
-            defer { MockURLProtocol.requestHandler = nil }
 
             let engine = makeEngine(queue: queue, sleeps: SleepRecorder())
             _ = try await engine.goLive(songId: nil, componentIndex: nil)
@@ -159,7 +154,6 @@ struct LiveFollowEngineLoopTests {
             queue.enqueue(action: "live_follow_create", body: Self.createBody())
             queue.enqueue(action: "live_follow_update", status: 409, body: Self.updateSupersededBody)
             queue.enqueue(action: "live_follow_heartbeat", body: Self.heartbeatAliveBody)
-            defer { MockURLProtocol.requestHandler = nil }
 
             let engine = makeEngine(queue: queue, sleeps: SleepRecorder())
             let collector = EventCollector<LiveFollowEvent>()
@@ -188,7 +182,6 @@ struct LiveFollowEngineLoopTests {
             let queue = ActionResponseQueue()
             queue.enqueue(action: "live_follow_create", body: Self.createBody())
             queue.enqueue(action: "live_follow_leave", body: Self.leaveOkBody)
-            defer { MockURLProtocol.requestHandler = nil }
 
             let engine = makeEngine(queue: queue, sleeps: SleepRecorder())
             _ = try await engine.goLive(songId: nil, componentIndex: nil)
@@ -208,7 +201,6 @@ struct LiveFollowEngineLoopTests {
             queue.enqueue(action: "live_follow_create", body: Self.createBody())
             queue.enqueue(action: "live_follow_heartbeat", body: Self.heartbeatAliveBody)
             queue.enqueue(action: "live_follow_leave", body: Self.leaveOkBody)
-            defer { MockURLProtocol.requestHandler = nil }
 
             let engine = makeEngine(queue: queue, sleeps: SleepRecorder())
             _ = try await engine.goLive(songId: nil, componentIndex: nil)
@@ -229,7 +221,6 @@ struct LiveFollowEngineLoopTests {
             let queue = ActionResponseQueue()
             queue.enqueue(action: "live_follow_create", body: Self.createBody())
             queue.enqueue(action: "live_follow_heartbeat", body: Self.heartbeatAliveBody)
-            defer { MockURLProtocol.requestHandler = nil }
 
             let engine = makeEngine(queue: queue, sleeps: SleepRecorder())
             _ = try await engine.goLive(songId: nil, componentIndex: nil)
@@ -249,7 +240,6 @@ struct LiveFollowEngineLoopTests {
             let queue = ActionResponseQueue()
             queue.enqueue(action: "live_follow_join", body: Self.joinBody(revision: 0))
             queue.enqueue(action: "live_follow_poll", body: Self.unchangedPollBody(revision: 0))
-            defer { MockURLProtocol.requestHandler = nil }
 
             let engine = makeEngine(queue: queue, sleeps: SleepRecorder())
             _ = try await engine.join(code: "K7M4PQ")
@@ -269,7 +259,6 @@ struct LiveFollowEngineLoopTests {
             queue.enqueue(action: "live_follow_create", body: Self.createBody())
             queue.enqueue(action: "live_follow_heartbeat", body: Self.heartbeatAliveBody)
             queue.enqueue(action: "live_follow_leave", body: Self.leaveOkBody)
-            defer { MockURLProtocol.requestHandler = nil }
 
             let engine = makeEngine(queue: queue, sleeps: SleepRecorder())
             _ = try await engine.goLive(songId: nil, componentIndex: nil)
@@ -290,7 +279,6 @@ struct LiveFollowEngineLoopTests {
             let queue = ActionResponseQueue()
             queue.enqueue(action: "live_follow_join", body: Self.joinBody(revision: 5, songId: "MP-0031", index: 1))
             queue.enqueue(action: "live_follow_poll", body: Self.unchangedPollBody(revision: 5))
-            defer { MockURLProtocol.requestHandler = nil }
 
             let engine = makeEngine(queue: queue, sleeps: SleepRecorder())
             let info = try await engine.join(code: "K7M4PQ")
@@ -311,7 +299,6 @@ struct LiveFollowEngineLoopTests {
             queue.enqueue(action: "live_follow_join", body: Self.joinBody(revision: 1))
             queue.enqueue(action: "live_follow_poll", body: Self.changedPollBody(revision: 2, songId: "MP-0031", componentIndex: 3))
             queue.enqueue(action: "live_follow_poll", body: Self.endedPollBody)
-            defer { MockURLProtocol.requestHandler = nil }
 
             let engine = makeEngine(queue: queue, sleeps: SleepRecorder())
             let collector = EventCollector<LiveFollowEvent>()
@@ -337,7 +324,6 @@ struct LiveFollowEngineLoopTests {
             let queue = ActionResponseQueue()
             queue.enqueue(action: "live_follow_join", body: Self.joinBody(revision: 1))
             queue.enqueue(action: "live_follow_poll", body: Self.unchangedPollBody(revision: 1))
-            defer { MockURLProtocol.requestHandler = nil }
 
             let engine = makeEngine(queue: queue, sleeps: SleepRecorder())
             _ = try await engine.join(code: "K7M4PQ")

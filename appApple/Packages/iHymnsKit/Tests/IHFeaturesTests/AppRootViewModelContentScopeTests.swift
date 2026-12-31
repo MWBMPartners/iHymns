@@ -97,17 +97,20 @@ struct AppRootViewModelContentScopeTests {
     }
 
     @Test("Sign-out always tells the app to empty what it shows; a scope change does too (S1, #2333)")
+    @MainActor
     func resetNotificationPosted() async throws {
         let (publicMemory, suite) = Self.memory()
         defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
         publicMemory.save(.publicDomain)
         let seen = ResetReasons()
-        let token = NotificationCenter.default.addObserver(forName: .ihContentScopeDidReset, object: nil, queue: nil) { note in
+        let center = NotificationCenter()
+        let token = center.addObserver(forName: .ihContentScopeDidReset, object: nil, queue: nil) { note in
             if let reason = note.userInfo?[ContentScopeReset.reasonKey] as? String { seen.add(reason) }
         }
-        defer { NotificationCenter.default.removeObserver(token) }
+        defer { center.removeObserver(token) }
 
         let viewModel = try await makeViewModel(spy: SpySpotlightIndex())
+        viewModel.contentScopeCenter = center
         await viewModel.clearContentScopeAtSignOut(memory: publicMemory)
         #expect(seen.all == ["signedOut"])
 

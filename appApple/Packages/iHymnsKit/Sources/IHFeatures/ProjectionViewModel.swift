@@ -244,12 +244,17 @@ public final class ProjectionViewModel {
     ///   constructs its own `APIClient`/`AppRootViewModel` — the SAME
     ///   "engines are injected, never self-constructed" rule
     ///   `AppRootViewModel.init`'s own header documents.
-    public init(fetchSongDetail: @escaping @Sendable (SongID) async throws -> SongDetail) {
+    /// - Parameter notificationCenter: Where content-scope resets are heard. The app uses the default;
+    ///   tests give their own, so one test's reset never empties another test's song.
+    public init(
+        notificationCenter: NotificationCenter = .default,
+        fetchSongDetail: @escaping @Sendable (SongID) async throws -> SongDetail
+    ) {
         self.fetchSongDetail = fetchSongDetail
         let (stream, continuation) = AsyncStream.makeStream(of: ProjectionState.self)
         self.stateUpdates = stream
         self.continuation = continuation
-        self.scopeObservation = observeContentScope()
+        self.scopeObservation = observeContentScope(on: notificationCenter)
     }
 
     /// "I'm about to `selectSong` this — start fetching it now" (strategy

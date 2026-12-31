@@ -47,11 +47,37 @@ public final class MockURLProtocol: URLProtocol {
         return URLSession(configuration: configuration)
     }
 
+    /// A session with its OWN handler. Use this where a background loop can leave a request in flight:
+    /// a late request from a finished test then still reaches that test's handler, not the next one's.
+    public static func makeSession(
+        handler: @escaping @Sendable (URLRequest) throws -> (HTTPURLResponse, Data)
+    ) -> URLSession {
+        let id = UUID().uuidString
+        handlersLock.lock()
+        handlers[id] = handler
+        handlersLock.unlock()
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        configuration.httpAdditionalHeaders = [sessionHeader: id]
+        return URLSession(configuration: configuration)
+    }
+
+    private static let sessionHeader = "X-Mock-Session"
+    private static let handlersLock = NSLock()
+    private nonisolated(unsafe) static var handlers: [String: @Sendable (URLRequest) throws -> (HTTPURLResponse, Data)] = [:]
+
+    private static func handler(for request: URLRequest) -> (@Sendable (URLRequest) throws -> (HTTPURLResponse, Data))? {
+        guard let id = request.value(forHTTPHeaderField: sessionHeader) else { return requestHandler }
+        handlersLock.lock()
+        defer { handlersLock.unlock() }
+        return handlers[id]
+    }
+
     override public static func canInit(with request: URLRequest) -> Bool { true }
     override public static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override public func startLoading() {
-        guard let handler = MockURLProtocol.requestHandler else {
+        guard let handler = MockURLProtocol.handler(for: request) else {
             client?.urlProtocol(self, didFailWithError: URLError(.unknown))
             return
         }

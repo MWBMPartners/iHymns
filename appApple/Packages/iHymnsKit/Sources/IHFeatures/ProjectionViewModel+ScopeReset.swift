@@ -21,21 +21,22 @@ extension Notification.Name {
 
 /// Removes its observer when released, so a view model that goes away stops listening.
 final class ScopeResetObservation: @unchecked Sendable {
-    private var token: NSObjectProtocol?
-    init(token: NSObjectProtocol) { self.token = token }
-    deinit { if let token { NotificationCenter.default.removeObserver(token) } }
+    private let center: NotificationCenter
+    private let token: NSObjectProtocol
+    init(center: NotificationCenter, token: NSObjectProtocol) { (self.center, self.token) = (center, token) }
+    deinit { center.removeObserver(token) }
 }
 
 extension ProjectionViewModel {
     /// Starts listening for `.ihContentScopeDidReset`. Called once from `init`.
-    func observeContentScope() -> ScopeResetObservation {
-        let token = NotificationCenter.default.addObserver(
+    func observeContentScope(on center: NotificationCenter) -> ScopeResetObservation {
+        let token = center.addObserver(
             forName: .ihContentScopeDidReset, object: nil, queue: .main
         ) { [weak self] note in
             let reason = note.userInfo?[ContentScopeReset.reasonKey] as? String
             Task { @MainActor [weak self] in await self?.handleScopeReset(reason: reason) }
         }
-        return ScopeResetObservation(token: token)
+        return ScopeResetObservation(center: center, token: token)
     }
 
     /// Empties the screen, the prepared songs, the frozen picture and any remembered refusal.
