@@ -1331,8 +1331,6 @@ body:has(.navbar-admin) .modal-content.bg-dark {
 .linked-songs a.btn-link { border-color: transparent; }
 .linked-songs .ls-status[hidden] { display: none; }
 .linked-songs .ls-status { max-height: 45vh; overflow-y: auto; }
-/* High contrast leaves the card colour light while the text turns white; this page's cards follow the page. */
-[data-ihymns-contrast="high"] .linked-songs .card-admin { background-color: var(--bs-body-bg); border: 1px solid var(--bs-border-color); }
 .linked-songs .ls-status .btn { margin-inline-start: 0.5rem; }
 .linked-songs .ls-table,
 .linked-songs dd,

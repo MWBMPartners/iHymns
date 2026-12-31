@@ -111,6 +111,30 @@
     --accent-fill-hover-rgb: 255, 204, 0 !important;
     --accent-fill-active: #ffcc00 !important;
     --accent-on-fill: #000 !important;
+
+    /* #2529 — the same gap as above for the rest of app.css's high-contrast
+       backgrounds: left white (or pale) they sat under the forced white text,
+       so admin cards, chorus boxes and number-pad keys could not be read.
+       tests/test-high-contrast-surfaces.js checks every one of them. */
+    --surface-bg: #000 !important;
+    --surface-card: #000 !important;
+    --surface-elevated: #000 !important;
+    --lyric-chorus-bg: #1a1a1a !important;
+    --lyric-chorus-border: #fff !important;
+    --numpad-btn-bg: #000 !important;
+    --numpad-btn-hover: #1a1a1a !important;
+    --numpad-btn-active: #333 !important;
+    --bs-primary-bg-subtle: #1a1a1a !important;
+    --bs-primary-text-emphasis: #ffff00 !important;
+    --bs-primary-border-subtle: #ffff00 !important;
+}
+
+/* #2529 — on a black card the theme's deep blue icons, headings and hover
+   borders are about 2:1; yellow is the pair this mode already uses. */
+[data-ihymns-contrast="high"] .card-admin {
+    --accent-solid: #ffff00;
+    --accent-solid-rgb: 255, 255, 0;
+    --accent-text: #ffff00;
 }
 
 [data-ihymns-contrast="high"] body {
