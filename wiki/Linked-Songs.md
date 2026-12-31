@@ -25,6 +25,7 @@ correct do not count. **Compare** opens a set.
 ## One set
 
 - **Copy from** is the copy the others are compared with. The one with the most details filled in is suggested.
+  Changing it clears your choices; if you have changed any from what was suggested, you are asked first.
 - **This difference is correct** marks a difference that is meant to be there. It can be taken back, and it
   returns to the open list if either copy's value changes.
 - **Are the words the same? Is the music the same?** records your answer for two copies. An answer stops
@@ -45,8 +46,9 @@ since, and says what it left alone. If a set was split, the same copy appears in
 
 Each copy's words and music show as not marked, marked but not confirmed, or confirmed. Only a copy already
 marked in the editor can be ticked, and nothing is ticked for you. **Confirm words** and **Confirm music** are
-separate. **Undo** appears straight afterwards when something was confirmed. Copying details never confirms anything and never removes a
-confirmation.
+separate. **Undo** appears straight afterwards when something was confirmed. A confirmed copy also has a
+**Take back** button, which takes the confirmation away later, whoever made it, after asking. Copying details
+never confirms anything and never removes a confirmation.
 
 ## Joining two sets
 

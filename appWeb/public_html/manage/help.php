@@ -1370,7 +1370,7 @@ foreach ($sections as $s) {
                         The list checks a part at a time and says how many sets it has checked; <strong>Check more</strong> carries on. Choose <strong>All linked songs</strong> to see the ones that match too. Differences marked as correct do not count. <strong>Compare</strong> opens a set.
                     </p>
                     <dl class="actions">
-                        <dt>Copy from</dt><dd>The copy the others are compared with. One is suggested: the one with the most details filled in. Changing it clears the choices you have made, so you are asked first.</dd>
+                        <dt>Copy from</dt><dd>The copy the others are compared with. One is suggested: the one with the most details filled in. Changing it clears your choices. If you have changed any from what was suggested, you are asked first.</dd>
                         <dt>This difference is correct</dt><dd>For a difference that is meant to be there. It moves to &ldquo;Marked as correct&rdquo;, with who marked it and when, and can be taken back. It returns to the open list by itself if either copy&rsquo;s value changes.</dd>
                         <dt>Are the words the same? Is the music the same?</dt><dd>Your answer about two copies. <strong>Not sure</strong> takes an earlier answer away. An answer stops counting when the words (or the tune) change. <strong>Look at the words</strong> shows both side by side.</dd>
                     </dl>
@@ -1382,7 +1382,7 @@ foreach ($sections as $s) {
                     </p>
                     <h3 class="h6">Out of copyright</h3>
                     <p>
-                        This part shows only if you have permission to confirm songs as out of copyright. It lists each copy&rsquo;s words and music as <strong>Not marked</strong>, <strong>Marked, not confirmed</strong> or <strong>Confirmed</strong>. Tick the copies you have checked, then press <strong>Confirm words</strong> or <strong>Confirm music</strong>; nothing is ticked for you. Only a copy already marked as out of copyright in the editor can be ticked. <strong>Undo</strong> appears straight afterwards. Copying details never confirms anything and never removes a confirmation.
+                        This part shows only if you have permission to confirm songs as out of copyright. It lists each copy&rsquo;s words and music as <strong>Not marked</strong>, <strong>Marked, not confirmed</strong> or <strong>Confirmed</strong>. Tick the copies you have checked, then press <strong>Confirm words</strong> or <strong>Confirm music</strong>; nothing is ticked for you. Only a copy already marked as out of copyright in the editor can be ticked. <strong>Undo</strong> appears straight afterwards when something was confirmed. A confirmed copy also has a <strong>Take back</strong> button, which takes the confirmation away later, whoever made it, after asking. Copying details never confirms anything and never removes a confirmation.
                     </p>
                     <h3 class="h6">Join with another song</h3>
                     <p>
