@@ -154,6 +154,7 @@ const DUPLICATE_SONG_MERGE_MOVED_ELSEWHERE = [
 const DUPLICATE_SONG_MERGE_LEFT = [
     'tblSongs.SongId'                       => 'the removed song itself',
     'tblSongRedirects.OldSongId'            => 'the old address; the merge writes a forwarding note for it',
+    'tblSongUsageEvents.KeptSongId'         => 'a plain copy kept for reports, never a link; refreshed from the song at deletion (#2523)',
     'tblSongQualityFindings.SongId'         => 'worked out from the removed copy; says nothing about the kept one',
     'tblSongEmbeddings.SongId'              => 'worked out from the removed copy',
     'tblSongMatchKeys.SongId'               => 'worked out from the removed copy',

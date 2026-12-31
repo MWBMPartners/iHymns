@@ -700,7 +700,7 @@ function ddlScanTransformFiles(array $files): array
            split "ALTER TABLE tblX" and "MODIFY colY ..." across lines, so
            \s+ (which matches newlines) bridges them rather than requiring
            the column name on the same regex line. */
-        if (preg_match_all('/ALTER\s+TABLE\s+(tbl\w+)\s+(?:MODIFY|CHANGE)\b/i', $stripped, $m)) {
+        if (preg_match_all('/ALTER\s+TABLE\s+`?(tbl\w+)`?\s+(?:MODIFY|CHANGE)\b/i', $stripped, $m)) {
             foreach ($m[1] as $t) { $tablesTouched[$t] = true; }
         }
         if (preg_match_all('/RENAME\s+TABLE\s+((?:tbl\w+\s+TO\s+tbl\w+\s*,?\s*)+)/is', $stripped, $blocks)) {

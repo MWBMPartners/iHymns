@@ -5680,4 +5680,19 @@ return [
                 || !_migProbe_indexExists($db, 'tblActivityLog', 'uq_RollupKey');
         },
     ],
+    /* #2523, D-216: usage records outlive a deleted song. Pending until the shape is right AND the rows are filled. */
+    'usage-events-keep' => [
+        'script' => 'migrate-usage-events-keep.php',
+        'card' => [
+            'title'  => 'Usage records kept (#2523)',
+            'body'   => 'Keeps a song\'s licence-usage records when the song is deleted for good, so CCLI reports still'
+                      . ' count them. <strong>No record is removed.</strong> Run it once the new version is on all'
+                      . ' three sites. Safe to re-run.',
+            'button' => 'Run Usage Records Migration',
+        ],
+        'probe' => static function (\mysqli $db): bool {
+            require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'usage_records.php';
+            return !usageRecordsShapeReady($db) || usageRecordsHasUnfilled($db);
+        },
+    ],
 ];

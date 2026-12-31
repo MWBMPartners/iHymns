@@ -4474,7 +4474,7 @@ ALTER TABLE tblSongs
 -- ----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS tblSongUsageEvents (
     Id           BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    SongId       VARCHAR(20)  NOT NULL COMMENT 'FK to tblSongs.SongId',
+    SongId       VARCHAR(20)  NULL DEFAULT NULL COMMENT 'FK to tblSongs.SongId; empty once the song is deleted for good (#2523)',
     OrgId        INT UNSIGNED NULL DEFAULT NULL COMMENT 'FK to tblOrganisations — the reporting church/org',
     UserId       INT UNSIGNED NULL DEFAULT NULL COMMENT 'FK to tblUsers — who logged/triggered it',
     SetlistId    VARCHAR(100) NULL DEFAULT NULL COMMENT 'Soft link to a setlist (no hard FK — setlists are client-synced)',
@@ -4485,6 +4485,13 @@ CREATE TABLE IF NOT EXISTS tblSongUsageEvents (
     Quantity     INT UNSIGNED NOT NULL DEFAULT 1 COMMENT 'Copies/prints/attendance count where the licensor needs it',
     Source       VARCHAR(40)  NOT NULL DEFAULT 'app' COMMENT 'app | import | api | manual',
     MetaJson     JSON         NULL DEFAULT NULL,
+    /* #2523, D-216: what a report needs once the song is gone. Plain copies, never links. */
+    KeptSongId       VARCHAR(20)  NULL DEFAULT NULL COMMENT 'Copy of the song id, never a link: a deleted id can be given to a new song (#2523)',
+    KeptTitle        VARCHAR(500) NULL DEFAULT NULL COMMENT 'Song title, for reports after the song is deleted (#2523)',
+    KeptCcli         VARCHAR(50)  NULL DEFAULT NULL COMMENT 'CCLI song number, for reports after the song is deleted',
+    KeptSongbookAbbr VARCHAR(10)  NULL DEFAULT NULL COMMENT 'Songbook, for reports after the song is deleted',
+    KeptNumber       INT UNSIGNED NULL DEFAULT NULL COMMENT 'Number in the songbook, for reports after the song is deleted',
+    KeptCopyright    VARCHAR(500) NULL DEFAULT NULL COMMENT 'Copyright line the CCLI report prints, for after the song is deleted',
     CreatedAt    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     /* idx_OrgDate is (OrgId, UsedAt) in that order because the only query that
@@ -4492,14 +4499,10 @@ CREATE TABLE IF NOT EXISTS tblSongUsageEvents (
        first narrows to one tenant, the date range then scans a contiguous
        slice of the index rather than filtering a whole-corpus date sweep.
 
-       Note the delete semantics carefully before this table goes live: the
-       song FK is ON DELETE CASCADE, so removing a song erases the record that
-       it was ever used — the substrate of a licence report. Every other FK
-       here (Org, User, Schedule, Licence) is SET NULL precisely so the EVENT
-       survives its context. Song deletion being soft (#1694) is what keeps
-       that from mattering in practice; a hard purge still takes the
-       reporting history with it, which is a property to weigh rather than
-       discover. */
+       Deleting a song for good does NOT delete its records (#2523, D-216): the
+       song FK empties SongId, and the Kept* columns hold what a licence report
+       needs. Every other FK here (Org, User, Schedule, Licence) is SET NULL for
+       the same reason: the EVENT survives its context. */
     INDEX idx_Song     (SongId),
     INDEX idx_OrgDate  (OrgId, UsedAt),
     INDEX idx_Context  (UsageContext),
@@ -4508,7 +4511,7 @@ CREATE TABLE IF NOT EXISTS tblSongUsageEvents (
     INDEX idx_Licence  (LicenceId),
 
     CONSTRAINT fk_Usage_Song
-        FOREIGN KEY (SongId) REFERENCES tblSongs(SongId) ON DELETE CASCADE ON UPDATE CASCADE,
+        FOREIGN KEY (SongId) REFERENCES tblSongs(SongId) ON DELETE SET NULL ON UPDATE CASCADE,
     CONSTRAINT fk_Usage_Org
         FOREIGN KEY (OrgId) REFERENCES tblOrganisations(Id) ON DELETE SET NULL ON UPDATE CASCADE,
     CONSTRAINT fk_Usage_User
