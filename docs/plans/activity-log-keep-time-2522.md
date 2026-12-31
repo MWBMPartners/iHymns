@@ -38,7 +38,7 @@ your own number of days (30 to 3650).
 
 **Never touched:** licence-usage records, sign-in and account tables, and the run history.
 
-**Lines that hold song information found nowhere else** (`lyrics.enrichment_orphaned`, `song.merge_not_kept`): owner question.
+**Lines that hold information found nowhere else** (`lyrics.enrichment_orphaned`, `song.merge_not_kept`; added after the independent check, read from "never lose the only record": `import.language_unrecognised`, `migration.song_language_backfill`): owner question (answered for the first two by D-219).
 Built as one short list in the code; recommended treatment is to keep them, with account, address, browser and request details
 emptied at the chosen age.
 
@@ -56,8 +56,8 @@ lines until those backups are removed.
 | Chosen, inside the 24 hours | Nothing deleted yet; the card says when it starts and offers "Undo" |
 | Running with a backlog | Small batches; the card shows how many remain |
 | Setting unreadable or damaged | Nothing deleted; the card says so |
-| Restore running or site paused | Nothing deleted |
-| Older backup restored | Old lines and the old setting return. If a period is set, clean-up waits 24 hours after the restore, then continues |
+| Restore running or site paused | Nothing deleted (`cleanup.php` deletes nothing at all, also while any site is in maintenance) |
+| Older backup restored | Old lines and the old setting return. If a period is set, clean-up waits 24 hours after the restore; no change or Undo starts it sooner. If the wait cannot be set, the restore note stays and nothing is removed |
 | Another site on old code | It deletes nothing itself, but its privacy page is out of date. So release to all three sites before choosing |
 | Very quiet site | Clean-up runs at the next visit; the privacy page says "soon after", not "exactly" |
 | Pending lines written late | They keep their original time and go at the next turn if too old |

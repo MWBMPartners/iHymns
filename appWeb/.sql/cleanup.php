@@ -12,6 +12,7 @@ if (PHP_SAPI === 'cli' && is_file($cliRunLog = __DIR__ . '/cli-run-log.php')) { 
  * PURPOSE:
  * Deletes expired or used tokens from the database to keep tables clean.
  * Safe to run via cron on any schedule (e.g., daily).
+ * Deletes nothing while a restore has the sites paused, or while any site is in maintenance.
  *
  * Tables cleaned:
  *   - tblApiTokens:          expired tokens
@@ -77,6 +78,34 @@ try {
     $db->set_charset($charset);
 } catch (\mysqli_sql_exception $e) {
     echo "ERROR: Database connection failed: " . $e->getMessage() . "\n";
+    return;
+}
+
+/* =========================================================================
+ * NOT NOW (#2522) — while a restore has the sites paused, or a site is in maintenance
+ * ========================================================================= */
+
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'lib' . DIRECTORY_SEPARATOR . 'restore-marker.php';
+$pauseFile = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'data_share' . DIRECTORY_SEPARATOR . IHYMNS_RESTORE_PAUSE_FILE;
+clearstatcache(true, $pauseFile);
+/* 7200 = MAINTENANCE_RESTORE_PAUSE_SECONDS in includes/maintenance.php: an older file is ignored. */
+if (is_file($pauseFile) && time() - (int)filemtime($pauseFile) < 7200) {
+    echo "Nothing deleted: a database restore has the sites paused.\n";
+    $db->close();
+    return;
+}
+/* The sites share this database, so maintenance on any one of them holds the whole job. */
+try {
+    $held = (int)$db->query("SELECT COUNT(*) FROM tblAppSettings WHERE SettingKey IN
+        ('maintenance_mode_alpha', 'maintenance_mode_beta', 'maintenance_mode_production') AND SettingValue = '1'")->fetch_row()[0];
+} catch (\mysqli_sql_exception $e) {
+    echo "Nothing deleted: the maintenance setting could not be read.\n";
+    $db->close();
+    return;
+}
+if ($held > 0) {
+    echo "Nothing deleted: a site is in maintenance mode.\n";
+    $db->close();
     return;
 }
 

@@ -176,7 +176,7 @@ wipe($db);
 $db->query("INSERT INTO tblUsers (Id, Username, PasswordHash) VALUES (7, 'u7', 'x')");
 $details = json_encode(['songId' => 'MP-1', 'translations' => [['Text' => 'kept words', 'SubmittedBy' => 7, 'ApprovedBy' => null]], 'rows' => [['CreatedBy' => '7', 'Note' => 'made "By": 7 hand']]]);
 $ids = [];
-foreach (['lyrics.enrichment_orphaned', 'song.merge_not_kept'] as $action) {
+foreach (['lyrics.enrichment_orphaned', 'song.merge_not_kept', 'import.language_unrecognised', 'migration.song_language_backfill'] as $action) {
     $ids[$action] = line($db, '200 DAY', $action, ', UserId, Details, IpAddress, UserAgent, RequestId, Method, RequestPath, Referrer, Country',
         ", 7, '" . $db->real_escape_string($details) . "', '203.0.113.9', 'Agent', 'abcd', 'POST', '/api', 'https://e.example/', 'GB'");
 }
@@ -185,7 +185,7 @@ $bare = line($db, '200 DAY', 'lyrics.enrichment_orphaned', ', Details', ", '" . 
 $young = line($db, '1 DAY', 'song.merge_not_kept', ', UserId, IpAddress', ", 7, '203.0.113.9'");
 running($db, 90);
 $r = turn($db);
-chk('the lines are kept', has($db, $ids['lyrics.enrichment_orphaned']) && has($db, $ids['song.merge_not_kept']) && has($db, $bare), json_encode($r));
+chk('the lines are kept', count(array_filter($ids, static fn(int $i): bool => has($db, $i))) === 4 && has($db, $bare), json_encode($r));
 foreach ($ids as $action => $id) {
     $row = $db->query("SELECT * FROM tblActivityLog WHERE Id = {$id}")->fetch_assoc();
     chk("$action: account, address, browser and request details are emptied",
@@ -198,10 +198,41 @@ foreach ($ids as $action => $id) {
 }
 chk('the line with only an account number in its details is cleaned too', !str_contains((string)one($db, "SELECT Details FROM tblActivityLog WHERE Id = {$bare}"), '"SubmittedBy"'));
 chk('a young one is untouched', (int)one($db, "SELECT UserId FROM tblActivityLog WHERE Id = {$young}") === 7);
-chk('the blanking is recorded', (int)one($db, "SELECT RowsChanged FROM tblActivityLogRetentionRuns WHERE RuleKey = 'keep_time_only_copy'") === 3);
+chk('the blanking is recorded', (int)one($db, "SELECT RowsChanged FROM tblActivityLogRetentionRuns WHERE RuleKey = 'keep_time_only_copy'") === 5);
 setRow($db, 'activity_log_keep_turn', null);
 turn($db);
 chk('a second turn changes nothing', (int)one($db, 'SELECT COUNT(*) FROM tblActivityLogRetentionRuns') === 1);
+
+echo "F2. the database picks exactly the lines PHP would change; numbers keep every digit\n";
+foreach (['{"SubmittedBy":7}', '{"ApprovedBy":"7"}', '{"ApprovedBy":-1}', '{"v2By": 9}', '{"a":[{"user_id":3}]}', '{"by":3}', '{"AssignedTo":"12"}',
+    '{"standby":5}', '{"Hobby":"3"}', '{"CreatedBy":"7th March"}', '{"CreatedBy":7.5}', '{"CreatedBy":null}', '{"xuserId":2}', '{"note":"made \\"By\\": 7 hand"}', '{"By":""}', '{"t":"By"}'] as $doc) {
+    wipe($db);
+    line($db, '200 DAY', 'song.merge_not_kept', ', Details', ", '" . $db->real_escape_string($doc) . "'");
+    $picked = activityLogKeepCount($db, 90)['blank'] === 1;
+    $v = json_decode($doc);
+    $changes = _activityLogKeepDropAccounts($v);
+    chk("same answer: $doc", $picked === $changes, 'database ' . var_export($picked, true) . ', PHP ' . var_export($changes, true));
+}
+wipe($db);
+$numbers = ['123456789012345678901234567890', '-98765432109876543210', '0.1000000000000000055511151231257827', '1.5e400'];
+$doc = '{"SubmittedBy":7,"ApprovedBy":123456789012345678901234567890,"n":[' . implode(',', $numbers) . '],"s":"id 42, \\"5\\""}';
+$big = line($db, '200 DAY', 'song.merge_not_kept', ', Details', ", '" . $db->real_escape_string($doc) . "'");
+running($db, 90);
+$stored = (string)one($db, "SELECT Details FROM tblActivityLog WHERE Id = {$big}");
+turn($db);
+$after = (string)one($db, "SELECT Details FROM tblActivityLog WHERE Id = {$big}");
+chk('the account numbers went', !str_contains($after, 'SubmittedBy') && !str_contains($after, 'ApprovedBy'), $after);
+foreach ($numbers as $n) {
+    chk("$n is written back as it was", !str_contains($stored, $n) || str_contains($after, $n), $after);
+}
+chk('text with digits is unchanged', (json_decode($after)->s ?? '') === 'id 42, "5"', $after);
+wipe($db);
+for ($i = 0; $i < 450; $i++) { line($db, '200 DAY', 'song.merge_not_kept', ', UserId', ', 7'); }
+line($db, '200 DAY');
+running($db, 90);
+$r = turn($db, false);
+chk('when the page cannot be sent first: one batch of 200 in all, blanking included', $r['blanked'] === 200 && $r['removed'] === 0 && $r['more'], json_encode($r));
+$db->query('DELETE FROM tblUsers WHERE Id = 7');
 
 echo "G. one site at a time, small batches, a large backlog\n";
 wipe($db);
@@ -259,6 +290,25 @@ running($db, 90);
 chk('the clean-up is put off', activityLogKeepAfterRestore($db) && activityLogKeepRead($db)['pending'] && !turn($db, true, true)['ran'] && has($db, $old));
 chk('...and there is no "undo" that would delete sooner', !activityLogKeepUndo($db, 7));
 
+echo "I2. a change made while a wait is running never starts sooner\n";
+running($db, 365);
+activityLogKeepAfterRestore($db);
+$held = activityLogKeepRead($db)['start'];
+$from = activityLogKeepChoose($db, 730, 7);
+chk('a longer period after a restore still waits', $from >= $held && activityLogKeepRead($db)['pending'] && !turn($db, true, true)['ran'] && has($db, $old), "$from $held");
+activityLogKeepUndo($db, 7);
+chk('...and Undo does not start it sooner either', activityLogKeepRead($db)['pending'] && activityLogKeepRead($db)['start'] >= $held && !turn($db, true, true)['ran'] && has($db, $old), json_encode(activityLogKeepRead($db)));
+$from = activityLogKeepChoose($db, 90, 7);
+chk('a shorter one waits too', $from >= $held && activityLogKeepRead($db)['pending']);
+activityLogKeepChoose($db, 0, 7);
+chk('"for ever" still applies at once', activityLogKeepRead($db)['state'] === 'forever' && !activityLogKeepRead($db)['pending']);
+running($db, 365);
+$first = activityLogKeepChoose($db, 90, 7);
+$from = activityLogKeepChoose($db, 730, 7);
+$s = activityLogKeepRead($db);
+chk('a longer choice while a shorter one waits: not before that wait ends, and Undo offered', $from >= $first && $s['pending'] && $s['days'] === 730 && $s['prev'] === 365, json_encode($s));
+chk('...Undo gives the period that was in force, at once', activityLogKeepUndo($db, 7) && activityLogKeepRead($db)['days'] === 365 && !activityLogKeepRead($db)['pending']);
+
 echo "J. a real request (the clean-up runs after the page)\n";
 $db->query("SET time_zone = 'SYSTEM'");
 wipe($db);
@@ -291,6 +341,7 @@ chk('the first save only shows what would go', str_contains($r['raw'], 'would re
 $r = $page($tok['token2'], ['post' => $save + ['activity_log_keep_confirm' => '365']]);
 $s = activityLogKeepRead($db);
 chk('confirmed: saved, waiting, with an Undo button', $s['days'] === 365 && $s['pending'] && str_contains($r['raw'], 'value="undo_activity_log_keep"'), json_encode($s));
+chk('the change line records the previous period', str_contains((string)one($db, "SELECT Details FROM tblActivityLog WHERE EntityId = 'activity_log_keep'"), '"previous_days"'));
 chk('the change is logged', (int)one($db, "SELECT COUNT(*) FROM tblActivityLog WHERE EntityId = 'activity_log_keep'") === 1);
 $page($tok['token2'], ['post' => ['action' => 'undo_activity_log_keep']]);
 chk('Undo works', activityLogKeepRead($db)['state'] === 'forever' && has($db, $old));

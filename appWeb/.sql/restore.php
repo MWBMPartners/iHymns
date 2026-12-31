@@ -516,28 +516,40 @@ try {
     $_after[] = 'waiting account deletions could not be moved back (' . $e->getMessage() . '). The daily deletion run does nothing '
         . 'until you press "Move all waiting deletions back by 30 days" on /manage/configuration, or a restore succeeds.';
 }
-if ($_deletionsMoved && !$_restoreWhole(null)) {
+/* #2522: the backup brings back old log lines and the old "how long to keep" choice. The clean-up
+   waits 24 hours, so nothing that has just come back goes before someone can look. Set BEFORE the
+   "restore in progress" note goes, because that note is what holds the clean-up until then. If the
+   wait cannot be set, the note stays. Rule #41: the file is found in whichever web folder exists. */
+$_keepSet = true;
+try {
+    $_keepCore = defined('IHYMNS_INCLUDES_DIR') ? IHYMNS_INCLUDES_DIR . '/activity_log_keep.php' : '';
+    if (!is_file($_keepCore)) {
+        $_keepCore = glob(dirname(__DIR__) . '/public_html*/includes/activity_log_keep.php')[0] ?? '';
+    }
+    if ($_keepCore === '') {
+        output('  [NOTE] the 24-hour wait before old activity-log lines are removed was skipped: includes/activity_log_keep.php was not found.');
+    } else {
+        if (!function_exists('activityLogKeepAfterRestore')) {
+            require_once $_keepCore;
+        }
+        if (activityLogKeepAfterRestore($mysql)) {
+            output('  [OK] old activity-log lines will not be removed for 24 hours');
+        }
+    }
+} catch (\Throwable $e) {
+    $_keepSet = false;
+    $_after[] = 'the clean-up of old activity-log lines could not be put off for 24 hours (' . $e->getMessage()
+        . '). The "restore in progress" note has been left in place, so no activity-log lines are removed and the daily deletion run '
+        . 'does nothing. Restore the same file again, or press "Move all waiting deletions back by 30 days" on /manage/configuration, '
+        . 'which tries the wait again.';
+}
+if ($_deletionsMoved && $_keepSet && !$_restoreWhole(null)) {
     $_after[] = 'the "restore in progress" note could not be removed, so the daily deletion run is still doing nothing. '
         . 'Press "Move all waiting deletions back by 30 days" on /manage/configuration, or remove the table tblRestoreInProgress in your database tool.';
 }
 
 /* #2491 */
 array_push($_after, ...$_eraseAgain($mysql));
-
-/* #2522: the backup brings back old log lines and the old "how long to keep" choice. The clean-up
-   waits 24 hours, so nothing that has just come back goes before someone can look. */
-try {
-    $_keepCore = (defined('IHYMNS_INCLUDES_DIR') ? IHYMNS_INCLUDES_DIR : dirname(__DIR__) . '/public_html/includes') . '/activity_log_keep.php';
-    if (is_file($_keepCore)) {
-        require_once $_keepCore;
-        if (activityLogKeepAfterRestore($mysql)) {
-            output('  [OK] old activity-log lines will not be removed for 24 hours');
-        }
-    }
-} catch (\Throwable $e) {
-    $_after[] = 'the clean-up of old activity-log lines could not be put off for 24 hours (' . $e->getMessage()
-        . '). Check "Activity log: how long it is kept" on /manage/configuration now.';
-}
 
 $_songCounts();
 

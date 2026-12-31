@@ -1170,9 +1170,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             } else {
                 try {
                     $byId = (int)($currentUser['Id'] ?? $currentUser['id'] ?? 0);
+                    $keepBefore = activityLogKeepRead($db);
                     if ($action === 'undo_activity_log_keep') {
                         if (activityLogKeepUndo($db, $byId)) {
-                            logActivity('app_setting.update', 'app_setting', ACTIVITY_LOG_KEEP_KEY, ['undo' => true], 'success');
+                            logActivity('app_setting.update', 'app_setting', ACTIVITY_LOG_KEEP_KEY,
+                                ['undo' => true, 'days' => $keepBefore['prev'], 'previous_days' => $keepBefore['days']], 'success');
                             $saveSuccess = 'Undone. The earlier choice is back.';
                         } else {
                             $saveError = 'There is nothing waiting to undo.';
@@ -1184,14 +1186,15 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                             || ($picked !== 'own' && !isset(ACTIVITY_LOG_KEEP_CHOICES[$days]))) {
                             $saveError = 'Choose a period, or your own number of days from ' . ACTIVITY_LOG_KEEP_MIN_DAYS . ' to ' . ACTIVITY_LOG_KEEP_MAX_DAYS . '.';
                         } else {
-                            $keepNow = activityLogKeepRead($db);
-                            if (activityLogKeepIsShorter($days, activityLogKeepInForce($keepNow))
+                            if (activityLogKeepIsShorter($days, activityLogKeepInForce($keepBefore))
                                 && (string)($_POST['activity_log_keep_confirm'] ?? '') !== (string)$days) {
                                 /* Nothing is saved yet: show what would go and ask. */
                                 $keepPreview = ['days' => $days] + activityLogKeepCount($db, $days);
                             } else {
                                 $from = activityLogKeepChoose($db, $days, $byId);
-                                logActivity('app_setting.update', 'app_setting', ACTIVITY_LOG_KEEP_KEY, ['days' => $days, 'start' => $from], 'success');
+                                logActivity('app_setting.update', 'app_setting', ACTIVITY_LOG_KEEP_KEY, 
+                                    /* The choice before this one; null when nobody had chosen. */
+                                    ['days' => $days, 'previous_days' => in_array($keepBefore['state'], ['period', 'forever'], true) ? $keepBefore['days'] : null, 'start' => $from], 'success');
                                 $saveSuccess = $days === 0 ? 'Saved. Activity-log lines are kept for ever.'
                                     : 'Saved. Activity-log lines are kept for ' . activityLogKeepWords($days) . '.';
                             }

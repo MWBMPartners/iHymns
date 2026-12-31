@@ -738,5 +738,75 @@ if ($code !== 0) {
 $got = $fingerprint(true);
 chk('restores views another account made', $code === 0 && $got === $want, $differs($want, $got) . ' ' . substr($out, -600));
 
+/* ---- how long the activity log is kept (#2522) ---- */
+echo "\nthe activity-log clean-up and a restore\n";
+$credentials($o['user'], $o['pass']);
+copy("{$repo}/appWeb/.sql/cleanup.php", "{$sqlDir}/cleanup.php");
+file_put_contents("{$backups}/{$oldName}", gzencode($oldSql));
+$choice = json_encode(['days' => 90, 'by' => 1, 'at' => '2026-01-01 00:00:00', 'start' => '2026-01-01 00:00:00', 'prev' => 90]);
+$prepare = static function () use ($connect, $choice): void {
+    $c = $connect();
+    $c->query("DELETE FROM `tblAppSettings` WHERE `SettingKey` LIKE 'activity_log_keep%' OR `SettingKey` LIKE 'maintenance_mode%'");
+    $c->query("INSERT INTO `tblAppSettings` (`SettingKey`, `SettingValue`) VALUES ('activity_log_keep', '" . $c->real_escape_string($choice) . "')");
+    $c->query('DELETE FROM `tblActivityLog`');
+    $c->query("INSERT INTO `tblActivityLog` (`Action`, `CreatedAt`) VALUES ('test.old', DATE_SUB(NOW(6), INTERVAL 400 DAY))");
+    $c->query("DELETE FROM `tblLoginAttempts` WHERE `IpAddress` = '203.0.113.1'");
+    $c->query("INSERT INTO `tblLoginAttempts` (`IpAddress`, `AttemptedAt`) VALUES ('203.0.113.1', DATE_SUB(NOW(), INTERVAL 400 DAY))");
+};
+$left = static function () use ($connect): array {
+    $c = $connect();
+    return [(int)$c->query("SELECT COUNT(*) FROM `tblActivityLog` WHERE `Action` = 'test.old'")->fetch_row()[0],
+            (int)$c->query("SELECT COUNT(*) FROM `tblLoginAttempts` WHERE `IpAddress` = '203.0.113.1'")->fetch_row()[0]];
+};
+$pauseFile = "{$site}/appWeb/data_share/restore-in-progress.pause";
+$prepare();
+file_put_contents($pauseFile, 'x');
+[$code, $out] = $run('cleanup.php');
+chk('cleanup.php deletes nothing while a restore has the sites paused', $left() === [1, 1], json_encode($left()) . $out);
+unlink($pauseFile);
+foreach (['alpha', 'beta', 'production'] as $channel) {
+    $prepare();
+    $connect()->query("INSERT INTO `tblAppSettings` (`SettingKey`, `SettingValue`) VALUES ('maintenance_mode_{$channel}', '1')");
+    [$code, $out] = $run('cleanup.php');
+    chk("cleanup.php deletes nothing while {$channel} is in maintenance", $left() === [1, 1], json_encode($left()) . $out);
+}
+$prepare();
+[$code, $out] = $run('cleanup.php');
+chk('...and otherwise it does', $left() === [0, 0], json_encode($left()) . $out);
+
+$keep = static function () use ($connect): array {
+    $row = $connect()->query("SELECT `SettingValue` FROM `tblAppSettings` WHERE `SettingKey` = 'activity_log_keep'")->fetch_row();
+    return (array)json_decode((string)($row[0] ?? ''), true);
+};
+$noted = static fn(): bool => $connect()->query("SHOW TABLES LIKE 'tblRestoreInProgress'")->num_rows === 1;
+$prepare();
+$had = glob("{$backups}/*");
+$run('backup.php');
+$withChoice = basename((array_values(array_diff(glob("{$backups}/*"), $had)))[0] ?? 'none');
+[$code, $out] = $restore($withChoice);
+chk('a restore puts the clean-up off, and removes its note', $code === 0 && ($keep()['start'] ?? '') > gmdate('Y-m-d H:i:s', time() + 80000) && !$noted(), $code . substr($out, -700));
+
+$script = $broken(['/* #2522: the backup brings back' => '$mysql->query("CREATE TRIGGER `t_keep` BEFORE INSERT ON `tblAppSettings` FOR EACH ROW BEGIN IF NEW.`SettingKey` = \'activity_log_keep\' THEN SIGNAL SQLSTATE \'45000\' SET MESSAGE_TEXT = \'no\'; END IF; END");']);
+[$code, $out] = $run($script, ["--file={$withChoice}", '--confirm']);
+chk('when the wait cannot be set, the note stays and the restore says so', $code === 1 && $noted() && str_contains($out, 'could not be put off') && str_contains($out, 'note has been left'), $code . ' ' . substr($out, -900));
+require_once $repo . '/appWeb/public_html/includes/account_deletion.php';
+$c = $connect();
+ob_start();
+$done = accountDeletionPushBackByHand($c);
+ob_end_clean();
+chk('the button does not lift the note while the wait still cannot be set', !$done['lifted'] && $noted(), json_encode($done));
+$c->query('DROP TRIGGER `t_keep`');
+$done = accountDeletionPushBackByHand($c);
+chk('...and lifts it once the wait is set', $done['lifted'] && !$noted() && ($keep()['start'] ?? '') > gmdate('Y-m-d H:i:s', time() + 80000), json_encode($done));
+
+/* Off the main site the web folder has another name. */
+rename("{$site}/appWeb/public_html", "{$site}/appWeb/public_html_dev");
+$restore($withChoice);
+chk('the wait is set where the web folder is public_html_dev', ($keep()['start'] ?? '') > gmdate('Y-m-d H:i:s', time() + 80000), json_encode($keep()));
+unlink("{$site}/appWeb/public_html_dev");
+[$code, $out] = $restore($withChoice);
+chk('with no web folder it says the wait was skipped', str_contains($out, 'was skipped'), substr($out, -900));
+symlink($repo . '/appWeb/public_html', "{$site}/appWeb/public_html");
+
 echo "\n{$pass} passed, {$fail} failed\n";
 exit($fail ? 1 : 0);

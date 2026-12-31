@@ -782,6 +782,10 @@ function accountDeletionPushBackByHand(\mysqli $db): array
             if (accountDeletionRestoreRunning($db)) {
                 $held = 'a restore is running. Press the button again when it has finished.';
             } else {
+                /* #2522: the note also holds the activity-log clean-up. Put that off first; if it
+                   cannot be, this throws and the note stays. */
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'activity_log_keep.php';
+                activityLogKeepAfterRestore($db);
                 $db->query('DROP TABLE IF EXISTS `tblRestoreInProgress`');
             }
         }

@@ -15,7 +15,8 @@ declare(strict_types=1);
  *  - The choice is ONE row in tblAppSettings (`activity_log_keep`, JSON). A value
  *    that cannot be read or does not make sense deletes nothing.
  *  - A shorter period starts 24 hours after saving; a longer one, or "for ever",
- *    applies at once. The old `activity_log_retention_days` value is not a choice.
+ *    applies at once. While a wait is running, no other period starts before that
+ *    wait ends (only "for ever" applies at once). The old `activity_log_retention_days` value is not a choice.
  *  - Lines that are the only copy of song information are kept; the account,
  *    address, browser and request details on them are emptied at the chosen age.
  *  - Every batch of deletions and its line in tblActivityLogRetentionRuns are
@@ -32,7 +33,8 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
     exit('Access denied.');
 }
 
-/** The setting row: {"days":N,"by":userId,"at":utc,"start":utc,"prev":N}. days 0 = for ever. */
+/** The setting row: {"days":N,"by":userId,"at":utc,"start":utc,"prev":N,"hold":utc}. days 0 = for ever.
+    `hold` is there only after a restore: nothing may be removed before it, whatever is chosen or undone. */
 const ACTIVITY_LOG_KEEP_KEY = 'activity_log_keep';
 
 /** The row the sites take turns on: the UTC time the next clean-up may start. */
@@ -56,14 +58,22 @@ const ACTIVITY_LOG_KEEP_MAX_DAYS = 3650;
 /** How long a shorter period waits before anything is removed. */
 const ACTIVITY_LOG_KEEP_WAIT_SECONDS = 86400;
 
-/** Lines holding song information found nowhere else (D-219): kept, without personal data. */
-const ACTIVITY_LOG_KEEP_ONLY_COPY_ACTIONS = ['lyrics.enrichment_orphaned', 'song.merge_not_kept'];
+/**
+ * Lines holding information found nowhere else (D-219): kept, without personal data.
+ * The last two are read from "never lose the only record" (not the owner's own words):
+ * the original text of a language that could not be read, and the record that lets the
+ * song-language fill be undone.
+ */
+const ACTIVITY_LOG_KEEP_ONLY_COPY_ACTIONS = [
+    'lyrics.enrichment_orphaned', 'song.merge_not_kept',
+    'import.language_unrecognised', 'migration.song_language_backfill',
+];
 
 /** A key inside those lines' Details that holds an account number. */
-const ACTIVITY_LOG_KEEP_ACCOUNT_KEY_PATTERN = '/(?:By|UserId|user_id)$|^(?:by|userId|AssignedTo)$/';
+const ACTIVITY_LOG_KEEP_ACCOUNT_KEY_PATTERN = '/(?:By|UserId|user_id)$|^(?:by|userId|AssignedTo)$/D';
 
-/** The same, for the database to pick the lines worth opening. */
-const ACTIVITY_LOG_KEEP_ACCOUNT_SQL_PATTERN = '"([A-Za-z_]*By|[A-Za-z_]*UserId|[A-Za-z_]*user_id|by|userId|AssignedTo)": ?"?[0-9]';
+/** The same rule for the database, matched with capitals counting: a whole number, or digits in quotes. */
+const ACTIVITY_LOG_KEEP_ACCOUNT_SQL_PATTERN = '"([^"]*(By|UserId|user_id)|by|userId|AssignedTo)"[[:space:]]*:[[:space:]]*("[0-9]+"|-?[0-9]+[[:space:]]*[,}])';
 
 const ACTIVITY_LOG_KEEP_BATCH       = 1000;  /* most lines one statement removes */
 const ACTIVITY_LOG_KEEP_SMALL_BATCH = 200;   /* when the page cannot be sent first */
@@ -86,11 +96,11 @@ function activityLogKeepWords(int $days): string
 /**
  * Read the stored text. State: never | forever | period | damaged.
  *
- * @return array{state:string,days:int,prev:int,start:string,at:string,by:int}
+ * @return array{state:string,days:int,prev:int,start:string,at:string,by:int,hold:string}
  */
 function activityLogKeepParse(?string $raw): array
 {
-    $none = ['state' => 'never', 'days' => 0, 'prev' => 0, 'start' => '', 'at' => '', 'by' => 0];
+    $none = ['state' => 'never', 'days' => 0, 'prev' => 0, 'start' => '', 'at' => '', 'by' => 0, 'hold' => ''];
     if ($raw === null || trim($raw) === '') {
         return $none;
     }
@@ -98,7 +108,7 @@ function activityLogKeepParse(?string $raw): array
     $date = static fn(mixed $d): bool => is_string($d) && preg_match('/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/D', $d) === 1;
     if (!is_array($v) || !is_int($v['days'] ?? null) || !activityLogKeepValidDays($v['days'])
         || !is_int($v['prev'] ?? null) || !activityLogKeepValidDays($v['prev'])
-        || !$date($v['start'] ?? null) || !$date($v['at'] ?? null)) {
+        || !$date($v['start'] ?? null) || !$date($v['at'] ?? null) || (isset($v['hold']) && !$date($v['hold']))) {
         return ['state' => 'damaged'] + $none;
     }
     return [
@@ -108,6 +118,7 @@ function activityLogKeepParse(?string $raw): array
         'start' => $v['start'],
         'at'    => $v['at'],
         'by'    => (int)($v['by'] ?? 0),
+        'hold'  => (string)($v['hold'] ?? ''),
     ];
 }
 
@@ -167,9 +178,10 @@ function activityLogKeepInForce(array $s): int
     return $s['pending'] ? $s['prev'] : $s['days'];
 }
 
-function _activityLogKeepWrite(\mysqli $db, int $days, int $prev, int $userId, string $now, string $start): void
+function _activityLogKeepWrite(\mysqli $db, int $days, int $prev, int $userId, string $now, string $start, string $hold = ''): void
 {
-    $json = (string)json_encode(['days' => $days, 'by' => $userId, 'at' => $now, 'start' => $start, 'prev' => $prev]);
+    $json = (string)json_encode(['days' => $days, 'by' => $userId, 'at' => $now, 'start' => $start, 'prev' => $prev]
+        + ($hold > $now ? ['hold' => $hold] : []));
     $key = ACTIVITY_LOG_KEEP_KEY;
     $st = $db->prepare('INSERT INTO `tblAppSettings` (`SettingKey`, `SettingValue`) VALUES (?, ?)
         ON DUPLICATE KEY UPDATE `SettingValue` = VALUES(`SettingValue`)');
@@ -208,7 +220,11 @@ function activityLogKeepChoose(\mysqli $db, int $days, int $userId): string
     if (activityLogKeepIsShorter($days, $inForce)) {
         $start = gmdate('Y-m-d H:i:s', strtotime($s['now'] . ' UTC') + ACTIVITY_LOG_KEEP_WAIT_SECONDS);
     }
-    _activityLogKeepWrite($db, $days, $inForce, $userId, $s['now'], $start);
+    /* A wait that is running is never cut short: only "for ever" applies at once. */
+    if ($s['pending'] && $days !== 0) {
+        $start = max($start, $s['start']);
+    }
+    _activityLogKeepWrite($db, $days, $inForce, $userId, $s['now'], $start, $s['hold']);
     return $start;
 }
 
@@ -219,7 +235,8 @@ function activityLogKeepUndo(\mysqli $db, int $userId): bool
     if (!$s['pending'] || $s['prev'] === $s['days']) {
         return false;
     }
-    _activityLogKeepWrite($db, $s['prev'], $s['prev'], $userId, $s['now'], $s['now']);
+    /* Back to the period that was in force, at once, but never inside the wait after a restore. */
+    _activityLogKeepWrite($db, $s['prev'], $s['prev'], $userId, $s['now'], max($s['now'], $s['hold']), $s['hold']);
     return true;
 }
 
@@ -237,7 +254,8 @@ function activityLogKeepAfterRestore(\mysqli $db): bool
         return false;
     }
     $start = gmdate('Y-m-d H:i:s', strtotime($s['now'] . ' UTC') + ACTIVITY_LOG_KEEP_WAIT_SECONDS);
-    _activityLogKeepWrite($db, $s['days'], $s['days'], $s['by'], $s['at'], max($start, $s['start']));
+    $start = max($start, $s['start']);
+    _activityLogKeepWrite($db, $s['days'], $s['days'], $s['by'], $s['at'], $start, $start);
     return true;
 }
 
@@ -276,7 +294,7 @@ function _activityLogKeepPersonalSql(array $columns, int $days): string
             $has[] = "`{$c}` <> ''";
         }
     }
-    $has[] = "CAST(`Details` AS CHAR) REGEXP '" . ACTIVITY_LOG_KEEP_ACCOUNT_SQL_PATTERN . "'";
+    $has[] = "CAST(`Details` AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_bin REGEXP '" . ACTIVITY_LOG_KEEP_ACCOUNT_SQL_PATTERN . "'";
     return _activityLogKeepOldSql($columns, $days) . ' AND `Action` IN (' . _activityLogKeepOnlyCopyList() . ') AND (' . implode(' OR ', $has) . ')';
 }
 
@@ -321,12 +339,14 @@ function activityLogKeepPrivacyText(?array $s): string
         $text = 'We could not show here, just now, how long its lines are kept.';
     } elseif ($s['state'] !== 'period') {
         $text = 'We do not at present delete its lines automatically: they are kept until we choose a period.';
+    } elseif (!empty($s['blocked'])) {
+        $text = 'We have chosen to remove its lines after ' . (int)$s['days'] . ' days, but removing is on hold at present, so nothing is being removed.';
     } else {
         $days = (int)$s['days'];
         $text = !empty($s['pending'])
             ? "We have chosen to remove its lines after {$days} days. Removing starts after a 24-hour wait, and then happens soon after a line reaches that age."
             : "Its lines are removed after {$days} days, soon after they reach that age.";
-        $text .= ' A few lines that are the only copy of information about a song are kept longer, with the account number, internet address, browser and request details removed once they reach that age.';
+        $text .= ' A few lines that are the only copy of information about a song or songbook are kept longer, with the account number, internet address, browser and request details removed once they reach that age.';
     }
     return $text . ' Backups hold older lines until those backups are removed.';
 }
@@ -372,13 +392,36 @@ function _activityLogKeepStillChosen(\mysqli $db, string $raw): bool
     return $row !== null && (string)$row[0] === $raw;
 }
 
+/** An account number: a whole number, digits in quotes, or a number set aside by _activityLogKeepCleanDetails(). */
+function _activityLogKeepIsAccount(mixed $x): bool
+{
+    return is_int($x) || (is_string($x) && preg_match('/^(?:\d+|\x01[0-9a-f]{16}-?\d+)$/D', $x) === 1);
+}
+
+/**
+ * A line's details without account numbers, or null when there is nothing to take out.
+ * Every number is set aside as marked text while the details are read, then written back
+ * exactly as it was: PHP would round a very large one.
+ */
+function _activityLogKeepCleanDetails(string $json): ?string
+{
+    $mark = bin2hex(random_bytes(8));
+    $safe = preg_replace('/"(?:[^"\\\\]++|\\\\.)*+"(*SKIP)(*F)|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/', '"\\\\u0001' . $mark . '$0"', $json);
+    $v = $safe === null ? null : json_decode($safe);
+    if ($v === null || !_activityLogKeepDropAccounts($v)) {
+        return null;
+    }
+    $out = json_encode($v, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+    return (string)preg_replace('/"\\\\u0001' . $mark . '([-+.0-9eE]+)"/', '$1', $out);
+}
+
 /** Remove account numbers, at any depth. True when something was taken out. */
 function _activityLogKeepDropAccounts(mixed &$v): bool
 {
     $changed = false;
     if ($v instanceof \stdClass) {
         foreach (get_object_vars($v) as $k => $x) {
-            if (preg_match(ACTIVITY_LOG_KEEP_ACCOUNT_KEY_PATTERN, (string)$k) === 1 && (is_int($x) || (is_string($x) && ctype_digit($x)))) {
+            if (preg_match(ACTIVITY_LOG_KEEP_ACCOUNT_KEY_PATTERN, (string)$k) === 1 && _activityLogKeepIsAccount($x)) {
                 unset($v->$k);
                 $changed = true;
             } elseif (is_object($x) || is_array($x)) {
@@ -395,7 +438,7 @@ function _activityLogKeepDropAccounts(mixed &$v): bool
 }
 
 /** Empty the personal parts of old only-copy lines (D-219). Returns how many; sets $more. */
-function _activityLogKeepBlank(\mysqli $db, array $columns, int $days, string $raw, int $batch, float $until, bool &$more): int
+function _activityLogKeepBlank(\mysqli $db, array $columns, int $days, string $raw, int $batch, bool $oneBatch, float $until, bool &$more): int
 {
     $empty = [];
     foreach (['UserId', 'IpProxyChain', 'ProxyVpnIndicator', 'ProxyVpnDetail', 'RequestPath', 'Referrer', 'Country', 'DurationMs', 'RollupKey'] as $c) {
@@ -425,9 +468,8 @@ function _activityLogKeepBlank(\mysqli $db, array $columns, int $days, string $r
             foreach ($rows as $row) {
                 $last = (int)$row['Id'];
                 $details = $row['Details'];
-                $v = $details === null ? null : json_decode((string)$details);
-                if ($v !== null && _activityLogKeepDropAccounts($v)) {
-                    $details = json_encode($v, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION);
+                if ($details !== null) {
+                    $details = _activityLogKeepCleanDetails((string)$details) ?? $details;
                 }
                 $st = $db->prepare('UPDATE `tblActivityLog` SET ' . implode(', ', $empty) . ', `Details` = ? WHERE `Id` = ?');
                 $st->bind_param('si', $details, $last);
@@ -451,7 +493,7 @@ function _activityLogKeepBlank(\mysqli $db, array $columns, int $days, string $r
         if (count($rows) < $batch) {
             return $total;
         }
-    } while (microtime(true) < $until);
+    } while (!$oneBatch && microtime(true) < $until);
     $more = true;
     return $total;
 }
@@ -541,8 +583,12 @@ function activityLogKeepTurn(
         $columns = _activityLogKeepColumns($db);
         $size = $pageSent ? $batch : min($batch, ACTIVITY_LOG_KEEP_SMALL_BATCH);
         $until = microtime(true) + $seconds;
-        $out['blanked'] = _activityLogKeepBlank($db, $columns, $s['days'], (string)$s['raw'], $size, $until, $out['more']);
-        $out['removed'] = _activityLogKeepDelete($db, $columns, $s['days'], (string)$s['raw'], $size, !$pageSent, $until, $out['more']);
+        $out['blanked'] = _activityLogKeepBlank($db, $columns, $s['days'], (string)$s['raw'], $size, !$pageSent, $until, $out['more']);
+        if (!$pageSent && $out['blanked'] > 0) {
+            $out['more'] = true;   /* that was the one small batch: the deletions follow at the next turn */
+        } else {
+            $out['removed'] = _activityLogKeepDelete($db, $columns, $s['days'], (string)$s['raw'], $size, !$pageSent, $until, $out['more']);
+        }
         if ($out['more']) {
             _activityLogKeepClaim($db, $claim, gmdate('Y-m-d H:i:s', $now + ACTIVITY_LOG_KEEP_BACKLOG));
         }

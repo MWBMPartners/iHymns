@@ -263,9 +263,16 @@ require_once $web . '/includes/activity_log_keep.php';
 $keepText = static fn(array $over): string => activityLogKeepPrivacyText($over + activityLogKeepParse(null) + ['pending' => false]);
 chk('the page prints the sentences worked out from the live setting', str_contains($page, '$keepSetting = activityLogKeepRead(getDbMysqli());') && str_contains($page, '$keepSentences = activityLogKeepPrivacyText($keepSetting);') && str_contains($page, 'htmlspecialchars($keepSentences,'));
 chk('not chosen, for ever or damaged: kept until we choose, and no number', !array_filter(['never', 'forever', 'damaged'], static fn(string $st): bool => stripos($keepText(['state' => $st]), 'until we choose a period') === false || preg_match('/\d/', $keepText(['state' => $st])) === 1));
-chk('a period: removed after that many days, with the only-copy exception', stripos($keepText(['state' => 'period', 'days' => 365]), 'removed after 365 days') !== false && stripos($keepText(['state' => 'period', 'days' => 365]), 'only copy of information about a song are kept longer') !== false);
+chk('a period: removed after that many days, with the only-copy exception', stripos($keepText(['state' => 'period', 'days' => 365]), 'removed after 365 days') !== false && stripos($keepText(['state' => 'period', 'days' => 365]), 'only copy of information about a song or songbook are kept longer') !== false);
 chk('a waiting period says removal has not started', stripos($keepText(['state' => 'period', 'days' => 90, 'pending' => true]), 'after a 24-hour wait') !== false && ACTIVITY_LOG_KEEP_WAIT_SECONDS === 86400);
 chk('unreadable or no database: says it could not be shown, never a guess', activityLogKeepPrivacyText(null) === $keepText(['state' => 'unreadable']) && stripos($keepText(['state' => 'unreadable']), 'could not show') !== false && stripos($keepText(['state' => 'unreadable']), 'choose') === false);
+chk('nothing can be removed: the page does not say lines are removed', !array_filter(['restore', 'no_record_table'], static function (string $why) use ($keepText): bool {
+    $t = $keepText(['state' => 'period', 'days' => 365, 'blocked' => $why]);
+    return stripos($t, 'nothing is being removed') === false || stripos($t, 'are removed after') !== false;
+}));
+chk('the page asks whether anything can be removed', str_contains($page, 'activityLogKeepBlocked('));
+chk('section 2.3 does not say older details stay as written whatever happens to the line', stripos($text, 'still kept as they were written') === false);
+chk('the view-link sentence says how long', stripos($text, 'share being withdrawn, for as long as those lines are kept') !== false);
 chk('every state mentions backups', stripos($keepText(['state' => 'never']), 'Backups hold older lines') !== false && stripos($keepText(['state' => 'period', 'days' => 90]), 'Backups hold older lines') !== false);
 chk('the page no longer says audit entries are kept for accountability', stripos($text, 'kept for accountability') === false);
 
