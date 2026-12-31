@@ -1476,7 +1476,8 @@ function _bulkImport_normalizeTitle(string $title): string
        the lyrics-ingest song resolver and the duplicate-songs page all fold
        titles identically. require_once is idempotent + cheap. */
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'title_normalize.php';
-    return ihymns_normalize_title($title);
+    /* #2448 — the shared fold drops punctuation, which would make "2:3" read as "23". */
+    return ihymns_normalize_title(preg_replace('/(?<=\p{N})[\p{P}\p{S}]+(?=\p{N})/u', ' ', $title) ?? $title);
 }
 
 /**
@@ -6434,7 +6435,7 @@ function _bulkImport_parsePro7(string $body, ?array &$namedArrangements = null):
             $warnings[] = "skipped non-lyric group \"{$trimmedName}\"";
             /* Only a Blank slide: the title slides are not ones to keep notes from. */
             if ($skippedNotes !== [] && strcasecmp($trimmedName, 'Blank') === 0) {
-                $warnings[] = "notes in group \"{$trimmedName}\" were not kept";
+                $warnings[] = ($trimmedName !== '' ? "notes in group \"{$trimmedName}\"" : 'notes in an unnamed group') . ' were not kept';
             }
             continue;
         }
@@ -6468,7 +6469,7 @@ function _bulkImport_parsePro7(string $body, ?array &$namedArrangements = null):
                 ? "group \"{$trimmedName}\" had no lyric text — skipped"
                 : 'an unnamed group had no lyric text — skipped';
             if ($notes !== []) {
-                $warnings[] = "notes in group \"{$trimmedName}\" were not kept";
+                $warnings[] = ($trimmedName !== '' ? "notes in group \"{$trimmedName}\"" : 'notes in an unnamed group') . ' were not kept';
             }
             continue;
         }

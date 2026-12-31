@@ -7791,6 +7791,8 @@ paths:
       description: |
         Resolves the user's effective tier (highest of personal + org tiers)
         and checks if the specified action is permitted.
+        view_lyrics and view_copyrighted are also permitted when the person's own
+        licence covers showing lyrics.
         Actions: view_lyrics, view_copyrighted, play_audio, download_midi, download_pdf, offline_save, api_access, bulk_export
       parameters:
         - name: action

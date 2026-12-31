@@ -14916,7 +14916,9 @@ if ($action !== null) {
                 $hasCcli = userHasValidCcli((int)$authUser['Id']);
             }
 
-            $result = checkTierAccess($userTier, $checkAction, $hasCcli);
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'access_context.php';
+            $result = tierCheckWithOwnLicence(checkTierAccess($userTier, $checkAction, $hasCcli), $checkAction,
+                $authUser ? (int)$authUser['Id'] : null);
             $result['tier'] = $userTier;
             sendJson($result);
             break;

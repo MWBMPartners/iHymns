@@ -190,6 +190,21 @@ function accessViewerContext(?int $userId, string $platform = 'PWA', ?string $pr
 }
 
 /**
+ * A level's answer about one action, with the person's own lyrics licence counted (D-164, #2448).
+ *
+ * @param array $verdict what checkTierAccess() said for the level
+ * @return array the verdict, allowed where the person's own licence opens the words
+ */
+function tierCheckWithOwnLicence(array $verdict, string $action, ?int $userId): array
+{
+    if (empty($verdict['allowed']) && ($action === 'view_lyrics' || $action === 'view_copyrighted')
+        && accessViewerOwnLyricsLicence($userId)) {
+        return ['allowed' => true, 'reason' => ''];
+    }
+    return $verdict;
+}
+
+/**
  * Does this person hold a licence of their OWN that covers showing lyrics? (D-164)
  *
  * ELI5: a church's licence already raises its members' level, which opens the words. A person's own

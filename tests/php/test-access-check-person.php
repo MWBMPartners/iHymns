@@ -171,6 +171,8 @@ chk('the public-domain rule is reported off on every site when nothing is ticked
 setSetting($db, 'content_gating_channels', 'alpha,beta,production');
 $on = accessCheckPersonReport($db, 1);
 chk('with locking on the report says so', $on['contentLocking']['on'] === true && str_contains($on['contentLocking']['sentence'], 'ON'));
+chk('and does not call every ability a level ability, since a person\'s own licence opens words (#2448)',
+    !str_contains($on['contentLocking']['sentence'], 'membership-level abilities') && str_contains($on['contentLocking']['sentence'], 'licence of their own'));
 
 /* public-domain rule: ticked on alpha only; Free allows copyrighted (built-in), so licensed there; Public does not */
 setSetting($db, 'pd_scope_channels', 'alpha');

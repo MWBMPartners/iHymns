@@ -207,7 +207,7 @@ function accessCheckPersonReport(\mysqli $db, int $userId, string $songId = '', 
         ? sprintf('Licences that apply: %s.', implode(', ', array_map(static fn($l) => $l['label'] . ($l['coversLyrics'] ? ' (covers showing lyrics)' : ''), $licences)))
         : sprintf('%s has no licence, personal or through a church.', $who);
 
-    /* ---- what the membership level allows ---- */
+    /* ---- what they may do: the level, plus words opened by their own licence (D-164) ---- */
     $lockingOn = (bool)$viewer['gatingEnabled'];
     $abilities = [];
     foreach (array_keys(TIER_ACTION_CAP_MAP) as $action) {
@@ -218,8 +218,8 @@ function accessCheckPersonReport(\mysqli $db, int $userId, string $songId = '', 
         ];
     }
     $lockingSentence = $lockingOn
-        ? 'Content locking is ON here, so these membership-level abilities are enforced.'
-        : 'Content locking is OFF here, so membership levels are not enforced at the moment: the abilities below show what the level would allow once locking is switched on.';
+        ? 'Content locking is ON here, so these abilities are enforced. They come from the membership level; a licence of their own that covers showing lyrics also opens the words.'
+        : 'Content locking is OFF here, so these abilities are not enforced at the moment: the list shows what would apply once locking is switched on.';
 
     /* ---- public-domain rule, per site (same facts and same decision function as real readers) ---- */
     $csv = (string)(getAppSetting(PD_SCOPE_SETTING_KEY, PD_SCOPE_DEFAULT_CSV) ?? PD_SCOPE_DEFAULT_CSV);

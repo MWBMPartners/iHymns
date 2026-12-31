@@ -236,6 +236,14 @@ chk('a song that is not allowed is removed, not sent blank', count($r['songs']) 
 sites($db, true, false);
 $r = exportPartition($db, [song('T-3', $facts)], exportViewer($people['same level, own CCLI licence'][0]));
 chk('locking on: a personal CCLI licence shows the words on screen, so they are exported (D-164)', ($r['songs'][0]['components'][0]['lines'] ?? null) === ['words of T-3'] && $r['leftOut']['count'] === 0, json_encode($r));
+$no = ['allowed' => false, 'reason' => 'level', 'upgradeTo' => 'ccli'];
+$mine = static fn(string $who): ?int => $people[$who][0]['Id'] ?? null;
+chk('tier_check answers yes for words with the person\'s own licence (#2448)', function_exists('tierCheckWithOwnLicence')
+    && tierCheckWithOwnLicence($no, 'view_copyrighted', $mine('same level, own CCLI licence'))['allowed'] === true);
+chk('and leaves audio, and people without a licence, as the level says', function_exists('tierCheckWithOwnLicence')
+    && tierCheckWithOwnLicence($no, 'play_audio', $mine('same level, own CCLI licence')) === $no
+    && tierCheckWithOwnLicence($no, 'view_copyrighted', $mine('account level that may not, no licence')) === $no
+    && tierCheckWithOwnLicence($no, 'view_copyrighted', null) === $no);
 $r = exportPartition($db, [song('T-3', $facts)], exportViewer($people['free account'][0]));
 chk('locking on: attached files and saving offline follow the viewing rules', $r['songs'][0]['media'] === [] && $r['songs'][0]['hasAudio'] === false && $r['songs'][0]['offlineAllowed'] === false
     && ($r['songs'][0]['components'][0]['lines'] ?? null) === ['words of T-3'], json_encode($r['songs'][0]));

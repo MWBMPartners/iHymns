@@ -158,7 +158,7 @@ $h = static fn(string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
             </div>
 
             <div class="card-admin p-3 mb-3">
-                <h3 class="h6">What their level allows</h3>
+                <h3 class="h6">What they may do</h3>
                 <p class="text-secondary small"><?= $h($report['contentLocking']['sentence']) ?></p>
                 <ul class="mb-0">
                     <?php foreach ($report['abilities'] as $a): ?>

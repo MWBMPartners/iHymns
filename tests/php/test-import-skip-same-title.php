@@ -27,6 +27,10 @@ $check = static function (string $label, bool $ok, string $detail = '') use (&$p
 };
 echo "tests/php/test-import-skip-same-title.php — skipping needs the same title and words\n";
 
+$check('punctuation between two numbers keeps them apart (#2448)',
+    _bulkImport_normalizeTitle('Psalm 2:3') !== _bulkImport_normalizeTitle('Psalm 23')
+    && _bulkImport_normalizeTitle('Psalm 2:3') === _bulkImport_normalizeTitle('psalm 2 3'));
+
 $dsn = getenv('IHYMNS_TEST_DSN') ?: '';
 $host = '127.0.0.1'; $port = 3306; $user = 'root'; $pass = '';
 foreach (explode(';', $dsn) as $kv) {
