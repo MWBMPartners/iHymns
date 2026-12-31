@@ -25,18 +25,19 @@ declare(strict_types=1);
  *      empty string.
  *
  *   2. TREE-DERIVED wiring guard (rule #34) — includes/song_importers.php
- *      must call ihymnsTextToUtf8( from EXACTLY four places, one inside
- *      each of the four parser functions #1908 Commit 6 wires it into.
+ *      must call ihymnsTextToUtf8( from EXACTLY five places, one inside
+ *      each of the five parser functions that read a whole file
+ *      (#1908 Commit 6, and ChordPro since #2518).
  *      Comment-stripped via the token_get_all idiom (test-search-fold.php),
  *      per-function body isolated via balanced-brace extraction (the
  *      test-print-pdf-batch.php "A5" idiom) so a call sitting OUTSIDE any
- *      of the four named functions — or a stray duplicate inside one of
+ *      of the five named functions — or a stray duplicate inside one of
  *      them — is caught, not just "the string appears somewhere".
  *
  *   php tests/php/test-text-encoding.php
  *
  * @see appWeb/public_html/includes/text_encoding.php   ihymnsTextToUtf8()
- * @see appWeb/public_html/includes/song_importers.php  the four call sites
+ * @see appWeb/public_html/includes/song_importers.php  the five call sites
  * @link https://www.php.net/manual/en/function.mb-convert-encoding.php
  * @link https://www.php.net/manual/en/function.mb-check-encoding.php
  */
@@ -191,7 +192,7 @@ if ($rung5Pos !== false) {
 /* ====================================================================== *
  * HALF 2 — tree-derived wiring guard (rule #34)
  * ====================================================================== */
-echo "\nHalf 2 — includes/song_importers.php wiring (exactly 4 call sites)\n";
+echo "\nHalf 2 — includes/song_importers.php wiring (exactly 5 call sites)\n";
 
 /** Strip PHP comments so a comment MENTIONING the function name (a
  *  doc-block cross-reference, e.g. "@see ihymnsTextToUtf8()") can never be
@@ -256,23 +257,22 @@ ok('includes/song_importers.php exists', is_file($importersPath));
 $importersRaw      = (string)file_get_contents($importersPath);
 $importersStripped = tteStripComments($importersRaw);
 
-/* The four parsers #1908 Commit 6 wires ihymnsTextToUtf8() into — derived
-   from the plan, not re-derived from the tree (there is no structural
-   marker distinguishing "a bulk-import body parser" from any other
-   function in this 4900-line file), but every one of the four is proven
-   to actually call the helper below, and the total-call-site count proves
-   no FIFTH site exists anywhere else in the file either. */
+/* The parsers that read a whole file and so must detect its encoding: four wired by
+   #1908 Commit 6, and ChordPro (#2518), which stopped with an error on a file that was
+   not UTF-8. The list is typed (no structural marker says "body parser"); each one is
+   proven to call the helper, and the total count proves there is no other call site. */
 $targetFunctions = [
     '_bulkImport_parseTxt',
     '_bulkImport_parseVideoPsalmSongbook',
     '_bulkImport_parseFreeShow',
     '_bulkImport_parseIHymnsJson',
+    '_bulkImport_parseChordPro',
 ];
 
 preg_match_all('/ihymnsTextToUtf8\s*\(/', $importersStripped, $allCalls);
 $totalCallSites = count($allCalls[0]);
-ok('EXACTLY four ihymnsTextToUtf8( call sites in song_importers.php (comment-stripped)',
-   $totalCallSites === 4,
+ok('EXACTLY five ihymnsTextToUtf8( call sites in song_importers.php (comment-stripped)',
+   $totalCallSites === 5,
    "found $totalCallSites");
 
 $sitesInsideTargets = 0;
@@ -288,8 +288,8 @@ foreach ($targetFunctions as $fn) {
        "found $callCount call(s)");
     $sitesInsideTargets += $callCount;
 }
-ok('every call site found file-wide is accounted for INSIDE one of the four named functions '
-   . '(no call site living outside all four, e.g. a stray top-level helper)',
+ok('every call site found file-wide is accounted for INSIDE one of the five named functions '
+   . '(no call site living outside all five, e.g. a stray top-level helper)',
    $sitesInsideTargets === $totalCallSites,
    "sum inside targets = $sitesInsideTargets, file-wide total = $totalCallSites");
 
