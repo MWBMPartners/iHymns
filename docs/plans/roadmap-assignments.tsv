@@ -575,3 +575,5 @@ issue	milestone	reason_if_unsure	status	priority	area	add_parent	proposed_close
 2506	1. Backend		Todo	High	Songs and editor		
 2507	1. Backend		Todo	Urgent	Songs and editor		
 2508	1. Backend		Todo	Normal	Songs and editor		
+2512	2. Web app and admin		Todo	Normal	Songs and editor		
+2513	1. Backend		Todo	Normal	Build, release and tests		
