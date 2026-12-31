@@ -52,7 +52,7 @@ function unhidden(text) {
         const names = lines.map((l) => (l.match(/^(\w+_PATH)=\$\(dirname /) || [])[1]).filter(Boolean);
         if (step.includes('secrets.SFTP_PRIVATE_PATH')) names.push('REMOTE_PATH');
         /* The web upload steps take the path from an earlier step. */
-        if (step.includes('REMOTE_PATH: ${{ steps.target.outputs.remote_path }}') && step.includes('lftp')
+        if (lines[0].startsWith('name: Deploy via SFTP (')
             && !lines.includes('echo "::add-mask::${REMOTE_PATH%/}"')) {
             found.push(`${lines[0]}: web upload`);
         }
