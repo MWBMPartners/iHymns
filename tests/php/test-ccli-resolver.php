@@ -247,6 +247,7 @@ function ccliScanUnits(string $file, array $toks): array
     foreach (['$action', '$page'] as $switchVar) {
         foreach (dispatchParserCaseTokens($file, $switchVar) as $c) { $caseIdx[] = $c['index']; }
     }
+    dispatchParserTokens($file, true);   /* not needed again; keeps memory small */
     sort($caseIdx);
     if ($caseIdx !== []) {
         $count = count($caseIdx);
@@ -330,8 +331,26 @@ function ccliUnitSrc(array $toks, int $from, int $to): string
 
 /* Tokenise every file once. */
 $FILES = ccliPhpFiles($APPWEB);
-$TOKS  = [];
-foreach ($FILES as $f) { $TOKS[$f] = token_get_all((string)file_get_contents($f)); }
+/* The most this needs is well under this; PHP's usual 128M is not enough. */
+ini_set('memory_limit', '512M');
+
+/* A file's tokens are made when asked for and only the last file's are kept: holding every
+   file's at once needed more than 1 GB. Every file is still read by every check. */
+$TOKS = new class implements ArrayAccess {
+    private string $file = '';
+    private array $tokens = [];
+    public function offsetGet(mixed $f): array
+    {
+        if ($f !== $this->file) {
+            $this->tokens = token_get_all((string)file_get_contents($f));
+            $this->file = $f;
+        }
+        return $this->tokens;
+    }
+    public function offsetExists(mixed $f): bool { return is_file($f); }
+    public function offsetSet(mixed $f, mixed $v): void { throw new LogicException('read only'); }
+    public function offsetUnset(mixed $f): void { throw new LogicException('read only'); }
+};
 
 ok('walked a plausible slice of the tree (>= 200 php files)', count($FILES) >= 200,
    'got ' . count($FILES));

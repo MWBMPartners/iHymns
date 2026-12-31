@@ -81,9 +81,13 @@ if (!defined('T_DOLLAR_OPEN_CURLY_BRACES')) {
  *
  * @return array<int,mixed> the token_get_all() array
  */
-function dispatchParserTokens(string $file): array
+function dispatchParserTokens(string $file, bool $forget = false): array
 {
     static $cache = [];
+    if ($forget) {
+        unset($cache[$file]);   /* a whole-tree scan would otherwise hold every file's tokens */
+        return [];
+    }
     if (!isset($cache[$file])) {
         $cache[$file] = token_get_all((string)file_get_contents($file));
     }
