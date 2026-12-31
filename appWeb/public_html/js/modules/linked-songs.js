@@ -47,6 +47,7 @@ const state = {
     busy: false,
     canCopy: root.dataset.canCopy === '1',
     canConfirm: root.dataset.canConfirm === '1',
+    pdTicks: { words: new Map(), music: new Map() },   // songId => its fingerprint when ticked
     plan: {},               // the planner's rows, for the warnings and notes
     open: {},               // the open differences something can be done to: [songId][field] => planner row
     suggested: {},          // the planner's starting choices
@@ -240,7 +241,7 @@ function renderProblem(result, after = {}) {
                 root.dataset.canSetup === '1' ? [link('Database setup', '/manage/setup-database')] : [] });
             return;
         case 'signed_out':
-            say('You have been signed out.', { ...options, extra: [link('Sign in', '/manage/login', true), retry()] });
+            say('You have been signed out.', { ...options, extra: [link('Sign in', '/manage/login', true), retry(), ...(after.extra || [])] });
             return;
         case 'forbidden':
             say('You do not have permission to do this.', options);
@@ -250,7 +251,7 @@ function renderProblem(result, after = {}) {
             return;
         default:
             say(before + 'The songs could not be loaded. Please try again.',
-                { kind: 'danger', focus: true, items: after.items || [], extra: [retry()] });
+                { kind: 'danger', focus: true, items: after.items || [], extra: [retry(), ...(after.extra || [])] });
     }
 }
 
@@ -798,9 +799,16 @@ function renderPublicDomain() {
     const cell = (songId, song, key, label) => {
         const held = pdCell((song.publicDomain || {})[key]);
         const attrs = { 'data-col-priority': 'primary', 'data-label': label === 'words' ? 'Words' : 'Music', role: 'cell' };
-        if (held === 'confirmed') return el('td', attrs, 'Confirmed');
+        if (held === 'confirmed') {
+            return el('td', attrs, el('div', {}, 'Confirmed'), button('Take back', { id: `ls-pd-back-${key}-${songId}`,
+                className: 'btn btn-sm btn-outline-secondary', 'aria-label': `Take back ${label} confirmation: ${songName(song)}` },
+            () => takeBack(label === 'words' ? 'lyrics' : 'music', label, songId)));
+        }
         if (held === 'unmarked') return el('td', attrs, el('div', {}, 'Not marked'), el('div', { className: 'small' }, 'Mark this in the editor first'));
         const input = el('input', { type: 'checkbox', className: 'form-check-input', id: `ls-pd-${key}-${songId}`, value: songId });
+        /* A tick survives the set being read again, but only while the song is as it was. */
+        input.checked = state.pdTicks[key].get(songId) === song.fingerprint;
+        input.addEventListener('change', () => rememberTicks(key, [input]));
         boxes[key].push(input);
         return el('td', attrs, el('div', {}, 'Marked, not confirmed'), el('div', { className: 'form-check ls-pick' }, input,
             el('label', { className: 'form-check-label', for: input.id }, el('span', { 'aria-hidden': 'true' }, 'Tick to confirm'),
@@ -809,14 +817,18 @@ function renderPublicDomain() {
     const rows = songs.map(([songId, song]) => el('tr', { role: 'row' },
         el('th', { scope: 'row', role: 'rowheader', 'data-col-priority': 'primary', 'data-sort-value': songTitle(song) },
             el('div', {}, songTitle(song)), editorLink(songId)),
-        ...PD_HALVES.map(([key, , label]) => cell(songId, song, key, label))));
+        ...PD_HALVES.map(([key, , label]) => cell(songId, song, key, label)),
+        el('td', { 'data-col-priority': 'primary', 'data-label': 'Copyright', role: 'cell', className: 'small' },
+            ...copyrightLines(song).map((line) => el('div', {}, line)))));
     const confirmButton = ([key, which, label]) => button(`Confirm ${label}`, { id: `ls-pd-${key}`, className: 'btn btn-sm btn-primary' }, () => {
         const ids = boxes[key].filter((b) => b.checked).map((b) => b.value);
         if (ids.length === 0) {
             say(`Tick at least one song whose ${label} you want to confirm.`, { kind: 'warning', focus: true });
             return;
         }
-        confirmPublicDomain('confirm', which, label, ids);
+        for (const [half] of PD_HALVES) rememberTicks(half, boxes[half]);
+        confirmPublicDomain('confirm', which, label, ids,
+            { fingerprints: Object.fromEntries(ids.map((id) => [id, state.data.songs[id].fingerprint])) });
     });
     return el('section', { className: 'card-admin p-3 mb-3', id: 'ls-pd' },
         el('h2', { className: 'h6' }, 'Out of copyright'),
@@ -824,31 +836,77 @@ function renderPublicDomain() {
         el('div', { className: 'table-responsive' },
             el('table', { role: 'table', className: 'table table-sm align-top mb-2 cp-sortable admin-table-responsive ls-table' },
                 el('caption', { className: 'visually-hidden' }, 'Which copies are confirmed out of copyright'),
-                el('thead', {}, el('tr', {}, head('Song', 'song'), head('Words', 'words'), head('Music', 'music'))),
+                el('thead', {}, el('tr', {}, head('Song', 'song'), head('Words', 'words'), head('Music', 'music'),
+                    head('Copyright text', 'copyright'))),
                 el('tbody', {}, ...rows))),
         el('div', { className: 'd-flex flex-wrap gap-2' }, ...PD_HALVES.map(confirmButton)));
 }
 
-/** Confirm, or take back, one half. It is never sent again by itself. */
-async function confirmPublicDomain(op, which, label, songIds) {
+function rememberTicks(half, boxes) {
+    for (const box of boxes) {
+        if (box.checked) state.pdTicks[half].set(box.value, state.data.songs[box.value].fingerprint);
+        else state.pdTicks[half].delete(box.value);
+    }
+}
+
+function copyrightLines(song) {
+    if (song.unavailable && song.unavailable.copyright) return [song.unavailable.copyright];
+    return valueLines('copyright', song.values.copyright || {}, song);
+}
+
+/** Take back a confirmation, whoever made it, after asking. */
+async function takeBack(which, label, songId) {
     if (state.busy) return;
+    state.busy = true;    // a second press while the question is up does nothing
+    const yes = await confirmDialog({ title: 'Take back this confirmation?', danger: false, confirmLabel: 'Take back',
+        body: `The ${label} of ${nameOf(songId)} will no longer count as confirmed out of copyright.` });
+    state.busy = false;
+    if (yes) confirmPublicDomain('unconfirm', which, label, [songId]);
+}
+
+/**
+ * Confirm one half; undo that (`extra.stamps`); or take a confirmation back. It is never sent again
+ * by itself. An Undo that did not clearly work stays on offer: the server removes only what that
+ * confirmation made, so pressing it again is safe.
+ */
+async function confirmPublicDomain(op, which, label, songIds, extra = {}) {
+    if (state.busy) return;
+    const half = which === 'lyrics' ? 'words' : 'music';
     const release = hold();
-    const reply = await post('admin_pd_confirm', pdBody(op, which, songIds));
+    const reply = await post('admin_pd_confirm', pdBody(op, which, songIds, extra));
     const result = pdState(reply.status, reply.data);
+    const undoButton = (ids, stamps) => button('Undo', { id: 'ls-undo-pd' }, () => confirmPublicDomain('unconfirm', which, label, ids, { stamps }));
+    const again = extra.stamps ? [undoButton(songIds, extra.stamps)] : [];
+    const many = (n) => `${n} ${n === 1 ? 'song' : 'songs'}`;
+    const noLonger = (n) => `The ${label} of ${many(n)} ${label === 'words' ? 'are' : 'is'} no longer confirmed.`;
     if (result === 'ok') {
         state.busy = false;
         const changed = Array.isArray(reply.data.changed) ? reply.data.changed.map(String) : [];
-        const many = `${changed.length} ${changed.length === 1 ? 'song' : 'songs'}`;
-        let message = `Confirmed the ${label} of ${many}.`;
-        if (op === 'unconfirm') message = `Undone. The ${label} of ${many} ${label === 'words' ? 'are' : 'is'} no longer confirmed.`;
-        else if (changed.length === 0) message = 'Nothing needed confirming.';
-        await load({ message, extra: op === 'confirm' && changed.length
-            ? [button('Undo', { id: 'ls-undo-pd' }, () => confirmPublicDomain('unconfirm', which, label, changed))] : [] });
+        let message;
+        let kind = 'success';
+        if (op === 'confirm') {
+            for (const id of changed) state.pdTicks[half].delete(id);
+            message = changed.length ? `Confirmed the ${label} of ${many(changed.length)}.` : 'Nothing needed confirming.';
+        } else if (extra.stamps) {
+            const left = songIds.length - changed.length;
+            if (changed.length === 0) message = 'Nothing was undone. It has changed since you confirmed it.';
+            else message = `Undone. ${noLonger(changed.length)}${left ? ` ${many(left)} left as they are: changed since you confirmed them.` : ''}`;
+            if (left) kind = 'warning';
+        } else {
+            message = changed.length ? `Taken back. ${noLonger(changed.length)}` : 'Nothing needed taking back.';
+        }
+        await load({ message, kind, extra: op === 'confirm' && changed.length ? [undoButton(changed, reply.data.stamps || {})] : [] });
         return;
     }
     if (result === 'unknown') {
         state.busy = false;
-        await load({ message: 'We could not tell whether it was saved. Here is how it is now.', kind: 'warning' });
+        await load({ message: 'We could not tell whether it was saved. Here is how it is now.', kind: 'warning', extra: again });
+        return;
+    }
+    if (result === 'changed') {
+        state.busy = false;
+        const names = (reply.data.songs || []).map((id) => nameOf(String(id))).join(', ');
+        await load({ message: `Nothing was confirmed. These changed since they were shown: ${names}. Check them and tick again.`, kind: 'warning' });
         return;
     }
     release();
@@ -857,8 +915,8 @@ async function confirmPublicDomain(op, which, label, songIds) {
         forbidden: 'You do not have permission to do this.',
         csrf: 'The page has expired. Reload it and try again.',
         not_ready: 'This site’s database needs an update first.',
-        failed: 'Nothing was changed. Please try again.',
-    }[result], { kind: 'danger', focus: true, extra: result === 'signed_out' ? [signInLink()] : [] });
+        refused: 'Nothing was changed.',
+    }[result], { kind: 'danger', focus: true, extra: [...(result === 'signed_out' ? [signInLink()] : []), ...again] });
 }
 
 /* ------------------------------------------------------------------ joining with another set */
@@ -957,6 +1015,12 @@ async function previewJoin(box, focus = true) {
     }
 }
 
+/** The same songs, in any order and either case. `shown` is null when no such list was drawn. */
+function sameSongs(shown, now) {
+    const key = (ids) => ids.map((id) => String(id).toLowerCase()).sort().join('|');
+    return !!shown && key(shown) === key(now);
+}
+
 /** One song's set as it is now, without changing what is on screen. */
 const readSet = (songId) => call('/api?action=admin_linked_details&song=' + encodeURIComponent(songId));
 
@@ -973,7 +1037,9 @@ async function offerLink(box, songIds, generation, focus) {
     if (generation !== state.joinGeneration || !box.isConnected) return;
     const hereKind = readState(here.status, here.data).kind;
     const linkButton = (click) => button('Link', { id: 'ls-join-link', className: 'btn btn-sm btn-primary', 'aria-label': `Link: ${picked.label}` }, click);
-    if (hereKind === 'ok' && here.data.groupId !== state.data.groupId) {
+    /* More than 51 copies: the reply lists them, and they must be the ones this screen was drawn from. */
+    const otherSet = hereKind === 'too_many' && !sameSongs(state.members, readState(here.status, here.data).members);
+    if (otherSet || (hereKind === 'ok' && here.data.groupId !== state.data.groupId)) {
         /* The set on screen is another one now: read it again, keeping the pick. */
         state.subset = null;
         await load({ message: 'These links changed while you were looking. Here they are now.', kind: 'warning' });

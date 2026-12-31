@@ -43,7 +43,7 @@ enum IHAppIconChoice: String, CaseIterable, Sendable {
         + "It works best with the light or dark icon style. It changes the icon on this device only."
     static let failure = "The icon could not be changed. Please try again."
 
-    /// Posted after a change, so a row open in another window reads the system's choice again.
+    /// Posted after a change (`object`: did it work), so a row open in another window reads the system's choice again.
     static let didChange = Notification.Name("app.ihymns.appIconChoiceDidChange")
 }
 
@@ -76,7 +76,11 @@ struct AppIconChoiceRow: View {
             // row appeared. Side by side, both windows stay active, hence the notification as well.
             .onAppear { readSystemChoice() }
             .onChange(of: scenePhase) { _, phase in if phase == .active { readSystemChoice() } }
-            .onReceive(NotificationCenter.default.publisher(for: IHAppIconChoice.didChange)) { _ in readSystemChoice() }
+            .onReceive(NotificationCenter.default.publisher(for: IHAppIconChoice.didChange)) { note in
+                // Another window changing it makes an earlier failure here out of date.
+                if note.object as? Bool == true { failed = false }
+                readSystemChoice()
+            }
         }
     }
 
@@ -87,13 +91,18 @@ struct AppIconChoiceRow: View {
     private func change(to new: IHAppIconChoice) {
         guard !isChanging else { return }
         // Compare with what the system has, not with what this row last showed.
-        guard new.alternateName != UIApplication.shared.alternateIconName else { return readSystemChoice() }
+        guard new.alternateName != UIApplication.shared.alternateIconName else {
+            failed = false
+            return readSystemChoice()
+        }
         isChanging = true
         failed = false
         Task { @MainActor in
+            var succeeded = false
             do {
                 // The system shows its own "You have changed the icon" notice.
                 try await UIApplication.shared.setAlternateIconName(new.alternateName)
+                succeeded = true
             } catch {
                 failed = true
                 AccessibilityNotification.Announcement(IHAppIconChoice.failure).post()
@@ -101,7 +110,7 @@ struct AppIconChoiceRow: View {
             // Show what the system really has, not what was asked for.
             readSystemChoice()
             isChanging = false
-            NotificationCenter.default.post(name: IHAppIconChoice.didChange, object: nil)
+            NotificationCenter.default.post(name: IHAppIconChoice.didChange, object: succeeded)
         }
     }
 }

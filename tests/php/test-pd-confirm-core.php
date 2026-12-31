@@ -12,7 +12,9 @@ declare(strict_types=1);
  * ONE reconcile function, so a funnel can never forget to record (or clear) the stamp.
  * The file list in (2) is derived from the tree, never typed (rule #34).
  *
- * Real-database coverage (IHYMNS_TEST_DSN) is NOT RUN here: this machine has no database.
+ * Section 4 runs on a real database (IHYMNS_TEST_DSN); without it, it prints SKIP: NOT RUN.
+ *
+ *   IHYMNS_TEST_DSN="host=127.0.0.1;port=43811;user=root;pass=" php tests/php/test-pd-confirm-core.php
  *
  * MUTATIONS RUN (each makes this test fail, then was restored):
  *   M1 pdConfirmDecide: return 'stamp' for an importer (canConfirm=false) 0->1 -> case 3 fails.
@@ -61,6 +63,110 @@ echo "3. the entitlement exists and is not editor-wide\n";
 $ent = (string)file_get_contents($root . '/includes/entitlements.php');
 t('confirm_public_domain is registered', (bool)preg_match("/'confirm_public_domain'\s*=>\s*\[([^\]]*)\]/", $ent, $m));
 t('an editor may not confirm by default', isset($m[1]) && !str_contains($m[1], "'editor'"));
+
+echo "4. on a real database: all or none, refusals, and undo\n";
+$dsn = getenv('IHYMNS_TEST_DSN') ?: '';
+if ($dsn === '') {
+    echo "  SKIP  no database - NOT RUN. Set IHYMNS_TEST_DSN; this is a gap, not a pass.\n";
+} else {
+    $repo = dirname(__DIR__, 2);
+    $o = ['host' => '127.0.0.1', 'port' => '3306', 'user' => 'root', 'pass' => ''];
+    foreach (explode(';', $dsn) as $kv) { [$k, $v] = array_pad(explode('=', $kv, 2), 2, ''); $o[$k] = $v; }
+    define('DB_HOST', $o['host']); define('DB_PORT', $o['port']); define('DB_USER', $o['user']);
+    define('DB_PASS', $o['pass']); define('DB_NAME', 'ihymns_t2441_pdconfirm');
+    mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+    $db = new mysqli(DB_HOST, DB_USER, DB_PASS, '', (int)DB_PORT);
+    $db->set_charset('utf8mb4');
+    $db->query('DROP DATABASE IF EXISTS `' . DB_NAME . '`');
+    $db->query('CREATE DATABASE `' . DB_NAME . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
+    $db->select_db(DB_NAME);
+    $db->multi_query((string)file_get_contents($repo . '/appWeb/.sql/schema.sql'));
+    do { if ($res = $db->store_result()) { $res->free(); } } while ($db->more_results() && $db->next_result());
+    require_once $root . '/includes/db_mysql.php';
+    require_once $root . '/includes/linked_details.php';
+    $GLOBALS['_mysqliConnection'] = $db;
+
+    $db->query("INSERT IGNORE INTO tblSongbooks (Abbreviation, Name, IsOfficial, SongCount) VALUES ('AA', 'A', 1, 0), ('BB', 'B', 1, 0)");
+    $db->query("INSERT INTO tblUsers (Id, Username, PasswordHash, Role, IsActive) VALUES (7001, 'one', 'x', 'admin', 1), (7002, 'two', 'x', 'admin', 1)");
+    foreach (['AA-1', 'BB-1'] as $n => $id) {
+        $db->query("INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, Language, LyricsPublicDomain, MusicPublicDomain) VALUES ('{$id}', 1, '{$id}', '" . substr($id, 0, 2) . "', 'en', 1, 1)");
+        $db->query("INSERT INTO tblSongLinks (GroupId, SongId, Note) VALUES (1, '{$id}', '')");
+    }
+    $stamped = static fn(string $half = 'Lyrics'): array => array_column($db->query("SELECT SongId FROM tblSongs WHERE {$half}PdConfirmedAt IS NOT NULL ORDER BY SongId")->fetch_all(), 0);
+    $logged  = static fn(): int => (int)$db->query("SELECT COUNT(*) FROM tblActivityLog WHERE Action LIKE 'admin.song.pd%'")->fetch_row()[0];
+    $reset   = static function () use ($db): void {
+        $db->query('UPDATE tblSongs SET LyricsPdConfirmedAt = NULL, LyricsPdConfirmedBy = NULL, MusicPdConfirmedAt = NULL, MusicPdConfirmedBy = NULL, IsDeleted = 0');
+        $db->query('DELETE FROM tblActivityLog');
+    };
+    $run = static function (string $op, array $in, int $user = 7001) use ($db): array {
+        /* Through JSON, as the API sends it and the page sends it back. */
+        try { return json_decode((string)json_encode(pdConfirmRunOp($db, $op, $in + ['song_ids' => ['AA-1', 'BB-1'], 'which' => 'lyrics'], $user)), true); }
+        catch (\Throwable $e) { return ['ok' => false, 'http' => 0, 'thrown' => $e->getMessage()]; }
+    };
+    $shown = static function () use ($db): array {
+        $l = linkedDetailsLoad($db, ['AA-1', 'BB-1']);
+        return array_map(static fn(array $s): string => linkedDetailsFingerprint($s, $l['translations'], $l['answers']), $l['songs']);
+    };
+
+    $r = $run('confirm', []);
+    t('both confirmed and both logged', $r['ok'] && $stamped() === ['AA-1', 'BB-1'] && $logged() === 2);
+    t('the reply says when each was stamped', isset($r['stamps']['AA-1']['lyrics'], $r['stamps']['BB-1']['lyrics']));
+
+    foreach (['the second change' => "BEFORE UPDATE ON tblSongs FOR EACH ROW IF NEW.SongId = 'BB-1' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'no'; END IF",
+              'the second log line' => "BEFORE INSERT ON tblActivityLog FOR EACH ROW IF NEW.EntityId = 'BB-1' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'no'; END IF"] as $what => $body) {
+        $reset();
+        $db->query('CREATE TRIGGER t_fail ' . $body);
+        $r = $run('confirm', []);
+        t("{$what} fails: nothing is confirmed, nothing is logged", !$r['ok'] && ($r['http'] ?? 0) === 500 && $stamped() === [] && $logged() === 0);
+        $db->query('DROP TRIGGER t_fail');
+    }
+
+    $reset();
+    activityLogWriteCount(IHYMNS_LOG_PER_REQUEST_CAP);
+    $r = $run('confirm', []);
+    t('every change is logged even past the log limit for one request', $r['ok'] && $logged() === 2);
+    activityLogWriteCount(0);
+
+    $reset();
+    $db->query("UPDATE tblSongs SET IsDeleted = 1 WHERE SongId = 'BB-1'");
+    $r = $run('confirm', []);
+    t('a removed song is not confirmed', $stamped() === ['AA-1'] && ($r['changed'] ?? null) === ['AA-1']);
+
+    $reset();
+    $fp = $shown();
+    $db->query("UPDATE tblSongs SET Copyright = 'Someone 2026' WHERE SongId = 'BB-1'");
+    $r = $run('confirm', ['fingerprints' => $fp]);
+    t('a copyright changed since it was shown refuses the lot', !$r['ok'] && ($r['reason'] ?? '') === 'changed_since_preview' && ($r['songs'] ?? null) === ['BB-1'] && $stamped() === [] && $logged() === 0);
+    $fp = $shown();
+    $db->query("INSERT INTO tblSongWriters (SongId, Name) VALUES ('AA-1', 'Ann')");
+    $r = $run('confirm', ['fingerprints' => $fp]);
+    t('a credit added since it was shown refuses too', ($r['reason'] ?? '') === 'changed_since_preview' && $stamped() === []);
+    $fp = $shown();
+    $db->query("UPDATE tblSongs SET IsDeleted = 1 WHERE SongId = 'BB-1'");
+    $r = $run('confirm', ['fingerprints' => $fp]);
+    t('a song removed since it was shown refuses too', ($r['reason'] ?? '') === 'changed_since_preview' && $stamped() === []);
+    $reset();
+    $fp = $shown();
+    $r = $run('confirm', ['fingerprints' => $fp]);
+    $m = $run('confirm', ['fingerprints' => $fp, 'which' => 'music']);
+    t('unchanged songs are confirmed, and confirming words does not spoil the music', $r['ok'] && $m['ok'] && $stamped('Music') === ['AA-1', 'BB-1']);
+
+    /* Undo takes back only the stamp it made. */
+    $reset();
+    $mine = $run('confirm', [])['stamps'] ?? [];
+    $run('unconfirm', ['song_ids' => ['BB-1']], 7002);
+    $run('confirm', ['song_ids' => ['BB-1']], 7002);
+    $u = $run('unconfirm', ['stamps' => $mine]);
+    t('undo leaves a later confirmation by someone else', ($u['changed'] ?? null) === ['AA-1'] && $stamped() === ['BB-1']);
+    $reset();
+    $mine = $run('confirm', [])['stamps'] ?? [];
+    $db->query("UPDATE tblSongs SET LyricsPdConfirmedAt = LyricsPdConfirmedAt + INTERVAL 1 MINUTE WHERE SongId = 'BB-1'");
+    $u = $run('unconfirm', ['stamps' => $mine]);
+    t('undo leaves a later confirmation by the same person', ($u['changed'] ?? null) === ['AA-1'] && $stamped() === ['BB-1']);
+    $u = $run('unconfirm', ['song_ids' => ['BB-1']], 7002);
+    t('take back (no stamps) removes anyone\'s', ($u['changed'] ?? null) === ['BB-1'] && $stamped() === []);
+    $db->query('DROP DATABASE `' . DB_NAME . '`');
+}
 
 echo $fail === 0 ? "\nAll pd-confirm assertions passed.\n" : "\n$fail FAILED\n";
 exit($fail === 0 ? 0 : 1);

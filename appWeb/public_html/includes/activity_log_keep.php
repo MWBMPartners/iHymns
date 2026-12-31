@@ -531,7 +531,10 @@ function _activityLogKeepDelete(\mysqli $db, array $columns, int $days, string $
         try {
             if (!_activityLogKeepMayGoOn($db, $raw, $held)) {
                 $db->rollback();
-                $stopped = true;
+                /* "Stopped early" only if there was still something to delete. */
+                $left = $db->query('SELECT 1 FROM `tblActivityLog` WHERE ' . _activityLogKeepOldSql($columns, $days)
+                    . ' AND `Action` NOT IN (' . _activityLogKeepOnlyCopyList() . ') LIMIT 1')->fetch_row() !== null;
+                $stopped = $stopped || $left;
                 return $total;
             }
             $db->query($sql);

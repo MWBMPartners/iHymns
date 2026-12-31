@@ -19905,8 +19905,12 @@ paths:
         or `both`). `confirm_songbook` takes `songbook` and a `confirm` field that must equal
         the songbook abbreviation exactly (the typed confirmation, enforced here too) and
         confirms every flagged-but-unconfirmed song in it. Only songs already ticked public
-        domain are stamped. Each song changed is written to the activity log, and `unconfirm`
-        undoes a confirmation.
+        domain and not removed are stamped. The changes and their activity-log lines (one per
+        song) are saved together or not at all. `fingerprints` (`confirm` only, as
+        `admin_linked_details` returns them) refuses the whole request when a song has changed or
+        been removed since it was shown. `unconfirm` takes a confirmation back; with `stamps` (as
+        a `confirm` reply returned them) it is an undo, and removes only the confirmation that
+        request made, never a later one.
       security:
         - bearerAuth: []
       parameters:
@@ -19924,6 +19928,14 @@ paths:
                 songbook: { type: string }
                 confirm:  { type: string }
                 which:    { type: string, enum: [lyrics, music, both], default: both }
+                fingerprints:
+                  type: object
+                  additionalProperties: { type: string }
+                  description: songId => fingerprint; at most 51 songs
+                stamps:
+                  type: object
+                  additionalProperties: { type: object, additionalProperties: { type: string } }
+                  description: songId => lyrics/music => when it was confirmed
       responses:
         "200":
           description: Done
@@ -19934,10 +19946,12 @@ paths:
                 properties:
                   ok:      { type: boolean, example: true }
                   changed: { type: array, items: { type: string } }
+                  stamps:  { type: object, description: songId => lyrics/music => when it was confirmed }
         "400": { description: No songs selected, or the typed confirmation did not match }
         "403": { description: The confirm_public_domain entitlement is required }
-        "409": { description: The confirmation migration has not been applied on this install }
-        "422": { description: Bad `which`, or more than 500 songs }
+        "409": { description: "The confirmation migration has not been applied (`reason: not_ready`), or a song changed since it was shown (`reason: changed_since_preview`, with `songs`)" }
+        "422": { description: "Bad `which`, more than 500 songs, or more than 51 with `fingerprints`" }
+        "500": { description: It failed. Treat the result as unknown and read the state again. }
 
   /api.php?action=admin_song_restore:
     post:

@@ -26742,10 +26742,10 @@ if ($action !== null) {
                 $pdBody = json_decode((string)file_get_contents('php://input'), true) ?: [];
                 $pdRes  = pdConfirmRunOp($db, (string)($pdBody['op'] ?? ''), $pdBody, $pdUid);
                 if (!$pdRes['ok']) {
-                    sendJson(['error' => $pdRes['error'] ?? 'Failed.'], $pdRes['http']);
+                    sendJson(array_intersect_key($pdRes, ['error' => 1, 'reason' => 1, 'songs' => 1]), $pdRes['http']);
                     break;
                 }
-                sendJson(['ok' => true, 'changed' => $pdRes['changed']]);
+                sendJson(['ok' => true, 'changed' => $pdRes['changed'], 'stamps' => $pdRes['stamps']]);
             } catch (\Throwable $e) {
                 error_log('[admin_pd_confirm] ' . $e->getMessage());
                 sendJson(['error' => 'Failed.'], 500);

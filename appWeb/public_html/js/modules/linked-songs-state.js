@@ -474,17 +474,23 @@ export function pdCell(half) {
     return half.confirmed ? 'confirmed' : 'marked';
 }
 
-/** The request to confirm, or take back, one half of some songs. `which`: `lyrics` or `music`. */
-export function pdBody(op, which, songIds) {
-    return { op, which, song_ids: songIds.slice() };
+/**
+ * The request to confirm, or take back, one half of some songs. `which`: `lyrics` or `music`.
+ * `extra`: `fingerprints` (what was shown) when confirming, `stamps` (what was made) when undoing.
+ */
+export function pdBody(op, which, songIds, extra = {}) {
+    return { op, which, song_ids: songIds.slice(), ...extra };
 }
 
-/** What the reply to it means. */
+/**
+ * What the reply to it means. Only a clear refusal means nothing changed; anything else that is
+ * not a readable "yes" is `unknown`, because it may have been saved.
+ */
 export function pdState(status, data) {
-    if (status === 0 || (status === 200 && !(data && data.ok === true))) return 'unknown';
-    if (status === 200) return 'ok';
+    if (status === 200) return data && data.ok === true ? 'ok' : 'unknown';
     if (status === 401) return 'signed_out';
     if (status === 403) return data && data.reason === 'csrf' ? 'csrf' : 'forbidden';
-    if (status === 409) return 'not_ready';
-    return 'failed';
+    if (status === 409) return data && data.reason === 'changed_since_preview' ? 'changed' : 'not_ready';
+    if (status === 400 || status === 422 || status === 429) return 'refused';
+    return 'unknown';
 }

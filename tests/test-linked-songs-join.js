@@ -33,6 +33,7 @@ const song = (id, songbook) => ({
 });
 let tooMany = false;
 let suggested = 'AA-1';
+let members = ['AA-1', 'BB-1', 'EE-1'];   // the set of more than 51
 let gone = [];          // songs that are no longer linked to any other
 let setOf = {};         // songId => the ids its set holds, when not the usual two
 const view = () => ({
@@ -55,7 +56,7 @@ const fakeFetch = async (input, init = {}) => {
     const body = init.body ? JSON.parse(init.body) : null;
     sent.push({ action, body, query: url.search });
     if (action === 'admin_linked_details') {
-        if (tooMany && !url.searchParams.get('song_ids')) return reply(422, { ok: false, reason: 'too_many', members: ['AA-1', 'BB-1', 'EE-1'] });
+        if (tooMany && !url.searchParams.get('song_ids')) return reply(422, { ok: false, reason: 'too_many', members });
         const asked_ = url.searchParams.get('song');
         if (gone.includes(asked_)) return reply(409, { ok: false, reason: 'not_linked' });
         if (setOf[asked_]) return reply(200, { ...view(), songs: Object.fromEntries(setOf[asked_].map((id) => [id, song(id, id.slice(0, 2))])) });
@@ -185,6 +186,20 @@ await press([...doc.querySelectorAll('#ls-body button')].find((b) => b.textConte
 previewAnswer = [409, { ok: false, reason: 'not_two_groups' }];
 await pick('EE-1');
 eq('a copy not on screen still counts as in the set', result(doc), 'These songs are already linked.');
+tooMany = false;
+
+/* ---- more than 51 copies: the set on screen has changed, so its own list is not the one shown ---- */
+tooMany = true;
+doc = await open();
+[...doc.querySelectorAll('#ls-body input[type="checkbox"]')][0].click();
+await press([...doc.querySelectorAll('#ls-body button')].find((b) => b.textContent === 'Compare these copies'));
+members = ['AA-1', 'FF-1', 'GG-1'];
+previewAnswer = [409, { ok: false, reason: 'not_two_groups' }];
+sent = [];
+await pick('CC-1');
+eq('another set of more than 51 is not treated as this one: no Link, and the links are read again',
+    [status(doc).startsWith('These links changed while you were looking.'), !!$(doc, '#ls-join-link'), calls('admin_song_link').length], [true, false, 0]);
+members = ['AA-1', 'BB-1', 'EE-1'];
 tooMany = false;
 
 /* ---- someone unlinked the song on screen after it was read ---- */

@@ -133,18 +133,22 @@ if (!function_exists('pdConfirmColsReady')) {
 
     /**
      * Confirm songs a curator has already flagged (the review page and the bulk button, O4).
-     * Only songs whose flag is ALREADY 1 and not yet stamped are touched; nothing is ever
-     * flagged here. $which = 'lyrics' | 'music' | 'both'. Returns the ids actually stamped,
-     * so the caller can log each one and offer an undo.
+     * Only songs whose flag is ALREADY 1, not yet stamped and not removed are touched; nothing is
+     * ever flagged here. $which = 'lyrics' | 'music' | 'both'. Returns the ids actually stamped,
+     * so the caller can log each one and offer an undo. Opens no transaction: pdConfirmRunOp does.
      *
      * @param string[] $songIds
+     * @param array<string,array<string,string>> $stamps out: [songId]['lyrics'|'music'] => when stamped
      * @return string[]
      */
-    function pdConfirmSongs(\mysqli $db, array $songIds, string $which, int $userId): array
+    function pdConfirmSongs(\mysqli $db, array $songIds, string $which, int $userId, array &$stamps = []): array
     {
+        $stamps = [];
         if (!pdConfirmColsReady($db) || $userId <= 0 || !in_array($which, ['lyrics', 'music', 'both'], true)) {
             return [];
         }
+        /* Read once, so the caller is told exactly what was written (Undo compares it). */
+        $at = (string)$db->query('SELECT UTC_TIMESTAMP()')->fetch_row()[0];
         $done = [];
         foreach (array_values(array_unique(array_map('strval', $songIds))) as $id) {
             $changed = false;
@@ -153,12 +157,15 @@ if (!function_exists('pdConfirmColsReady')) {
                     continue;
                 }
                 $st = $db->prepare(
-                    "UPDATE `tblSongs` SET `{$half}PdConfirmedAt` = UTC_TIMESTAMP(), `{$half}PdConfirmedBy` = ?
-                      WHERE `SongId` = ? AND `{$half}PublicDomain` = 1 AND `{$half}PdConfirmedAt` IS NULL"
+                    "UPDATE `tblSongs` SET `{$half}PdConfirmedAt` = ?, `{$half}PdConfirmedBy` = ?
+                      WHERE `SongId` = ? AND `IsDeleted` = 0 AND `{$half}PublicDomain` = 1 AND `{$half}PdConfirmedAt` IS NULL"
                 );
-                $st->bind_param('is', $userId, $id);
+                $st->bind_param('sis', $at, $userId, $id);
                 $st->execute();
-                $changed = $changed || $st->affected_rows > 0;
+                if ($st->affected_rows > 0) {
+                    $changed = true;
+                    $stamps[$id][$k] = $at;
+                }
                 $st->close();
             }
             if ($changed) {
@@ -168,8 +175,14 @@ if (!function_exists('pdConfirmColsReady')) {
         return $done;
     }
 
-    /** Undo a confirmation (the "can be undone" half of O4). Returns ids actually cleared. */
-    function pdUnconfirm(\mysqli $db, array $songIds, string $which): array
+    /**
+     * Undo or take back a confirmation (the "can be undone" half of O4). Returns ids actually cleared.
+     *
+     * @param ?array $onlyStamps null takes back whoever's confirmation is there. An array (what a
+     *        confirm returned) is an Undo: only a stamp this user made at that moment is removed,
+     *        so a later confirmation, by anyone, stays.
+     */
+    function pdUnconfirm(\mysqli $db, array $songIds, string $which, ?array $onlyStamps = null, int $userId = 0): array
     {
         if (!pdConfirmColsReady($db) || !in_array($which, ['lyrics', 'music', 'both'], true)) {
             return [];
@@ -181,8 +194,18 @@ if (!function_exists('pdConfirmColsReady')) {
                 if ($which !== 'both' && $which !== $k) {
                     continue;
                 }
-                $st = $db->prepare("UPDATE `tblSongs` SET `{$half}PdConfirmedAt` = NULL, `{$half}PdConfirmedBy` = NULL WHERE `SongId` = ? AND `{$half}PdConfirmedAt` IS NOT NULL");
-                $st->bind_param('s', $id);
+                $sql = "UPDATE `tblSongs` SET `{$half}PdConfirmedAt` = NULL, `{$half}PdConfirmedBy` = NULL WHERE `SongId` = ? AND `{$half}PdConfirmedAt` IS NOT NULL";
+                if ($onlyStamps === null) {
+                    $st = $db->prepare($sql);
+                    $st->bind_param('s', $id);
+                } else {
+                    $at = $onlyStamps[$id][$k] ?? null;
+                    if (!is_string($at) || preg_match('/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/', $at) !== 1) {
+                        continue;
+                    }
+                    $st = $db->prepare($sql . " AND `{$half}PdConfirmedBy` = ? AND `{$half}PdConfirmedAt` = ?");
+                    $st->bind_param('sis', $id, $userId, $at);
+                }
                 $st->execute();
                 $changed = $changed || $st->affected_rows > 0;
                 $st->close();
@@ -243,9 +266,14 @@ if (!function_exists('pdConfirmColsReady')) {
     /**
      * ONE entry point for the review page AND its API twin (rule #22): does the op, logs one activity
      * row PER SONG (each bulk confirmation is logged and can be undone, D-019 O4), returns a result.
+     * The changes and their log lines are ONE transaction: all of them, or none.
+     *
+     * Optional in $in: `fingerprints` [songId => what the Linked songs page showed] (confirm is
+     * refused when a song has changed or been removed since, as copying is); `stamps` (unconfirm
+     * only: an Undo, see pdUnconfirm()).
      *
      * @param string $op 'confirm' | 'unconfirm' | 'confirm_songbook'
-     * @return array{ok:bool,http:int,error?:string,changed?:string[]}
+     * @return array{ok:bool,http:int,reason?:string,error?:string,songs?:string[],changed?:string[],stamps?:object}
      */
     function pdConfirmRunOp(\mysqli $db, string $op, array $in, int $userId): array
     {
@@ -254,7 +282,7 @@ if (!function_exists('pdConfirmColsReady')) {
             return ['ok' => false, 'http' => 422, 'error' => 'which must be lyrics, music or both.'];
         }
         if (!pdConfirmColsReady($db)) {
-            return ['ok' => false, 'http' => 409, 'error' => 'The public-domain confirmation migration has not been applied on this install.'];
+            return ['ok' => false, 'http' => 409, 'reason' => 'not_ready', 'error' => 'The public-domain confirmation migration has not been applied on this install.'];
         }
         if ($op === 'confirm_songbook') {
             $abbr = trim((string)($in['songbook'] ?? ''));
@@ -276,13 +304,59 @@ if (!function_exists('pdConfirmColsReady')) {
         if ($op !== 'confirm' && $op !== 'unconfirm') {
             return ['ok' => false, 'http' => 400, 'error' => 'Unknown operation.'];
         }
-        $changed = $op === 'confirm' ? pdConfirmSongs($db, $ids, $which, $userId) : pdUnconfirm($db, $ids, $which);
-        if (function_exists('logActivity')) {
-            foreach ($changed as $sid) {
-                logActivity('admin.song.pd_' . $op, 'song', $sid, ['which' => $which], 'success', $userId);
+        $shown = $op === 'confirm' && is_array($in['fingerprints'] ?? null) ? $in['fingerprints'] : null;
+        if ($shown !== null) {
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'linked_details.php';
+            if (count($ids) > LINKED_DETAILS_MAX_SONGS) {
+                return ['ok' => false, 'http' => 422, 'error' => 'At most ' . LINKED_DETAILS_MAX_SONGS . ' songs at a time.'];
             }
         }
-        return ['ok' => true, 'http' => 200, 'changed' => $changed];
+        $only = $op === 'unconfirm' && is_array($in['stamps'] ?? null) ? $in['stamps'] : null;
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'activity_log.php';
+
+        $stamps = [];
+        $committing = false;
+        $db->begin_transaction();
+        try {
+            if ($shown !== null) {
+                linkedDetailsLock($db, $ids);
+                $now = linkedDetailsLoad($db, $ids);
+                /* A removed song is not loaded at all, so it counts as changed too. */
+                $there = array_change_key_case($now['songs']);
+                $stale = linkedDetailsChanged($now['songs'], $shown, $now['translations'], $now['answers']);
+                foreach ($ids as $sid) {
+                    if (!isset($there[strtolower($sid)])) { $stale[] = $sid; }
+                }
+                if ($stale !== []) {
+                    $db->rollback();
+                    return ['ok' => false, 'http' => 409, 'reason' => 'changed_since_preview', 'songs' => $stale,
+                        'error' => 'Changed since it was shown: ' . implode(', ', $stale) . '. Nothing was changed.'];
+                }
+            }
+            $changed = $op === 'confirm'
+                ? pdConfirmSongs($db, $ids, $which, $userId, $stamps)
+                : pdUnconfirm($db, $ids, $which, $only, $userId);
+            foreach ($changed as $sid) {
+                $before = activityLogWriteCount();
+                /* Never dropped by the per-request limit: up to 500 songs, one line each. */
+                logActivity('admin.song.pd_' . $op, 'song', $sid, ['which' => $which], 'success', $userId, null, true);
+                /* logActivity() keeps its own failures to itself; here a missing line undoes the lot. */
+                if (activityLogWriteCount() === $before) {
+                    throw new \RuntimeException("no activity log line for {$sid}");
+                }
+            }
+            $committing = true;
+            $db->commit();
+        } catch (\Throwable $e) {
+            /* @lock-check-ignore: the staff confirmation action only; everything is rolled back. */
+            try { $db->rollback(); } catch (\Throwable $_r) { /* @lock-check-ignore: nothing more to undo. */ }
+            error_log('[pd_confirm] ' . $e->getMessage());
+            /* A failed COMMIT may still have been saved; anything before it was not. */
+            return ['ok' => false, 'http' => 500, 'error' => $committing
+                ? 'We could not tell whether it was saved. Check before trying again.'
+                : 'Nothing was changed. Please try again.'];
+        }
+        return ['ok' => true, 'http' => 200, 'changed' => $changed, 'stamps' => (object)$stamps];
     }
 }
 

@@ -21,6 +21,7 @@ import { APPLE } from './lib/swift-source.js';
 const PROJECT = 'iHymns.xcodeproj/project.pbxproj';
 const SCRIPT = 'Scripts/make-icons.sh';
 const ARTWORK = 'Brand/HymnBoard/icon-light.svg';
+const ROW = 'Packages/iHymnsKit/Sources/IHFeatures/AppIconChoice.swift';
 
 /** Every file under appApple/ (path relative to it -> Buffer), skipping build output. */
 function load() {
@@ -265,12 +266,27 @@ function checkScript(world, fail) {
     }
 }
 
+/** "Could not be changed" goes away once the choice is already right, or another window changes it. */
+function checkFailureMessage(world, fail) {
+    const src = world.get(ROW).toString().replace(/\/\/[^\n]*/g, '');
+    if (!/guard new\.alternateName != UIApplication\.shared\.alternateIconName else \{\s*failed = false/.test(src)) {
+        fail('choosing the icon the system already has leaves the failure message up');
+    }
+    if (!/\.onReceive\([^\n]*didChange\)\)\s*\{[^}]*failed = false/.test(src)) {
+        fail('another window changing the icon leaves the failure message up');
+    }
+    if (!/post\(name: IHAppIconChoice\.didChange, object: succeeded\)/.test(src) || !/as\? Bool == true/.test(src)) {
+        fail('the change notice must say whether it worked, or a failure clears its own message');
+    }
+}
+
 export function check(world) {
     const failures = [];
     const fail = (m) => failures.push(m);
     checkTargets(world, fail);
     checkIcon(world, fail);
     checkScript(world, fail);
+    checkFailureMessage(world, fail);
     return failures;
 }
 
@@ -319,6 +335,8 @@ const mutations = {
     'no alternate icon setting': () => edit(PROJECT, /.*ALTERNATE_APPICON_NAMES.*\n/g, ''),
     'the app asking for another name': () => edit('Packages/iHymnsKit/Sources/IHFeatures/AppIconChoice.swift',
         '"AppIcon-HighContrast"', '"AppIcon-Contrast"'),
+    'a failure left up on choosing the current icon': () => edit(ROW, /else \{\s*failed = false/, 'else {'),
+    'a failure left up after another window': () => edit(ROW, /as\? Bool == true \{ failed = false \}/, 'as? Bool == true {}'),
     'the script wiping a catalog': () => edit(SCRIPT, 'mkdir -p "$ICON/Assets"', 'rm -rf "$CAT_APP"\nmkdir -p "$ICON/Assets"'),
 };
 for (const [name, mutate] of Object.entries(mutations)) {

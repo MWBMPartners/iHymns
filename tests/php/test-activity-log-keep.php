@@ -306,6 +306,15 @@ foreach (['restore note' => 'note', 'pause file' => 'file', 'the caller\'s own h
         @unlink(IHYMNS_RESTORE_PAUSE_PATH);
     }
 }
+foreach (['the last batch emptied the list' => 10, 'there was nothing old' => 0] as $what => $lines) {
+    wipe($db);
+    for ($i = 0; $i < $lines; $i++) { line($db, '400 DAY'); }
+    running($db, 90);
+    $calls = 0;
+    $from = $lines === 0 ? 1 : 2;
+    $r = activityLogKeepTurn($db, true, true, 10, 5.0, static function () use (&$calls, $from): bool { return ++$calls >= $from; });
+    chk("$what: a hold then is not called stopping early", $r['removed'] === $lines && $r['stopped'] === false, json_encode($r));
+}
 chk('the request recorder asks about maintenance before each batch, read afresh',
     preg_match('/activityLogKeepTurn\([^;]*held: static fn\(\): bool\s*=> isRestorePause\(\) \|\| getAppSettingStrict\(maintenanceSettingKey\(\'maintenance_mode\'\)/s', $hook) === 1);
 chk('cleanup.php says when it stopped early', str_contains($cleanup, "\$kept['stopped']"));

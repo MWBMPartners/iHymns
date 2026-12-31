@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- fix(admin): confirming songs as out of copyright saves the changes and their log lines together or not at all; a failure that is not a clear refusal is reported as unknown; a song removed or changed since it was shown is refused; Undo removes only its own confirmation and stays on offer if it fails; confirmed songs have "Take back"; copyright text is shown and ticks are kept. Also: the App Icon failure message clears, and the clean-up says "stopped early" only when lines were left (#2441, #2274, #2522).
 - feat(backup): database backups can be encrypted, with a recovery key. Off until a global administrator turns it on on Database setup; older files are encrypted only when asked, after the list is shown (#2521, D-214, D-217, D-218).
 - fix(admin): the account deletion card says reminder emails also wait after a restore left its note (#2524).
 - test: three database tests now use the port of the test database, and say NOT RUN when they cannot connect (#2517).
