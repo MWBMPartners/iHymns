@@ -1358,21 +1358,32 @@ foreach ($sections as $s) {
                         <span class="badge bg-danger">Global Admin</span>
                     </p>
                     <p>
-                        The same hymn can be in several songbooks. Once the copies are linked (in <a href="#duplicate-songs">Find Duplicates</a> or the editor), each still keeps its own details. This page lists the sets of linked songs, and shows where one set&rsquo;s details differ.
+                        The same hymn can be in several songbooks. Once the copies are linked (in <a href="#duplicate-songs">Find Duplicates</a> or the editor), each still keeps its own details. This page lists the sets of linked songs, and shows where one set&rsquo;s details differ. Comparing, answering, marking a difference as correct and joining need permission to edit songs.
                     </p>
                     <p>
-                        The list checks a part at a time and says how many sets it has checked; <strong>Check more</strong> carries on. Choose <strong>All linked songs</strong> to see the ones that match too. <strong>Compare</strong> opens a set.
+                        <strong>Getting here:</strong> the Songs menu; <strong>Linked songs</strong> or <strong>Compare details</strong> in <a href="#duplicate-songs">Find Duplicates</a>; or <strong>Compare details</strong> on the editor&rsquo;s <strong>Links</strong> tab. After you save a linked song, the editor also shows one quiet line, such as &ldquo;Also in 3 other songbooks. 2 have different details.&rdquo;, with a <strong>Compare</strong> link.
+                    </p>
+                    <p>
+                        The list checks a part at a time and says how many sets it has checked; <strong>Check more</strong> carries on. Choose <strong>All linked songs</strong> to see the ones that match too. Differences marked as correct do not count. <strong>Compare</strong> opens a set.
                     </p>
                     <dl class="actions">
-                        <dt>Copy from</dt><dd>The copy the others are compared with. One is suggested: the one with the most details filled in.</dd>
+                        <dt>Copy from</dt><dd>The copy the others are compared with. One is suggested: the one with the most details filled in. Changing it clears the choices you have made, so you are asked first.</dd>
                         <dt>This difference is correct</dt><dd>For a difference that is meant to be there. It moves to &ldquo;Marked as correct&rdquo;, with who marked it and when, and can be taken back. It returns to the open list by itself if either copy&rsquo;s value changes.</dd>
                         <dt>Are the words the same? Is the music the same?</dt><dd>Your answer about two copies. <strong>Not sure</strong> takes an earlier answer away. An answer stops counting when the words (or the tune) change. <strong>Look at the words</strong> shows both side by side.</dd>
                     </dl>
                     <p>
-                        <strong>Copying details</strong> needs the bulk edit permission. Beside each difference, choose <strong>Fill in</strong>, <strong>Add what is missing</strong>, <strong>Replace</strong> or <strong>Leave as it is</strong>; <strong>Choose for all copies</strong> sets one detail on every copy at once. <strong>Preview</strong> shows before and after, and warns when a copy is confirmed as out of copyright. Nothing is written until you press <strong>Copy</strong>, and then every chosen detail is written, or none is.
+                        <strong>Copying details</strong> needs the bulk edit permission. Beside each difference, choose <strong>Fill in</strong>, <strong>Add what is missing</strong>, <strong>Replace</strong> or <strong>Leave as it is</strong>; <strong>Choose for all copies</strong> sets one detail on every copy at once. <strong>Preview</strong> shows before and after, and warns when a copy is confirmed as out of copyright. Nothing is written until you press <strong>Copy</strong>, and then every chosen detail is written, or none is. If the songs changed since the preview, nothing is copied and you look again. Leaving the page with choices not yet copied asks first.
                     </p>
                     <p>
                         <strong>History</strong> lists the latest 50 copies made between these songs, each with <strong>Undo</strong>. Undo puts back only what has not been changed since, and says what it left alone. If a set was split, the same copy appears in the history of both halves.
+                    </p>
+                    <h3 class="h6">Out of copyright</h3>
+                    <p>
+                        This part shows only if you have permission to confirm songs as out of copyright. It lists each copy&rsquo;s words and music as <strong>Not marked</strong>, <strong>Marked, not confirmed</strong> or <strong>Confirmed</strong>. Tick the copies you have checked, then press <strong>Confirm words</strong> or <strong>Confirm music</strong>; nothing is ticked for you. Only a copy already marked as out of copyright in the editor can be ticked. <strong>Undo</strong> appears straight afterwards. Copying details never confirms anything and never removes a confirmation.
+                    </p>
+                    <h3 class="h6">Join with another song</h3>
+                    <p>
+                        If another set of linked songs is the same hymn, search for one of its songs. Both sets are shown, with removed songs marked, and nothing changes until you press <strong>Join these songs</strong> and confirm. Joining cannot be undone in one step, though songs can be unlinked one at a time. Two sets that each hold a song from the same songbook cannot be joined. A song that is linked to nothing can be added with <strong>Link</strong>.
                     </p>
                     <p class="small">
                         A set of more than 51 songs asks you to choose up to 50 copies to compare at once.
