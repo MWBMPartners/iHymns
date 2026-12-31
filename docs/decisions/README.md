@@ -275,3 +275,4 @@ machine-detectable:
 | [D-229](229-one-android-app-for-google-fire-and-aosp.md) | 2026-12-31 | One Android app fully supports Google Android, Fire OS / Fire TV and AOSP | In force |
 | [D-230](230-android-is-one-build.md) | 2026-12-31 | The Android app is one build for every Android device | In force |
 | [D-231](231-titles-with-no-language-capitalise-every-word.md) | 2026-12-31 | A title with no language set has every word capitalised | In force |
+| [D-232](232-a-title-is-adjusted-when-a-language-is-set.md) | 2026-12-31 | A title is adjusted when a language is set later | In force |
