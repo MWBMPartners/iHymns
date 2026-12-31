@@ -107,6 +107,61 @@ function golive_stripPhpComments(string $php): string
     return $out;
 }
 
+/**
+ * Does the insert at byte $insertAt of $code (comment-free PHP) get an id of
+ * $type on its own path? See the Section A comment for the rule.
+ */
+function golive_insertHasId(string $code, int $insertAt, string $type): bool
+{
+    $blocks = [];      // ids of the `{ }` blocks open at this point
+    $functions = [0];  // [depth => id] of the function bodies we are inside
+    $pendingFunction = false;
+    $nextId = 0;
+    $pos = 0;
+    $insert = null;    // [function, blocks]
+    $calls = [];       // [function, blocks, position, name]
+    $tokens = token_get_all($code);
+    foreach ($tokens as $i => $tok) {
+        $text = is_array($tok) ? $tok[1] : $tok;
+        if ($insert === null && $pos + strlen($text) > $insertAt) {
+            $insert = [end($functions), $blocks];
+        }
+        if (is_array($tok) && $tok[0] === T_FUNCTION) {
+            $pendingFunction = true;
+        } elseif ($text === ';') {
+            $pendingFunction = false; // a declaration with no body
+        } elseif ($text === '{' || (is_array($tok) && ($tok[0] === T_CURLY_OPEN || $tok[0] === T_DOLLAR_OPEN_CURLY_BRACES))) {
+            $blocks[] = ++$nextId;
+            if ($pendingFunction && $text === '{') {
+                $functions[count($blocks)] = $nextId;
+                $pendingFunction = false;
+            }
+        } elseif ($text === '}') {
+            unset($functions[count($blocks)]);
+            array_pop($blocks);
+        } elseif (is_array($tok) && in_array($text, ['ilidStampNewRow', 'ilidAllocate'], true)) {
+            /* The entity type is the first quoted argument of the call. */
+            for ($j = $i + 1; isset($tokens[$j]) && $tokens[$j] !== ')' && $tokens[$j] !== ';'; $j++) {
+                if (is_array($tokens[$j]) && $tokens[$j][0] === T_CONSTANT_ENCAPSED_STRING) {
+                    if (trim($tokens[$j][1], "'\"") === $type) {
+                        $calls[] = [end($functions), $blocks, $pos, $text];
+                    }
+                    break;
+                }
+            }
+        }
+        $pos += strlen($text);
+    }
+    foreach ($calls as [$function, $callBlocks, $at, $name]) {
+        if ($insert !== null && $function === $insert[0]
+            && ($name === 'ilidStampNewRow' ? $at > $insertAt : $at < $insertAt)
+            && array_slice($insert[1], 0, count($callBlocks)) === $callBlocks) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /** Recursively collect every `*.php` file under $dir, sorted (deterministic). */
 function golive_collectPhpFiles(string $dir): array
 {
@@ -137,22 +192,21 @@ function golive_collectPhpFiles(string $dir): array
  * proven correct by the SAME scan rather than asserted by hand.
  *
  * For every `INSERT INTO tbl<mapped>` hit (comment-stripped, so a mention
- * inside a doc-block never counts): require `ilidStampNewRow(` or
- * `ilidAllocate(` within ±50 source lines in the SAME file, OR the literal
- * marker comment `/* ilid-exempt: <reason> * /` within ±3 lines (the ONLY
- * exemption mechanism). As of commit A this was used by exactly one site —
- * the legacy Works auto-link fork in save_song_core.php; commit B deletes
- * that fork outright (replaced by workAutolinkSafe()), so the live count is
- * ZERO from commit B onward — see A3 below, whose own expected count moved
- * in lockstep in the same commit. 50, not the tighter 40
- * a first draft used: several real multi-branch INSERTs (musicians.php's
- * 4-shape create, songbooks.php's 23-column create) put the FIRST branch's
- * "INSERT INTO tbl…" 42-45 lines from the ONE stamp call that correctly
- * covers every branch after them — genuinely correct code a too-tight
- * window would flag (rule #34's "a guard that fails on correct code gets
- * weakened or deleted" trap). 50 keeps meaningful margin below the
- * mutation-proof case immediately below (moving a call 60 lines away must
- * still go RED).
+ * inside a doc-block never counts): require that the code path of THAT insert
+ * gives the new row an id, or the literal marker comment
+ * `/* ilid-exempt: <reason> * /` within ±3 lines (the ONLY exemption
+ * mechanism; A3 pins the live count at zero).
+ *
+ * "Gives an id" is read from the code's shape, not from a line distance
+ * (#2550: a fixed ±50-line window failed once save_song_core.php grew, though
+ * the id was still given). `golive_insertHasId()` asks for, in the SAME
+ * function (or the same top-level page code):
+ *   - `ilidStampNewRow($db, '<this table's type>', …)` AFTER the insert, or
+ *     `ilidAllocate($db, '<this table's type>')` BEFORE it (the value then
+ *     goes into the insert),
+ *   - in a `{ }` block that also holds the insert, so a call tucked inside
+ *     one branch cannot cover an insert in another branch.
+ * It does not follow `return`s or brace-less `if`s; A5 shows what it catches.
  * ============================================================================== */
 
 $tableToEntity = [];
@@ -223,13 +277,7 @@ foreach ($phpFiles as $file) {
             $columnListViolations[] = "{$relFile}:{$line} — ilidStampNewRow( appears inside the INSERT's own column-list/VALUES clause";
         }
 
-        $winLo = max(1, $line - 50);
-        $winHi = min($lineCount, $line + 50);
-        $windowText = implode("\n", array_slice($strippedLines, $winLo - 1, $winHi - $winLo + 1));
-
-        $hasStamp = str_contains($windowText, 'ilidStampNewRow(') || str_contains($windowText, 'ilidAllocate(');
-
-        if ($hasStamp) {
+        if (golive_insertHasId($stripped, $offset, $tableToEntity[$table])) {
             continue;
         }
 
@@ -244,7 +292,7 @@ foreach ($phpFiles as $file) {
             continue; // used as the fallback here — already counted in $exemptMarkers above
         }
 
-        $coverageFailures[] = "{$relFile}:{$line} INSERT INTO {$table} — no ilidStampNewRow()/ilidAllocate() within ±50 lines and no ilid-exempt marker within ±3 lines";
+        $coverageFailures[] = "{$relFile}:{$line} INSERT INTO {$table} — no ilidStampNewRow()/ilidAllocate() of this type on its path, and no ilid-exempt marker within ±3 lines";
     }
 }
 
@@ -255,13 +303,29 @@ golive_check($totalHits >= 21, "A1 scan found at least 21 INSERT-INTO-mapped-tab
 
 golive_check(
     count($coverageFailures) === 0,
-    'A2 every INSERT INTO <mapped table> hit has ilidStampNewRow()/ilidAllocate() within ±50 lines, or an ilid-exempt marker within ±3 lines'
+    'A2 every INSERT INTO <mapped table> gets an id of its own type on its path (ilidStampNewRow() after, or ilidAllocate() before), or has an ilid-exempt marker'
 );
 if ($coverageFailures) {
     foreach ($coverageFailures as $f) {
         fwrite(STDERR, "  (uncovered: $f)\n");
     }
 }
+
+/* A5 — the A2 rule itself can fail, and does not care about distance. */
+$probe = static function (string $body, string $type = 'song'): bool {
+    $code = "<?php function f(\$db, \$x) {\n{$body}\n}\n";
+    return golive_insertHasId($code, (int)strpos($code, 'INSERT INTO'), $type);
+};
+$ins   = "\$db->prepare('INSERT INTO tblSongs (SongId) VALUES (?)');";
+$stamp = "ilidStampNewRow(\$db, 'song', \$x, 'SongId');";
+$far   = str_repeat("\$x++;\n", 500);
+golive_check($probe("if (\$x) { {$ins} } else { {$ins} }\n{$far}{$stamp}"), 'A5 a stamp far below both branches counts');
+golive_check(!$probe($ins), 'A5 no stamp at all is caught');
+golive_check(!$probe("{$stamp}\n{$ins}"), 'A5 a stamp BEFORE the insert is caught');
+golive_check(!$probe("if (\$x) { {$ins} } else { {$stamp} }"), 'A5 a stamp in another branch is caught');
+golive_check(!$probe("{$ins}\n}\nfunction g(\$db, \$x) {\n{$stamp}"), 'A5 a stamp in another function is caught');
+golive_check(!$probe("{$ins}\n{$stamp}", 'work'), 'A5 a stamp for another kind of record is caught');
+golive_check($probe("\$id = ilidAllocate(\$db, 'song');\n{$ins}"), 'A5 an id allocated before the insert counts');
 
 /* Count-exact (rule #34's "exemptions can't accrete silently"): ZERO
    `/* ilid-exempt:` markers exist anywhere in the tree as of commit B — the

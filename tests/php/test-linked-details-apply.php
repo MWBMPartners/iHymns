@@ -411,9 +411,10 @@ foreach ([
 ] as $label => [$want, $call]) {
     $is("refused: {$label}", $want, $why($call()));
 }
-$db->query("UPDATE tblSongs SET IsDeleted = 1 WHERE SongId = '{$c}'");
+/* The test hides and restores a song itself; keep its changed time, or the next second makes $whole() differ (#2550). */
+$db->query("UPDATE tblSongs SET IsDeleted = 1, UpdatedAt = UpdatedAt WHERE SongId = '{$c}'");
 $is('refused: a removed song', [404, 'not_found'], $why(linkedDetailsSetAccepted($db, $a, $c, 'ccli', true, 7001, ['x' => 'x'])));
-$db->query("UPDATE tblSongs SET IsDeleted = 0 WHERE SongId = '{$c}'");
+$db->query("UPDATE tblSongs SET IsDeleted = 0, UpdatedAt = UpdatedAt WHERE SongId = '{$c}'");
 $db->query('RENAME TABLE tblSongAlternativeTitles TO zz_titles');
 $is('refused: a detail this site cannot read', [422, 'no_difference'], $why($mark($a, $b, 'altTitles')));
 $db->query('RENAME TABLE zz_titles TO tblSongAlternativeTitles');

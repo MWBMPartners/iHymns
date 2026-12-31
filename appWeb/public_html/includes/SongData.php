@@ -4199,8 +4199,9 @@ class SongData
            are matched and ranked as usual; all the others by their TITLE alone, so a held-back word changes
            neither the results nor their order. Sorting and "load more" then run over both together. Title-only
            searches ($matchCols has no lyrics) need none of this.
-           Detail: two plain searches joined by UNION ALL, not one query choosing per row — one query mixing
-           MATCH() over both indexes inside CASE brought down MariaDB 11.4 in testing. */
+           Detail: two plain searches joined by UNION ALL, not one query choosing per row. This does NOT protect
+           against the stop seen in the MariaDB 11.4 test container: a plain single-word search has stopped it
+           too, while rows were being added and removed (#2549). MySQL 8.0 ran the same load without stopping. */
         if ($wordScope !== null && $matchCols !== 's.Title') {
             [$readSql, $readTypes, $readParams] = songWordsScopeSql($wordScope, 's.');
             $titles = ['s.Title' => $ftQuery];
