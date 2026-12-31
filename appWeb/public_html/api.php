@@ -17683,8 +17683,12 @@ if ($action !== null) {
                 $stmt->close();
                 $songCount = (int)($row[0] ?? 0);
 
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'usage_records.php';
                 $db->begin_transaction();
                 try {
+                    /* #2523, D-216: the songs' usage records keep their details. */
+                    usageRecordsKeepDetails($db, usageRecordsSongIdsInBook($db, $abbr));
+
                     /* DELETE the songs — cascades to every credit / tag /
                        chord / translation / artist / request-resolved
                        reference / etc. via the FK ON DELETE CASCADE rules.
@@ -17702,6 +17706,10 @@ if ($action !== null) {
                     $stmt->close();
 
                     $db->commit();
+                } catch (UsageRecordsNotReady $notReady) {
+                    $db->rollback();
+                    sendJson(['error' => $notReady->getMessage()], 409);
+                    break;
                 } catch (\Throwable $txErr) {
                     $db->rollback();
                     throw $txErr;

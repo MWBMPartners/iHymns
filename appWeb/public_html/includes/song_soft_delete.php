@@ -640,6 +640,9 @@ function songRestore(\mysqli $db, string $songId, ?int $userId): array
  *      pointing AT this song BEFORE the delete, so the FK ON DELETE SET NULL
  *      cascade cannot strand a chain (mirrors the merge path; a tombstone
  *      deliberately lets inbound chains fall to "removed");
+ *   4b. usage records take a copy of the song's title and CCLI number, so CCLI
+ *      reports still count them (#2523). Refused (409) if the database cannot
+ *      keep them yet;
  *   5. ONE cascade DELETE — every inbound FK to tblSongs(SongId) is ON DELETE
  *      CASCADE (38) or SET NULL (3), verified against
  *      INFORMATION_SCHEMA.REFERENTIAL_CONSTRAINTS (#1200), so no
@@ -683,6 +686,7 @@ function songPurge(\mysqli $db, string $songId, ?int $userId, ?string $redirectT
        old endpoint bodies loaded it, so read-only consumers of this module
        never pay for it. song_public_id.php is already a top-of-file require. */
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_redirects.php';
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'usage_records.php';
 
     $db->begin_transaction();
     try {
@@ -732,6 +736,8 @@ function songPurge(\mysqli $db, string $songId, ?int $userId, ?string $redirectT
             songRedirectRepoint($db, $songId, $target);
         }
 
+        usageRecordsKeepDetails($db, [$songId]); /* #2523, D-216 */
+
         /* The single cascade delete — see the doc-block. */
         $del = $db->prepare('DELETE FROM tblSongs WHERE SongId = ?');
         $del->bind_param('s', $songId);
@@ -758,6 +764,9 @@ function songPurge(\mysqli $db, string $songId, ?int $userId, ?string $redirectT
             'title'      => (string)($state['title'] ?? ''),
             'songbook'   => (string)($state['songbookAbbr'] ?? ''),
         ];
+    } catch (UsageRecordsNotReady $e) {
+        $db->rollback();
+        return ['ok' => false, 'status' => 409, 'error' => $e->getMessage()];
     } catch (\Throwable $e) {
         $db->rollback();
         throw $e;   /* a failed purge is FATAL to the caller, never a fake success */

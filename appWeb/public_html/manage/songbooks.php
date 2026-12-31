@@ -2160,8 +2160,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $stmt->close();
                 $songCount = (int)($row[0] ?? 0);
 
+                require_once dirname(__DIR__) . DIRECTORY_SEPARATOR
+                    . 'includes' . DIRECTORY_SEPARATOR . 'usage_records.php';
                 $db->begin_transaction();
                 try {
+                    /* #2523, D-216: the songs' usage records keep their details. */
+                    usageRecordsKeepDetails($db, usageRecordsSongIdsInBook($db, $abbr));
+
                     /* DELETE the songs — cascades to every credit / tag /
                        chord / translation / artist / request-resolved
                        reference / etc. via the FK ON DELETE CASCADE rules. */
@@ -2197,7 +2202,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                     $success = "Songbook '{$abbr}' deleted along with {$songCount} song"
                              . ($songCount === 1 ? '' : 's')
-                             . ' and every credit / tag / chord / translation that referenced them.';
+                             . ' and every credit / tag / chord / translation that referenced them.'
+                             . ' Licence-usage records are kept.';
+                } catch (UsageRecordsNotReady $e) {
+                    $db->rollback();
+                    http_response_code(409);
+                    $error = $e->getMessage();
                 } catch (\Throwable $e) {
                     $db->rollback();
                     throw $e;

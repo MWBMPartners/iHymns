@@ -102,6 +102,7 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'db_mysql.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'licences.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'usage_records.php'; /* #2523: a record keeps a copy of the song's details */
 
 /**
  * Memoised INFORMATION_SCHEMA existence probe for `tblSongUsageEvents`.
@@ -308,7 +309,9 @@ function _usageEventInsert(\mysqli $db, array $row): bool
     $stmt->bind_param('siisisiss', $songId, $orgId, $userId, $setlistId, $licenceId,
         $usageContext, $quantity, $source, $metaJson);
     $stmt->execute();
+    $newId = (int)($stmt->insert_id ?? 0);
     $stmt->close();
+    usageRecordsKeepForRecord($db, $newId); /* #2523 safety net; never loses the record */
     return true;
 }
 
