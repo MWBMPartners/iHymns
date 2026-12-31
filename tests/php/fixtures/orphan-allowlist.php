@@ -139,7 +139,6 @@ return [
         'admin_schema_audit'                    => 'deliberate API-first surface #719; Swagger console consumer; owner decision D1 default A, 2026-07-30',
         'admin_song_request_update'             => 'deliberate API-first surface #719; Swagger console consumer; owner decision D1 default A, 2026-07-30',
         'admin_song_requests'                   => 'deliberate API-first surface #719; Swagger console consumer; owner decision D1 default A, 2026-07-30',
-        'admin_songbook_create'                 => 'deliberate API-first surface #719; Swagger console consumer; owner decision D1 default A, 2026-07-30',
         'admin_songbook_delete'                 => 'deliberate API-first surface #719; Swagger console consumer; owner decision D1 default A, 2026-07-30',
         'admin_songbook_delete_cascade'         => 'deliberate API-first surface #719; Swagger console consumer; owner decision D1 default A, 2026-07-30',
         'admin_songbook_health'                 => 'deliberate API-first surface #719; Swagger console consumer; owner decision D1 default A, 2026-07-30',
