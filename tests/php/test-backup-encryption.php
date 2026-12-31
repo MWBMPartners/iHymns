@@ -422,6 +422,73 @@ $none = ihymnsBackupMasterKeys("{$rv}/broken-key.php");
 $printed = (string)ob_get_clean();
 chk('a key file that lost its opening tag is not printed', $none === null && $printed === '');
 
+echo "\nsmaller points (#2540)\n";
+$four = $dir . '/four';
+mkdir($four, 0700);
+$goodName = 'ihymns-backup-20260401-000001.sql';
+file_put_contents("{$four}/{$goodName}", $sqlText);
+touch("{$four}/ihymns-backup-20260401-000002.sql.gz.enc");   /* a name claimed by a run that then stopped */
+file_put_contents("{$four}/ihymns-backup-20260401-000003.sql.gz.enc", 'XHYMNSBK damaged start');
+file_put_contents("{$four}/ihymns-backup-20260401-000004.sql.gz.enc.part", 'half');
+$problems = ihymnsBackupProblemFiles($four);
+chk('empty, damaged and left-over files are reported', array_keys($problems) === [
+    'ihymns-backup-20260401-000004.sql.gz.enc.part', 'ihymns-backup-20260401-000003.sql.gz.enc', 'ihymns-backup-20260401-000002.sql.gz.enc'],
+    json_encode($problems));
+chk('an empty file is not offered for encrypting', ihymnsBackupPlainFiles($four) === [$goodName]);
+chk('the only usable backup is not counted as spare', ihymnsBackupDeleteRefusal($four, $goodName) !== null);
+chk('an empty or damaged file may be deleted', ihymnsBackupDeleteRefusal($four, 'ihymns-backup-20260401-000002.sql.gz.enc') === null
+    && ihymnsBackupDeleteRefusal($four, 'ihymns-backup-20260401-000003.sql.gz.enc') === null);
+file_put_contents("{$four}/ihymns-backup-20260401-000005.sql", $sqlText);
+chk('with a second usable backup, one may be deleted', ihymnsBackupDeleteRefusal($four, $goodName) === null);
+$tidy = [];
+for ($d = 1; $d <= 8; $d++) {
+    $path = sprintf('%s/ihymns-backup-202405%02d-000000.sql', $four, $d);
+    file_put_contents($path, $d > 4 ? '' : 'x');
+    $tidy[$path] = 1_700_000_000;
+}
+chk('empty files do not push good backups out when tidying up', ihymnsBackupsToPrune($tidy) === [], implode(' ', ihymnsBackupsToPrune($tidy)));
+
+$five = $dir . '/five';
+mkdir($five, 0700);
+file_put_contents("{$five}/{$goodName}", $sqlText);
+$writeKeys('k1', ['k1' => $otherHex]);   /* replaced under the same id */
+$make("{$five}/old.enc", $sqlText, $enc);
+$why = (string)refused(static fn() => ihymnsDumpCheck("{$five}/old.enc", 65536, $server()));
+chk('a key replaced under the same id is explained', str_contains($why, 'replaced') && str_contains($why, 'recovery key'), $why);
+$writeKeys('k1', ['k1' => $masterHex]);
+
+require_once $repo . '/appWeb/public_html/includes/request_log_start.php';
+require_once $repo . '/appWeb/public_html/manage/includes/backup-encryption-card.php';
+unset($GLOBALS['_ihymnsRequestOutcome']);
+$answer = backupEncryptionAction('backup-encryption-on', ['key_end' => 'wrong'], 1, 'tester', $five, $keyFile, 'none',
+    static fn(): \mysqli => throw new RuntimeException('no database is needed'), '127.0.0.1');
+chk('a refused card action is logged as a failure', $answer['error'] !== ''
+    && ($GLOBALS['_ihymnsRequestOutcome'][0] ?? null) === 'failure', json_encode($GLOBALS['_ihymnsRequestOutcome'] ?? null));
+
+file_put_contents("{$five}/lost-tag.php", "return ['active' => 'k1', 'keys' => ['k1' => '{$masterHex}']];\n");
+ob_start();
+$none = _secretCryptoLoadFromFile("{$five}/lost-tag.php");
+$printed = (string)ob_get_clean();
+chk('secret_crypto does not print a key file that lost its opening tag', $none === null && $printed === '');
+
+$dsn = getenv('IHYMNS_TEST_DSN') ?: '';
+if ($dsn === '') {
+    echo "  SKIP  delete while a restore runs - NOT RUN (no IHYMNS_TEST_DSN).\n";
+} else {
+    $o = ['host' => '127.0.0.1', 'port' => '3306', 'user' => 'root', 'pass' => ''];
+    foreach (explode(';', $dsn) as $kv) { [$k, $v] = array_pad(explode('=', $kv, 2), 2, ''); $o[$k] = $v; }
+    mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+    $connect = static fn(): \mysqli => new \mysqli($o['host'], $o['user'], $o['pass'], 'information_schema', (int)$o['port']);
+    file_put_contents("{$five}/ihymns-backup-20260401-000009.sql", $sqlText);
+    $restore = $connect();
+    $restore->query("SELECT GET_LOCK(CONCAT('ihymns_restore_', MD5(LOWER(DATABASE()))), 0)");
+    $error = backupDeleteFile($five, $goodName, $connect);
+    chk('nothing is deleted while a restore holds its lock', str_contains($error, 'restore') && is_file("{$five}/{$goodName}"), $error);
+    $restore->close();
+    $error = backupDeleteFile($five, $goodName, $connect);
+    chk('and it is deleted once the lock is free', $error === '' && !is_file("{$five}/{$goodName}"), $error);
+}
+
 echo "\ndecrypt-backup.php\n";
 copy($repo . '/appWeb/.sql/decrypt-backup.php', $site . '/.sql/decrypt-backup.php');
 foreach (glob($repo . '/appWeb/.sql/lib/*.php') as $f) { copy($f, $site . '/.sql/lib/' . basename($f)); }

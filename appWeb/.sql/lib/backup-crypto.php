@@ -478,7 +478,8 @@ function ihymnsBackupOpen(string $path, IhymnsBackupKeys $keys): \Generator
             }
         }
         if ($state === null) {
-            throw new IhymnsDumpError('The encrypted backup cannot be opened: the key is wrong, or the file is damaged.');
+            throw new IhymnsDumpError('The encrypted backup cannot be opened: the key is wrong, or the file is damaged. '
+                . "If the key \"{$keyId}\" on this server has been replaced since the backup was made, give the recovery key saved at that time.");
         }
 
         while (true) {
@@ -630,7 +631,8 @@ function ihymnsBackupFreeEncryptedPath(string $backupDir, string $name): string
 
 /**
  * A file named ".enc" without the marker is a damaged encrypted file, and one
- * that cannot be read is unknown: neither is listed as unencrypted.
+ * that cannot be read is unknown: neither is listed as unencrypted. Nor is an
+ * empty file, which is not a backup. ihymnsBackupProblemFiles() reports them.
  *
  * @return list<string> the backup files in $backupDir that are NOT encrypted, newest name first
  */
@@ -639,7 +641,7 @@ function ihymnsBackupPlainFiles(string $backupDir): array
     $out = [];
     foreach (is_dir($backupDir) ? (scandir($backupDir) ?: []) : [] as $name) {
         $path = $backupDir . DIRECTORY_SEPARATOR . $name;
-        if (ihymnsBackupNameValid($name) && !str_ends_with($name, '.enc') && is_readable($path) && !ihymnsBackupIsEncrypted($path)) {
+        if (ihymnsBackupNameValid($name) && !str_ends_with($name, '.enc') && ihymnsBackupLooksUsable($path) && !ihymnsBackupIsEncrypted($path)) {
             $out[] = $name;
         }
     }
@@ -723,6 +725,55 @@ function ihymnsBackupList(string $backupDir): array
     }
     rsort($out);
     return $out;
+}
+
+/**
+ * A quick look, not a full check: the file can be read, holds something, and
+ * one named ".enc" starts like an encrypted backup. A file cut short part way
+ * passes this; only a restore's full check finds that.
+ */
+function ihymnsBackupLooksUsable(string $path): bool
+{
+    clearstatcache(true, $path);
+    return is_file($path) && is_readable($path) && filesize($path) > 0
+        && (!str_ends_with($path, '.enc') || ihymnsBackupIsEncrypted($path));
+}
+
+/**
+ * Files in the folder that look like backups but cannot be used as they are,
+ * so that the Setup page can say so.
+ *
+ * @return array<string, string> name => what is wrong, newest name first
+ */
+function ihymnsBackupProblemFiles(string $backupDir): array
+{
+    $out = [];
+    foreach (is_dir($backupDir) ? (scandir($backupDir) ?: []) : [] as $name) {
+        $path = $backupDir . DIRECTORY_SEPARATOR . $name;
+        if (str_ends_with($name, '.part') && ihymnsBackupNameValid(substr($name, 0, -5))) {
+            $out[$name] = 'left by a run that stopped, or one still running';
+        } elseif (ihymnsBackupNameValid($name) && !ihymnsBackupLooksUsable($path)) {
+            clearstatcache(true, $path);
+            $out[$name] = !is_readable($path) ? 'it cannot be read'
+                : (filesize($path) === 0 ? 'it is empty' : 'it is named as encrypted but is damaged or is not');
+        }
+    }
+    krsort($out);
+    return $out;
+}
+
+/** Why this backup must not be deleted, or null: at least one usable backup stays. */
+function ihymnsBackupDeleteRefusal(string $backupDir, string $name): ?string
+{
+    if (!ihymnsBackupLooksUsable($backupDir . DIRECTORY_SEPARATOR . $name)) {
+        return null;
+    }
+    foreach (ihymnsBackupList($backupDir) as $other) {
+        if ($other !== $name && ihymnsBackupLooksUsable($backupDir . DIRECTORY_SEPARATOR . $other)) {
+            return null;
+        }
+    }
+    return 'Refusing to delete the only remaining backup that can be used — at least one must stay on disk as a recovery point.';
 }
 
 /**

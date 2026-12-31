@@ -461,8 +461,8 @@ if (function_exists('secretCryptoReady')
  * name as every other backup — there is no sentinel/flag anywhere in the
  * schema or filename that marks one file as "the" recovery snapshot, so
  * it can never be singled out and exempted individually. Rather than
- * silently accept that gap, this refuses to delete the LAST remaining
- * backup file: the directory can be thinned but never emptied via this
+ * silently accept that gap, this refuses to delete the LAST usable
+ * backup file: the directory can be thinned but never emptied of them via this
  * control, so there is always at least one recovery point on disk —
  * preserving the restore-safety model's intent even without per-file
  * metadata to target more precisely.
@@ -506,16 +506,15 @@ if (!$isInitialSetup
                 || strncmp($real, $realDir . DIRECTORY_SEPARATOR, strlen($realDir) + 1) !== 0) {
                 $deleteBackupError = 'Backup not found.';
             } else {
-                /* Never delete down to zero backups — see the safety-guard
-                   doc-block above. */
-                $siblingCount = count(ihymnsBackupList($backupDir));
+                /* Never delete the last usable backup (see the safety-guard
+                   doc-block above), and never while a restore runs (#2540). */
+                $deleteBackupError = !function_exists('backupDeleteFile')
+                    ? 'This server is missing part of the backup code, so nothing has been deleted.'
+                    : backupDeleteFile($backupDir, $reqName, !defined('DB_HOST') ? null : static function (): \mysqli {
+                        return new \mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME, (int)DB_PORT);
+                    });
 
-                if ($siblingCount <= 1) {
-                    $deleteBackupError = 'Refusing to delete the only remaining backup — '
-                        . 'at least one must stay on disk as a recovery point.';
-                } elseif (!@unlink($real)) {
-                    $deleteBackupError = 'Could not delete the backup file (check filesystem permissions).';
-                } else {
+                if ($deleteBackupError === '') {
                     /* Audit log — filename only, not a secret, safe to log
                        (#1509 brief). logActivity() is already loaded via the
                        auth.php → activity_log.php require chain at the top

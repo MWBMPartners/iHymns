@@ -102,7 +102,7 @@ return [
 ];
 ```
 
-- Ordered **keyid → key** map (NOT a single constant) so rotation is safe on the shared-DB fleet: add the new key to all 3 files → re-encrypt the DB under the new keyid → retire the old key from all 3 files. During the overlap, readers decrypt any keyid present in their map.
+- Ordered **keyid → key** map (NOT a single constant) so rotation is safe on the shared-DB fleet: add the new key to all 3 files → re-encrypt the DB under the new keyid → retire the old key from all 3 files, but only once no database backup encrypted with it still exists (#2521). During the overlap, readers decrypt any keyid present in their map.
 - **Byte-identical on all 3 docroots** (ciphertext is shared via the one DB). The seed step (§8) guarantees this on first provision.
 
 ## 7. Migration sequencing — the prod-stale gate (non-negotiable)

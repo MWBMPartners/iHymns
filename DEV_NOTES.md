@@ -2757,6 +2757,8 @@ Plan: `docs/plans/backup-encryption-2521.md`; decisions D-214, D-217, D-218. Cod
 
 **Turning it on (once every site sharing the backups has the code):** check each site shows the same master key and can encrypt; show the recovery key and save it in a password manager plus a second place; restore an encrypted backup on a spare database; then confirm the end of the key on the card. Encrypt the older files from the same card. Only after that may the privacy page say backups are encrypted.
 
+**Small rules (#2540):** a file is deleted on the Setup page only while no restore is running, and at least one usable backup stays. Empty files are not counted as backups; the card lists them, damaged `.enc` files and left-over `.part` files. An administrator with no password cannot show the recovery key or switch encryption off until they set one in their account settings; a backup can still be opened without the site with a saved recovery key and `.sql/decrypt-backup.php`.
+
 **Recovery without the site:** `docs/plans/backup-restore-2375.md` section 7.
 
 ## Public-domain-only viewing (#2280)

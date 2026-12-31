@@ -148,12 +148,15 @@ function _secretCryptoNormalise(mixed $raw): ?array
  * (missing file, unreadable, malformed) so callers degrade to "no key".
  * @internal
  */
-function _secretCryptoLoadFromFile(): ?array
+function _secretCryptoLoadFromFile(?string $file = null): ?array
 {
-    $file = secretCryptoKeyFilePath();
+    $file ??= secretCryptoKeyFilePath();
     if (!is_file($file) || !is_readable($file)) {
         return null;
     }
+    /* A file that lost its opening tag would be printed by require, key and
+       all, so anything it prints is thrown away (#2540). */
+    ob_start();
     try {
         /* The file `return`s its array. Wrapped in try/catch for any runtime
            Throwable; a hard parse error in the file is the same fatal-risk
@@ -163,6 +166,8 @@ function _secretCryptoLoadFromFile(): ?array
     } catch (\Throwable $e) {
         /* @lock-check-ignore: keys for mail and outside services; nothing about songs. */
         return null;
+    } finally {
+        ob_end_clean();
     }
     return _secretCryptoNormalise($raw);
 }

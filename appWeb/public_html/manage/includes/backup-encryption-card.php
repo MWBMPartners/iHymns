@@ -95,13 +95,71 @@ function backupEncryptionState(string $backupDir, string $keyFile): array
 }
 
 /**
- * Carry out one of the card's actions.
+ * Delete one backup, whose name the caller has already checked. It takes the
+ * restore lock first, so no file goes while a restore is using the folder, and
+ * changes nothing when that cannot be known (#2540).
+ *
+ * @param null|callable(): \mysqli $connect null when no database is set up, so no restore can run
+ * @return string '' when the file was deleted, otherwise why it was not
+ */
+function backupDeleteFile(string $backupDir, string $name, ?callable $connect): string
+{
+    $lock = null;
+    if ($connect !== null) {
+        try {
+            $lock = $connect();
+            if ((int)$lock->query("SELECT GET_LOCK(CONCAT('ihymns_restore_', MD5(LOWER(DATABASE()))), 0)")->fetch_row()[0] !== 1) {
+                return 'A restore is running, so nothing has been deleted. Try again when it has finished.';
+            }
+        } catch (\Throwable $e) {
+            error_log('[backup-delete] ' . $e->getMessage());
+            return 'The database cannot be reached, so it is not known whether a restore is running. Nothing has been deleted.';
+        }
+    }
+    try {
+        $refusal = ihymnsBackupDeleteRefusal($backupDir, $name);
+        if ($refusal !== null) {
+            return $refusal;
+        }
+        return @unlink($backupDir . DIRECTORY_SEPARATOR . $name) ? '' : 'Could not delete the backup file (check filesystem permissions).';
+    } finally {
+        $lock?->close();
+    }
+}
+
+/**
+ * Carry out one of the card's actions, and record a refusal as a failed request.
  *
  * @param array<string, mixed> $post
  * @param callable(): \mysqli $connect a NEW database connection
  * @return array{message: string, error: string, recovery: ?array{text: string, keyId: string}}
  */
 function backupEncryptionAction(
+    string $action,
+    #[\SensitiveParameter] array $post,
+    int $userId,
+    string $username,
+    string $backupDir,
+    string $keyFile,
+    string $databaseName,
+    callable $connect,
+    string $ip
+): array {
+    $answer = backupEncryptionPerform($action, $post, $userId, $username, $backupDir, $keyFile, $databaseName, $connect, $ip);
+    if ($answer['error'] !== '' && function_exists('activityLogOutcome')) {
+        activityLogOutcome('failure', 'refused');   /* the page itself answers 200 */
+    }
+    return $answer;
+}
+
+/**
+ * The work behind backupEncryptionAction().
+ *
+ * @param array<string, mixed> $post
+ * @param callable(): \mysqli $connect
+ * @return array{message: string, error: string, recovery: ?array{text: string, keyId: string}}
+ */
+function backupEncryptionPerform(
     string $action,
     #[\SensitiveParameter] array $post,
     int $userId,
@@ -271,6 +329,17 @@ function backupEncryptionRender(string $backupDir, string $keyFile, string $csrf
                         <code class="d-block user-select-all text-break my-1"><?= $h($result['recovery']['text']) ?></code>
                         Save it in your password manager, and keep a second copy somewhere else safe. It opens
                         backups. It is not shown again until you ask.
+                    </div>
+                <?php endif; ?>
+                <?php $unusable = ihymnsBackupProblemFiles($backupDir); ?>
+                <?php if ($unusable !== []): ?>
+                    <div class="alert alert-warning py-2 small" role="status">
+                        <strong>Files in the backups folder that cannot be used as they are:</strong>
+                        <ul class="mb-0">
+                            <?php foreach ($unusable as $name => $why): ?>
+                                <li><code><?= $h($name) ?></code>: <?= $h($why) ?></li>
+                            <?php endforeach; ?>
+                        </ul>
                     </div>
                 <?php endif; ?>
                 <p class="small text-secondary">

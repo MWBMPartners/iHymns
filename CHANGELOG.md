@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- fix(backup): deleting a backup waits for no restore to be running and always leaves a usable one; empty, damaged and left-over files are listed on the encryption card and empty ones no longer count as backups; a refused card action is logged as a failure; a replaced master key gets a clearer message; the site no longer prints a key file that lost its opening line (#2540).
 - fix(apple): joining a second live code that fails no longer stops the session you were in from updating; pressing Leave or End, then joining or going live again while the server is still answering, keeps the new session; a late answer about an old hosted session no longer ends a newer one (#2555).
 - fix(songs): a language save now sends the “keep my capitals” tick only when it was changed; linked-details copies of titles, and works made from a song title, keep the typed wording; a language tag rename mentions song requests only when some use the old tag (#2553).
 - fix(songs): a section save and a whole-song save of the same song now take their locks in the same order, so they no longer deadlock; a language tag rename no longer counts a song whose change was not committed (#2552).
