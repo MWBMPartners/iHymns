@@ -260,3 +260,6 @@ machine-detectable:
 | [D-214](214-encrypt-database-backups.md) | 2026-12-31 | Database backups are to be encrypted | In force |
 | [D-215](215-activity-log-keep-time-is-a-setting.md) | 2026-12-31 | How long activity-log lines are kept is a setting for global administrators | In force |
 | [D-216](216-usage-records-survive-permanent-deletion.md) | 2026-12-31 | Licence-usage records are kept when a song is permanently deleted | In force |
+| [D-217](217-backup-recovery-key-in-password-manager.md) | 2026-12-31 | The backup recovery key is kept in a password manager with a second copy | In force |
+| [D-218](218-encrypt-old-backups-then-delete.md) | 2026-12-31 | Old unencrypted backups are encrypted, checked, then deleted | In force |
+| [D-219](219-keep-only-copy-log-lines-without-personal-data.md) | 2026-12-31 | Log lines that are the only copy of song information are kept without personal data | In force |
