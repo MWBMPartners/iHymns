@@ -762,7 +762,7 @@ return [
            reader-with-no-writer. Removing the entry keeps the count exact. */
         'tblPresentationSlideOverrides' => '#2073 read by lyricLinesSnapshotDeletedEnrichment() so a delete does not lose it silently; the writer is the not-yet-built slide-override editor',
         /* 'tblSongArrangements' entry RETIRED #2489: includes/running_orders.php now updates it. */
-        'tblSongRoyaltyIds'        => '#1066 one-pass dormant — ?include=royaltyIds read side shipped, write side is future feature work',
+        /* 'tblSongRoyaltyIds' entry RETIRED #2520: includes/duplicate_merge_records.php now updates it. */
         'tblSongScriptureRefs'     => '#1066 one-pass dormant — ?include=scriptureRefs read side shipped, write side is future feature work',
         /* 'tblVocalParts' entry RETIRED #2073 commit 5: includes/vocal_parts.php
            now writes it too (vocalPartsUpsert()/vocalPartsFindOrCreate() INSERT
