@@ -15,8 +15,11 @@ declare(strict_types=1);
  *   2. an inbox file names a public-domain column (only a person confirms that,
  *      D-017 to D-020);
  *   3. a file that is not on the list writes one of the eight tables;
- *   4. a function that stores or accepts words does not ask importSourceIsOpen();
- *   5. code that is not staff code reads an inbox table or calls the inbox.
+ *   4. a function that stores or accepts words (the lyrics and review-list
+ *      tables included) does not ask importSourceIsOpen(), or a call of it
+ *      does not stop or count on a "no";
+ *   5. code that is not staff code reads an inbox table or calls the inbox;
+ *   6. anything new calls songCreateFromDraft().
  *
  * The files, tables, columns and song-writing functions are worked out from the
  * tree. What is allowed is listed below, exactly: a new use fails until somebody
@@ -24,7 +27,8 @@ declare(strict_types=1);
  *
  * WHAT IT CANNOT SEE: a table name built at run time (refused in inbox files, not
  * elsewhere), a call made through a variable or an object, and whether the check
- * in rule 4 really sits inside the transaction. The database tests cover that.
+ * in rule 4 really sits inside the transaction or on every path through the
+ * function. The database tests cover that.
  *
  *   php tests/php/test-import-inbox-guard.php
  *
@@ -217,7 +221,8 @@ check('the duplicate-song merge entry is still needed', in_array('public_html/in
 
 /* ---- 4. the book check ------------------------------------------------ */
 echo "\n4. Every function that stores or accepts words asks importSourceIsOpen()\n";
-$wordTables = ['tblImportRuns', 'tblImportFiles', 'tblImportPages', 'tblImportPageTexts', 'tblImportItems', 'tblImportItemEvents'];
+$wordTables = ['tblImportRuns', 'tblImportFiles', 'tblImportPages', 'tblImportPageTexts', 'tblImportItems', 'tblImportItemEvents',
+    'tblLyrics', 'tblLyricsReviewQueue', 'tblLyricsSourceDocuments'];
 $accepting = ['songCreateFromDraft', 'ed2_persistComponents'];
 $notWords = ['_importMove' => 'changes only an item\'s state (turn down, set aside, already there, reopen)'];
 
@@ -250,6 +255,23 @@ foreach ($storing as $name) {
 foreach (array_keys($notWords) as $name) {
     check("the exemption for $name() is still needed", in_array($name, $storing, true) && !$asks($name));
 }
+
+foreach ($inbox as $rel) {
+    check("$rel writes none of them outside a function", array_intersect(guardWrites($fns[$rel]['(file scope)']), $wordTables) === []);
+}
+
+/* The answer must be used: every call is `if (!importSourceIsOpen(...)) {` with
+   a body that leaves or counts. Any other shape fails until this reads it. */
+$ignored = [];
+$asked = 0;
+foreach ($stripped as $rel => $code) {
+    $calls = count(array_keys(guardCalls($code), 'importSourceIsOpen', true));
+    $used = preg_match_all('/\bif\s*\(\s*!\s*importSourceIsOpen\s*(\((?:[^()]++|(?1))*+\))\s*\)\s*\{[^{}]*?(?:\breturn\b|\bthrow\b|\+\+)/', $code);
+    $asked += $calls;
+    if ($calls !== $used) { $ignored[] = "$rel: $calls call(s), $used used"; }
+}
+check('the calls of importSourceIsOpen() are found (' . $asked . ')', $asked >= 8);
+check('no call of importSourceIsOpen() has its answer ignored', $ignored === [], implode("\n", $ignored));
 
 /* ---- 5. staff code only ----------------------------------------------- */
 echo "\n5. Nothing outside staff code reads the inbox\n";
@@ -287,6 +309,20 @@ ksort($mayCall);
 ksort($found);
 check('the inbox is called only from the listed staff code', $found === $mayCall,
     'found: ' . json_encode($found, JSON_UNESCAPED_SLASHES));
+
+/* ---- 6. who makes a new song from a draft ----------------------------- */
+echo "\n6. songCreateFromDraft() has only its listed callers\n";
+$callers = [];
+foreach ($fns as $rel => $list) {
+    foreach ($list as $name => $code) {
+        foreach (array_keys(guardCalls($code), 'songCreateFromDraft', true) as $_) { $callers[] = "$rel $name"; }
+    }
+}
+sort($callers);
+check('exactly the listed callers', $callers === [
+    'public_html/includes/import_inbox_decide.php importItemAccept',   /* accepting a song in the inbox */
+    'public_html/manage/editor/api2.php (file scope)',                 /* the editor's first save of a new song */
+], 'found: ' . implode(', ', $callers));
 
 echo "\n" . ($failures === 0 ? 'All import inbox guard checks passed.' : "$failures check(s) FAILED.") . "\n";
 exit($failures === 0 ? 0 : 1);

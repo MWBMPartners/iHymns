@@ -508,8 +508,8 @@ segmenter/scorer. Read-only for song content; CI-enforced by `tests/php/test-ia-
 
 ### Book import inbox (#1766 step 3) — the only way into the site for scanned words
 
-Plan: `docs/plans/book-import-inbox-1766.md`. Eight `tblImport*` tables (setup card `import-inbox`). Nothing on screen
-uses them yet.
+Plan: `docs/plans/book-import-inbox-1766.md`. Eight `tblImport*` tables (setup card `import-inbox`). No screen shows the
+inbox yet.
 
 - `import_inbox.php`: word lists, the book check (`importSourceIsOpen()`), when a hidden book may be switched on.
 - `import_inbox_store.php` / `import_inbox_files.php`: putting in runs, page words, songs found and page pictures.
