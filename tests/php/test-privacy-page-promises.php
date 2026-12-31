@@ -434,7 +434,7 @@ chk('the page says an email line holds a scrambled fingerprint of the address, b
 chk('the page says it holds the email service\'s reference number, because the code writes one', !str_contains($mailLine, 'providerMessageId') || stripos($text, "service\u{2019}s reference number") !== false);
 chk('the page says an email line also holds which service sent it, the kind of error and the answer\'s status code', !str_contains($mailLine, "'error_class'") || stripos($text, 'which email service, the kind of error and the number it answered with') !== false);
 require_once $web . '/includes/activity_log_retention.php';
-chk('the page says the 90-day clean-up leaves the fingerprint, because it is not among the keys removed', in_array('to_hash', ACTIVITY_LOG_RETENTION_DETAIL_KEYS, true) || stripos($text, 'fingerprint of an email address is also not removed') !== false);
+chk('the page says the 90-day clean-up leaves the fingerprint, because it is not among the keys removed', in_array('to_hash', ACTIVITY_LOG_RETENTION_DETAIL_KEYS, true) || stripos($text, 'scrambled fingerprint of the address on an email line is not removed') !== false);
 chk('the email line writes the recipient only as that fingerprint', preg_match('/\$to\b/', str_replace("substr(hash('sha256', mb_strtolower(\$to)), 0, 12)", '', $mailLine)) === 0);
 chk('the page does not say the request log is discarded while nothing deletes it', !preg_match('/then\s+discarded/i', $text));
 
