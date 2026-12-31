@@ -1,5 +1,7 @@
 ## [unreleased] — alpha
 
+- fix(admin): merging duplicate songs now keeps the removed song's licence-usage records, copyright
+  holders, royalty numbers and readers' requests; they move to the kept song (#2520).
 - fix(security): harden visitor address logging.
 - fix(security): show a general message after a crash.
 - fix(setup): decide first-install more carefully.
