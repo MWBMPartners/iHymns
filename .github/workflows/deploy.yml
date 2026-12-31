@@ -51,32 +51,33 @@ on:
       - '.github/workflows/deploy.yml'
   workflow_dispatch:
 
-# Serialise deploys PER BRANCH (#1595).
+# One deploy at a time, across ALL branches (#1595, #2513).
 #
-# ELI5: only one upload to a given site at a time — the next one waits its turn.
+# ELI5: only one upload at a time — the next one waits its turn.
 #
-# The deploy step runs `lftp ... mirror --reverse --delete`. Two concurrent
-# delete-mode mirrors against the same docroot can interleave destructively:
-# run A enumerates the remote, run B uploads a file, then A's --delete pass —
-# working from its now-stale listing — removes it. The symptom is a file that
-# silently "didn't deploy", with both runs reporting success.
+# The upload runs `lftp ... mirror --reverse --delete`. Two of those into the
+# same folder at once interleave destructively: one removes or replaces a file
+# the other has just uploaded. Each channel has its own web folder, but
+# `.sql/`, `data_share/`, `.auth/` and `private_html/` are ONE folder shared by
+# all of them, so a group per branch is not enough: a main and a beta deploy
+# started together made the beta run fail in those steps (#2513).
 #
-# Alpha is where this is most likely, because it auto-merges: two PRs going
-# green minutes apart is routine and the mirror takes longer than that. #1596
-# makes it certain rather than likely, by dispatching a second deploy after
-# each version bump.
+# `queue: max` is LOAD-BEARING. By default GitHub keeps only one waiting run in
+# a group and cancels the others; with every branch in one group a promotion
+# (push plus bridge dispatch, on two branches) would silently lose a deploy.
 #
-# `cancel-in-progress: false` is LOAD-BEARING and is the opposite of the right
-# setting for apple.yml. Cancelling a superseded *build* is free; cancelling a
-# half-finished --delete *mirror* can leave the docroot with files deleted and
-# their replacements never uploaded. Deploys must QUEUE, never cancel.
+# `cancel-in-progress: false` is LOAD-BEARING too, the opposite of the right
+# setting for apple.yml: cancelling a half-finished --delete mirror can leave
+# files deleted and their replacements never uploaded.
 #
-# Grouped by ref_name, not globally: alpha / beta / main target different hosts
-# and have no reason to block one another.
+# Each run reads this from ITS OWN branch's copy of the file, so runs only take
+# turns with each other once all three branches carry this block.
+# Guard: tests/test-deploy-concurrency.js
 # https://docs.github.com/actions/using-jobs/using-concurrency
 concurrency:
-  group: deploy-${{ github.ref_name }}
+  group: deploy
   cancel-in-progress: false
+  queue: max
 
 permissions:
   contents: write
@@ -551,6 +552,7 @@ jobs:
           SOURCE_DIR: ${{ steps.target.outputs.source_dir }}
           REMOTE_PATH: ${{ steps.target.outputs.remote_path }}
         run: |
+          echo "::add-mask::${REMOTE_PATH%/}"
           mkdir -p ~/.ssh
           echo "$SFTP_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
@@ -573,6 +575,7 @@ jobs:
           SOURCE_DIR: ${{ steps.target.outputs.source_dir }}
           REMOTE_PATH: ${{ steps.target.outputs.remote_path }}
         run: |
+          echo "::add-mask::${REMOTE_PATH%/}"
           lftp -u "${SFTP_USER},${SFTP_PASS}" \
             -e "set sftp:auto-confirm yes; set ssl:verify-certificate no; \
             mirror --reverse --delete --verbose ${{ steps.changes.outputs.mirror_newer_flag }} --no-empty-dirs \
@@ -625,6 +628,10 @@ jobs:
             echo "SFTP_PRIVATE_PATH not set — skipping private_html deployment"
             exit 0
           fi
+          # Hide the path, with and without its trailing slash, before anything
+          # can print it.
+          echo "::add-mask::$REMOTE_PATH"
+          echo "::add-mask::${REMOTE_PATH%/}"
           cat > /tmp/lftp_private.txt <<LFTP_EOF
           set sftp:connect-program "ssh -o StrictHostKeyChecking=no -i $HOME/.ssh/deploy_key -p ${SFTP_PORT}"
           open sftp://${SFTP_USER}@${SFTP_HOST}:${SFTP_PORT}
@@ -632,7 +639,7 @@ jobs:
           bye
           LFTP_EOF
           lftp -f /tmp/lftp_private.txt
-          echo "Private HTML deployed to ${REMOTE_PATH}"
+          echo "Private HTML deployed (server-only files, stored outside the web root)"
 
       # -- Deploy private_html/ via SFTP (password) --
       - name: Deploy private_html via SFTP (password)
@@ -651,13 +658,17 @@ jobs:
             echo "SFTP_PRIVATE_PATH not set — skipping private_html deployment"
             exit 0
           fi
+          # Hide the path, with and without its trailing slash, before anything
+          # can print it.
+          echo "::add-mask::$REMOTE_PATH"
+          echo "::add-mask::${REMOTE_PATH%/}"
           lftp -u "${SFTP_USER},${SFTP_PASS}" \
             -e "set sftp:auto-confirm yes; set ssl:verify-certificate no; \
             mirror --reverse --delete --verbose ${{ steps.changes.outputs.mirror_newer_flag }} --no-empty-dirs \
             $LFTP_EXCLUDES \
             appWeb/private_html/ ${REMOTE_PATH}; bye" \
             "sftp://${SFTP_HOST}:${SFTP_PORT}"
-          echo "Private HTML deployed to ${REMOTE_PATH}"
+          echo "Private HTML deployed (server-only files, stored outside the web root)"
 
       # ================================================================
       # DATA_SHARE DEPLOYMENT (#154)
@@ -680,7 +691,11 @@ jobs:
           # Derive data_share remote path from the deploy target path
           # e.g., /home/user/public_html/ → /home/user/data_share/
           DATA_SHARE_PATH=$(dirname "$REMOTE_PATH")/data_share/
-          echo "Deploying data_share to: $DATA_SHARE_PATH"
+          # Hide the path, with and without its trailing slash, before anything
+          # can print it.
+          echo "::add-mask::$DATA_SHARE_PATH"
+          echo "::add-mask::${DATA_SHARE_PATH%/}"
+          echo "Deploying data_share (shared files that survive a redeploy)"
           cat > /tmp/lftp_datashare.txt <<LFTP_EOF
           set sftp:connect-program "ssh -o StrictHostKeyChecking=no -i $HOME/.ssh/deploy_key -p ${SFTP_PORT}"
           open sftp://${SFTP_USER}@${SFTP_HOST}:${SFTP_PORT}
@@ -701,7 +716,11 @@ jobs:
           REMOTE_PATH: ${{ steps.target.outputs.remote_path }}
         run: |
           DATA_SHARE_PATH=$(dirname "$REMOTE_PATH")/data_share/
-          echo "Deploying data_share to: $DATA_SHARE_PATH"
+          # Hide the path, with and without its trailing slash, before anything
+          # can print it.
+          echo "::add-mask::$DATA_SHARE_PATH"
+          echo "::add-mask::${DATA_SHARE_PATH%/}"
+          echo "Deploying data_share (shared files that survive a redeploy)"
           lftp -u "${SFTP_USER},${SFTP_PASS}" \
             -e "set sftp:auto-confirm yes; set ssl:verify-certificate no; \
             mirror --reverse --verbose ${{ steps.changes.outputs.mirror_newer_flag }} --no-empty-dirs \
@@ -729,7 +748,11 @@ jobs:
           REMOTE_PATH: ${{ steps.target.outputs.remote_path }}
         run: |
           SQL_PATH=$(dirname "$REMOTE_PATH")/.sql/
-          echo "Deploying .sql to: $SQL_PATH"
+          # Hide the path, with and without its trailing slash, before anything
+          # can print it.
+          echo "::add-mask::$SQL_PATH"
+          echo "::add-mask::${SQL_PATH%/}"
+          echo "Deploying .sql (database scripts, stored outside the web root)"
           cat > /tmp/lftp_sql.txt <<LFTP_EOF
           set sftp:connect-program "ssh -o StrictHostKeyChecking=no -i $HOME/.ssh/deploy_key -p ${SFTP_PORT}"
           open sftp://${SFTP_USER}@${SFTP_HOST}:${SFTP_PORT}
@@ -750,7 +773,11 @@ jobs:
           REMOTE_PATH: ${{ steps.target.outputs.remote_path }}
         run: |
           SQL_PATH=$(dirname "$REMOTE_PATH")/.sql/
-          echo "Deploying .sql to: $SQL_PATH"
+          # Hide the path, with and without its trailing slash, before anything
+          # can print it.
+          echo "::add-mask::$SQL_PATH"
+          echo "::add-mask::${SQL_PATH%/}"
+          echo "Deploying .sql (database scripts, stored outside the web root)"
           lftp -u "${SFTP_USER},${SFTP_PASS}" \
             -e "set sftp:auto-confirm yes; set ssl:verify-certificate no; \
             mirror --reverse --delete --verbose ${{ steps.changes.outputs.mirror_newer_flag }} --no-empty-dirs \
@@ -823,7 +850,11 @@ jobs:
           REMOTE_PATH: ${{ steps.target.outputs.remote_path }}
         run: |
           AUTH_PATH=$(dirname "$REMOTE_PATH")/.auth/
-          echo "Deploying .auth to: $AUTH_PATH (excluding db_credentials.php, secrets_master_key.php)"
+          # Hide the path, with and without its trailing slash, before anything
+          # can print it.
+          echo "::add-mask::$AUTH_PATH"
+          echo "::add-mask::${AUTH_PATH%/}"
+          echo "Deploying .auth (excluding db_credentials.php and secrets_master_key.php)"
           cat > /tmp/lftp_auth.txt <<LFTP_EOF
           set sftp:connect-program "ssh -o StrictHostKeyChecking=no -i $HOME/.ssh/deploy_key -p ${SFTP_PORT}"
           open sftp://${SFTP_USER}@${SFTP_HOST}:${SFTP_PORT}
@@ -844,7 +875,11 @@ jobs:
           REMOTE_PATH: ${{ steps.target.outputs.remote_path }}
         run: |
           AUTH_PATH=$(dirname "$REMOTE_PATH")/.auth/
-          echo "Deploying .auth to: $AUTH_PATH (excluding db_credentials.php, secrets_master_key.php)"
+          # Hide the path, with and without its trailing slash, before anything
+          # can print it.
+          echo "::add-mask::$AUTH_PATH"
+          echo "::add-mask::${AUTH_PATH%/}"
+          echo "Deploying .auth (excluding db_credentials.php and secrets_master_key.php)"
           lftp -u "${SFTP_USER},${SFTP_PASS}" \
             -e "set sftp:auto-confirm yes; set ssl:verify-certificate no; \
             mirror --reverse --verbose ${{ steps.changes.outputs.mirror_newer_flag }} --no-empty-dirs \
@@ -887,6 +922,10 @@ jobs:
             exit 1
           fi
           AUTH_PATH=$(dirname "$REMOTE_PATH")/.auth/
+          # Hide the path, with and without its trailing slash, before anything
+          # can print it.
+          echo "::add-mask::$AUTH_PATH"
+          echo "::add-mask::${AUTH_PATH%/}"
           # Residual check-then-put TOCTOU window is benign: every branch seeds
           # the SAME value from the one SECRETS_MASTER_KEY secret, so even a
           # concurrent double-seed writes byte-identical content, and a manual
@@ -946,6 +985,10 @@ jobs:
             exit 1
           fi
           AUTH_PATH=$(dirname "$REMOTE_PATH")/.auth/
+          # Hide the path, with and without its trailing slash, before anything
+          # can print it.
+          echo "::add-mask::$AUTH_PATH"
+          echo "::add-mask::${AUTH_PATH%/}"
           # Residual check-then-put TOCTOU window is benign: every branch seeds
           # the SAME value from the one SECRETS_MASTER_KEY secret, so even a
           # concurrent double-seed writes byte-identical content, and a manual
