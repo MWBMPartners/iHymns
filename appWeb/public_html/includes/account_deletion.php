@@ -208,7 +208,20 @@ function accountDeletionWhen(array $body): ?string
  * DATABASE
  * ========================================================================= */
 
-/** Do all three deletion columns exist? (Memoised per connection.) */
+/** How many of the three deletion columns exist. Throws when the database cannot say. */
+function accountDeletionColumnCount(\mysqli $db): int
+{
+    $st = $db->prepare(
+        "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblUsers'
+           AND COLUMN_NAME IN ('DeletionRequestedAt','DeletionDueAt','DeletionReminderSentAt')"
+    );
+    $st->execute();
+    $n = (int)($st->get_result()->fetch_row()[0] ?? 0);
+    $st->close();
+    return $n;
+}
+
+/** Do all three deletion columns exist? A database error counts as no. (Memoised per connection.) */
 function accountDeletionColumnsReady(\mysqli $db): bool
 {
     static $memo = [];
@@ -217,13 +230,7 @@ function accountDeletionColumnsReady(\mysqli $db): bool
         return $memo[$key];
     }
     try {
-        $st = $db->prepare(
-            "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblUsers'
-               AND COLUMN_NAME IN ('DeletionRequestedAt','DeletionDueAt','DeletionReminderSentAt')"
-        );
-        $st->execute();
-        $ok = (int)($st->get_result()->fetch_row()[0] ?? 0) === 3;
-        $st->close();
+        $ok = accountDeletionColumnCount($db) === 3;
     } catch (\Throwable $_e) {
         /* @lock-check-ignore: account deletion upkeep; reads no song and grants nothing. */
         if (songRelocateIsTransactionFatal($_e)) { throw $_e; }
@@ -717,10 +724,11 @@ function accountDeletionPushOverdue(\mysqli $db): int
  * reminder mark is cleared.
  *
  * @return int how many accounts moved
+ * @throws \mysqli_sql_exception a database error is a failure, never "nothing to move"
  */
 function accountDeletionPushAllBack(\mysqli $db): int
 {
-    if (!accountDeletionColumnsReady($db)) {
+    if (accountDeletionColumnCount($db) !== 3) {
         return 0;
     }
     $days = ACCOUNT_DELETION_DAYS;
@@ -746,15 +754,48 @@ function accountDeletionRestoreUnfinished(\mysqli $db): bool
 }
 
 /**
- * An administrator has just moved the waiting dates by hand, so the note has done its job.
- * Left alone while a restore is running (it holds the lock of this name).
+ * Is a restore running now? It holds the database lock of this name.
  */
-function accountDeletionReleaseRestoreHold(\mysqli $db): void
+function accountDeletionRestoreRunning(\mysqli $db): bool
 {
-    $free = (int)($db->query("SELECT IS_FREE_LOCK(CONCAT('ihymns_restore_', MD5(LOWER(DATABASE()))))")->fetch_row()[0] ?? 0) === 1;
-    if ($free) {
-        $db->query('DROP TABLE IF EXISTS `tblRestoreInProgress`');
+    return (int)($db->query("SELECT IS_FREE_LOCK(CONCAT('ihymns_restore_', MD5(LOWER(DATABASE()))))")->fetch_row()[0] ?? 0) !== 1;
+}
+
+/** Has a restore left its note behind, so that the daily run is held with no restore running? */
+function accountDeletionRestoreHeld(\mysqli $db): bool
+{
+    return accountDeletionRestoreUnfinished($db) && !accountDeletionRestoreRunning($db);
+}
+
+/**
+ * The "Move all waiting deletions back by 30 days" button: move them, then lift a restore's hold,
+ * since the note has then done its job. It is left alone while a restore is running.
+ *
+ * @return array{moved:int, lifted:bool, message:string} lifted is false when the daily run is still held
+ */
+function accountDeletionPushBackByHand(\mysqli $db): array
+{
+    $moved = accountDeletionPushAllBack($db);
+    $held = '';
+    try {
+        if (accountDeletionRestoreUnfinished($db)) {
+            if (accountDeletionRestoreRunning($db)) {
+                $held = 'a restore is running. Press the button again when it has finished.';
+            } else {
+                $db->query('DROP TABLE IF EXISTS `tblRestoreInProgress`');
+            }
+        }
+    } catch (\Throwable $e) {
+        /* @lock-check-ignore: account deletion upkeep; reads no song and grants nothing. */
+        if (songRelocateIsTransactionFatal($e)) { throw $e; }
+        error_log('[account deletion] a restore\'s hold was not lifted: ' . $e->getMessage());
+        $held = 'the note a restore left could not be removed. Remove the table tblRestoreInProgress in your database tool.';
     }
+    $message = 'Moved ' . $moved . ' waiting deletion(s) back by 30 days.';
+    if ($held !== '') {
+        $message .= ' The daily deletion run is still held: ' . $held;
+    }
+    return ['moved' => $moved, 'lifted' => $held === '', 'message' => $message];
 }
 
 /**

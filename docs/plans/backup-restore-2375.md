@@ -137,5 +137,6 @@ Someone with server access loads the file with the database's own program, into 
 - After a load, the database is tried three times; if it stays unreachable the restore fails, says what was not done and keeps the sites paused.
 - If waiting deletions cannot be moved back, the restore reports failure and leaves the `tblRestoreInProgress` note. The daily deletion run does nothing while the note is there; "Move all waiting deletions back by 30 days" or a later restore removes it. The note was chosen over a longer pause because the pause ends by itself after two hours (section 3).
 - Putting the snapshot back also erases again the accounts erased since it. Unreadable lines in `erased-accounts.txt` are counted and reported.
-- Which backups are kept is decided by the date in the file name.
+- Which backups are kept is decided by the date in the file name, except that a file changed in the last 7 days is never removed (the re-check found that a just-uploaded old backup could be removed).
+- The re-check also added: a database error while looking for the deletion columns is a failure; a note that cannot be removed is reported, and the Configuration card says when one is holding the daily run; the button says when the hold was not lifted; the lock is checked again just before loading.
 

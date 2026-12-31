@@ -274,7 +274,7 @@ chk('no page or script points at the blocked .php address', !preg_match('#accoun
 chk('the owner card locks the ticks until a run has worked', substr_count($conf, "\$accountDeletionLastRun === null ? ' disabled'") === 2 && inorder($conf, "\$adOut !== [] && !\$adReady", 'Not saved'));
 chk('the owner card shows a key only once and logs key names, not values', inorder($conf, "\$adKey = bin2hex(random_bytes(24))", 'ACCOUNT_DELETION_RUNNER_KEY, $adKey', "'keys' => [ACCOUNT_DELETION_RUNNER_KEY]") && !preg_match('/logActivity\([^;]*\$adKey/', $conf));
 chk('the card warns when the last run is over 48 hours old', str_contains($conf, '48 * 3600'));
-chk('the card has the move-everything-back button, using the core', str_contains($conf, 'accountDeletionPushAllBack($db)'));
+chk('the card has the move-everything-back button, using the core', str_contains($conf, 'accountDeletionPushBackByHand($db)'));
 chk('the fallback runs after the status answer and only when the option is active', inorder($api, 'intappsRefreshIfDue($db', 'accountDeletionActiveHere($db)', 'accountDeletionFallbackRun($db)'));
 chk('app_status tells clients whether the 30-day choice is offered', str_contains($api, "'accountDeletion'     =>"));
 chk('the unknown-when refusal comes before the grace branch and the immediate path', inorder(body($api, 'handleAction') ?: $api, '$deleteWhen = accountDeletionWhen($body)', "'invalid_when'", "if (\$deleteWhen === 'grace' && !accountDeletionActiveHere"));

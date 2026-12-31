@@ -1488,12 +1488,16 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     }
                     $saveSuccess = 'A new key was made. Copy it now: it is shown only once.';
                 } elseif ($adDo === 'push_back') {
-                    $adMoved = accountDeletionPushAllBack($db);
-                    accountDeletionReleaseRestoreHold($db);   /* a restore may have held the daily run (#2375) */
+                    $adDone = accountDeletionPushBackByHand($db);   /* also lifts a restore's hold (#2375) */
+                    $adMoved = $adDone['moved'];
                     if (function_exists('logActivity')) {
                         logActivity('account.deletion_push_back', 'app_setting', ACCOUNT_DELETION_SETTING_KEY, ['count' => $adMoved], 'success');
                     }
-                    $saveSuccess = 'Moved ' . $adMoved . ' waiting deletion(s) back by 30 days.';
+                    if ($adDone['lifted']) {
+                        $saveSuccess = $adDone['message'];
+                    } else {
+                        $saveError = $adDone['message'];
+                    }
                 } else {
                     $adValid = ['alpha', 'beta', 'production'];
                     $adOut = [];
@@ -1694,6 +1698,8 @@ $accountDeletionLastRun = null;
 try { $accountDeletionLastRun = accountDeletionLastRunTs(); } catch (\Throwable $e) { $accountDeletionLastRun = null; }
 $accountDeletionKeySet = (string)(getAppSetting(ACCOUNT_DELETION_RUNNER_KEY, '') ?? '') !== '';
 $accountDeletionNewKey = $accountDeletionNewKey ?? null;
+$accountDeletionHeld = false;
+try { $accountDeletionHeld = accountDeletionRestoreHeld($db); } catch (\Throwable $e) { error_log('[manage configuration account deletion] ' . $e->getMessage()); }
 
 /* Account writes (account/profile rewrite C1) — read through the SAME constant and parse the
    runtime gate uses, so this card can never disagree with what actually happens. */
@@ -2449,6 +2455,9 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             <form data-unsaved method="post">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                 <input type="hidden" name="action" value="save_account_deletion">
+                <?php if ($accountDeletionHeld): ?>
+                    <p class="small text-danger mb-2">A database restore left a note, so the daily job is doing nothing. If the restore failed, restore again; otherwise press the button below (if this line stays, remove the table <code>tblRestoreInProgress</code> in your database tool).</p>
+                <?php endif; ?>
                 <p class="small text-secondary mb-2">
                     After restoring a database backup: pause the daily job first, press this, then start the job again.
                 </p>

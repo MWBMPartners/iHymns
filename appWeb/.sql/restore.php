@@ -279,13 +279,15 @@ try {
     $_restoreFail('The restore could not start: ' . $e->getMessage() . ' Nothing has been changed.');
 }
 /* Remove the note: this run's (null: every one). A new connection: the loading one has its own settings. */
-$_restoreWhole = static function (?string $which) use ($_restoreConnect): void {
+$_restoreWhole = static function (?string $which) use ($_restoreConnect): bool {
     try {
         $connection = $_restoreConnect();
-        ihymnsRestoreMarkerClear($connection, $which);
+        $removed = ihymnsRestoreMarkerClear($connection, $which);
         $connection->close();
+        return $removed;
     } catch (\Throwable $e) {
         error_log('[restore] the "restore in progress" note could not be removed: ' . $e->getMessage());
+        return false;
     }
 };
 /* Every site shows the maintenance page while the data is being replaced. */
@@ -370,8 +372,8 @@ $_reconnect = static function () use ($_restoreConnect): \mysqli {
 
 /* #2491: an account deleted after the loaded file was made has just come back. Erase it
    again. Used after the backup is loaded, and after the snapshot is put back.
-   Returns what went wrong. */
-$_eraseAgain = static function (\mysqli $db) use ($dataShare): array {
+   $since says which file that was. Returns what went wrong. */
+$_eraseAgain = static function (\mysqli $db, string $since = 'since this backup was made') use ($dataShare): array {
     if (!function_exists('accountErasureApply')) {
         return [];
     }
@@ -383,7 +385,7 @@ $_eraseAgain = static function (\mysqli $db) use ($dataShare): array {
         }
         $erasure = accountErasureApply($db, $dataShare);
         if ($erasure['erased'] !== []) {
-            output('  [OK] ' . count($erasure['erased']) . ' account(s) deleted since this backup was made have been erased again');
+            output('  [OK] ' . count($erasure['erased']) . ' account(s) deleted ' . $since . ' have been erased again');
             foreach ($erasure['erased'] as $id) {
                 if (function_exists('logActivity')) {
                     logActivity('account.delete', 'user', (string)$id, ['via' => 'database_restore']);
@@ -403,13 +405,26 @@ $_eraseAgain = static function (\mysqli $db) use ($dataShare): array {
                 . '). First press "Apply all pending" on /manage/setup-database, then delete them on /manage/users.';
         }
     } catch (\Throwable $e) {
-        $wrong[] = 'accounts deleted since the backup could not be erased again (' . $e->getMessage() . ').';
+        $wrong[] = 'accounts deleted ' . $since . ' could not be erased again (' . $e->getMessage() . ').';
     }
     return $wrong;
 };
 
 $_stuck = ' Until a restore succeeds, the first-install pages stay closed while there are no accounts; '
     . 'if you cannot sign in, remove the table tblRestoreInProgress in your database tool.';
+
+/* The lock goes if the server drops its idle connection, and another restore could then start. */
+try {
+    $_stillLocked = (int)$_lock->query("SELECT IS_USED_LOCK(CONCAT('ihymns_restore_', MD5(LOWER(DATABASE())))) = CONNECTION_ID()")->fetch_row()[0] === 1;
+} catch (\Throwable $e) {
+    $_stillLocked = false;
+}
+if (!$_stillLocked) {
+    $_restoreWhole($_marker);
+    ihymnsRestorePauseClear($dataShare, $_pause);
+    $_restoreFail('The restore was stopped before loading: its one-restore-at-a-time lock in the database was lost. '
+        . 'Nothing has been changed. Try again.');
+}
 
 output('Running restore… (this may take a moment)');
 $problem = null;
@@ -441,10 +456,10 @@ if ($problem !== null) {
     /* An account may have been erased after the snapshot was taken. */
     try {
         $connection = $_reconnect();
-        $_left = $_eraseAgain($connection);
+        $_left = $_eraseAgain($connection, 'since the copy taken before this restore');
         $connection->close();
     } catch (\Throwable $e) {
-        $_left = ['accounts deleted since the snapshot could not be erased again (' . $e->getMessage() . ').'];
+        $_left = ['accounts deleted since the copy taken before this restore could not be erased again (' . $e->getMessage() . ').'];
     }
     ihymnsRestorePauseClear($dataShare, $_pause);
     $_restoreFail('The restore failed (' . $problem . '). The database has been put back as it was just before (snapshot '
@@ -501,8 +516,9 @@ try {
     $_after[] = 'waiting account deletions could not be moved back (' . $e->getMessage() . '). The daily deletion run does nothing '
         . 'until you press "Move all waiting deletions back by 30 days" on /manage/configuration, or a restore succeeds.';
 }
-if ($_deletionsMoved) {
-    $_restoreWhole(null);
+if ($_deletionsMoved && !$_restoreWhole(null)) {
+    $_after[] = 'the "restore in progress" note could not be removed, so the daily deletion run is still doing nothing. '
+        . 'Press "Move all waiting deletions back by 30 days" on /manage/configuration, or remove the table tblRestoreInProgress in your database tool.';
 }
 
 /* #2491 */
