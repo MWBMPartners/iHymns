@@ -86,6 +86,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_soft_delete.php';   /* songVi
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_redirects.php';     /* #1343 — permalink forwarding on merge */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_external_ids.php';  /* #1749 — move the store's rows, don't let the FK cascade eat them */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'duplicate_merge_words.php';  /* #2441 */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'duplicate_merge_records.php';  /* #2520 — records that move with the song */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_public_id.php';     /* #1343-B — keep the /song/<PublicId> permalink alive too */
 
 /**
@@ -211,6 +212,8 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
     }
     try {
         duplicateMergeWordsApply($db, $survivor, $duplicate, $plan);
+        /* #2520 — licence use, copyright holders, royalty numbers and requests. */
+        $notKept = duplicateMergeRecordsApply($db, $survivor, $duplicate);
         /* Single-column FK tables. */
         foreach (DUPLICATE_SONG_MERGE_FK_TABLES_SINGLE as $t) {
             $u = $db->prepare("UPDATE IGNORE `{$t}` SET SongId = ? WHERE SongId = ?");
@@ -306,6 +309,7 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
         $del->close();
 
         $db->commit();
+        duplicateMergeRecordsLog($survivor, $duplicate, $notKept, $userId);
 
         return [
             'ok'         => true,

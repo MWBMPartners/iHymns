@@ -1,5 +1,9 @@
 ## [unreleased] — alpha
 
+- fix(admin): merging duplicate songs gives a kept song with no CCLI number the removed song's, so its usage records stay in the CCLI report, and works on installs without the request-correction card (#2520).
+- docs(privacy): the privacy page no longer describes database backups as encrypted.
+- fix(admin): merging duplicate songs now keeps the removed song's licence-usage records, copyright
+  holders, royalty numbers and readers' requests; they move to the kept song (#2520).
 - fix(security): harden visitor address logging.
 - fix(security): show a general message after a crash.
 - fix(setup): decide first-install more carefully.
