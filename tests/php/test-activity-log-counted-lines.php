@@ -59,7 +59,7 @@ $child = "$root/.auth/child.php";
 file_put_contents($child, '<?php
 $a = json_decode($argv[1], true);
 require ' . var_export("$root/.auth/db_credentials.php", true) . ';
-$_SERVER = ["REQUEST_METHOD" => "GET", "REQUEST_URI" => "/api?" . $a["query"], "REMOTE_ADDR" => $a["ip"] ?? "203.0.113.5", "HTTP_USER_AGENT" => "phone", "SCRIPT_FILENAME" => "api.php"];
+$_SERVER = ["REQUEST_METHOD" => "GET", "REQUEST_URI" => "/api?" . $a["query"], "REMOTE_ADDR" => $a["ip"] ?? "203.0.113.5", "HTTP_USER_AGENT" => $a["ua"] ?? "phone", "SCRIPT_FILENAME" => "api.php"];
 parse_str($a["query"], $_GET);
 require ' . var_export("$repo/appWeb/public_html/includes/db_mysql.php", true) . ';
 require ' . var_export("$repo/appWeb/public_html/includes/activity_log.php", true) . ';
@@ -124,6 +124,15 @@ foreach (['token', 'code', 'presenceToken', 'sessionId', 'job_id'] as $i => $par
 }
 $r = $rows();
 chk('a refused flood that changes a token or code each time is still one line', count($r) === $before + 1 && (int)end($r)['HitCount'] === 10, (count($r) - $before) . ' new lines');
+
+/* #2528: the action name and the browser description are the caller's choice too. */
+$before = count($rows());
+foreach (range(1, 5) as $i) { $call("action=made_up_{$i}", 429, ['ip' => '203.0.113.88', 'ua' => "browser {$i}"]); }
+$r = $rows();
+chk('a refused flood that changes the action or browser each time is one line', count($r) === $before + 1 && (int)end($r)['HitCount'] === 5, (count($r) - $before) . ' new lines');
+chk('that line still names the first action and browser', end($r)['EntityId'] === 'made_up_1' && end($r)['UserAgent'] === 'browser 1', json_encode(end($r)));
+$call('action=made_up_1', 429, ['ip' => '203.0.113.89']);
+chk('another address has its own refused line', count($rows()) === $before + 2);
 
 /* A new 10 minutes gives a new line: the mark carries the time slot. */
 $mark = static fn(int $slot): string => substr(hash('sha256', implode("\n", ['x', (string)$slot])), 0, 32);

@@ -237,6 +237,8 @@ function activityLogResolveUserId(?int $userId): ?int
  * @param string|null $countedBy When set, repeats within 10 minutes by the same
  *                              caller add to one line. The text is what tells
  *                              two counted things apart; it is only hashed.
+ * @param bool    $countCallerText FALSE leaves $entityId and the browser text out
+ *                              of that mark (refused floods, #2528).
  *
  * @return void Best-effort. It throws only when a transaction was open on
  *              the shared connection as the call began AND the write met an
@@ -255,7 +257,8 @@ function logActivity(
     ?int   $userId     = null,
     ?int   $durationMs = null,
     bool   $exemptFromCap = false,
-    ?string $countedBy = null
+    ?string $countedBy = null,
+    bool   $countCallerText = true
 ): void {
     /* A detailed line that failed inside a request that worked: the request line says so. */
     if ($result !== 'success' && !$exemptFromCap && ($GLOBALS['_ihymnsInnerFailure'] ?? '') !== 'error') {
@@ -433,7 +436,10 @@ function logActivity(
             $cols[] = '`RollupKey`';
             $types .= 's';
             $values[] = substr(hash('sha256', implode("\n", [
-                $environment, $actionTrim, $entityTrim, $entityIdTrim, $result, (string)$resolvedUserId, $ip, $ua,
+                /* #2528 — a refused flood: the asked-for name and the browser text are the
+                   caller's to vary, so they are left out of the mark (the line keeps the first). */
+                $environment, $actionTrim, $entityTrim, $countCallerText ? $entityIdTrim : '', $result,
+                (string)$resolvedUserId, $ip, $countCallerText ? $ua : '',
                 $countedBy, (string)intdiv(time(), IHYMNS_COUNTED_SLOT_SECONDS),
             ])), 0, 32);
             $onRepeat = ' ON DUPLICATE KEY UPDATE `HitCount` = `HitCount` + 1, `LastAt` = NOW(6)';
@@ -1180,7 +1186,8 @@ function activityLogWriteRequestLine(
             $userId,
             $duration,
             true,
-            $countedBy
+            $countedBy,
+            $isCheck || $statusInt !== 429
         );
     } catch (\Throwable $_e) {
         /* Per-request logger must never compound an existing

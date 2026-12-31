@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- fix(logging): a flood of refused requests stays one counted line even when the action name or browser text changes; the line keeps the first of each (#2528).
 - fix(a11y): High contrast mode paints admin cards, chorus boxes and number-pad keys dark, so their white text can be read (#2529).
 - docs: help and wiki pages for Linked songs, including joining sets, confirming out of copyright and the editor line (#2441 step 15).
 - fix(api): the API description page at /manage/api-docs reads the paths again (two entries were written twice, and the check now refuses that); linking songs while signed out answers 401.
