@@ -1,6 +1,6 @@
 /**
- * tests/test-linked-songs-copy.js — choosing, previewing, copying and undoing on the Linked songs
- * page (#2441 step 12c)
+ * tests/test-linked-songs-copy.js — the Linked songs screen in a pretend browser: choosing,
+ * previewing, copying, undoing and the list (#2441 steps 12c and 12d)
  *
  * ELI5: the real screen is run in a pretend browser with a pretend server, and pressed like a
  * person would. Nothing may be copied without a preview; a changed choice throws the preview
@@ -12,7 +12,8 @@
  * Bootstrap, so the shared confirm box falls back to window.confirm, which records its words.
  *
  * Mutation-proven: keep the preview after a change; build the undo message from batchStatus;
- * send the copy again after a lost connection; ask before the undo straight after copying.
+ * send the copy again after a lost connection; ask before the undo straight after copying; ask for
+ * the list from the start on "Check more".
  *
  *   node tests/test-linked-songs-copy.js
  */
@@ -60,7 +61,8 @@ const fakeFetch = async (input, init = {}) => {
     const url = new URL(String(input), 'http://site.test');
     const action = url.searchParams.get('action');
     const body = init.body ? JSON.parse(init.body) : null;
-    sent.push({ action, body });
+    sent.push({ action, body, query: url.search });
+    if (action === 'admin_linked_details_groups') return listReply(url.searchParams);
     if (action === 'admin_linked_details') return reply(200, view());
     if (action === 'admin_linked_details_preview') return reply(200, previewReply(body));
     if (action === 'admin_linked_details_apply') {
@@ -71,14 +73,26 @@ const fakeFetch = async (input, init = {}) => {
     return reply(404, {});
 };
 
+const group = (id, title, differs, extra = {}) => ({
+    groupId: 1, songId: id, title, differs, tooMany: false,
+    songs: [{ songId: id, songbook: 'AA', number: 1, title }, { songId: 'BB-1', songbook: 'BB', number: null, title }], ...extra,
+});
+let listFails = false;
+const listReply = (q) => {
+    if (listFails) return reply(500, { ok: false, reason: 'server_error' });
+    const fields = [{ key: 'writers', label: 'Writers' }, { key: 'tune', label: 'Tune' }];
+    if (!q.get('after')) return reply(200, { ok: true, fields, checked: 140, next: 57, groups: [group('AA-1', 'First', ['writers', 'tune'])] });
+    return reply(200, { ok: true, fields, checked: 2, next: null, groups: [group('AA-9', 'Second', [], { tooMany: true })] });
+};
+
 /* ------------------------------------------------------------------ the pretend browser */
 let asked = [];
 let answer = true;
 let run = 0;
 const settle = async () => { for (let i = 0; i < 25; i++) await new Promise((r) => setTimeout(r, 0)); };
 
-async function open(canCopy = true) {
-    const dom = new JSDOM(`<!DOCTYPE html><div id="linked-songs" data-song="AA-1" data-source="" data-can-copy="${canCopy ? 1 : 0}" data-can-setup="0">
+async function open(canCopy = true, song = 'AA-1') {
+    const dom = new JSDOM(`<!DOCTYPE html><div id="linked-songs" data-song="${song}" data-source="" data-can-copy="${canCopy ? 1 : 0}" data-can-setup="0">
         <div id="ls-status" tabindex="-1" hidden></div><div id="ls-body"></div></div>`, { url: 'http://site.test/manage/linked-songs?song=AA-1' });
     const w = dom.window;
     w.confirm = (text) => { asked.push(text); return answer; };
@@ -181,6 +195,32 @@ doc = await open(false);
 eq('without the bulk edit permission nothing is asked for or offered',
     [calls('admin_linked_details_preview').length, selects(doc).length, !!$(doc, '#ls-preview-box'), !!$(doc, '[data-undo]'), !!$(doc, '#ls-history-title')],
     [0, 0, false, false, true]);
+
+/* ------------------------------------------------------------------ the list */
+listFails = false;
+doc = await open(true, '');
+const rows = () => [...doc.querySelectorAll('#ls-body tbody tr')].map((tr) => [...tr.children].slice(0, 3).map((c) => c.textContent));
+const summaryText = () => $(doc, '#ls-list-summary').textContent;
+eq('the list is asked for from the start', calls('admin_linked_details_groups').map((c) => c.query), ['?action=admin_linked_details_groups']);
+eq('a row names the copies and what differs', rows(), [['First', 'AA 1, BB', 'Writers, Tune']]);
+eq('it says how far it looked', summaryText(), 'Checked 140 sets of linked songs. 1 is out of step.');
+eq('Compare opens the set', $(doc, '#ls-body tbody a').getAttribute('href'), '/manage/linked-songs?song=AA-1');
+await press($(doc, '#ls-more'));
+eq('Check more carries on from where it stopped', calls('admin_linked_details_groups').at(-1).query, '?action=admin_linked_details_groups&after=57');
+eq('the parts are added together', [rows().length, rows()[1][2], summaryText()],
+    [2, 'Too many copies to check in one go', 'Checked 142 sets of linked songs. 1 is out of step. 1 has too many copies to check in one go.']);
+eq('nothing left to check, so no button', $(doc, '#ls-more'), null);
+$(doc, '#ls-show-all').click();
+await settle();
+eq('the switch asks for all of them, from the start', [calls('admin_linked_details_groups').at(-1).query, rows().length],
+    ['?action=admin_linked_details_groups&all=1', 1]);
+listFails = true;
+await press($(doc, '#ls-more'));
+eq('a part that fails keeps what was listed and offers the same part again', [rows().length, status(doc).startsWith('The list could not be loaded.')], [1, true]);
+listFails = false;
+sent = [];
+await press($(doc, '#ls-status #ls-more'));
+eq('trying again asks for that part', calls('admin_linked_details_groups').map((c) => c.query), ['?action=admin_linked_details_groups&after=57&all=1']);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail === 0 ? 0 : 1);

@@ -3,14 +3,14 @@
 declare(strict_types=1);
 
 /**
- * iHymns — Admin: Linked songs (#2441, plan steps 12b and 12c)
+ * iHymns — Admin: Linked songs (#2441, plan steps 12b to 12d)
  *
  * Copyright (c) 2026 iHymns. All rights reserved.
  *
  * ELI5: the same hymn can be in several songbooks. This page shows one set of those linked
  * copies side by side: what differs, whether the words and music are the same, and which
  * differences are meant to be there. `?song=ID` opens a set; `&source=ID` picks the copy to
- * compare against.
+ * compare against. With no `song`, the page lists the linked songs that are out of step.
  *
  * DETAILED: a thin page — gate, navigation, headings and empty containers. All data comes from
  * /api and the screen is js/modules/linked-songs.js. Gate: edit_songs, the SAME entitlement the

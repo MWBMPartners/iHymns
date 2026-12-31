@@ -1,19 +1,21 @@
 /**
- * iHymns — the Linked songs screen (/manage/linked-songs, #2441 plan steps 12b and 12c)
+ * iHymns — the Linked songs screen (/manage/linked-songs, #2441 plan steps 12b to 12d)
  *
  * Copyright (c) 2026 iHymns. All rights reserved.
  *
  * ELI5: the same hymn can be in several songbooks. This screen shows one set of those linked
  * copies: what differs from the copy you compare against, whether the words and the music are the
  * same, and which differences someone has said are correct. People who may copy choose what to
- * copy, look at a preview, copy, and can undo it from the history.
+ * copy, look at a preview, copy, and can undo it from the history. With no song named, it lists the
+ * linked songs whose details are out of step.
  *
  * DETAILED: all data comes from /api (`admin_linked_details` and its `_mark`, `_preview`,
- * `_apply` and `_undo`), the same actions a native app uses (rule #48). Every value is put on the
+ * `_apply`, `_undo` and
+ * `_groups`), the same actions a native app uses (rule #48). Every value is put on the
  * page as TEXT, never as HTML. What to do with a reply is decided in linked-songs-state.js from
  * the status and `reason` (rule #35). Nothing is written without a preview and a press; a copy is
  * never sent again by itself. Joining sets is a later plan step.
- * Plan: docs/plans/linked-details-screens-2441.md, sections 3 to 5 and 9.
+ * Plan: docs/plans/linked-details-screens-2441.md, sections 2 to 5 and 9.
  */
 
 import { apiFetch } from '../utils/api-client.js';
@@ -24,7 +26,7 @@ import { bootSortableTables } from './admin-table-sort.js';
 import {
     MAX_OTHERS, readState, writeState, otherSongIds, setSummary, cardModel, answerButtons,
     answerSentences, chooserIds, valueLines, knownSource, songName,
-    ACTION_LABELS, openPlan, chosenAction, chosenChoices, choicesDirty, keepTouched, chooseForAll, sizeOf,
+    addListPage, listSummary, ACTION_LABELS, openPlan, chosenAction, chosenChoices, choicesDirty, keepTouched, chooseForAll, sizeOf,
     applyBody, warningMessages, confirmBody, previewState, applyState, undoState, undoMessage, batchModel,
 } from './linked-songs-state.js';
 
@@ -823,11 +825,109 @@ function renderChooser(members) {
     heading.focus();
 }
 
+/* ------------------------------------------------------------------ the list of linked songs */
+
+/** How many copies a row names before saying how many more there are. */
+const COPIES_SHOWN = 10;
+
+const listed = { all: false, rows: [], checked: 0, next: null, fields: [], generation: 0 };
+const listBox = el('div', {});
+
+function listRow(row) {
+    const labels = Object.fromEntries(listed.fields.map((f) => [f.key, f.label]));
+    const names = row.songs.slice(0, COPIES_SHOWN).map(songName).join(', ')
+        + (row.songs.length > COPIES_SHOWN ? ` and ${row.songs.length - COPIES_SHOWN} more` : '');
+    const differs = row.tooMany ? 'Too many copies to check in one go'
+        : (row.differs.length ? row.differs.map((key) => labels[key] || key).join(', ') : 'Nothing');
+    const cell = (label, ...children) => el('td', { 'data-col-priority': 'primary', 'data-label': label, role: 'cell' }, ...children);
+    return el('tr', { role: 'row' },
+        el('th', { scope: 'row', role: 'rowheader', 'data-col-priority': 'primary', 'data-sort-value': row.title }, row.title),
+        cell('Copies', names),
+        cell('Differs in', differs),
+        cell('Compare', el('a', {
+            href: '/manage/linked-songs?song=' + encodeURIComponent(row.songId), className: 'btn btn-sm btn-outline-secondary',
+            'aria-label': `Compare: ${row.title}, ${names}`,
+        }, 'Compare')));
+}
+
+/** Draw what has been checked so far. `tail` is the button to carry on with, when there is one. */
+function drawList(tail) {
+    const summary = listSummary(listed, listed.all);
+    const head = (label, key) => el('th', { scope: 'col', 'data-col-priority': 'primary', 'data-sort-key': key, 'data-sort-type': 'text' }, label);
+    const line = el('p', { id: 'ls-list-summary', tabIndex: -1 }, summary.text);
+    listBox.replaceChildren(...[
+        line,
+        summary.none ? null : el('div', { className: 'table-responsive' },
+            el('table', { role: 'table', className: 'table table-sm align-middle mb-2 cp-sortable admin-table-responsive ls-table' },
+                el('caption', { className: 'visually-hidden' }, 'Linked songs'),
+                el('thead', {}, el('tr', {}, head('Title', 'title'), head('Copies', 'copies'), head('Differs in', 'differs'),
+                    el('th', { scope: 'col', 'data-col-priority': 'primary' }, 'Compare'))),
+                el('tbody', {}, ...listed.rows.map(listRow)))),
+        !listed.all && listed.checked === 0 && listed.next === null ? link('Find Duplicates', '/manage/duplicate-songs') : null,
+        tail,
+    ].filter(Boolean));
+    bootSortableTables();
+    return line;
+}
+
+/** Read the next part of the list and add it. `more`: the person pressed "Check more". */
+async function loadList(more = false) {
+    const generation = ++listed.generation;
+    if (!more) Object.assign(listed, { rows: [], checked: 0, next: null });
+    say('Checking linked songs');
+    const moreButton = document.getElementById('ls-more');
+    if (moreButton) moreButton.disabled = true;
+    if (!more) listBox.replaceChildren();
+    const reply = await call('/api?action=admin_linked_details_groups'
+        + (more ? '&after=' + encodeURIComponent(listed.next) : '') + (listed.all ? '&all=1' : ''));
+    if (generation !== listed.generation) return;
+
+    const result = readState(reply.status, reply.data);
+    if (result.kind !== 'ok') {
+        listProblem(result, more);
+        return;
+    }
+    listed.fields = reply.data.fields || [];
+    Object.assign(listed, addListPage(listed, reply.data));
+    quiet();
+    const next = listed.next === null ? null : button('Check more', { id: 'ls-more' }, () => loadList(true));
+    const line = drawList(next);
+    announce(line.textContent);
+    if (more) (next || line).focus();
+}
+
+/** A part that could not be read. What was already listed stays; trying again asks for the same part. */
+function listProblem(result, more) {
+    const retry = button('Try again', { id: 'ls-more' }, () => loadList(more));
+    if (more) drawList(null);
+    const [text, extra] = {
+        not_ready: ['This site’s database needs an update first.', root.dataset.canSetup === '1' ? [link('Database setup', '/manage/setup-database')] : []],
+        signed_out: ['You have been signed out.', [signInLink(), retry]],
+        forbidden: ['You do not have permission to do this.', []],
+    }[result.kind] || ['The list could not be loaded. Please try again.', [retry]];
+    say(text, { kind: 'warning', focus: true, extra });
+}
+
+function startList() {
+    const choice = (value, text) => {
+        const input = el('input', { type: 'radio', name: 'ls-show', id: 'ls-show-' + value, className: 'form-check-input', checked: value === 'step' });
+        input.addEventListener('change', () => {
+            listed.all = value === 'all';
+            loadList();
+        });
+        return el('div', { className: 'form-check ls-pick' }, input, el('label', { className: 'form-check-label', for: input.id }, text));
+    };
+    body.replaceChildren(el('section', { className: 'card-admin p-3' },
+        el('fieldset', { className: 'mb-2' }, el('legend', { className: 'h6' }, 'Show'),
+            choice('step', 'Only those out of step'), choice('all', 'All linked songs')),
+        listBox));
+    loadList();
+}
+
 /* ------------------------------------------------------------------ start */
 
 if (state.song) {
     load();
 } else {
-    body.replaceChildren(el('p', {}, 'No song was chosen. Open this page for one linked song.'),
-        el('p', { className: 'd-flex flex-wrap gap-2' }, link('Find Duplicates', '/manage/duplicate-songs'), link('Song Editor', '/manage/editor/')));
+    startList();
 }

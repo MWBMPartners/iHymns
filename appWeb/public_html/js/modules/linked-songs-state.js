@@ -375,3 +375,32 @@ export function batchModel(batch, labelOf) {
     const anyLeft = Object.values(batch.songs || {}).some((rows) => Object.values(rows).some((s) => s !== 'restored' && s !== 'merged'));
     return { songs, canUndo: batch.status !== 'undone' && anyLeft };
 }
+
+/* ------------------------------------------------------------------ the list (plan section 2) */
+
+/** The list so far with one more reply added. `checked` counts sets looked at, not sets listed. */
+export function addListPage(list, data) {
+    return {
+        rows: [...list.rows, ...(data.groups || [])],
+        checked: list.checked + (Number(data.checked) || 0),
+        next: data.next === null || data.next === undefined ? null : Number(data.next),
+    };
+}
+
+/**
+ * What the list says about how far it looked. It never gives a total it has not worked out.
+ *
+ * @returns {{text:string, none:boolean}} `none`: there is nothing to put in a table.
+ */
+export function listSummary(list, all) {
+    const none = list.rows.length === 0;
+    const more = list.next !== null;
+    if (!more && list.checked === 0) return { text: 'No songs are linked yet.', none };
+    if (!more && none && !all) return { text: 'All linked songs have matching details, or their differences are marked as correct.', none };
+    const differ = list.rows.filter((r) => !r.tooMany && r.differs.length > 0).length;
+    const big = list.rows.filter((r) => r.tooMany).length;
+    let text = `Checked ${plural(list.checked, 'set')} of linked songs. `
+        + (differ === 0 ? 'None are out of step.' : `${differ} ${differ === 1 ? 'is' : 'are'} out of step.`);
+    if (big > 0) text += ` ${big} ${big === 1 ? 'has' : 'have'} too many copies to check in one go.`;
+    return { text, none };
+}

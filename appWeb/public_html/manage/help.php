@@ -1358,7 +1358,10 @@ foreach ($sections as $s) {
                         <span class="badge bg-danger">Global Admin</span>
                     </p>
                     <p>
-                        The same hymn can be in several songbooks. Once the copies are linked (in <a href="#duplicate-songs">Find Duplicates</a> or the editor), each still keeps its own details. This page shows one set of linked copies and where their details differ.
+                        The same hymn can be in several songbooks. Once the copies are linked (in <a href="#duplicate-songs">Find Duplicates</a> or the editor), each still keeps its own details. This page lists the sets of linked songs, and shows where one set&rsquo;s details differ.
+                    </p>
+                    <p>
+                        The list checks a part at a time and says how many sets it has checked; <strong>Check more</strong> carries on. Choose <strong>All linked songs</strong> to see the ones that match too. <strong>Compare</strong> opens a set.
                     </p>
                     <dl class="actions">
                         <dt>Copy from</dt><dd>The copy the others are compared with. One is suggested: the one with the most details filled in.</dd>

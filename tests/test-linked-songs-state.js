@@ -16,7 +16,7 @@ import {
     MAX_OTHERS, readState, writeState, setSummary, cardModel, answerButtons, answerSentences,
     keepChoices, chooserIds, valueLines, knownSource, songName,
     openPlan, chosenAction, chosenChoices, choicesDirty, keepTouched, chooseForAll, sizeOf, applyBody,
-    confirmBody, warningMessages, previewState, applyState, undoState, undoMessage, batchModel,
+    addListPage, listSummary, confirmBody, warningMessages, previewState, applyState, undoState, undoMessage, batchModel,
 } from '../appWeb/public_html/js/modules/linked-songs-state.js';
 
 let pass = 0, fail = 0;
@@ -198,6 +198,23 @@ eq('history: what changed, and what an undo left', batchModel({ status: 'partly_
 eq('nothing left to undo', [batchModel({ status: 'undone', songs: { b: { tune: 'restored' } } }, labels).canUndo,
     batchModel({ status: 'partly_undone', songs: { b: { tune: 'restored', writers: 'merged' } } }, labels).canUndo,
     batchModel({ status: 'applied', songs: { b: { tune: '' } } }, labels).canUndo], [false, false, true]);
+
+/* ---- the list (step 12d) ---- */
+const rowOf = (differs, tooMany = false) => ({ differs, tooMany });
+const first = addListPage({ rows: [], checked: 0, next: null }, { groups: [rowOf(['tune'])], checked: 140, next: 12 });
+eq('one part of the list', [first.rows.length, first.checked, first.next], [1, 140, 12]);
+const second = addListPage(first, { groups: [rowOf([], true)], checked: 10, next: null });
+eq('the next part adds to it', [second.rows.length, second.checked, second.next], [2, 150, null]);
+eq('it says what was checked', listSummary(first, false).text, 'Checked 140 sets of linked songs. 1 is out of step.');
+eq('a set too big to check is not called out of step', listSummary(second, false).text,
+    'Checked 150 sets of linked songs. 1 is out of step. 1 has too many copies to check in one go.');
+eq('nothing found yet, more to check: not said to be all matching', listSummary({ rows: [], checked: 500, next: 9 }, false).text,
+    'Checked 500 sets of linked songs. None are out of step.');
+eq('all checked and nothing out of step', listSummary({ rows: [], checked: 3, next: null }, false),
+    { text: 'All linked songs have matching details, or their differences are marked as correct.', none: true });
+eq('no links at all', listSummary({ rows: [], checked: 0, next: null }, false).text, 'No songs are linked yet.');
+eq('matching sets are not counted as out of step', listSummary({ rows: [rowOf([]), rowOf(['tune']), rowOf(['ccli'])], checked: 3, next: null }, true).text,
+    'Checked 3 sets of linked songs. 2 are out of step.');
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail === 0 ? 0 : 1);
