@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- fix(ci): deploys to the main, beta and alpha sites now take turns, so two cannot upload into their shared server folders at once (#2513).
 - fix(apple): a Live Follow or Service Mode poll that answers after Leave no longer updates the screen (#2537).
 - fix(api): updating a work that has no tune name no longer answers 500 (#2548).
 - fix(songs): two new songs saved or imported at the same moment no longer deadlock, and a song that is moved, merged or deleted while being saved is no longer re-created without its words: the save answers 409 and writes nothing (#2506).
