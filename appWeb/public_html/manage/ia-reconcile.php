@@ -282,7 +282,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Scan Import — iHymns Admin</title>
+    <title>Compare a scan — iHymns Admin</title>
     <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head-libs.php'; ?>
 </head>
 <body>
@@ -291,7 +291,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
 
     <div class="container-admin py-4">
 
-        <h1 class="h4 mb-3"><i aria-hidden="true" class="bi bi-archive me-2"></i>Scan Import</h1>
+        <h1 class="h4 mb-3"><i aria-hidden="true" class="bi bi-archive me-2"></i>Compare a scan</h1>
         <p class="text-secondary small mb-4">
             Compare a scanned songbook from the Internet Archive (archive.org) against one of your
             songbooks in iHymns. Pick a songbook and a scan, then run the check to see which hymns in

@@ -298,6 +298,8 @@ $mayCall = [
         'importRefusal', 'importTransaction'],
     /* The title-and-words comparison: no database. */
     'public_html/includes/song_importers.php'      => ['importDraftTextKey'],
+    /* The page only asks whether the tables are there. */
+    'public_html/manage/book-import.php'           => ['importInboxReady'],
     'public_html/manage/configuration.php'         => ['importCorrectionApprovalRule'],
 ];
 $found = [];

@@ -129,7 +129,7 @@ $ENTITLEMENT_LABELS = [
        whole batch is fixing. */
     'bulk_edit_songs'           => ['Bulk-edit songs',               'Tag or verify many songs at once from a multi-select'],
     'confirm_public_domain'     => ['Confirm public domain',          'Confirm that a song\'s words or music are public domain (decides what signed-out visitors and store apps may see)'],
-    'import_scanned_books'      => ['Import scanned books',           'Use Scan Import on openly downloadable books. Fixed: Admins and Global Admins only'],
+    'import_scanned_books'      => ['Import scanned books',           'Import and compare openly downloadable books. Fixed: Admins and Global Admins only'],
     'review_lyrics_queue'       => ['Review proposed corrections',    'See and approve corrections waiting in the review list. Fixed: Admins and Global Admins only'],
     'verify_songs'              => ['Verify songs',                  'Mark a song as editorially reviewed'],
     'view_users'                => ['View users',                    'Open the Users page'],

@@ -170,6 +170,8 @@ for ($i = 0; $i < 10; $i++) {
 $is('it is read over the network to the end', [200, 'done'], [$r['status'], $r['data']['stage'] ?? $r['raw']]);
 $r = $get('admin_import_source', "&id={$sid}");
 $is('the book shows its song', [200, 1], [$r['status'], $r['data']['counts']['waiting'] ?? null]);
+$is('the screen is given the hidden songbook to choose', true, in_array(['abbr' => 'INV', 'hidden' => true], array_map(
+    static fn(array $b): array => ['abbr' => $b['abbr'], 'hidden' => $b['hidden']], $r['data']['songbooks'] ?? []), true));
 $is('with no site locked, anyone may read what is accepted', true, $r['data']['wordsVisibleToEveryone'] ?? null);
 $db->query("INSERT INTO tblAppSettings (SettingKey, SettingValue) VALUES ('content_gating_channels', 'alpha,beta') ON DUPLICATE KEY UPDATE SettingValue = VALUES(SettingValue)");
 $is('...still so while one site is open', true, $get('admin_import_source', "&id={$sid}")['data']['wordsVisibleToEveryone'] ?? null);

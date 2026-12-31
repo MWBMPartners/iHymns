@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- feat(import): a new admin page, **Import a book** (`/manage/book-import`), finds an Internet Archive book, chooses or makes the songbook, records the check and reads the book into the inbox with a progress bar. The old "Scan Import" page is now called "Compare a scan". Songs found cannot be reviewed on screen yet (#1766 step 4b).
 - feat(import): admins can search the Internet Archive, add a book to the import inbox, record the check that its words may be published and read the whole book into the inbox, through new `admin_import_*` API actions; books the Archive only lends are refused, and the book is read in short steps that can be stopped and carried on. `admin_songbook_create` accepts `is_disabled` to make a hidden songbook. No screen uses this yet (#1766 step 4).
 - feat(songs): song titles are saved in Title Case on every way of typing or importing them, with each language’s own small words (German, Turkish and Azerbaijani stay as typed) and a "keep my capitals" tick; stored titles are not changed by this (#2544, D-227, D-228).
 - chore(deps): glob (used only by the build tools) moved to 15, closing the three open Dependabot warnings (#38, #39, #43).

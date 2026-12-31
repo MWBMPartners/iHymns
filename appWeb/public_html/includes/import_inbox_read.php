@@ -131,7 +131,15 @@ function importSourceView(\mysqli $db, int $sourceId): array
     $toCheck = (int)$s->get_result()->fetch_row()[0];
     $s->close();
 
+    /* The books a person may choose between, hidden ones included: an import's book usually is. */
+    /* @disabled-visible: staff import (#1766) */
+    $books = [];
+    foreach ($db->query("SELECT {$columns} FROM `tblSongbooks` b ORDER BY b.`Name`, b.`Id`")->fetch_all(MYSQLI_ASSOC) as $row) {
+        $books[] = _importBookShape($row);
+    }
+
     return importAnswer(200, [
+        'songbooks' => $books,
         'source'   => ['sourceId' => $sourceId, 'kind' => $source['Kind'], 'item' => $source['Kind'] === 'ia' ? $source['SourceKey'] : null,
             'title' => (string)$source['Title'], 'partLabel' => (string)$source['PartLabel'], 'creator' => $source['Creator'],
             'publisher' => $source['Publisher'], 'published' => $source['PublishedText'], 'url' => $source['SourceUrl'],

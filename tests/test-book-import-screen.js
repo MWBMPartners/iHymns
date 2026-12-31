@@ -1,0 +1,176 @@
+/**
+ * tests/test-book-import-screen.js — the "Import a book" page in a pretend browser (#1766 step 4)
+ *
+ * ELI5: the real script is run against the real page's markup with a pretend server, and
+ * pressed like a person would. The tick must be given before a check is recorded; reading asks
+ * again until it is done, waits when told to, and gives up after failures; and nothing from the
+ * Archive is put on the page as markup.
+ *
+ * Mutation-proven: record the check without the tick; drop the wait after `busy`; keep asking
+ * after `borrow_only`.
+ *
+ *   node tests/test-book-import-screen.js
+ */
+import { JSDOM } from 'jsdom';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const WEB = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'appWeb', 'public_html');
+let pass = 0, fail = 0;
+const eq = (label, got, want) => {
+    const ok = JSON.stringify(got) === JSON.stringify(want);
+    if (ok) { pass++; console.log('PASS: ' + label); }
+    else { fail++; console.error(`FAIL: ${label}\n  got  ${JSON.stringify(got)}\n  want ${JSON.stringify(want)}`); }
+};
+
+/* The page's own markup, with the PHP taken out, so the ids cannot drift from the script's. */
+const noPhp = (s) => s.replace(/<\?(php|=)[\s\S]*?\?>/g, '');
+const page = fs.readFileSync(path.join(WEB, 'manage', 'book-import.php'), 'utf8');
+const picker = noPhp(fs.readFileSync(path.join(WEB, 'manage', 'includes', 'partials', 'ietf-language-picker.php'), 'utf8'));
+const container = noPhp(page.slice(page.indexOf('<div class="container-admin py-4" id="book-import"'), page.indexOf('<!-- The shared search box'))
+    .replace(/<\?php\s+\$idPrefix = 'bimport';[\s\S]*?\?>/, '@@PICKER@@')).replace('@@PICKER@@', picker);
+
+/* ------------------------------------------------------------------ the pretend server */
+let sent = [];
+let view;
+let steps = [];
+let lookReply;
+const freshView = () => ({
+    source: { sourceId: 7, kind: 'ia', item: 'mybook', title: '<img src=x onerror=alert(1)>', partLabel: '', creator: 'A', publisher: null,
+        published: '1890', url: 'https://archive.org/details/mybook', pages: 3, language: null },
+    songbook: null, songbooks: [{ id: 2, abbr: 'INV', name: 'Invented', hidden: true }],
+    check: null, runs: [], counts: {}, toCheck: 0, version: 4, wordsVisibleToEveryone: true,
+});
+const reply = (status, data) => ({ status, ok: status < 400, json: async () => data, headers: { get: () => null } });
+const fakeFetch = async (input, init = {}) => {
+    const url = new URL(String(input), 'http://site.test');
+    const action = url.searchParams.get('action');
+    const body = init.body ? JSON.parse(init.body) : null;
+    sent.push({ action, body, headers: new Headers(init.headers || {}) });
+    switch (action) {
+        case 'admin_import_source': return reply(200, structuredClone(view));
+        case 'admin_import_sources': return reply(200, { sources: [{ sourceId: 7, title: 'Invented Hymns', partLabel: 'Vol. 1', songbook: null, counts: { waiting: 3 }, reading: false, checked: true }] });
+        case 'admin_import_look': return lookReply;
+        case 'admin_import_search': return reply(200, { total: 1, page: 1, books: [{ item: 'lent', title: 'Lent Hymns', lendingOnly: true, sourceId: null }] });
+        case 'admin_import_check':
+            view.check = { kind: body.kind, madeBy: 'Curator', madeAt: '2026-12-31 10:00:00', evidenceText: '', reason: body.reason };
+            return reply(200, { checkId: 1 });
+        case 'admin_import_read_start':
+            view.runs = [{ runId: 11, status: 'running', pagesDone: 0, errorText: null, dropped: null }];
+            return reply(200, { runId: 11, created: true });
+        case 'admin_import_read_next': {
+            const next = steps.shift();
+            if (next.data.stage === 'done') {
+                view.runs = [{ runId: 11, status: 'finished', pagesDone: 0, errorText: null, dropped: { short: 2, long: 0, overLimit: 0, pages: [97] } }];
+                view.counts = { waiting: 3 };
+            }
+            return reply(next.status, next.data);
+        }
+        case 'admin_import_read_stop': view.runs[0].status = 'cancelled'; return reply(200, {});
+        default: return reply(404, {});
+    }
+};
+
+/* ------------------------------------------------------------------ the pretend browser */
+let waits = [];
+let run = 0;
+const settle = async () => { for (let i = 0; i < 40; i++) await new Promise((r) => setImmediate(r)); };
+async function open(source) {
+    const dom = new JSDOM('<!DOCTYPE html><body>' + container.replace(/data-source=""/, `data-source="${source}"`) + '</body>',
+        { url: 'http://site.test/manage/book-import' });
+    const w = dom.window;
+    w.confirm = () => true;
+    for (const name of ['window', 'document', 'Node', 'Element', 'HTMLElement', 'Event', 'localStorage', 'sessionStorage', 'MutationObserver', 'CustomEvent', 'location', 'FormData']) {
+        Object.defineProperty(globalThis, name, { value: name === 'window' ? w : w[name], configurable: true, writable: true });
+    }
+    globalThis.requestAnimationFrame = (f) => setImmediate(f);
+    w.setTimeout = (f, ms) => { waits.push(ms); setImmediate(f); return 0; };
+    Object.defineProperty(w, 'crypto', { value: { randomUUID: () => '11111111-0000-0000-0000-000000000009' }, configurable: true });
+    w.fetch = globalThis.fetch = fakeFetch;
+    sent = []; waits = [];
+    await import('../appWeb/public_html/js/modules/book-import.js?run=' + (++run));
+    await settle();
+    return w.document;
+}
+const $ = (doc, sel) => doc.querySelector(sel);
+const press = async (node) => { node.click(); await settle(); };
+const button = (doc, label) => [...doc.querySelectorAll('button')].find((b) => b.textContent === label);
+const calls = (action) => sent.filter((c) => c.action === action);
+const status = (doc) => $(doc, '#bi-status').textContent;
+
+/* ------------------------------------------------------------------ finding */
+let doc = await open('0');
+eq('the books in the inbox are listed', [...doc.querySelectorAll('#bi-inbox tbody td')].map((c) => c.textContent),
+    ['Invented Hymns, Vol. 1', 'Not chosen', '3 waiting', 'Checked']);
+const find = async (words) => {
+    $(doc, '#bi-words').value = words;
+    $(doc, '#bi-search').dispatchEvent(new doc.defaultView.Event('submit', { cancelable: true }));
+    await settle();
+};
+lookReply = reply(502, { reason: 'archive_unreachable' });
+await find('mybook');
+eq('one word that cannot be looked up is searched for', [calls('admin_import_look').length, calls('admin_import_search').length], [1, 1]);
+eq('a lending-only book has its sentence and no button',
+    [$(doc, '#bi-results').textContent.includes('only lends this book'), !!button(doc, 'Add to the inbox')], [true, false]);
+lookReply = reply(422, { reason: 'borrow_only', error: 'Lent only.' });
+await find('https://archive.org/details/lent');
+eq('a refused link is not searched for', [calls('admin_import_search').length, status(doc)], [1, 'Lent only.']);
+
+/* ------------------------------------------------------------------ one book */
+view = freshView();
+doc = await open('7');
+eq('the Archive\'s title is text, never markup', [$(doc, '#bi-about-facts img'), $(doc, '#bi-about-facts').textContent.includes('<img')], [null, true]);
+eq('reading waits for the check', [$(doc, '#bi-read').hidden, $(doc, '#bi-read-wait').textContent], [true, 'This waits for the check in part 3.']);
+eq('everyone-can-read warning shown', $(doc, '#bi-check').textContent.includes('Everyone who visits the website'), true);
+const record = button(doc, 'Record this check');
+eq('no check without the tick', record.disabled, true);
+await press(record);
+eq('and nothing is sent', calls('admin_import_check').length, 0);
+$(doc, '#bi-tick').checked = true;
+$(doc, '#bi-tick').dispatchEvent(new doc.defaultView.Event('change'));
+await press(record);
+eq('the check is sent with the tick', calls('admin_import_check')[0].body, { sourceId: 7, kind: 'checked', ticked: true, reason: '' });
+eq('who checked is shown', $(doc, '#bi-check').textContent.includes('Checked by Curator'), true);
+eq('now it can be read', $(doc, '#bi-read').hidden, false);
+eq('writes say they are same-origin', calls('admin_import_check')[0].headers.get('X-Requested-With'), 'XMLHttpRequest');
+
+steps = [
+    { status: 200, data: { stage: 'download', done: 1, total: 2 } },
+    { status: 409, data: { reason: 'busy' } },
+    { status: 502, data: { reason: 'archive_unreachable' } },
+    { status: 200, data: { stage: 'done', done: 3, total: 3 } },
+];
+await press($(doc, '#bi-read'));
+eq('it asks until done', calls('admin_import_read_next').length, 4);
+eq('it waited as told', waits, [3000, 5000]);
+eq('it says so at the end', status(doc), 'The book has been read.');
+eq('the bar is full', $(doc, '#bi-progress').getAttribute('aria-valuenow'), '100');
+eq('dropped pieces and no page positions are said', [
+    $(doc, '#bi-read-result').textContent.includes('2 pieces on 1 page (97) were not turned into songs.'),
+    $(doc, '#bi-read-result').textContent.includes('pictures cannot be shown'),
+], [true, true]);
+
+view = freshView();
+view.check = { kind: 'checked', madeBy: 'Curator', madeAt: '2026-12-31 10:00:00', evidenceText: '' };
+doc = await open('7');
+steps = [{ status: 422, data: { reason: 'borrow_only', error: 'Now lent only.' } }];
+await press($(doc, '#bi-read'));
+eq('a book now lent stops at once', [calls('admin_import_read_next').length, status(doc)], [1, 'Now lent only.']);
+eq('an open reading offers Carry on and Stop', [$(doc, '#bi-carry-on').hidden, $(doc, '#bi-stop').hidden, $(doc, '#bi-read').hidden], [false, false, true]);
+await press($(doc, '#bi-stop'));
+eq('Stop ends it on the server', calls('admin_import_read_stop')[0].body, { runId: 11 });
+
+view = freshView();
+view.check = { kind: 'checked', madeBy: 'Curator', madeAt: '2026-12-31 10:00:00', evidenceText: '' };
+view.counts = { accepted: 2 };
+doc = await open('7');
+await press(button(doc, 'Take back this check'));
+eq('taking back needs a reason', calls('admin_import_check').length, 0);
+$(doc, '#bi-withdraw-reason').value = 'Wrong edition';
+await press(button(doc, 'Take back this check'));
+eq('it is sent with the reason', calls('admin_import_check')[0].body, { sourceId: 7, kind: 'withdrawn', ticked: false, reason: 'Wrong edition' });
+eq('and says how many were already accepted', status(doc).includes('2 songs from this book had already been accepted'), true);
+
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

@@ -111,10 +111,12 @@ $_adminLinks = [
        layouts (tblPrintTemplates). Curator-level, same entitlement as the other
        Song Library metadata surfaces. */
     ['print-templates',      '/manage/print-templates',      'bi-printer',           'Print Templates',          'manage_songbooks',            'Song Library'        ],
-    /* Scan Import (#1766) — read-only archive.org OCR audit, a per-songbook
+    /* #1766 — read an openly downloadable Internet Archive book into the import inbox. */
+    ['book-import',          '/manage/book-import',          'bi-journal-arrow-down','Import a book',            'import_scanned_books',        'Song Library'        ],
+    /* Compare a scan (#1766, was "Scan Import") — read-only archive.org OCR audit, a per-songbook
        tool. Gate MUST equal manage/ia-reconcile.php's own check (rule #1587;
        test-admin-gate-parity.php derives this pairing from the tree). */
-    ['ia-reconcile',         '/manage/ia-reconcile',         'bi-archive',           'Scan Import',              'import_scanned_books',                  'Song Library'        ],
+    ['ia-reconcile',         '/manage/ia-reconcile',         'bi-archive',           'Compare a scan',           'import_scanned_books',                  'Song Library'        ],
 
     /* Live Services — running a live / projected worship service (#1822 — moved
        out of People; these are the where/when/how of a service, not people). */

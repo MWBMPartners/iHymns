@@ -107,9 +107,15 @@ $sections = [
        item's OCR text and scores it against a songbook. Icon mirrors the
        admin-links.php nav entry ('bi-archive', Catalogue group). */
     [
+        'id'    => 'book-import',
+        'icon'  => 'bi-journal-arrow-down',
+        'title' => 'Import a book',
+        'group' => 'Content',
+    ],
+    [
         'id'    => 'ia-reconcile',
         'icon'  => 'bi-archive',
-        'title' => 'Scan Import',
+        'title' => 'Compare a scan',
         'group' => 'Content',
     ],
     [
@@ -1147,8 +1153,25 @@ foreach ($sections as $s) {
                     </div>
                 </section>
 
+                <section id="book-import" class="help-section card-admin mb-4">
+                    <h2><i aria-hidden="true" class="bi bi-journal-arrow-down me-2"></i>Import a book</h2>
+                    <p class="role-badges">
+                        <span class="badge bg-warning text-dark">admin</span>
+                        <span class="badge bg-danger">Global Admin</span>
+                    </p>
+                    <p>
+                        Read an openly downloadable book from the Internet Archive into the <strong>import inbox</strong>. Nothing goes into a songbook until a person accepts each song. The screen for reviewing and accepting songs is not built yet.
+                    </p>
+                    <ol>
+                        <li><strong>Find the book:</strong> paste its archive.org link or ID, or type part of its title. A book the Archive only lends is refused.</li>
+                        <li><strong>Songbook:</strong> choose the exact edition, or make a new one. A new one stays hidden until you are done.</li>
+                        <li><strong>Checked:</strong> tick that you have checked we may publish the words in this book on this website. A church's song licence does not necessarily cover that. You can take the check back; songs already accepted stay.</li>
+                        <li><strong>Read the book:</strong> it is read a piece at a time. You can close the page and press <strong>Carry on</strong> later, or <strong>Stop</strong>. Short or very long pieces that were not turned into songs are counted, with their pages, so you can check them.</li>
+                    </ol>
+                </section>
+
                 <section id="ia-reconcile" class="help-section card-admin mb-4">
-                    <h2><i aria-hidden="true" class="bi bi-archive me-2"></i>Scan Import</h2>
+                    <h2><i aria-hidden="true" class="bi bi-archive me-2"></i>Compare a scan</h2>
                     <p class="role-badges">
                         <span class="badge bg-warning text-dark">admin</span>
                         <span class="badge bg-danger">Global Admin</span>
