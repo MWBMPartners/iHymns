@@ -183,6 +183,7 @@ foreach ($columns['tblActivityLog'] as $name => $c) {
     if ((string)$c['GENERATION_EXPRESSION'] === '') { $zero[$name] = $value('tblActivityLog', $name, 2); }
 }
 $zero['Id'] = 0;
+$zero['RollupKey'] = null;   /* one line per key, and the row copied here holds one already */
 $insert('tblActivityLog', $zero);
 /* A restore recounts the songs, so the counts start right. */
 require_once $repo . '/appWeb/.sql/lib/songcount-triggers.php';
