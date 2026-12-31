@@ -259,3 +259,4 @@ machine-detectable:
 | [D-213](213-only-the-setup-page-creates-the-first-account.md) | 2026-12-30 | Public sign-up never creates the first account; only the setup page does | In force |
 | [D-214](214-encrypt-database-backups.md) | 2026-12-31 | Database backups are to be encrypted | In force |
 | [D-215](215-activity-log-keep-time-is-a-setting.md) | 2026-12-31 | How long activity-log lines are kept is a setting for global administrators | In force |
+| [D-216](216-usage-records-survive-permanent-deletion.md) | 2026-12-31 | Licence-usage records are kept when a song is permanently deleted | In force |
