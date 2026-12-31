@@ -60,6 +60,11 @@ if (!function_exists('output')) {
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'lib' . DIRECTORY_SEPARATOR . 'db-dump.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'lib' . DIRECTORY_SEPARATOR . 'restore-signout.php';
 
+/* The site's shared code (rule #41). The Setup page says where it is. On the command line, search:
+   the web folder is public_html_beta or public_html_dev on some sites (#2534). */
+$_restoreIncludes = defined('IHYMNS_INCLUDES_DIR') ? IHYMNS_INCLUDES_DIR
+    : (glob(dirname(__DIR__) . '/public_html*/includes', GLOB_ONLYDIR)[0] ?? '');
+
 /* Words from the backup file or the database, ready to print. On the Setup page the output is
    HTML, so they are escaped there. A refusal's message is not: the page escapes that itself. */
 $_shown = static fn(string $text): string => $isCli ? $text : htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
@@ -307,8 +312,11 @@ try {
 
 /* #2491: note every erased account before the data is replaced, so that it can be
    erased again if the file brings it back. A site without the feature has no such file. */
-$_erasures = (defined('IHYMNS_INCLUDES_DIR') ? IHYMNS_INCLUDES_DIR : dirname(__DIR__) . '/public_html/includes')
-    . '/account_erasure_record.php';
+if ($_restoreIncludes === '') {
+    output('  [NOTE] no public_html*/includes folder was found: deleted accounts will not be erased again, '
+        . 'and waiting account deletions will not be moved back.');
+}
+$_erasures = $_restoreIncludes . '/account_erasure_record.php';
 if (is_file($_erasures)) {
     require_once $_erasures;
     try {
@@ -504,10 +512,9 @@ $_after = [];   /* what still went wrong once the data was back */
 $_deletionsMoved = true;
 try {
     if (!function_exists('accountDeletionPushAllBack')) {
-        $_incDir = defined('IHYMNS_INCLUDES_DIR') ? IHYMNS_INCLUDES_DIR : dirname(__DIR__) . '/public_html/includes';
         /* A site without the 30-day deletion feature has no such file. */
-        if (is_file($_incDir . '/account_deletion.php')) {
-            require_once $_incDir . '/account_deletion.php';
+        if (is_file($_restoreIncludes . '/account_deletion.php')) {
+            require_once $_restoreIncludes . '/account_deletion.php';
         }
     }
     if (function_exists('accountDeletionPushAllBack')) {
@@ -525,14 +532,11 @@ try {
 /* #2522: the backup brings back old log lines and the old "how long to keep" choice. The clean-up
    waits 24 hours, so nothing that has just come back goes before someone can look. Set BEFORE the
    "restore in progress" note goes, because that note is what holds the clean-up until then. If the
-   wait cannot be set, the note stays. Rule #41: the file is found in whichever web folder exists. */
+   wait cannot be set, the note stays. */
 $_keepSet = true;
 try {
-    $_keepCore = defined('IHYMNS_INCLUDES_DIR') ? IHYMNS_INCLUDES_DIR . '/activity_log_keep.php' : '';
+    $_keepCore = $_restoreIncludes . '/activity_log_keep.php';
     if (!is_file($_keepCore)) {
-        $_keepCore = glob(dirname(__DIR__) . '/public_html*/includes/activity_log_keep.php')[0] ?? '';
-    }
-    if ($_keepCore === '') {
         output('  [NOTE] the 24-hour wait before old activity-log lines are removed was skipped: includes/activity_log_keep.php was not found.');
     } else {
         if (!function_exists('activityLogKeepAfterRestore')) {
@@ -562,7 +566,7 @@ $_songCounts();
 /* #2375, D-201: the file holds the sign-ins of the day it was made, so a device signed out since then
    would work again. Everybody is signed out once. Not best effort: if it cannot be done, say so. */
 try {
-    ihymnsRestoreSignEveryoneOut($mysql, defined('IHYMNS_INCLUDES_DIR') ? IHYMNS_INCLUDES_DIR : dirname(__DIR__) . '/public_html/includes');
+    ihymnsRestoreSignEveryoneOut($mysql, $_restoreIncludes);
     output('  [OK] everyone has been signed out, including you: sign in again.');
 } catch (\Throwable $e) {
     $_after[] = 'not everybody could be signed out (' . $e->getMessage()
