@@ -2,6 +2,10 @@
 
 declare(strict_types=1);
 
+/* First: record this request (#2497). */
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'request_log_start.php';
+requestLogStart('manage');
+
 /**
  * iHymns — /manage/credit-people-bulk-promote  (RENAMED → redirect)  (#1741 P2-B)
  *

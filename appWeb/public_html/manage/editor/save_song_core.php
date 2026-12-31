@@ -2,6 +2,14 @@
 
 declare(strict_types=1);
 
+/* A library: a browser asking for it directly is recorded (#2497) and refused. */
+if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
+    require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'request_log_start.php';
+    requestLogStart('manage');
+    http_response_code(403);
+    exit('Access denied.');
+}
+
 /**
  * ============================================================================
  * iHymns Song Editor — Shared whole-song SAVE core (save_song)

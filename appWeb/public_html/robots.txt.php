@@ -80,6 +80,10 @@ declare(strict_types=1);
  * @link https://developers.google.com/search/docs/crawling-indexing/block-indexing  "why Disallow doesn't remove a page from search"
  */
 
+/* First: record this request (#2497). */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'request_log_start.php';
+requestLogStart('robots');
+
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'config.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'db_mysql.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'maintenance.php';

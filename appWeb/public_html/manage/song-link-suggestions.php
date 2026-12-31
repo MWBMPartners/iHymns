@@ -2,6 +2,10 @@
 
 declare(strict_types=1);
 
+/* First: record this request (#2497). */
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'request_log_start.php';
+requestLogStart('manage');
+
 /**
  * iHymns — /manage/song-link-suggestions  (RETIRED → redirect)  (#1215 / #1220)
  *

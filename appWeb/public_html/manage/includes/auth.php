@@ -26,6 +26,10 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
     exit('Access denied.');
 }
 
+/* First: record this request (#2497). */
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'request_log_start.php';
+requestLogStart('manage');
+
 /* #2137 review round 7 (the sixth independent review) — songRelocateIsTransactionFatal(),
    the ONE list of database errors that have already ended the caller's whole
    transaction (a deadlock, a lock wait timeout, MariaDB's 1020). Every catch in

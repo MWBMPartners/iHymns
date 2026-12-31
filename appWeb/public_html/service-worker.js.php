@@ -13,6 +13,10 @@
  * corrupt the JavaScript output and break service worker registration.
  * CDN URLs are hardcoded here — update them when library versions change.
  */
+/* First: record this request (#2497). */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'request_log_start.php';
+requestLogStart('service_worker');
+
 header('Content-Type: application/javascript; charset=UTF-8');
 header('Cache-Control: no-cache, no-store, must-revalidate');
 header('Service-Worker-Allowed: /');

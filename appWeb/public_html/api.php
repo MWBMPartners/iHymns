@@ -48,6 +48,10 @@ declare(strict_types=1);
  * BOOTSTRAP — Load configuration and dependencies
  * ========================================================================= */
 
+/* First: record this request (#2497). */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'request_log_start.php';
+requestLogStart('api');
+
 /* On-demand debug mode (#TBD) — must come first so it catches errors
    anywhere downstream. Honoured only on Alpha/Beta when the request
    carries both `?_debug=1` and `?_dev=1` (or the cookie set by either

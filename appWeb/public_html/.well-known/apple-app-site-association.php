@@ -55,6 +55,10 @@ declare(strict_types=1);
  * fork it.
  */
 
+/* First: record this request (#2497). */
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'request_log_start.php';
+requestLogStart('app_site_association');
+
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'config.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'db_mysql.php';
 /* maintenance.php is required ONLY for its getAppSetting() helper — this
@@ -62,6 +66,8 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
    Apple's Universal Link fetcher must always get a plain 200 + valid JSON,
    never a 503 maintenance page. */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'maintenance.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'activity_log.php';
+installGlobalActivityLogHandlers('app_site_association');
 
 /* Content-Type deliberately has NO "; charset=" parameter — Apple's own
    docs + the prior static file's `.htaccess` ForceType both specify the

@@ -53,6 +53,10 @@ $copy = static function (string $from, string $to) use (&$copy): void {
 };
 $copy("$repo/appWeb/public_html/includes", "$site/includes");
 $copy("$repo/appWeb/public_html/manage", "$site/manage");
+/* Real files, to show each leaves its line under its own name. */
+foreach (['robots.txt.php', 'service-worker.js.php', 'error.php', 'opcache-bust.php', 'qr.php'] as $file) {
+    copy("$repo/appWeb/public_html/$file", "$site/$file");
+}
 mkdir("$root/appWeb/.auth", 0700);
 $php = "<?php\n";
 foreach (['DB_HOST' => $o['host'], 'DB_PORT' => (int)$o['port'], 'DB_NAME' => $name, 'DB_USER' => $o['user'], 'DB_PASS' => $o['pass']] as $key => $value) {
@@ -71,6 +75,7 @@ if (empty($_GET['bare'])) { installGlobalActivityLogHandlers('probe'); }
 switch ($_GET['do'] ?? '') {
     case 'status':   http_response_code((int)$_GET['code']); break;
     case 'redirect': header('Location: /elsewhere'); break;
+    case 'later':    register_shutdown_function(static function (): void { http_response_code(503); }); exit;
     case 'throw':    throw new \RuntimeException('boom');
     case 'late':     echo str_repeat('x', 100000); flush(); throw new \RuntimeException('boom after 200');
     case 'memory':   ini_set('memory_limit', '24M'); $a = []; while (true) { $a[] = str_repeat('m', 1 << 20); }
@@ -147,6 +152,7 @@ $case = static function (string $what, string $path, int $status, string $result
 
 $case('200', '/probe.php', 200, 'success');
 $case('302', '/probe.php?do=redirect', 302, 'success');
+$case('a status set by another end-of-request function', '/probe.php?do=later', 503, 'error');
 foreach ([401, 403, 404, 429] as $code) {
     $case("$code", "/probe.php?do=status&code=$code", $code, 'failure');
 }
@@ -169,6 +175,23 @@ chk('the limit still holds for other lines', (int)$db->query("SELECT COUNT(*) FR
 $answer = $case('an admin page that breaks', '/manage/broken-page.php', 500, 'error', 'manage');
 chk('an admin page that breaks: a general message, no detail', str_contains($answer, 'Something went wrong') && !str_contains($answer, 'admin boom'), $answer);
 chk('no warning or notice from the recorder in an answer', !preg_match('/Warning:|Notice:|Deprecated:/', $get('/probe.php?do=status&code=200')));
+
+$case('robots.txt', '/robots.txt.php', 200, 'success', 'robots');
+$case('the service worker', '/service-worker.js.php', 200, 'success', 'service_worker');
+$case('a 410 from the web server', '/error.php?code=410', 410, 'failure', 'web_server');
+$case('a forwarding page', '/manage/credit-people.php', 302, 'success', 'manage');
+$case('a library asked for directly', '/manage/editor/save_song_core.php', 403, 'failure', 'manage');
+$case('opcache-bust with no key set up', '/opcache-bust.php', 503, 'error', 'opcache_bust');
+$case('a QR request with nothing to encode', '/qr.php', 400, 'failure', 'qr');
+
+/* With the database gone, the two that promise to always answer still do. */
+file_put_contents("$root/appWeb/.auth/db_credentials.php",
+    str_replace("define('DB_PORT', " . (int)$o['port'] . ')', "define('DB_PORT', 1)", $php));
+$answer = $get('/robots.txt.php');
+chk('database away: robots.txt still answers 200 with only its own text', str_contains($answer, ' 200 ') && str_contains($answer, 'User-agent: *')
+    && !preg_match('/Warning|Fatal|activity_log/', $answer), $answer);
+$answer = $get('/service-worker.js.php');
+chk('database away: the service worker is still a script', str_contains($answer, ' 200 ') && !preg_match('/Warning:|Fatal|activity_log/', $answer), substr($answer, 0, 300));
 
 echo "{$pass} passed, {$fail} failed\n";
 exit($fail ? 1 : 0);

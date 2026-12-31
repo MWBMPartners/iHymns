@@ -19,6 +19,10 @@ declare(strict_types=1);
  * failed.
  */
 
+/* First: record this request (#2497). */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'request_log_start.php';
+requestLogStart('web_server');
+
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'error_page.php';
 
 /* Whitelist of statuses we render — so a forged ?code= can't set an arbitrary

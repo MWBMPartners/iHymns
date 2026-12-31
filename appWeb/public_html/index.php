@@ -38,6 +38,10 @@ declare(strict_types=1);
  * BOOTSTRAP — Load configuration and application metadata
  * ========================================================================= */
 
+/* First: record this request (#2497). */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'request_log_start.php';
+requestLogStart('index');
+
 /* On-demand debug mode (#TBD) — must come first so it catches errors
    anywhere downstream. Honoured only on Alpha/Beta when the page is
    loaded with both `?_debug=1` and `?_dev=1`; production ignores. */

@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- feat(logging): the pages that left no line now do (pictures, QR codes, robots.txt, the service worker, the error page, the scheduled jobs and the old forwarding pages), including the web server's own 410 for the removed editor address (#2497 step 2).
 - feat(logging): every request leaves one line in the activity log, written last, with the final status: an unhandled error or crash reads as an error, a change left unfinished is undone first, and the 200-line limit no longer drops it (#2497, D-203, steps 1 to 3 of the plan).
 - fix(security): debug output also refuses an administrator whose admin sign-in has gone unused too long (D-105).
 - fix(admin): merging duplicate songs no longer deletes people's private notes and highlights on the

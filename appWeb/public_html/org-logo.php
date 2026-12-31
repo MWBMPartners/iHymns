@@ -46,6 +46,10 @@ declare(strict_types=1);
  * @see appWeb/public_html/includes/org_logo_helpers.php  orgLogoFetchServeRow(), the ONE read
  */
 
+/* First: record this request (#2497). */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'request_log_start.php';
+requestLogStart('org_logo');
+
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'db_mysql.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'read_rate_limit.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'org_logo_helpers.php';
@@ -55,6 +59,8 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 
    above, maintenance.php), so this one require + call is everything an
    otherwise-minimal endpoint like this one needs to add. */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'search_visibility.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'activity_log.php';
+installGlobalActivityLogHandlers('org_logo');
 searchVisibilityEmitNoindexHeader();
 
 /* Ordering is load-bearing (mirrors qr.php): set BEFORE any exit path. */
