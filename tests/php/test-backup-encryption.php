@@ -332,5 +332,42 @@ sort($offenders);
 /* db-dump.php reads the date out of a name to tidy up; backup.php globs, then asks ihymnsBackupNameValid(). */
 chk('only the writer and the tidy-up look for backup names themselves', $offenders === ['appWeb/.sql/backup.php', 'appWeb/.sql/lib/db-dump.php'], implode(' ', $offenders));
 
+echo "\ndecrypt-backup.php\n";
+copy($repo . '/appWeb/.sql/decrypt-backup.php', $site . '/.sql/decrypt-backup.php');
+foreach (glob($repo . '/appWeb/.sql/lib/*.php') as $f) { copy($f, $site . '/.sql/lib/' . basename($f)); }
+$decrypt = static function (string ...$args) use ($site): array {
+    $p = proc_open([PHP_BINARY, $site . '/.sql/decrypt-backup.php', ...$args], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+    $out = (string)stream_get_contents($pipes[1]);
+    $err = (string)stream_get_contents($pipes[2]);
+    return [proc_close($p), $out, $err];
+};
+$work = $dir . '/decrypt';
+mkdir($work, 0700);
+$enc1 = $work . '/copy.sql.gz.enc';
+$make($enc1, $sqlText, $enc);
+$right = $work . '/right.txt';
+file_put_contents($right, "# the recovery key\n" . $text . "\n");
+$wrong = $work . '/wrong.txt';
+file_put_contents($wrong, str_repeat('56', 32) . "\n");
+unlink($keyFile);   /* a new machine: only the file and the recovery key */
+[$code, $out, $err] = $decrypt($enc1, "--key-file={$right}");
+chk('with only the recovery key it gives back the SQL exactly', $code === 0 && $out === $sqlText, $code . ' ' . $err);
+[$code, $out, $err] = $decrypt($enc1, "--key-file={$right}", "--out={$work}/plain.sql");
+chk('--out writes it to a file only its owner can read', $code === 0 && $out === '' && file_get_contents("{$work}/plain.sql") === $sqlText
+    && (fileperms("{$work}/plain.sql") & 0777) === 0600, $code . ' ' . $err);
+file_put_contents("{$work}/mine.sql", 'keep me');
+[$code, $out, $err] = $decrypt($enc1, "--key-file={$right}", "--out={$work}/mine.sql");
+chk('and never replaces a file', $code === 1 && file_get_contents("{$work}/mine.sql") === 'keep me', $err);
+[$code, $out, $err] = $decrypt($enc1, "--key-file={$wrong}", "--out={$work}/no.sql");
+chk('a wrong key writes nothing', $code === 1 && $out === '' && !file_exists("{$work}/no.sql") && str_contains($err, 'ERROR:'), $err);
+$damaged = $work . '/damaged.sql.gz.enc';
+file_put_contents($damaged, substr((string)file_get_contents($enc1), 0, -40));
+[$code, $out, $err] = $decrypt($damaged, "--key-file={$right}");
+chk('a file cut short writes nothing, not even the start', $code === 1 && $out === '' && str_contains($err, 'ERROR:'), $err);
+[$code, $out, $err] = $decrypt($enc1, '--' . $text);
+chk('a key typed as an argument is not repeated back', $code === 1 && !str_contains($out . $err, $text), $err);
+[$code, $out, $err] = $decrypt("{$work}/mine.sql", "--key-file={$right}");
+chk('a file that is not encrypted is refused', $code === 1 && $out === '', $err);
+
 echo "\n{$pass} passed, {$fail} failed\n";
 exit($fail ? 1 : 0);
