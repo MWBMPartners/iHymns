@@ -53,10 +53,9 @@ try {
     } elseif ($mysql->query("SHOW COLUMNS FROM `tblOrganisations` LIKE 'ExportDefaultsJson'")->num_rows) {
         _migOrgExport_output('  [SKIP] tblOrganisations.ExportDefaultsJson is already there.');
     } else {
-        /* The neighbour is itself added by an earlier migration, so it may be absent. */
-        $after = $mysql->query("SHOW COLUMNS FROM `tblOrganisations` LIKE 'ExportPdBasisAllowed'")->num_rows
-            ? ' AFTER `ExportPdBasisAllowed`' : '';
-        $mysql->query("ALTER TABLE `tblOrganisations` ADD COLUMN `ExportDefaultsJson` JSON NULL DEFAULT NULL COMMENT 'Export defaults this church sets for its members, such as {\"pp7Album\":{\"on\":true,\"parts\":[...]}}. NULL = none. Read and written only by includes/org_export_defaults.php (#2486, D-197)'" . $after);
+        /* AFTER `UpdatedAt` (part of the table since it was made), never after an export-choice column: it gives the
+           order schema.sql has whichever of the two migrations runs first. */
+        $mysql->query("ALTER TABLE `tblOrganisations` ADD COLUMN `ExportDefaultsJson` JSON NULL DEFAULT NULL COMMENT 'Export defaults this church sets for its members, such as {\"pp7Album\":{\"on\":true,\"parts\":[...]}}. NULL = none. Read and written only by includes/org_export_defaults.php (#2486, D-197)' AFTER `UpdatedAt`");
         _migOrgExport_output('  [OK] added tblOrganisations.ExportDefaultsJson.');
     }
     _migOrgExport_output('=== Done. ===');

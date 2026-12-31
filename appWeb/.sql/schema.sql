@@ -1293,9 +1293,9 @@ CREATE TABLE IF NOT EXISTS tblOrganisations (
     BrandJson       JSON            NULL DEFAULT NULL COMMENT 'Dormant grab-bag for future brand tokens (secondaryColor, darkColor, font…) — growable vocabulary is JSON, never new columns (rule #20/#28, the tblOrganisationLogos.MetaJson precedent). Nothing reads it yet (#1840)',
     CreatedAt       TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UpdatedAt       TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    ExportDefaultsJson JSON NULL DEFAULT NULL COMMENT 'Export defaults this church sets for its members, such as {"pp7Album":{"on":true,"parts":[...]}}. NULL = none. Read and written only by includes/org_export_defaults.php (#2486, D-197)',
     ExportPdBasis   VARCHAR(20)     NULL DEFAULT NULL COMMENT 'Which public-domain songs this organisation''s members may export: confirmed, flagged, or NULL = follow the site-wide setting. Read only when the organisation is allowed to choose (#2439, D-148)',
     ExportPdBasisAllowed TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1 = a global admin lets this organisation choose ExportPdBasis, when the site-wide choice setting is selected (#2439, D-148)',
-    ExportDefaultsJson JSON NULL DEFAULT NULL COMMENT 'Export defaults this church sets for its members, such as {"pp7Album":{"on":true,"parts":[...]}}. NULL = none. Read and written only by includes/org_export_defaults.php (#2486, D-197)',
 
     INDEX idx_Parent    (ParentOrgId),
     INDEX idx_Slug      (Slug),
