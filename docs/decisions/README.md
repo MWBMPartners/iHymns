@@ -265,3 +265,4 @@ machine-detectable:
 | [D-219](219-keep-only-copy-log-lines-without-personal-data.md) | 2026-12-31 | Log lines that are the only copy of song information are kept without personal data | In force |
 | [D-220](220-app-icon-soft-glass-board.md) | 2026-12-31 | The Apple app icon uses a soft glass burgundy board | In force |
 | [D-221](221-optional-high-contrast-app-icon.md) | 2026-12-31 | People can choose a black-and-white high-contrast app icon | In force |
+| [D-222](222-restore-confirmation-word.md) | 2026-12-31 | A restore is confirmed by typing the word RESTORE | In force |
