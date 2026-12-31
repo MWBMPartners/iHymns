@@ -1192,7 +1192,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                                 $keepPreview = ['days' => $days] + activityLogKeepCount($db, $days);
                             } else {
                                 $from = activityLogKeepChoose($db, $days, $byId);
-                                logActivity('app_setting.update', 'app_setting', ACTIVITY_LOG_KEEP_KEY, 
+                                logActivity('app_setting.update', 'app_setting', ACTIVITY_LOG_KEEP_KEY,
                                     /* The choice before this one; null when nobody had chosen. */
                                     ['days' => $days, 'previous_days' => in_array($keepBefore['state'], ['period', 'forever'], true) ? $keepBefore['days'] : null, 'start' => $from], 'success');
                                 $saveSuccess = $days === 0 ? 'Saved. Activity-log lines are kept for ever.'
@@ -2503,7 +2503,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
                 <input type="hidden" name="action" value="save_account_deletion">
                 <?php if ($accountDeletionHeld): ?>
-                    <p class="small text-danger mb-2">A database restore left a note, so the daily job is doing nothing. If the restore failed, restore again; otherwise press the button below (if this line stays, remove the table <code>tblRestoreInProgress</code> in your database tool).</p>
+                    <p class="small text-danger mb-2">A database restore left a note, so the daily job is doing nothing. If the restore failed, restore again; otherwise press the button below. If this line stays, do what the message after pressing it says.</p>
                 <?php endif; ?>
                 <p class="small text-secondary mb-2">
                     After restoring a database backup: pause the daily job first, press this, then start the job again.

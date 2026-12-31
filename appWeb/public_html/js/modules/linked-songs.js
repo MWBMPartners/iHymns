@@ -79,6 +79,7 @@ const editorLink = (songId) => link('Open in editor', '/manage/editor/editor2?so
 const valueBlock = (key, song) => el('div', {}, ...valueLines(key, song.values[key], song).map((line) => el('div', {}, line)));
 
 const songTitle = (s) => `${s.title} — ${songName(s)}`;
+const sourceName = (songId) => (state.data.songs[songId] ? songTitle(state.data.songs[songId]) : songId);
 const labelOf = (key) => (state.data.fields.find((f) => f.key === key) || { label: key }).label;
 
 /* ------------------------------------------------------------------ the message area */
@@ -152,6 +153,8 @@ async function load(after = {}) {
             if (generation !== state.generation) return;
         }
         state.data = data;
+        /* Ask for this same source from now on: the suggestion can change, the choices must not move to another song. */
+        state.source = data.sourceId;
         const dropped = takeStartingChoices(start);
         render();
         if (after.message || dropped.length) {
@@ -169,6 +172,12 @@ async function load(after = {}) {
     if (result.kind === 'bad_request' && state.source) {
         state.source = '';
         setUrl();
+        /* Choices made against that copy mean nothing against another. */
+        if (choicesDirty(state.suggested, state.touched)) {
+            after = { ...after, kind: 'warning', message: `${after.message ? after.message + ' ' : ''}The song you were copying from is no longer in this set, so another is suggested. Your choices were cleared.` };
+        }
+        state.touched = {};
+        state.suggested = {};
         await load(after);
         return;
     }
@@ -578,7 +587,10 @@ function previewTable(songId, fields) {
                 el('tbody', {}, ...keys.map((key) => {
                     const row = state.preview.plan[songId][key];
                     return el('tr', { role: 'row' },
-                        el('th', { scope: 'row', role: 'rowheader', 'data-col-priority': 'primary', 'data-sort-value': labelOf(key) }, labelOf(key)),
+                        el('th', { scope: 'row', role: 'rowheader', 'data-col-priority': 'primary', 'data-sort-value': labelOf(key) },
+                            el('div', {}, labelOf(key)),
+                            row.warning && el('div', { className: 'small fw-normal' },
+                                el('i', { className: 'bi bi-exclamation-triangle me-1', 'aria-hidden': 'true' }), `Check: ${row.warning}`)),
                         cell('Before', value(key, row.before)),
                         cell('After', value(key, row.after)));
                 })))));
@@ -598,7 +610,7 @@ function drawPreview() {
     const copy = button(preview ? `Copy ${sizeOf(preview.choices)}` : 'Copy', { id: 'ls-copy', className: 'btn btn-primary', disabled: !preview }, () => copyNow());
     box.replaceChildren(...[
         heading,
-        el('p', { className: 'small' }, preview ? 'Nothing has been copied yet. This is what would change.'
+        el('p', { className: 'small' }, preview ? `Nothing has been copied yet. This is what would change, copying from ${sourceName(preview.sourceId)}.`
             : 'Choose what to copy above, then look at the preview. Nothing is copied until you press Copy.'),
         warnings.length ? el('div', { className: 'alert alert-warning', id: 'ls-warnings' }, ...warnings.map((text) => el('p', { className: 'mb-1' }, text))) : null,
         ...(preview ? Object.entries(preview.choices).map(([songId, fields]) => previewTable(songId, fields)) : []),
@@ -650,7 +662,7 @@ async function copyNow() {
     const preview = state.preview;
     if (state.busy || !preview) return;
     state.busy = true;    // a second press while the question is up does nothing
-    const yes = await confirmDialog({ title: 'Copy these details?', body: confirmBody(preview), confirmLabel: `Copy ${sizeOf(preview.choices)}`, danger: false });
+    const yes = await confirmDialog({ title: 'Copy these details?', body: confirmBody(preview, sourceName(preview.sourceId)), confirmLabel: `Copy ${sizeOf(preview.choices)}`, danger: false });
     state.busy = false;
     if (!yes || state.preview !== preview) return;
     const release = hold();

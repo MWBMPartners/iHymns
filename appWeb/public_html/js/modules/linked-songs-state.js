@@ -167,7 +167,8 @@ export function valueLines(key, value, song) {
         case 'tune': {
             const name = String(value.name || '').trim();
             if (!name && !(Number(value.id) > 0)) return blank;
-            return [Number(value.id) > 0 ? `${name} (tune record)` : name];
+            /* The number tells two records with the same name apart. */
+            return [Number(value.id) > 0 ? `${name} (tune record ${Number(value.id)})` : name];
         }
         case 'copyright': {
             const out = [];
@@ -178,7 +179,7 @@ export function valueLines(key, value, song) {
         }
         case 'originCity':
             if (!value.name) return blank;
-            return [Number(value.cityId) > 0 ? `${value.name} (matched to a place)` : value.name];
+            return [Number(value.cityId) > 0 ? `${value.name} (matched to place ${Number(value.cityId)})` : value.name];
         case 'themes':
             return lines((value || []).map((t) => t.name));
         case 'altTitles':
@@ -282,8 +283,8 @@ export function warningMessages(preview) {
 }
 
 /** The text of the box that asks before copying. */
-export function confirmBody(preview) {
-    return [...warningMessages(preview), `This copies ${sizeOf(preview.choices)}.`].join(' ');
+export function confirmBody(preview, source = '') {
+    return [...warningMessages(preview), `This copies ${sizeOf(preview.choices)}${source ? `, from ${source}` : ''}.`].join(' ');
 }
 
 const reasonOf = (data) => (data && typeof data.reason === 'string' ? data.reason : '');

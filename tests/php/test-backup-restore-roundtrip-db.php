@@ -800,6 +800,7 @@ ob_start();
 $done = accountDeletionPushBackByHand($c);
 ob_end_clean();
 chk('the button does not lift the note while the wait still cannot be set', !$done['lifted'] && $noted(), json_encode($done));
+chk('...and says to try again, not to remove the table by hand', str_contains($done['message'], 'Press the button again') && !str_contains($done['message'], 'tblRestoreInProgress'), json_encode($done));
 $c->query('DROP TRIGGER `t_keep`');
 $done = accountDeletionPushBackByHand($c);
 chk('...and lifts it once the wait is set', $done['lifted'] && !$noted() && ($keep()['start'] ?? '') > gmdate('Y-m-d H:i:s', time() + 80000), json_encode($done));

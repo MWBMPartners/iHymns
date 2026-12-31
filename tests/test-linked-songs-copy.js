@@ -33,8 +33,12 @@ const song = (id, songbook, values) => ({
     values: { writers: [], composers: [], tune: { name: '', id: 0 }, ...values },
     answers: { words: { answer: 'same', from: 'identical' }, music: { answer: 'same', from: 'identical' } },
 });
-const view = () => ({
-    ok: true, sourceId: 'AA-1', suggestedSourceId: 'AA-1',
+/* The server's suggestion can differ on a later call: it is used only when no source is named. */
+let suggest = 'AA-1';
+let goneSource = '';     // a source the server no longer accepts
+let planWarning = null;  // the planner's "Check:" text on the writers row
+const view = (source = suggest) => ({
+    ok: true, sourceId: source, suggestedSourceId: suggest,
     songs: { 'AA-1': song('AA-1', 'AA', { writers: ['W'], composers: ['C'] }), 'BB-1': song('BB-1', 'BB', {}) },
     fields: [{ key: 'writers', label: 'Writers' }, { key: 'composers', label: 'Composers' }],
     differences: { 'BB-1': ['writers', 'composers'] }, offerable: { 'BB-1': ['writers', 'composers'] },
@@ -44,11 +48,14 @@ const view = () => ({
 /* Writers starts ticked; composers does not. */
 const previewReply = (body) => {
     const choices = body.choices || { 'BB-1': { writers: 'fill' } };
-    const row = (after) => ({ before: [], after, offers: { fill: after }, warning: null, note: null });
+    const row = (after, warning = null) => ({ before: [], after, offers: { fill: after }, warning, note: null });
     return {
         ok: true, sourceId: body.sourceId, fingerprints: { 'AA-1': 'fp-AA-1', 'BB-1': 'fp-BB-1' },
         previewKey: 'key:' + JSON.stringify(choices), choices, blocked: [], changes: Object.keys(choices['BB-1'] || {}).length,
-        plan: { 'BB-1': { writers: row(['W']), composers: row(['C']) } },
+        plan: {
+            'AA-1': { writers: row(['W']), composers: row(['C']) },
+            'BB-1': { writers: row(['W'], planWarning), composers: row(['C']) },
+        },
         warnings: body.choices ? [{ songId: 'BB-1', message: WARNING }] : [],
     };
 };
@@ -63,7 +70,16 @@ const fakeFetch = async (input, init = {}) => {
     const body = init.body ? JSON.parse(init.body) : null;
     sent.push({ action, body, query: url.search });
     if (action === 'admin_linked_details_groups') return listReply(url.searchParams);
-    if (action === 'admin_linked_details') return reply(200, view());
+    if (action === 'admin_linked_details') {
+        const asked = url.searchParams.get('source');
+        if (asked && asked === goneSource) return reply(422, { ok: false, reason: 'bad_request' });
+        const data = view(asked || suggest);
+        if (data.sourceId === 'BB-1') {
+            for (const key of ['differences', 'offerable', 'outOfStep']) data[key] = { 'AA-1': ['writers', 'composers'] };
+            data.accepted = { 'AA-1': {} };
+        }
+        return reply(200, data);
+    }
     if (action === 'admin_linked_details_preview') return reply(200, previewReply(body));
     if (action === 'admin_linked_details_apply') {
         if (applyMode === 'lost') throw new TypeError('network');
@@ -195,6 +211,33 @@ doc = await open(false);
 eq('without the bulk edit permission nothing is asked for or offered',
     [calls('admin_linked_details_preview').length, selects(doc).length, !!$(doc, '#ls-preview-box'), !!$(doc, '[data-undo]'), !!$(doc, '#ls-history-title')],
     [0, 0, false, false, true]);
+
+/* ---- the song copied from stays the same when the set is read again ---- */
+doc = await open();
+suggest = 'BB-1';
+await choose(doc, selects(doc)[1], 'fill');
+planWarning = 'The spelling differs.';
+sent = [];
+await press($(doc, '[id^="ls-mark-"]'));
+eq('a reload asks for the same source, whatever is now suggested',
+    [new URLSearchParams(calls('admin_linked_details')[0].query).get('source'), $(doc, '#ls-source').value], ['AA-1', 'AA-1']);
+eq('and the choices are still there', selects(doc).map((s) => s.value), ['fill', 'fill']);
+await press($(doc, '#ls-preview'));
+eq('the preview names the song copied from', $(doc, '#ls-preview-box p').textContent.includes('copying from A hymn — AA 1'), true);
+eq('the planner\'s warning is beside the preview', $(doc, '#ls-preview-box tbody th').textContent.includes('Check: The spelling differs.'), true);
+asked = []; answer = false;
+await press($(doc, '#ls-copy'));
+eq('the box that asks names it too', asked[0].includes('from A hymn — AA 1'), true);
+planWarning = null; suggest = 'AA-1';
+
+/* ---- the source is no longer one of the set: the choices are not carried to another ---- */
+doc = await open();
+await choose(doc, selects(doc)[1], 'fill');
+suggest = 'BB-1'; goneSource = 'AA-1';
+await press($(doc, '[id^="ls-mark-"]'));
+eq('choices made for a source that has gone are cleared, and it says so',
+    [$(doc, '#ls-source').value, selects(doc).map((s) => s.value), status(doc).includes('Your choices were cleared')], ['BB-1', ['', ''], true]);
+suggest = 'AA-1'; goneSource = '';
 
 /* ------------------------------------------------------------------ the list */
 listFails = false;

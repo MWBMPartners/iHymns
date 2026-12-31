@@ -25,6 +25,7 @@ function chk(string $label, bool $cond, string $detail = ''): void
 }
 
 $_SERVER['SCRIPT_FILENAME'] = 'test';
+define('IHYMNS_RESTORE_PAUSE_PATH', sys_get_temp_dir() . '/ih-keep-pause-' . getmypid());
 $core = getenv('IHYMNS_KEEP_GUARD_CORE') ?: $web . '/includes/activity_log_keep.php';
 require_once $core;
 
@@ -284,6 +285,30 @@ chk('a choice changed during a turn stops the next batch', !_activityLogKeepStil
 $more = false;
 chk('...so a delete started with the old choice removes nothing',
     _activityLogKeepDelete($db, _activityLogKeepColumns($db), 90, (string)$raw, 1000, false, microtime(true) + 1, $more) === 0 && has($db, $old));
+
+echo "H2. a restore or a pause that starts during a turn stops the next batch\n";
+foreach (['restore note' => 'note', 'pause file' => 'file', 'the caller\'s own hold' => 'held'] as $what => $kind) {
+    foreach (['deleting' => 'test.line', 'blanking' => 'song.merge_not_kept'] as $job => $action) {
+        wipe($db);
+        for ($i = 0; $i < 30; $i++) { line($db, '400 DAY', $action, ', IpAddress', ", '203.0.113.9'"); }
+        running($db, 90);
+        $calls = 0;
+        $held = static function () use (&$calls, $kind, $other): bool {
+            if (++$calls < 2) { return false; }
+            if ($kind === 'note') { $other->query('CREATE TABLE IF NOT EXISTS tblRestoreInProgress (Token CHAR(32) PRIMARY KEY)'); }
+            if ($kind === 'file') { touch(IHYMNS_RESTORE_PAUSE_PATH); }
+            return $kind === 'held';
+        };
+        $r = activityLogKeepTurn($db, true, true, 10, 5.0, $held);
+        chk("$what, $job: one batch, then it stops", $r['removed'] + $r['blanked'] === 10, json_encode($r));
+        $db->query('DROP TABLE IF EXISTS tblRestoreInProgress');
+        @unlink(IHYMNS_RESTORE_PAUSE_PATH);
+    }
+}
+chk('cleanup.php passes its own hold to the turn', str_contains($cleanup, 'ACTIVITY_LOG_KEEP_BATCH, 60.0, '));
+
+wipe($db);
+$old = line($db, '400 DAY');
 
 echo "I. after an older backup is restored\n";
 running($db, 90);

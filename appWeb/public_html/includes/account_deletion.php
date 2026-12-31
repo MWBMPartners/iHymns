@@ -785,8 +785,20 @@ function accountDeletionPushBackByHand(\mysqli $db): array
                 /* #2522: the note also holds the activity-log clean-up. Put that off first; if it
                    cannot be, this throws and the note stays. */
                 require_once __DIR__ . DIRECTORY_SEPARATOR . 'activity_log_keep.php';
-                activityLogKeepAfterRestore($db);
-                $db->query('DROP TABLE IF EXISTS `tblRestoreInProgress`');
+                $putOff = false;
+                try {
+                    activityLogKeepAfterRestore($db);
+                    $putOff = true;
+                } catch (\Throwable $e) {
+                    /* @lock-check-ignore: the activity log setting only; reads no song and grants nothing. */
+                    if (songRelocateIsTransactionFatal($e)) { throw $e; }
+                    error_log('[account deletion] the activity log clean-up could not be put off: ' . $e->getMessage());
+                    /* The note must stay: removing it by hand would let old log lines be removed at once. */
+                    $held = 'the activity log clean-up could not be put off for 24 hours. Press the button again to try again.';
+                }
+                if ($putOff) {
+                    $db->query('DROP TABLE IF EXISTS `tblRestoreInProgress`');
+                }
             }
         }
     } catch (\Throwable $e) {

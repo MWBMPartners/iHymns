@@ -124,13 +124,17 @@ eq('the server sends no number as null', /'number' => \(int\)\$[\w'\[\]]+, 'titl
 /* ---- what a value looks like ---- */
 eq('blank list', valueLines('writers', [], {}), ['(blank)']);
 eq('people', valueLines('composers', ['A', 'B'], {}), ['A', 'B']);
-eq('tune with a record', valueLines('tune', { name: 'AMAZING', id: 4 }, {}), ['AMAZING (tune record)']);
+eq('tune with a record', valueLines('tune', { name: 'AMAZING', id: 4 }, {}), ['AMAZING (tune record 4)']);
 eq('tune typed only', valueLines('tune', { name: 'AMAZING', id: 0 }, {}), ['AMAZING']);
 eq('copyright parts', valueLines('copyright', { statement: 'S', years: '1999', holders: [{ name: 'N', role: 'holder' }] }, {}), ['S', 'Years: 1999', 'N (holder)']);
 eq('themes by name', valueLines('themes', [{ id: 1, name: 'Praise' }], {}), ['Praise']);
 eq('alternative titles come with the copy\'s own title',
     valueLines('altTitles', [{ title: 'Other', language: 'fr' }], { title: 'Main' }), ['Title: Main', 'Other (fr)']);
-eq('origin city', valueLines('originCity', { name: 'Leeds', cityId: 3 }, {}), ['Leeds (matched to a place)']);
+eq('two tune records with one name are told apart',
+    valueLines('tune', { name: 'AMAZING', id: 4 }, {})[0] !== valueLines('tune', { name: 'AMAZING', id: 5 }, {})[0], true);
+eq('two places with one name are told apart',
+    valueLines('originCity', { name: 'Leeds', cityId: 3 }, {})[0] !== valueLines('originCity', { name: 'Leeds', cityId: 8 }, {})[0], true);
+eq('origin city', valueLines('originCity', { name: 'Leeds', cityId: 3 }, {}), ['Leeds (matched to place 3)']);
 eq('year and number', [valueLines('firstPublishedYear', 1779, {}), valueLines('ccli', '', {})], [['1779'], ['(blank)']]);
 
 /* ---- choosing what to copy (step 12c) ---- */

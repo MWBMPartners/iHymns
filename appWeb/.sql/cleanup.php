@@ -87,24 +87,25 @@ try {
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'lib' . DIRECTORY_SEPARATOR . 'restore-marker.php';
 $pauseFile = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'data_share' . DIRECTORY_SEPARATOR . IHYMNS_RESTORE_PAUSE_FILE;
-clearstatcache(true, $pauseFile);
-/* 7200 = MAINTENANCE_RESTORE_PAUSE_SECONDS in includes/maintenance.php: an older file is ignored. */
-if (is_file($pauseFile) && time() - (int)filemtime($pauseFile) < 7200) {
-    echo "Nothing deleted: a database restore has the sites paused.\n";
-    $db->close();
-    return;
-}
-/* The sites share this database, so maintenance on any one of them holds the whole job. */
-try {
-    $held = (int)$db->query("SELECT COUNT(*) FROM tblAppSettings WHERE SettingKey IN
-        ('maintenance_mode_alpha', 'maintenance_mode_beta', 'maintenance_mode_production') AND SettingValue = '1'")->fetch_row()[0];
-} catch (\mysqli_sql_exception $e) {
-    echo "Nothing deleted: the maintenance setting could not be read.\n";
-    $db->close();
-    return;
-}
-if ($held > 0) {
-    echo "Nothing deleted: a site is in maintenance mode.\n";
+/* Why nothing may be deleted just now, or null. Asked here, and again before each activity-log batch. */
+$heldBy = static function () use ($db, $pauseFile): ?string {
+    clearstatcache(true, $pauseFile);
+    /* 7200 = MAINTENANCE_RESTORE_PAUSE_SECONDS in includes/maintenance.php: an older file is ignored. */
+    if (is_file($pauseFile) && time() - (int)filemtime($pauseFile) < 7200) {
+        return 'a database restore has the sites paused';
+    }
+    /* The sites share this database, so maintenance on any one of them holds the whole job. */
+    try {
+        $held = (int)$db->query("SELECT COUNT(*) FROM `tblAppSettings` WHERE `SettingKey` IN
+            ('maintenance_mode_alpha', 'maintenance_mode_beta', 'maintenance_mode_production') AND `SettingValue` = '1'")->fetch_row()[0];
+    } catch (\mysqli_sql_exception $e) {
+        return 'the maintenance setting could not be read';
+    }
+    return $held > 0 ? 'a site is in maintenance mode' : null;
+};
+$why = $heldBy();
+if ($why !== null) {
+    echo "Nothing deleted: {$why}.\n";
     $db->close();
     return;
 }
@@ -226,7 +227,7 @@ if ($keepCore === null || !is_file($keepCore)) {
     echo "tblActivityLog:        skipped (includes/activity_log_keep.php not found)\n";
 } else {
     require_once $keepCore;
-    $kept = activityLogKeepTurn($db, true, true, ACTIVITY_LOG_KEEP_BATCH, 60.0);
+    $kept = activityLogKeepTurn($db, true, true, ACTIVITY_LOG_KEEP_BATCH, 60.0, static fn(): bool => $heldBy() !== null);
     if ($kept['why'] === 'error') {
         echo "tblActivityLog:        ERROR — the clean-up stopped; see the PHP error log\n";
     } elseif (!$kept['ran']) {
