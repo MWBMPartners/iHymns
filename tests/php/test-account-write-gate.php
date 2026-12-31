@@ -127,6 +127,7 @@ $CLASS = [
     'tblSongQualityFindings' => 'exempt: catalogue editing (attribution)',
     'tblSongRevisions'     => 'exempt: catalogue editing (attribution)',
     'tblSongTagMap'        => 'exempt: catalogue editing (attribution)',
+    'tblTitleCaseChanges'  => 'exempt: catalogue editing (attribution): who changed a song title, so a batch can be undone (#2544)',
     'tblSongRequests'      => 'exempt: a submission to the curators, not synced saved data (not in the plan\'s list)',
     'tblSongUsageEvents'   => 'exempt: organisation licence usage log',
     'tblUserAuthProviders' => 'exempt: linked sign-in identities (sign-in)',

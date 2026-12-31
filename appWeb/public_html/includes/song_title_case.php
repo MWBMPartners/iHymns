@@ -41,9 +41,15 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'media_language.php';
 
+/** The English small words. */
+const SONG_TITLE_CASE_ENGLISH_WORDS = ['a', 'an', 'and', 'as', 'at', 'but', 'by', 'for', 'in', 'nor', 'of', 'on', 'or', 'the', 'to'];
+
 /** Words that stay small in the middle of a title, per language (primary subtag). */
 const SONG_TITLE_CASE_SMALL_WORDS = [
-    'en' => ['a', 'an', 'and', 'as', 'at', 'but', 'by', 'for', 'in', 'nor', 'of', 'on', 'or', 'the', 'to'],
+    'en' => SONG_TITLE_CASE_ENGLISH_WORDS,
+    /* "Not known" (plan rule 9): most new songs have no language set yet. The
+       song stays `und`; only its title is capitalised with these words. */
+    IHYMNS_LANGUAGE_UNKNOWN => SONG_TITLE_CASE_ENGLISH_WORDS,
     'es' => ['a', 'al', 'con', 'de', 'del', 'e', 'el', 'en', 'la', 'las', 'lo', 'los', 'ni', 'o', 'para', 'por',
              'que', 'sin', 'u', 'un', 'una', 'y'],
     'fr' => ['à', 'au', 'aux', 'avec', 'dans', 'de', 'des', 'du', 'en', 'et', 'la', 'le', 'les', 'ni', 'ou',
@@ -87,7 +93,13 @@ function songTitleCaseLanguage(string $language): ?string
         if (trim($language) !== '') { return null; }
         $group = IHYMNS_LANGUAGE_UNKNOWN;
     }
-    return $group === IHYMNS_LANGUAGE_UNKNOWN ? 'en' : $group;
+    return $group;
+}
+
+/** Do the English rules apply? For English, and for a title whose language is not known. */
+function songTitleCaseUsesEnglish(?string $group): bool
+{
+    return in_array($group, ['en', IHYMNS_LANGUAGE_UNKNOWN], true);
 }
 
 /**
@@ -102,7 +114,7 @@ function songTitleCase(string $title, string $language): string
         return $title;   // left as typed, or text that is not valid UTF-8
     }
     $code    = songTitleCaseLanguage($language);
-    $english = $code === 'en';
+    $english = songTitleCaseUsesEnglish($code);
     $tidy = trim((string)preg_replace('/[\s\x{00A0}]+/u', ' ', $title));
     if ($tidy === '') { return ''; }
 

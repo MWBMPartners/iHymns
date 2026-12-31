@@ -249,6 +249,11 @@ function mlpReadsOf(string $absFile, string $appWeb, array &$visited = [], int $
         foreach (array_unique($m[1]) as $incRaw) {
             $incBasename = basename($incRaw);
             if ($incBasename === $selfBasename) { continue; } /* don't re-follow self-mentions */
+            /* api.php is the front door: nothing requires it. activity_log.php
+               names it to READ its action list, and following that made every
+               page that writes a log line read-open (api.php hands $_GET on
+               whole), so this guard checked nothing there. */
+            if ($incBasename === 'api.php') { continue; }
             if (isset($tried[$incBasename])) { continue; }
             $tried[$incBasename] = true;
 
