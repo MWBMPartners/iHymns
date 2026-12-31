@@ -87,6 +87,9 @@ $PAGE_EXCLUSIONS = [
  * automatic "empty text" / "last column" exemptions fail to explain it.
  * ------------------------------------------------------------------- */
 $COLUMN_EXCEPTIONS = [
+    'data-cleanup.php' => [
+        'Pick' => 'a tick box for choosing rows, with nothing to sort by',
+    ],
     'my-organisations.php' => [
         'Number'  => 'colspan-merged inline-edit cell (4 data cells serve 6 header cells at render time) — only Type is positionally addressable',
         'Expires' => 'colspan-merged inline-edit cell — see Number',
