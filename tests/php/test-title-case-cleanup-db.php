@@ -55,6 +55,11 @@ foreach ([
     ['CP-15', 'CP', 15, 'kept AS typed', 'en', 1],
     ['CP-16', 'CP', 16, 'HOW GREAT', 'de', 0],
     ['TB-1', 'TB', 1, 'ANOTHER BOOK TITLE', 'en', 0],
+    ['TB-2', 'TB', 2, 'grace and mercy', 'und', 0],
+    ['TB-3', 'TB', 3, 'PEACE AND REST', '', 0],
+    ['TB-4', 'TB', 4, 'lamm gottes', 'de', 0],
+    ['TB-5', 'TB', 5, 'lamb of god', 'en', 0],
+    ['TB-6', 'TB', 6, 'cordero de dios', 'es', 0],
 ] as $song) {
     $add->bind_param('ssissi', $song[0], $song[1], $song[2], $song[3], $song[4], $song[5]);
     $add->execute();
@@ -64,6 +69,16 @@ $db->query("INSERT INTO tblSongAlternativeTitles (SongId, Title) VALUES ('CP-10'
 $alt = (int)$db->insert_id;
 $db->query("INSERT INTO tblWorks (Title, Slug) VALUES ('THE OLD HUNDREDTH', 'old-hundredth')");
 $work = (int)$db->insert_id;
+/** A work holding the given songs; returns nothing. */
+$workOf = static function (string $title, array $songIds) use ($db): void {
+    static $n = 0;
+    $n++;
+    $db->query("INSERT INTO tblWorks (Title, Slug) VALUES ('{$title}', 'd233-{$n}')");
+    $id = (int)$db->insert_id;
+    foreach ($songIds as $s) { $db->query("INSERT INTO tblWorkSongs (WorkId, SongId) VALUES ({$id}, '{$s}')"); }
+};
+$workOf('grace and mercy work', ['TB-2', 'TB-3']);
+$workOf('a mixed work', ['TB-5', 'TB-6']);
 
 $get = static fn(string $bearer, string $q = ''): array => lh_call($ctx, 'alpha', 'admin_title_cleanup', ['bearer' => $bearer, 'query' => $q]);
 $post = static fn(string $action, array $body, ?string $bearer = null): array => lh_call($ctx, 'alpha', $action, ['bearer' => $bearer ?? $token, 'body' => $body]);
@@ -82,7 +97,12 @@ chk('one small-letter word is doubtful', ($rows['still']['doubt'] ?? null) !== n
 chk('a title not in English is doubtful', ($rows['dios es amor']['doubt'] ?? null) !== null);
 $counts = [];
 foreach ($r['data']['counts'] ?? [] as $c) { $counts[$c['songbook'] . '/' . $c['language']] = $c; }
-chk('counts are by songbook and language', ($counts['CP/es']['doubtful'] ?? null) === 1 && ($counts['TB/en']['clear'] ?? null) === 1, $counts);
+echo "No language set (D-233)\n";
+chk('a song with no language set is a clear change, every word capitalised', ($rows['grace and mercy']['new'] ?? null) === 'Grace And Mercy'
+    && $rows['grace and mercy']['doubt'] === null && $rows['PEACE AND REST']['doubt'] === null, $rows['grace and mercy'] ?? null);
+chk('so is a work whose songs have none', array_key_exists('doubt', $rows['grace and mercy work'] ?? []) && $rows['grace and mercy work']['doubt'] === null, $rows['grace and mercy work'] ?? null);
+chk('a work whose songs have different languages is still doubtful', ($rows['a mixed work']['doubt'] ?? null) !== null, $rows['a mixed work'] ?? null);
+chk('counts are by songbook and language', ($counts['CP/es']['doubtful'] ?? null) === 1 && ($counts['TB/en']['clear'] ?? null) === 2, $counts);
 chk('one songbook can be asked for', array_unique(array_column($get($token, '&songbook=TB')['data']['titles'] ?? [], 'songbook')) === ['TB']);
 chk('an ordinary user is refused', $get($plain)['status'] === 403);
 chk('listing changes nothing', titleOf($db, 'CP-10') === 'AMAZING GRACE');
@@ -110,6 +130,13 @@ chk('each change is written down', one($db, "SELECT COUNT(*) FROM tblTitleCaseCh
 chk('one activity-log entry for the batch', one($db, "SELECT COUNT(*) FROM tblActivityLog WHERE Action = 'song.title_case.batch'") === '1');
 chk('the batch is listed', ($get($token)['data']['batches'][0]['batch'] ?? null) === $batch);
 
+chk('the old title is kept as the typed wording', one($db, "SELECT TitleTyped FROM tblSongs WHERE SongId = 'CP-10'") === 'AMAZING GRACE'
+    && one($db, "SELECT TitleTyped FROM tblSongAlternativeTitles WHERE Id = {$alt}") === 'SWEET SOUND');
+$db->query("UPDATE tblSongs SET Title = 'Abide With The Lord', TitleTyped = 'ABIDE WITH THE LORD', Language = 'en' WHERE SongId = 'TB-3'");
+$rows = array_column($get($token)['data']['titles'] ?? [], null, 'old');
+$post('admin_title_cleanup_apply', ['songbook' => 'TB', 'confirm' => 'TB', 'items' => [['kind' => 'song', 'id' => 'TB-3', 'check' => md5('Abide With The Lord')]]]);
+chk('wording already kept for this title is not replaced', one($db, "SELECT CONCAT(Title, '|', TitleTyped) FROM tblSongs WHERE SongId = 'TB-3'") === 'Abide With the Lord|ABIDE WITH THE LORD');
+
 echo "Keeping\n";
 $r = $post('admin_title_cleanup_keep', ['items' => [$item('still')]]);
 chk('keep sets the tick and changes nothing', $r['status'] === 200 && titleOf($db, 'CP-13') === 'still'
@@ -122,6 +149,7 @@ $r = $post('admin_title_cleanup_undo', ['batch' => $batch]);
 chk('undo puts the title back exactly', $r['status'] === 200 && titleOf($db, 'CP-10') === 'AMAZING GRACE', [$r['status'], $r['raw']]);
 chk('a title edited since the batch is left alone', ($r['data']['restored'] ?? null) === 1 && ($r['data']['leftAlone'] ?? null) === 1
     && one($db, "SELECT Title FROM tblSongAlternativeTitles WHERE Id = {$alt}") === 'Sweet sound', $r['raw']);
+chk('the typed wording survives Undo', one($db, "SELECT TitleTyped FROM tblSongs WHERE SongId = 'CP-10'") === 'AMAZING GRACE');
 chk('an unknown batch is 404', $post('admin_title_cleanup_undo', ['batch' => 'nope'])['status'] === 404);
 
 echo "The page\n";

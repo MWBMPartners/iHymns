@@ -21,8 +21,9 @@ declare(strict_types=1);
  * rule is most likely to be wrong:
  *   - an all-capitals title with a "Mc…" name (MCDONALD would become Mcdonald);
  *   - a title that is not in English;
- *   - a work whose songs have no known language, or different ones;
+ *   - a work whose songs have different languages;
  *   - a title of one word typed all in small letters ("still").
+ * A title with no language set is NOT doubtful for that reason (D-233).
  *
  * @see docs/plans/title-case-song-titles.md section 4
  *
@@ -65,7 +66,7 @@ function titleCleanupDoubt(string $old, string $language, bool $languageSure = t
     $allCapitals = preg_match('/\p{Ll}/u', $old) !== 1;
     if ($allCapitals && preg_match('/(?<!\p{L})MC\p{Lu}{2,}/u', $old) === 1) { return 'May hold a name such as McDonald'; }
     if (preg_match('/\A\p{Ll}[\p{L}\'’]*[.!?]?\z/u', trim($old)) === 1) { return 'One word in small letters'; }
-    if (!$languageSure) { return 'Language of its songs is not known or mixed'; }
+    if (!$languageSure) { return 'Its songs have different languages'; }
     return null;
 }
 
@@ -102,8 +103,14 @@ function titleCleanupRows(\mysqli $db, string $kind, ?string $id = null, bool $l
     $out = [];
     foreach ($st->get_result()->fetch_all(MYSQLI_ASSOC) as $row) {
         /* A work has no language of its own: it is worked out from its songs'. */
-        $of = $kind === 'work' ? songWorkLanguageFrom(explode(',', (string)($row['language'] ?? '')))
+        $languages = explode(',', (string)($row['language'] ?? ''));
+        $of = $kind === 'work' ? songWorkLanguageFrom($languages)
             : ['language' => (string)($row['language'] ?? ''), 'sure' => true];
+        /* D-233: songs with no language at all are not a reason to doubt. */
+        if ($kind === 'work' && !$of['sure']
+            && array_filter($languages, static fn(string $l): bool => songTitleCaseLanguage($l) !== IHYMNS_LANGUAGE_UNKNOWN) === []) {
+            $of['sure'] = true;
+        }
         $out[] = ['kind' => $kind, 'id' => (string)$row['id'], 'songId' => (string)$row['songId'], 'songbook' => (string)$row['songbook'],
             'language' => $of['language'], 'sure' => $of['sure'], 'title' => (string)$row['title']];
     }
@@ -171,6 +178,25 @@ function titleCleanupItems(mixed $items): ?array
 }
 
 /**
+ * Keep the wording a title had before it was changed here, unless wording already
+ * kept for it can still be trusted (D-232). Does nothing without the column.
+ */
+function titleCleanupKeepTyped(\mysqli $db, string $kind, string $id, string $old): void
+{
+    $table = ['song' => 'tblSongs', 'alt' => 'tblSongAlternativeTitles', 'work' => 'tblWorks'][$kind];
+    if (!songTitleTypedReady($db, $table)) { return; }
+    $key = SONG_TITLE_TABLES[$table];
+    /* @deleted-visible: the row the caller has just changed, by its key. */
+    /* @disabled-visible: admin clean-up (#1765). */
+    $st = $db->prepare("SELECT `TitleTyped` FROM `{$table}` WHERE `{$key}` = ?");
+    $st->bind_param('s', $id);
+    $st->execute();
+    $typed = $st->get_result()->fetch_row()[0] ?? null;
+    $st->close();
+    songTitleSetTyped($db, $table, $id, songTitleTrustedTyped($typed, $old) ?? $old);
+}
+
+/**
  * Change the picked titles of ONE songbook (or the works). The person types the
  * songbook's abbreviation to confirm.
  *
@@ -207,6 +233,7 @@ function titleCleanupApply(\mysqli $db, mixed $items, string $songbook, string $
             if ($new === $row['title']) { $skipped++; continue; }
             try {
                 titleCleanupWrite($db, $item['kind'], $item['id'], $new);
+                titleCleanupKeepTyped($db, $item['kind'], $item['id'], $row['title']);
             } catch (\mysqli_sql_exception $e) {
                 /* 1062 = "that already exists". Only that one statement is undone; anything else ends the batch. */
                 if ($e->getCode() !== 1062) { throw $e; }

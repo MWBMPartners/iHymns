@@ -119,8 +119,9 @@ $kinds = ['song' => 'Song', 'alt' => 'Other title', 'work' => 'Work'];
             them: take a fresh backup first.
         </p>
         <p class="text-secondary small">
-            A song with no language set is treated as English, and may not be English. Read the list before
-            you change it.
+            A title with no language set has a capital on every word ("Grace And Mercy"), and "Select all
+            clear changes" includes it. Set the language first where you know it: the title then follows that
+            language.
         </p>
 
         <?php if ($message !== ''): ?>

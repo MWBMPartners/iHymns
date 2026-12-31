@@ -109,7 +109,7 @@ $r = $post('admin_title_cleanup_undo', ['batch' => $batch]);
 chk('a moved song is "not found", not "edited"', ($r['data']['notFound'] ?? null) === 1 && ($r['data']['leftAlone'] ?? null) === 1, $r['raw']);
 $page = lh_page($ctx, 'alpha', '/manage/data-cleanup.php', ['cookie' => $token]);
 chk('a batch with nothing left to put back has no Undo button', !str_contains($page['raw'], 'value="' . $batch . '"'), $page['status']);
-chk('the page says that songs with no language may not be English', str_contains($page['raw'], 'may not be English'));
+chk('the page says that titles with no language set are included, every word capitalised (D-233)', str_contains($page['raw'], 'A title with no language set has a capital on every word'));
 
 echo "A duplicate keeps the ticks\n";
 $r = api2($ctx, $token, 'create_song', ['songbook' => 'CP', 'title' => 'i AM kept', 'titleAsTyped' => true]);
@@ -143,7 +143,7 @@ chk('a work with a German song is not listed', !isset($works[(string)$german]), 
 chk('a work of Spanish songs uses the Spanish rule', ($works[(string)$spanish]['new'] ?? null) === 'Santo de Israel' && $works[(string)$spanish]['doubt'] !== null, $works[(string)$spanish] ?? null);
 chk('a work of English songs is a clear change', isset($works[(string)$english]) && $works[(string)$english]['doubt'] === null, $works[(string)$english] ?? null);
 chk('a mixed work is doubtful', ($works[(string)$mixed]['doubt'] ?? null) !== null, $works[(string)$mixed] ?? null);
-chk('a work with no songs is doubtful', ($works[(string)$none]['doubt'] ?? null) !== null, $works[(string)$none] ?? null);
+chk('a work with no songs has no language set, so it is a clear change (D-233)', isset($works[(string)$none]) && $works[(string)$none]['doubt'] === null && $works[(string)$none]['new'] === 'Nobody De Knows', $works[(string)$none] ?? null);
 $db->query("UPDATE tblWorks SET TuneName = '' WHERE Id IN ({$german}, {$spanish})");
 $r = $post('admin_work_update', ['id' => $german, 'title' => 'nun danket alle Gott', 'slug' => 'w1']);
 chk('renaming a work of German songs keeps the words as typed', one($db, "SELECT Title FROM tblWorks WHERE Id = {$german}") === 'nun danket alle Gott', $r['raw']);

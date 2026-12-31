@@ -333,7 +333,7 @@ unless the tick is on. The tick is the one way to fix a title for good.
 ### 9.7 The clean-up page
 
 - It fills `TitleTyped` with the old title when it changes one, unless trusted wording is already there.
-- A title with no language set is **doubtful**, with the reason "No language set". Otherwise "select all" would turn "Grace and Mercy" into "Grace And Mercy" in a book that only needs its language set. The page suggests setting the language first.
+- A title with no language set is **not** doubtful for that reason: "Select all clear changes" includes it (D-233). A work whose songs have no language is the same; one whose songs have different languages stays doubtful. The page suggests setting the language first where it is known.
 
 ### 9.8 Steps
 
@@ -347,7 +347,7 @@ Sonnet, medium effort, in this order. One commit each, tests first. Step 0 (D-23
 | 4 | `songTitlesFollowLanguage()` | New `song_title_language.php` | New `test-title-follows-language-db.php`: every row of both tables in 9.3; alternative titles with and without their own language; a work with one language, with two, and with a German song added; a clash; an error rolls back title and language together |
 | 5 | Call it from the five places in 9.4, with the `und` fix, log and batch | As listed | One test per place through the real page or API: German import, language set, typed wording back; whole book, then Undo; tag rename. **New guard**, reading every write of a song's `Language` from the code: it must call the function or carry a stated reason. Prove it fails with one call removed |
 | 6 | Editor messages; remove the offer; `api-docs.yaml` | `title-case-box.js`, `metadata-tab.js`, `api2.php`, `songbooks.php`, `languages.php` | Change the two existing "offer" tests to expect the adjustment. Screen test: changed, to check, box edited meanwhile, tick on |
-| 7 | Clean-up page (9.7) | `title_case_cleanup.php`, `data-cleanup.php` | Typed wording filled and survives Undo; a title with no language is doubtful |
+| 7 | Clean-up page (9.7) | `title_case_cleanup.php`, `data-cleanup.php` | Typed wording filled and survives Undo; a title with no language is not doubtful (D-233) |
 | 8 | Opus check, high effort. Then help pages, changelog, What's New, `DEV_NOTES.md` and #2544 | | No serious finding |
 
 **Release order:** run the card straight after the release that carries it. Nothing here changes a stored title until someone sets a language or approves a clean-up.
