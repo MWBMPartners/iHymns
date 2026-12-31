@@ -205,6 +205,20 @@ chk('database away: robots.txt still answers 200 with only its own text', str_co
 $answer = $get('/service-worker.js.php');
 chk('database away: the service worker is still a script', str_contains($answer, ' 200 ') && !preg_match('/Warning:|Fatal|activity_log/', $answer), substr($answer, 0, 300));
 
+/* A database host that takes the connection and then says nothing: the listener is never accepted from. The page
+   must not wait the usual 60 seconds for the request line; the recorder's own connection gives up after 2. */
+$silent = stream_socket_server('tcp://127.0.0.1:0');
+$silentPort = (int)substr((string)strrchr((string)stream_socket_get_name($silent, false), ':'), 1);
+file_put_contents("$root/appWeb/.auth/db_credentials.php",
+    str_replace("define('DB_PORT', " . (int)$o['port'] . ')', "define('DB_PORT', $silentPort)", $php));
+foreach (['/error.php?code=410' => 'an error page', '/service-worker.js.php' => 'the service worker', '/probe.php?bare=1' => 'a page that uses no database'] as $path => $what) {
+    $t = microtime(true);
+    $answer = $get($path);
+    $took = microtime(true) - $t;
+    chk("silent database: $what is answered within 6 seconds", $took < 6.0 && str_starts_with($answer, 'HTTP/1.'), sprintf('%.1f s', $took));
+}
+fclose($silent);
+
 /* ---- Success or failure when the status does not say (step 3). ---- */
 file_put_contents("$root/appWeb/.auth/db_credentials.php", $php);
 $detail = static function () use ($db): array {

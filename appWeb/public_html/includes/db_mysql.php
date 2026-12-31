@@ -111,6 +111,12 @@ function getDbMysqli(): mysqli
         }
     }
 
+    /* #2497: the activity log's own writing has found the database out of reach;
+       say so at once instead of waiting again. */
+    if (!empty($GLOBALS['_ihymnsDbUnreachable'])) {
+        throw new \mysqli_sql_exception('The database could not be reached', 2002);
+    }
+
     /* Verify credentials are loaded */
     if (!defined('DB_HOST') || !defined('DB_USER') || !defined('DB_PASS') || !defined('DB_NAME')) {
         throw new \RuntimeException(
@@ -131,10 +137,44 @@ function getDbMysqli(): mysqli
     $port = defined('DB_PORT') ? (int)DB_PORT : 3306;         // 3306 is MySQL's own default port
     $charset = defined('DB_CHARSET') ? DB_CHARSET : 'utf8mb4'; // utf8mb4, not utf8 — MySQL's "utf8" can't hold every emoji/character
 
-    $_mysqliConnection = new mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME, $port);
+    $brief = (int)($GLOBALS['_ihymnsDbBriefSeconds'] ?? 0);
+    $_mysqliConnection = $brief > 0
+        ? _openDbMysqliBriefly($brief, $port)
+        : new mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME, $port);
     $_mysqliConnection->set_charset($charset);
 
     return $_mysqliConnection;
+}
+
+/**
+ * A connection that gives up after a few seconds (#2497). Only the activity
+ * log's end-of-request writing asks for this (dbUseBriefTimeouts()): it runs
+ * after the page is made, and a database that never answers must not hold the
+ * request open for the usual 60 seconds. Page connections are not changed.
+ *
+ * A failure is remembered, so the request does not wait a second time.
+ *
+ * @link https://www.php.net/manual/en/mysqli.options.php
+ */
+function _openDbMysqliBriefly(int $seconds, int $port): mysqli
+{
+    try {
+        $db = mysqli_init();
+        $db->options(MYSQLI_OPT_CONNECT_TIMEOUT, $seconds);
+        $db->options(MYSQLI_OPT_READ_TIMEOUT, $seconds);   /* also bounds the wait for the server's greeting */
+        $db->real_connect(DB_HOST, DB_USER, DB_PASS, DB_NAME, $port);
+        return $db;
+    } catch (\mysqli_sql_exception $e) {
+        /* @lock-check-ignore: opening a connection; no transaction exists on it. */
+        $GLOBALS['_ihymnsDbUnreachable'] = true;
+        throw $e;
+    }
+}
+
+/** From now on, a NEW connection in this request gives up after $seconds (#2497). */
+function dbUseBriefTimeouts(int $seconds = 2): void
+{
+    $GLOBALS['_ihymnsDbBriefSeconds'] = $seconds;
 }
 
 /**

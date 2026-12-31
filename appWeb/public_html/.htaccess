@@ -44,7 +44,15 @@ RewriteRule ^manage/ - [L]
 # ==========================================================================
 
 # Block direct access to any .php file (except internal rewrites)
+#
+# One exception (#2497): Apache itself showing /error.php for a 410. The removed
+# editor address is `/manage/editor/api.php`, so the request line holds ".php",
+# and without this the error page was refused too: the visitor got Apache's
+# plain page and nothing reached the activity log. REDIRECT_STATUS is set only
+# by the server on its own internal redirect, so asking for /error.php directly
+# is still a 404.
 RewriteCond %{THE_REQUEST} \.php[\s?/] [NC]
+RewriteCond %{ENV:REDIRECT_STATUS}:%{REQUEST_URI} !=410:/error.php
 RewriteRule ^ - [R=404,L]
 
 # ==========================================================================

@@ -41,7 +41,7 @@ const IHYMNS_REQUEST_LOG_FATAL_MASK = E_ERROR | E_PARSE | E_CORE_ERROR | E_COMPI
  * The page-error variables of the admin pages. A page that refuses to save
  * usually shows its message on a normal 200 page, so a non-empty one of these
  * means the request failed. Only the fact is stored, never the text.
- * tests/php/test-request-log-outcome.php finds the names in the pages and fails
+ * tests/php/test-request-log-coverage.php finds the names in the pages and fails
  * when a new one is missing here.
  */
 const IHYMNS_PAGE_ERROR_VARIABLES = [
@@ -151,6 +151,8 @@ function _requestLogWrite(): void
         }
         ob_start();
         require_once __DIR__ . DIRECTORY_SEPARATOR . 'activity_log.php';
+        /* A connection opened from here on gives up after 2 seconds (the page's own is kept as it is). */
+        dbUseBriefTimeouts(2);
         activityLogRollbackLeftOpen();
         /* Read now: the signed-in person is not readable once the session is saved. */
         $userId = activityLogResolveUserId(null);

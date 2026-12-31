@@ -863,7 +863,8 @@ function activityLogScrubQuery(string $query): string
        whenever an id-like value is longer than a plain id, the value is not stored (S5 of the #2401 review). */
     $isSetlistCall = false;
     foreach ($pairs as $pair) {
-        if (preg_match('/^action=setlist/i', $pair) === 1) {
+        /* Both front doors: `action=setlist…` and `page=setlist-shared` (the shared set-list page). */
+        if (preg_match('/^(action|page)=setlist/i', rawurldecode($pair)) === 1) {
             $isSetlistCall = true;
         }
     }
@@ -895,7 +896,7 @@ function activityLogScrubQuery(string $query): string
         }
         if ($eq !== false
             && isset(ACTIVITY_LOG_QUERY_KEEP[$nameKey])
-            && preg_match('/^[A-Za-z0-9_.:,\-]{1,64}$/', $value) === 1
+            && preg_match(ACTIVITY_LOG_QUERY_SHAPE[$nameKey] ?? '/^[A-Za-z0-9_.:,\-]{1,64}$/D', $value) === 1
             && preg_match('/[0-9]{7,}/', $value) !== 1) {
             continue;
         }
@@ -917,6 +918,23 @@ const ACTIVITY_LOG_QUERY_KEEP = [
     'status' => 1, 'surface' => 1, 'source' => 1, 'result' => 1, 'format' => 1, 'include' => 1,
     'lyrics' => 1, 'hemisphere' => 1, 'namespace' => 1, 'entity_type' => 1, 'entity_id' => 1,
     'request_id' => 1, 'ids' => 1, 'date' => 1, 'country' => 1,
+];
+
+/** A plain lower-case word: the only shape an action or page name has. */
+const ACTIVITY_LOG_PLAIN_WORD = '/^[a-z][a-z0-9_-]{0,40}$/D';
+
+/**
+ * Parameters with a tighter shape than the general one: anything else in them is
+ * something a person (or a probe) typed, so it is replaced. `since` is a number
+ * or a date, optionally with a time.
+ */
+const ACTIVITY_LOG_QUERY_SHAPE = [
+    'action' => ACTIVITY_LOG_PLAIN_WORD,
+    'page'   => '/^(?:[a-z][a-z0-9_-]{0,40}|[0-9]{1,4})$/D',   /* a page name, or a list's page number */
+    'limit'  => '/^[0-9]+$/D',
+    'offset' => '/^[0-9]+$/D',
+    'number' => '/^[0-9]+$/D',
+    'since'  => '/^(?:[0-9]+(?:\.[0-9]+)?|[0-9]{4}-[0-9]{2}-[0-9]{2}(?:T[0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]+)?)?Z?)?)$/D',
 ];
 
 /** Parameter names that carry an id (never a typed word); a long value or a set-list call drops the value (S5). */
@@ -964,7 +982,7 @@ function activityLogRequestAction(string $source): string
         if ($value === null || $value === '') {
             return '';
         }
-        return is_string($value) && preg_match('/^[a-z][a-z0-9_-]{0,40}$/D', $value) === 1 ? $value : 'other';
+        return is_string($value) && preg_match(ACTIVITY_LOG_PLAIN_WORD, $value) === 1 ? $value : 'other';
     };
     $action = $word($_GET['action'] ?? $_POST['action'] ?? null);
     if ($source === 'manage') {

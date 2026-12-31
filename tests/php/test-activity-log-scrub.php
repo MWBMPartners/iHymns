@@ -143,6 +143,18 @@ _alsAssert(strpos($scrubbed, 'SESSIONCODE99') === false, 'the raw session code d
 
 /* ----------------------------------------------------------------------- */
 echo "\n";
+/* #2497 — the shared set-list page carries the edit link's secret as id=, and action/page/number values that are
+   not the right shape are not kept. */
+_alsEq(activityLogScrubQuery('page=setlist-shared&id=shortsecret'), 'page=setlist-shared&id=[removed]', 'page=setlist-shared: the id is removed');
+_alsEq(activityLogScrubQuery('id=abc123&page=setlist%2Dshared'), 'id=[removed]&page=[removed]', 'an encoded page name still marks a set-list call');
+_alsEq(activityLogScrubQuery('page=song&id=CP-0001'), 'page=song&id=CP-0001', 'an ordinary page keeps its id');
+_alsEq(activityLogScrubQuery('action=Hello&page=Pat.Smith'), 'action=[removed]&page=[removed]', 'action/page must be a plain lower-case word');
+_alsEq(activityLogScrubQuery('limit=50&offset=0&number=12'), 'limit=50&offset=0&number=12', 'digits are kept');
+_alsEq(activityLogScrubQuery('limit=abc&offset=-1&number=twelve'), 'limit=[removed]&offset=[removed]&number=[removed]', 'anything but digits is removed');
+_alsEq(activityLogScrubQuery('since=41&x=1'), 'since=41&x=[removed]', 'since: a number');
+_alsEq(activityLogScrubQuery('since=2026-12-31T10:00:00Z'), 'since=2026-12-31T10:00:00Z', 'since: a date');
+_alsEq(activityLogScrubQuery('since=yesterday'), 'since=[removed]', 'since: a word is removed');
+
 /* #2497 — the action kept in EntityId is only ever a short plain word. */
 $_SERVER['SCRIPT_FILENAME'] = '/x/songbooks.php';
 foreach ([[['action' => 'create'], [], 'manage', 'songbooks:create'], [[], ['action' => 'save'], 'api', 'save'],
