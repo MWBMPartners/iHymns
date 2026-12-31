@@ -257,3 +257,5 @@ machine-detectable:
 | [D-211](211-timed-lyrics-moves-to-after-launch.md) | 2026-12-30 | Lyrics that follow the music in time move to after launch | In force |
 | [D-212](212-debug-output-for-signed-in-administrators-only.md) | 2026-12-30 | Debug output on the test sites is shown to signed-in administrators only | In force |
 | [D-213](213-only-the-setup-page-creates-the-first-account.md) | 2026-12-30 | Public sign-up never creates the first account; only the setup page does | In force |
+| [D-214](214-encrypt-database-backups.md) | 2026-12-31 | Database backups are to be encrypted | In force |
+| [D-215](215-activity-log-keep-time-is-a-setting.md) | 2026-12-31 | How long activity-log lines are kept is a setting for global administrators | In force |
