@@ -895,14 +895,24 @@ function lyricLinesShadowCellsToJson(array $cells): ?string
  * Call it first, before reading the sections you are going to write back. Another
  * writer (an editor, or the clean-up of empty copies) then waits, so neither works
  * from a list the other is changing. Outside a transaction it holds nothing.
+ *
+ * The song's own row is taken first (#2552): a whole-song save writes that row
+ * before the sections, so taking them the other way round let the two deadlock.
  */
 function lyricLinesLockSongSections(\mysqli $db, string $songId): void
 {
-    $lock = $db->prepare('SELECT `Id` FROM `tblSongComponents` WHERE `SongId` = ? FOR UPDATE');
-    $lock->bind_param('s', $songId);
-    $lock->execute();
-    $lock->get_result()->free();
-    $lock->close();
+    /* @deleted-visible @disabled-visible: a lock only, nothing is read from it.
+       @pd-scope-exempt: a lock only, nothing is shown to anyone. */
+    foreach ([
+        'SELECT `SongId` FROM `tblSongs` WHERE `SongId` = ? FOR UPDATE',
+        'SELECT `Id` FROM `tblSongComponents` WHERE `SongId` = ? FOR UPDATE',
+    ] as $sql) {
+        $lock = $db->prepare($sql);
+        $lock->bind_param('s', $songId);
+        $lock->execute();
+        $lock->get_result()->free();
+        $lock->close();
+    }
 }
 
 /**

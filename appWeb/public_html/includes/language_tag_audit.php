@@ -705,10 +705,13 @@ function languageTagRemapLinePath(\mysqli $db, string $fromTag, string $toTag): 
             unset($c);
             if ($changed) {
                 lyricLinesWriteComponents($db, $songId, $components);
+            }
+            $db->commit();
+            /* Counted only once it is kept (#2552). */
+            if ($changed) {
                 $touched++;
                 $linesUpdated++; // per-song count; exact line count isn't surfaced — the tag-level total from the audit scan already reports usage
             }
-            $db->commit();
         } catch (\Throwable $e) {
             $db->rollback();
             error_log("[languageTagRemapLinePath:$songId] " . $e->getMessage());

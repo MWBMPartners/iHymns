@@ -256,6 +256,34 @@ try { $other->query("DELETE FROM `tblSongComponents` WHERE `Id` = {$full10}"); }
 $db->rollback();
 chk('the lock makes a second writer wait', $code === 1205, (string)$code);
 
+/* A whole-song save holds the song's row first and its sections after. The section saves take the
+   same order, so they wait for it instead of each holding what the other needs (#2552). */
+$db->query('SET SESSION innodb_lock_wait_timeout = 1');
+$db->begin_transaction();
+$db->query("SELECT `SongId` FROM `tblSongs` WHERE `SongId` = 'ZZ-10' FOR UPDATE")->fetch_all();   /* the whole save */
+$other->begin_transaction();
+$code = 0;
+try { lyricLinesLockSongSections($other, 'ZZ-10'); } catch (\mysqli_sql_exception $e) { $code = $e->getCode(); }
+chk('a section save waits at the song while a whole save has it', $code === 1205, (string)$code);
+$code = 0;
+try { lyricLinesLockSongSections($db, 'ZZ-10'); } catch (\mysqli_sql_exception $e) { $code = $e->getCode(); }
+chk('...so the whole save can still take the sections', $code === 0, (string)$code);
+$other->rollback();
+$db->rollback();
+
+/* A language rename that could not be committed is not counted as done (#2552). */
+require_once $web . '/includes/language_tag_audit.php';
+$song('ZZ-20');
+$section('ZZ-20', 0, $words, ['Language' => 'de']);
+$noCommit = new class($o['host'], $o['user'], $o['pass'], DB_NAME, (int)$o['port']) extends mysqli {
+    public function commit(int $flags = 0, ?string $name = null): bool { throw new mysqli_sql_exception('the commit failed'); }
+};
+$noCommit->set_charset('utf8mb4');
+ini_set('error_log', '/dev/null');
+$r = languageTagRemapLinePath($noCommit, 'de', 'de-CH');
+$kept = (string)$db->query("SELECT `Language` FROM `tblSongComponents` WHERE `SongId` = 'ZZ-20'")->fetch_row()[0];
+chk('a failed commit is not counted', $kept === 'de' && $r['songsTouched'] === 0 && $r['linesUpdated'] === 0, $kept . ' ' . json_encode($r));
+
 /* Every editor path that reads the sections and writes them back takes that lock first. */
 $api2 = (string)file_get_contents($web . '/manage/editor/api2.php');
 foreach (['component_upsert', 'component_delete', 'component_reorder'] as $action) {
