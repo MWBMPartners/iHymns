@@ -210,6 +210,7 @@ if (!function_exists('songSnapshotNormalise')) {
             }
             $song[$column] = $value;
         }
+        if (array_key_exists('titleTyped', $snap)) { $song['TitleTyped'] = $snap['titleTyped']; }   /* #2544 — travels with the title */
         if (array_key_exists('arrangement', $snap)) {
             $arr = $snap['arrangement'];
             /* Present but null/empty = "no running order" (written as NULL); the

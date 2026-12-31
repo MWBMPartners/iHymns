@@ -1199,7 +1199,8 @@ try {
         if ($asTyped && !songTitleAsTypedReady($db)) {
             ed2_respond(['ok' => false, 'reason' => 'not_migrated', 'error' => 'This site has not run the "Title Case song titles" card yet, so capitals cannot be kept as typed.'], 409);
         }
-        $title = songTitleForSave($title, '', $asTyped);
+        $titleSave = songTitleToSave($db, 'tblSongs', $title, '', $asTyped);
+        $title     = $titleSave['title'];
 
         $db->begin_transaction();
         try {
@@ -1221,6 +1222,7 @@ try {
             require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_create.php';
             songInsertNewRow($db, $songId, $title, $norm, $abbr);   /* also mints the IL-id (#1860) */
             if ($asTyped) { songTitleSetAsTyped($db, 'tblSongs', $songId, true); }
+            songTitleSetTyped($db, 'tblSongs', $songId, $titleSave['typed']);
             ed2_touchRevision($db, $songId, $ed2UserId, 'create');
             $db->commit();
         } catch (\Throwable $e) {
@@ -1291,6 +1293,7 @@ try {
                     + (isset($made['existingSongId']) ? ['existingSongId' => $made['existingSongId']] : []), (int)$made['status']);
             }
             $songId = $made['songId'];
+            $title  = $made['title'];   /* as saved, which may differ from the draft's */
             $db->commit();
         } catch (\InvalidArgumentException $e) {
             $db->rollback();
@@ -1387,7 +1390,8 @@ try {
                statement has no effect and the tx stays valid. */
             /* #2544: the "keep my capitals" tick travels with its title, where the column is there. */
             require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_title_store.php';
-            $altTick = songTitleAsTypedReady($db, 'tblSongAlternativeTitles') ? ', TitleAsTyped' : '';
+            $altTick = (songTitleAsTypedReady($db, 'tblSongAlternativeTitles') ? ', TitleAsTyped' : '')
+                . (songTitleTypedReady($db, 'tblSongAlternativeTitles') ? ', TitleTyped' : '');   /* D-232: and the typed wording */
             foreach ([
                 'INSERT INTO tblSongKeys (SongId, OriginalKey, Tempo, TimeSignature) '
                     . 'SELECT ?, OriginalKey, Tempo, TimeSignature FROM tblSongKeys WHERE SongId = ?',
@@ -1945,10 +1949,12 @@ try {
             ed2_respond(['ok' => false, 'reason' => 'not_migrated', 'error' => 'This site has not run the "Title Case song titles" card yet, so capitals cannot be kept as typed.'], 409);
         }
         $titleTyped = null;
+        $titleSave  = null;
         if ($field === 'title') {
             $stored = songTitleStored($db, $songId);
             $titleTyped = (string)$value;
-            $value = songTitleForSave($titleTyped, $stored['language'] ?? '', $titleTick ?? ($stored['asTyped'] ?? false));
+            $titleSave = songTitleToSave($db, 'tblSongs', $titleTyped, $stored['language'] ?? '', $titleTick ?? ($stored['asTyped'] ?? false), $stored);
+            $value = $titleSave['title'];
         }
 
         /* #2280 — decided BEFORE the transaction opens (it reads the entitlement table). */
@@ -2006,6 +2012,7 @@ try {
             if ($titleTick !== null) { songTitleSetAsTyped($db, 'tblSongs', $songId, $titleTick); }
             /* Title drives NormalizedTitle too. */
             if ($field === 'title') {
+                songTitleSetTyped($db, 'tblSongs', $songId, $titleSave['typed']);
                 $norm = ed2_normalizeTitle((string)$value);
                 $un = $db->prepare('UPDATE tblSongs SET NormalizedTitle = ? WHERE SongId = ?');
                 $un->bind_param('ss', $norm, $songId);

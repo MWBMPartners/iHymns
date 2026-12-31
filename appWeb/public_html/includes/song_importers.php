@@ -980,7 +980,8 @@ function _bulkImport_saveSong(\mysqli $db, array $song): array
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_title_store.php';
     $titleTyped   = $title;
     $titleAsTyped = !empty($song['titleAsTyped']);
-    $title        = songTitleForSave($title, $language, $titleAsTyped);
+    $titleSave    = songTitleToSave($db, 'tblSongs', $titleTyped, $language, $titleAsTyped);
+    $title        = $titleSave['title'];
     $song['title'] = $title;
     /* #1673 / #1896 — read the licensing / identifier / public-domain fields the
        parsers already collected, instead of the blanks this used to hardcode. */
@@ -1176,6 +1177,7 @@ function _bulkImport_saveSong(\mysqli $db, array $song): array
         /* #1860 go-live — mint this song's permanent IL-id (ILS…). */
         ilidStampNewRow($db, 'song', $songId, 'SongId');
         if ($titleAsTyped) { songTitleSetAsTyped($db, 'tblSongs', $songId, true); }
+        songTitleSetTyped($db, 'tblSongs', $songId, $titleSave['typed']);
 
         /* #1741 P5c — TuneName<->TuneId lockstep, the bulk-import-side mirror
          * of manage/works.php's :307-313 Work-side block and

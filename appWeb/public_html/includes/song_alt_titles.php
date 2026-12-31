@@ -233,7 +233,8 @@ function songAltTitleAdd(\mysqli $db, string $songId, string $title, ?string $la
     /* #2544, D-227: an added title is put into Title Case, by its own language or
        else the song's, unless the person ticked "keep my capitals". */
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_title_store.php';
-    $title = songTitleForSave($title, $language ?? (songTitleStored($db, $songId)['language'] ?? ''), $asTyped);
+    $titleSave = songTitleToSave($db, 'tblSongAlternativeTitles', $title, $language ?? (songTitleStored($db, $songId)['language'] ?? ''), $asTyped);
+    $title = $titleSave['title'];
 
     /* SortOrder = per-song MAX(SortOrder)+1 — preserves add order; the read
        path (songAltTitlesList() above) breaks ties by Title, so this only
@@ -254,6 +255,7 @@ function songAltTitleAdd(\mysqli $db, string $songId, string $title, ?string $la
     $newRowId = (int)$db->insert_id;
     $ins->close();
     if ($created && $asTyped) { songTitleSetAsTyped($db, 'tblSongAlternativeTitles', $newRowId, true); }
+    if ($created) { songTitleSetTyped($db, 'tblSongAlternativeTitles', $newRowId, $titleSave['typed']); }
 
     /* Re-select on EITHER outcome, so the echo is always the CANONICAL
        stored row (never the caller's own typed input) — matters most on a

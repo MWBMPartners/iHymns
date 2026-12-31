@@ -173,7 +173,8 @@ function songDraftNormalise(array $body): array
 
     /* The identity is decided here, never by the browser's copy of it. */
     $song = isset($snapshot['song']) && is_array($snapshot['song']) ? $snapshot['song'] : [];
-    unset($song['SongId'], $song['SongbookAbbr'], $song['IsDeleted'], $song['PublicId']);
+    /* TitleTyped is the server's to write (D-232): songCreateFromDraft() sets it. */
+    unset($song['SongId'], $song['SongbookAbbr'], $song['IsDeleted'], $song['PublicId'], $song['TitleTyped']);
     /* The song's own language decides how its title is cased, so it is checked and
        tidied first. None given = leave the column at its default. */
     $language = $song['Language'] ?? null;
@@ -213,7 +214,7 @@ function songDraftNormalise(array $body): array
  *   strictRevision: the first history copy must be saved, or this throws.
  *   numberedId: use the usual `ABBR-0123` id when the number is known and that
  *   id is free, otherwise the normal next one.
- * @return array<string,mixed> `['ok' => true, 'songId' => string]`, or
+ * @return array<string,mixed> `['ok' => true, 'songId' => string, 'title' => string as saved]`, or
  *   `['ok' => false, 'status', 'reason', 'error', 'existingSongId'?]`
  */
 function songCreateFromDraft(\mysqli $db, array $draft, ?int $userId, array $opts = []): array
@@ -265,6 +266,15 @@ function songCreateFromDraft(\mysqli $db, array $draft, ?int $userId, array $opt
     }
     $songId ??= ed2_allocateSongId($db, $abbr);
 
+    /* #2544, D-232 — what to save, and the typed wording to keep beside it. Decided
+       here, with the database, because it depends on whether this site can keep it. */
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_title_store.php';
+    $save  = songTitleToSave($db, 'tblSongs', (string)$draft['typedTitle'],
+        (string)($draft['snapshot']['song']['Language'] ?? ''), !empty($draft['titleAsTyped']));
+    $title = $save['title'];
+    $draft['snapshot']['song']['Title']      = $title;
+    $draft['snapshot']['song']['TitleTyped'] = $save['typed'];
+
     songInsertNewRow($db, $songId, $title, ed2_normalizeTitle($title), $abbr);   // also mints the IL-id (#1860)
     ed2_applySongSnapshot($db, $songId, $draft['snapshot']);
     foreach ($draft['altTitles'] as $altTitle) {
@@ -272,7 +282,7 @@ function songCreateFromDraft(\mysqli $db, array $draft, ?int $userId, array $opt
     }
     $strict = !empty($opts['strictRevision']);
     ed2_touchRevision($db, $songId, $userId, 'create', $strict, $strict);
-    return ['ok' => true, 'songId' => $songId];
+    return ['ok' => true, 'songId' => $songId, 'title' => $title];
 }
 
 /**

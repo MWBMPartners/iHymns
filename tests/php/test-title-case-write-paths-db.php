@@ -57,7 +57,7 @@ function api2(array $ctx, string $token, string $action, ?array $body = null, st
 function one(\mysqli $db, string $sql): ?string
 {
     $row = $db->query($sql)->fetch_row();
-    return $row === null ? null : (string)$row[0];
+    return $row === null || $row[0] === null ? null : (string)$row[0];
 }
 function titleOf(\mysqli $db, string $id): ?string { return one($db, "SELECT Title FROM tblSongs WHERE SongId = '{$id}'"); }
 function tickOf(\mysqli $db, string $id): ?string { return one($db, "SELECT TitleAsTyped FROM tblSongs WHERE SongId = '{$id}'"); }
@@ -182,19 +182,78 @@ chk('importing the export again keeps both ticked titles', titleOf($db, 'IMP-000
     && one($db, "SELECT Title FROM tblSongAlternativeTitles WHERE SongId = 'IMP-0003' AND TitleAsTyped = 1") === 'ONE of MINE');
 chk('the others are not', isset($byTitle['Rock of Ages']) && !array_key_exists('titleAsTyped', $byTitle['Rock of Ages']));
 
+echo "The typed wording is kept beside the title (D-232)\n";
+function typedOf(\mysqli $db, string $id): ?string { return one($db, "SELECT TitleTyped FROM tblSongs WHERE SongId = '{$id}'"); }
+function bothOf(\mysqli $db, string $id): array { return [titleOf($db, $id), typedOf($db, $id)]; }
+$r = api2($ctx, $token, 'create_song', ['songbook' => 'CP', 'title' => 'THE great DAY']);
+$k = (string)($r['data']['songId'] ?? '');
+chk('create_song', bothOf($db, $k) === ['THE Great DAY', 'THE great DAY'], bothOf($db, $k));
+$r = api2($ctx, $token, 'create_song_from_draft', ['songbook' => 'CP', 'title' => 'walk with the king', 'snapshot' => ['song' => ['TitleTyped' => 'sent by a browser']]]);
+$kk = (string)($r['data']['songId'] ?? '');
+chk('a draft, and the browser cannot set it', bothOf($db, $kk) === ['Walk With The King', 'walk with the king'], [bothOf($db, $kk), $r['raw']]);
+chk('the draft answer carries the saved title', ($r['data']['title'] ?? null) === 'Walk With The King', $r['raw']);
+$r = api2($ctx, $token, 'create_song_from_draft', ['songbook' => 'CP', 'title' => 'Already Cased', 'snapshot' => ['song' => ['TitleTyped' => 'sent by a browser']]]);
+chk('nothing changed: nothing kept', typedOf($db, (string)($r['data']['songId'] ?? '')) === null && ($r['data']['songId'] ?? '') !== '', $r['raw']);
+api2($ctx, $token, 'metadata_field_update', ['songId' => $k, 'field' => 'title', 'value' => 'Großer Gott, wir loben dich']);
+chk('the Title field', bothOf($db, $k) === ['Großer Gott, Wir Loben Dich', 'Großer Gott, wir loben dich'], bothOf($db, $k));
+api2($ctx, $token, 'metadata_field_update', ['songId' => $k, 'field' => 'title', 'value' => 'Großer Gott, Wir Preisen Dich']);
+chk('one word corrected', bothOf($db, $k) === ['Großer Gott, Wir Preisen Dich', 'Großer Gott, wir Preisen dich'], bothOf($db, $k));
+$r = api2($ctx, $token, 'metadata_field_update', ['songId' => $k, 'field' => 'titleTyped', 'value' => 'x']);
+chk('the typed wording is not a field a browser can save', $r['status'] >= 400 && typedOf($db, $k) === 'Großer Gott, wir Preisen dich', [$r['status'], $r['raw']]);
+api2($ctx, $token, 'metadata_field_update', ['songId' => $k, 'field' => 'titleAsTyped', 'value' => 1]);
+chk('the tick alone leaves it', typedOf($db, $k) === 'Großer Gott, wir Preisen dich', bothOf($db, $k));
+api2($ctx, $token, 'metadata_field_update', ['songId' => $k, 'field' => 'title', 'value' => 'kept AS is here']);
+chk('a ticked title keeps no wording', bothOf($db, $k) === ['kept AS is here', null], bothOf($db, $k));
+$save = ['id' => 'CP-3', 'title' => 'sung at dawn', 'songbook' => 'CP', 'number' => 3, 'language' => 'und', 'components' => []];
+$r = api2($ctx, $token, 'save_song', $save);
+chk('whole-song save', bothOf($db, 'CP-3') === ['Sung At Dawn', 'sung at dawn'], [bothOf($db, 'CP-3'), $r['raw']]);
+api2($ctx, $token, 'save_song', ['title' => 'Sung At Dawn'] + $save);
+chk('whole-song save with the title unchanged leaves it', typedOf($db, 'CP-3') === 'sung at dawn', bothOf($db, 'CP-3'));
+$rev = (int)one($db, "SELECT MAX(Id) FROM tblSongRevisions WHERE SongId = 'CP-3'");
+api2($ctx, $token, 'metadata_field_update', ['songId' => 'CP-3', 'field' => 'title', 'value' => 'sung at night']);
+$r = api2($ctx, $token, 'revision_restore', ['revisionId' => $rev, 'songId' => 'CP-3']);
+chk('restore brings both back', bothOf($db, 'CP-3') === ['Sung At Dawn', 'sung at dawn'], [bothOf($db, 'CP-3'), $r['raw']]);
+$db->query("UPDATE tblSongRevisions SET NewData = JSON_REMOVE(NewData, '$.song.TitleTyped', '$.titleTyped') WHERE Id = {$rev}");
+$r = api2($ctx, $token, 'revision_restore', ['revisionId' => $rev, 'songId' => 'CP-3']);
+chk('an old version without it gives none', bothOf($db, 'CP-3') === ['Sung At Dawn', null], [bothOf($db, 'CP-3'), $r['raw']]);
+api2($ctx, $token, 'song_alt_title_add', ['songId' => 'CP-3', 'title' => 'morning song of praise']);
+chk('an alternative title', one($db, "SELECT CONCAT(Title, '|', TitleTyped) FROM tblSongAlternativeTitles WHERE SongId = 'CP-3'") === 'Morning Song Of Praise|morning song of praise');
+api2($ctx, $token, 'metadata_field_update', ['songId' => 'CP-3', 'field' => 'title', 'value' => 'evening hymn']);
+$r = api2($ctx, $token, 'duplicate_song', ['sourceId' => 'CP-3']);
+$dup = (string)($r['data']['songId'] ?? '');
+chk('duplicate copies it', $dup !== '' && bothOf($db, $dup) === ['Evening Hymn', 'evening hymn']
+    && one($db, "SELECT TitleTyped FROM tblSongAlternativeTitles WHERE SongId = '{$dup}'") === 'morning song of praise', [$r['raw'], bothOf($db, $dup)]);
+$r = lh_call($ctx, 'alpha', 'admin_work_create', ['bearer' => $token, 'body' => ['title' => 'light of the world', 'slug' => 'light-of-the-world']]);
+$lw = static fn(): ?string => one($db, "SELECT CONCAT(Title, '|', COALESCE(TitleTyped, '-')) FROM tblWorks WHERE Slug = 'light-of-the-world'");
+chk('a work added by the API', $lw() === 'Light Of The World|light of the world', [$lw(), $r['raw']]);
+$lid = (int)one($db, "SELECT Id FROM tblWorks WHERE Slug = 'light-of-the-world'");
+$db->query("UPDATE tblWorks SET TuneName = '' WHERE Id = {$lid}");
+$r = lh_call($ctx, 'alpha', 'admin_work_update', ['bearer' => $token, 'body' => ['id' => $lid, 'title' => 'Light Of All The World', 'slug' => 'light-of-the-world']]);
+chk('a work renamed by the API', $lw() === 'Light Of All The World|-', [$lw(), $r['raw']]);
+$db->query("UPDATE tblWorks SET TuneName = '' WHERE Id = {$lid}");
+$r = lh_call($ctx, 'alpha', 'admin_work_update', ['bearer' => $token, 'body' => ['id' => $lid, 'title' => 'bright star', 'slug' => 'light-of-the-world']]);
+chk('a work renamed keeps the new wording', $lw() === 'Bright Star|bright star', [$lw(), $r['raw']]);
+$w = workFindOrCreateByTitle(getDbMysqli(), 'peace like a river', '');
+chk('a work found-or-created', one($db, "SELECT TitleTyped FROM tblWorks WHERE Id = " . (int)($w['id'] ?? 0)) === 'peace like a river', $w);
+$id = lyricsIngest_createSong(getDbMysqli(), ['title' => 'HOW GREAT THOU ART', 'language' => 'en']);
+chk('lyrics ingest', bothOf($db, $id) === ['How Great Thou Art', 'HOW GREAT THOU ART'], bothOf($db, $id));
+chk('an import', typedOf($db, 'IMP-0001') === 'ROCK OF AGES' && typedOf($db, 'IMP-0002') === null, [typedOf($db, 'IMP-0001'), typedOf($db, 'IMP-0002')]);
+
 echo "A site that has not run the database card\n";
 foreach (['tblSongs', 'tblSongAlternativeTitles', 'tblWorks'] as $table) {
-    $db->query("ALTER TABLE {$table} DROP COLUMN TitleAsTyped");
+    $db->query("ALTER TABLE {$table} DROP COLUMN TitleAsTyped, DROP COLUMN TitleTyped");
 }
-$r = api2($ctx, $token, 'create_song', ['songbook' => 'CP', 'title' => 'still converted here']);
+$r = api2($ctx, $token, 'create_song', ['songbook' => 'CP', 'title' => 'no language, so as typed']);
 $n = (string)($r['data']['songId'] ?? '');
-chk('a new song is still converted', titleOf($db, $n) === 'Still Converted Here', [$r['status'], $r['raw']]);
+chk('a new song with no language is saved as typed', titleOf($db, $n) === 'no language, so as typed', [$r['status'], $r['raw']]);
 $r = api2($ctx, $token, 'create_song', ['songbook' => 'CP', 'title' => 'x y', 'titleAsTyped' => true]);
 chk('asking to keep capitals answers 409', $r['status'] === 409, [$r['status'], $r['raw']]);
 $r = api2($ctx, $token, 'metadata_field_update', ['songId' => $n, 'field' => 'title', 'value' => 'again and again']);
-chk('a title edit still works', titleOf($db, $n) === 'Again And Again', [$r['status'], $r['raw']]);
+chk('a title edit with no language is saved as typed', titleOf($db, $n) === 'again and again', [$r['status'], $r['raw']]);
 $r = api2($ctx, $token, 'create_song_from_draft', ['songbook' => 'CP', 'title' => 'a draft without the card']);
-chk('a draft still saves', titleOf($db, (string)($r['data']['songId'] ?? '')) === 'A Draft Without The Card', [$r['status'], $r['raw']]);
+chk('a draft with no language is saved as typed', titleOf($db, (string)($r['data']['songId'] ?? '')) === 'a draft without the card', [$r['status'], $r['raw']]);
+$r = api2($ctx, $token, 'create_song_from_draft', ['songbook' => 'CP', 'title' => 'the english one', 'snapshot' => ['song' => ['Language' => 'en']]]);
+chk('a known language is still converted', titleOf($db, (string)($r['data']['songId'] ?? '')) === 'The English One', [$r['status'], $r['raw']]);
 $r = api2($ctx, $token, 'ihymns_export', null, '&abbr=IMP');
 chk('export still works', $r['status'] === 200 && isset($r['data']['document']['songs']), [$r['status'], substr($r['raw'], 0, 300)]);
 

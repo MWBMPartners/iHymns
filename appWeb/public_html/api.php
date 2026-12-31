@@ -23494,6 +23494,7 @@ if ($action !== null) {
                 $newId = (int)$db->insert_id;
                 $stmt->close();
                 songTitleSetAsTyped($db, 'tblWorks', $newId, $workTitle['asTyped']);
+                songWorkTitleKeepTyped($db, $newId, $workTitle);
 
                 /* #1860 go-live — mint this Work's permanent IL-id (ILW…),
                    the same funnel manage/works.php's create action uses. */
@@ -23715,6 +23716,7 @@ if ($action !== null) {
                     $stmt->execute();
                     $stmt->close();
                     songTitleSetAsTyped($db, 'tblWorks', $id, $workTitle['asTyped']);
+                    songWorkTitleKeepTyped($db, $id, $workTitle);
 
                     workPersistOriginCity($db, $id, $originCity, $originCityId);
                     workPersistExtraFields($db, $worksExtraCols, $id, $extraFields);

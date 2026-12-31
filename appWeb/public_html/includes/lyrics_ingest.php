@@ -1364,7 +1364,8 @@ function lyricsIngest_createSong(\mysqli $db, array $payload, string $lyricsText
        the sender's capitals). An existing song is never renamed here. */
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_title_store.php';
     $titleAsTyped = !empty($payload['titleAsTyped']) && songTitleAsTypedReady($db);
-    $title        = songTitleForSave($title, $language, !empty($payload['titleAsTyped']));
+    $titleSave    = songTitleToSave($db, 'tblSongs', $title, $language, !empty($payload['titleAsTyped']));
+    $title        = $titleSave['title'];
     $isrc     = ihymns_canonical_isrc((string)($payload['isrc'] ?? '')) ?: null;
     $upc      = trim((string)($payload['upc'] ?? '')) ?: null;
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'ilyrics_id.php';   /* #1860 go-live — ilidStampNewRow() below */
@@ -1441,6 +1442,7 @@ function lyricsIngest_createSong(\mysqli $db, array $payload, string $lyricsText
            and still applies. */
         ilidStampNewRow($db, 'song', $songId, 'SongId');
         if ($titleAsTyped) { songTitleSetAsTyped($db, 'tblSongs', $songId, true); }
+        songTitleSetTyped($db, 'tblSongs', $songId, $titleSave['typed']);
 
         /* #1039 Part A — maintain the diacritic-folded search mirror
            (LyricsTextFolded) + set NormalizedTitle for the newly-ingested song,

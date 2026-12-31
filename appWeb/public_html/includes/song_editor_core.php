@@ -1215,6 +1215,11 @@ function ed2_applySongSnapshot(\mysqli $db, string $songId, array $snap): array 
         $un->bind_param('ss', $norm, $songId);
         $un->execute();
         $un->close();
+        /* D-232 — the typed wording goes back with the title it belongs to; an older
+           copy without it leaves none, so the title itself is the wording. */
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_title_store.php';
+        $typed = $songRow['TitleTyped'] ?? null;
+        songTitleSetTyped($db, 'tblSongs', $songId, $typed === null ? null : (string)$typed);
     }
     /* #1749 P5d / full unification — a revision restore is an Isrc write
        funnel too: when the scalar loop actually wrote Isrc (i.e. the

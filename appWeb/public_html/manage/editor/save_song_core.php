@@ -238,8 +238,10 @@ function editorSaveSongCore(): array
             return ['status' => 409, 'body' => ['error' => 'This site has not run the "Title Case song titles" card yet, so capitals cannot be kept as typed.', 'reason' => 'not_migrated']];
         }
         $titleTyped = $title;
+        $titleSave  = null;   /* stays null when the title did not change: the typed wording is left alone */
         if ($titleStored === null || $title !== $titleStored['title']) {
-            $title = songTitleForSave($title, $language, $titleTick ?? ($titleStored['asTyped'] ?? false));
+            $titleSave = songTitleToSave($titleDb, 'tblSongs', $title, $language, $titleTick ?? ($titleStored['asTyped'] ?? false), $titleStored);
+            $title     = $titleSave['title'];
         }
         $copyright    = (string)($song['copyright']   ?? '');
         /* Places adoption — composition / first-performance origin.
@@ -672,6 +674,7 @@ function editorSaveSongCore(): array
             $upsert->execute();
             $upsert->close();
             if ($titleTick !== null) { songTitleSetAsTyped($db, 'tblSongs', $songId, $titleTick); }
+            if ($titleSave !== null) { songTitleSetTyped($db, 'tblSongs', $songId, $titleSave['typed']); }
 
             /* #1860 go-live — mint this song's permanent IL-id (ILS…) right
                after the row is safely committed-to. Called UNCONDITIONALLY
@@ -1417,7 +1420,13 @@ function editorSaveSongCore(): array
                 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
                 $editor = getCurrentUser();
                 $userId = $editor['id'] ?? null;
-                $newData = json_encode($song, JSON_UNESCAPED_UNICODE);
+                /* #2544 — the copy holds the title as SAVED and the typed wording kept
+                   with it, so restoring it puts back what was stored (never what a
+                   browser sent as `titleTyped`). */
+                $newData = json_encode(array_replace($song, [
+                    'title'      => $title,
+                    'titleTyped' => $titleSave !== null ? $titleSave['typed'] : ($titleStored['typed'] ?? null),
+                ]), JSON_UNESCAPED_UNICODE);
                 $rev = $db->prepare(
                     'INSERT INTO tblSongRevisions
                         (SongId, UserId, Action, PreviousData, NewData, Status)

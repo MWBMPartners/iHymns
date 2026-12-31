@@ -657,7 +657,8 @@ function workFindOrCreateByTitle(\mysqli $db, string $title, string $language = 
 {
     /* #2544, D-227: a typed work title is put into Title Case, by the language of the song it was typed on. */
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_title_store.php';
-    $title = songTitleForSave(trim($title), $language);
+    $titleSave = songTitleToSave($db, 'tblWorks', trim($title), $language, false);
+    $title = $titleSave['title'];
     if ($title === '') {
         return null;
     }
@@ -688,6 +689,7 @@ function workFindOrCreateByTitle(\mysqli $db, string $title, string $language = 
     $ins->execute();
     $newId = (int)$db->insert_id;
     $ins->close();
+    songTitleSetTyped($db, 'tblWorks', $newId, $titleSave['typed']);
 
     return ['id' => $newId, 'created' => true];
 }

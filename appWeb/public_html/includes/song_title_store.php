@@ -273,14 +273,16 @@ function songWorkSongLanguages(\mysqli $db, ?int $workId, ?array $songIds = null
  * @param int|null         $workId  null when the work is new
  * @param bool|null        $asTyped the form's tick, or null when the form did not send it
  * @param list<string>|null $songIds the songs the same save puts on the work, when it sends them
- * @return array{title:string,asTyped:bool}
+ * @return array{title:string,asTyped:bool,typed?:?string} `typed` is there only when the title
+ *   changed; pass the answer to songWorkTitleKeepTyped() after writing the work
  */
 function songWorkTitleForSave(\mysqli $db, ?int $workId, string $typed, ?bool $asTyped, ?array $songIds = null): array
 {
     $stored = null;
     if ($workId !== null) {
         $tick = songTitleAsTypedReady($db, 'tblWorks') ? '`TitleAsTyped`' : '0';
-        $st = $db->prepare("SELECT `Title`, {$tick} AS `AsTyped` FROM `tblWorks` WHERE `Id` = ?");
+        $typedColumn = songTitleTypedReady($db, 'tblWorks') ? '`TitleTyped`' : 'NULL';
+        $st = $db->prepare("SELECT `Title`, {$tick} AS `AsTyped`, {$typedColumn} AS `typed`, `Title` AS `title` FROM `tblWorks` WHERE `Id` = ?");
         $st->bind_param('i', $workId);
         $st->execute();
         $stored = $st->get_result()->fetch_assoc();
@@ -289,7 +291,15 @@ function songWorkTitleForSave(\mysqli $db, ?int $workId, string $typed, ?bool $a
     $keep = $asTyped ?? (bool)($stored['AsTyped'] ?? false);
     if ($stored !== null && $typed === (string)$stored['Title']) { return ['title' => $typed, 'asTyped' => $keep]; }
     $language = songWorkLanguageFrom(songWorkSongLanguages($db, $workId, $songIds))['language'];
-    return ['title' => songTitleForSave($typed, $language, $keep), 'asTyped' => $keep];
+    $save = songTitleToSave($db, 'tblWorks', $typed, $language, $keep,
+        $stored === null ? null : ['title' => (string)$stored['title'], 'typed' => $stored['typed']]);
+    return ['title' => $save['title'], 'asTyped' => $keep, 'typed' => $save['typed']];
+}
+
+/** Keep the typed wording of a work just saved; nothing to do when its title did not change. */
+function songWorkTitleKeepTyped(\mysqli $db, int $workId, array $workTitle): void
+{
+    if (array_key_exists('typed', $workTitle)) { songTitleSetTyped($db, 'tblWorks', $workId, $workTitle['typed']); }
 }
 
 /**

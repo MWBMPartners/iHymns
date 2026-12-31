@@ -457,6 +457,7 @@ if ($hasSchema && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 $newId = (int)$db->insert_id;
                 $stmt->close();
                 songTitleSetAsTyped($db, 'tblWorks', $newId, $workTitle['asTyped']);
+                songWorkTitleKeepTyped($db, $newId, $workTitle);
 
                 /* #1860 go-live — mint this Work's permanent IL-id (ILW…).
                    No open transaction here (matches the rest of this create
@@ -602,6 +603,7 @@ if ($hasSchema && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     $stmt->execute();
                     $stmt->close();
                     songTitleSetAsTyped($db, 'tblWorks', $id, $workTitle['asTyped']);
+                    songWorkTitleKeepTyped($db, $id, $workTitle);
 
                     /* Place columns — separate UPDATE so the main bind
                        stays untouched. Skipped on pre-adoption installs.
