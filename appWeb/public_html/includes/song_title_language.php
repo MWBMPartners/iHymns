@@ -89,9 +89,11 @@ function songWorkSharedLanguage(array $languages): ?string
  * @param int|null    $userId who did it, for the list of changes
  * @param string|null $batch  give 32 characters when many songs change together: each change
  *   is then listed in tblTitleCaseChanges, where the clean-up page can undo it
+ * @param list<string> $titleJustGiven songs whose main title a person gave in this same
+ *   write: it is already right for the new language and is left alone
  * @return array{changed:list<array<string,string>>,check:list<array<string,?string>>,clashes:list<array<string,string>>}
  */
-function songTitlesFollowLanguage(\mysqli $db, array $songsBefore, array $altsBefore = [], ?int $userId = null, ?string $batch = null): array
+function songTitlesFollowLanguage(\mysqli $db, array $songsBefore, array $altsBefore = [], ?int $userId = null, ?string $batch = null, array $titleJustGiven = []): array
 {
     $out = ['changed' => [], 'check' => [], 'clashes' => []];
     if (!songTitleTypedReady($db) || !songTitleTypedReady($db, 'tblSongAlternativeTitles') || !songTitleTypedReady($db, 'tblWorks')) {
@@ -147,7 +149,7 @@ function songTitlesFollowLanguage(\mysqli $db, array $songsBefore, array $altsBe
         if ($song === null || !songTitleLanguageDiffers($before, $song['Language'])) { continue; }
         $moved[$songId] = true;
         $to = (string)$song['Language'];
-        $adjust('song', $song, $songId, (string)$before, $to);
+        if (!in_array($songId, $titleJustGiven, true)) { $adjust('song', $song, $songId, (string)$before, $to); }
 
         $st = $db->prepare("SELECT `Id`, `Title`, `TitleTyped`, `TitleAsTyped` FROM `tblSongAlternativeTitles`
                              WHERE `SongId` = ? AND (`Language` IS NULL OR `Language` = '') FOR UPDATE");
@@ -207,6 +209,27 @@ function songTitlesFollowLanguage(\mysqli $db, array $songsBefore, array $altsBe
         if ($work !== null) { $adjust('work', $work, '', (string)songWorkSharedLanguage($then), $shared); }
     }
     return $out;
+}
+
+/**
+ * What a save's answer says about one song's main title: `title` and `previousTitle`
+ * when it was adjusted; `titleCheck` when a person should look at its capitals, with
+ * `titleTyped` when there is typed wording that was not used.
+ *
+ * @param array{changed:list<array<string,string>>,check:list<array<string,?string>>,clashes:list<array<string,string>>} $result
+ * @return array<string,string|bool>
+ */
+function songTitlesFollowAnswer(array $result, string $songId): array
+{
+    foreach ($result['changed'] as $c) {
+        if ($c['kind'] === 'song' && $c['songId'] === $songId) { return ['title' => $c['new'], 'previousTitle' => $c['old']]; }
+    }
+    foreach ($result['check'] as $c) {
+        if ($c['kind'] !== 'song' || $c['songId'] !== $songId) { continue; }
+        return ['titleCheck' => true]
+            + ($c['typed'] !== null && $c['typed'] !== $c['title'] ? ['titleTyped' => (string)$c['typed']] : []);
+    }
+    return [];
 }
 
 /**

@@ -486,7 +486,7 @@ const IHYMNS_LANGUAGE_TAG_REMAP_LINE_PATH_BATCH = 200;
  *
  * @return array{ok:bool,error:?string,perSource:array<string,array{updated:int,skipped:int,note:?string}>,songsTouched:int,songsRemaining:int}
  */
-function languageTagRemap(\mysqli $db, string $fromTag, string $toTag): array
+function languageTagRemap(\mysqli $db, string $fromTag, string $toTag, ?int $userId = null): array
 {
     $fromTag = trim($fromTag);
     /* #2137 — the target is stored in its STANDARD form (`pt-br` is written as
@@ -506,6 +506,10 @@ function languageTagRemap(\mysqli $db, string $fromTag, string $toTag): array
     $perSource = [];
     $songsTouched = 0;
     $songsRemaining = 0;
+    /* #2544, D-232: titles follow the renamed language, listed under one batch. */
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_title_language.php';
+    $batch = bin2hex(random_bytes(16));
+    $titles = ['changed' => [], 'check' => [], 'clashes' => []];
 
     foreach ($sources as $src) {
         $table = $src['table'];
@@ -582,20 +586,44 @@ function languageTagRemap(\mysqli $db, string $fromTag, string $toTag): array
         /* Every other 'direct' source — a plain set-based UPDATE. Identifiers
            ($table/$col) are sourced from the derived languageTagSources()
            map only — never user input (rule #5). */
+        /* A title's own language: the rows and their titles change in one transaction. */
+        $titleKey = $col === 'Language'
+            ? (['tblSongs' => 'SongId', 'tblSongAlternativeTitles' => 'Id'][$table] ?? null)
+            : null;
         try {
+            $followed = null;
+            if ($titleKey !== null) {
+                $db->begin_transaction();
+                $stmt = $db->prepare("SELECT `{$titleKey}` FROM `{$table}` WHERE `{$col}` = ? FOR UPDATE");
+                $stmt->bind_param('s', $fromTag);
+                $stmt->execute();
+                $before = array_fill_keys(array_column($stmt->get_result()->fetch_all(MYSQLI_NUM), 0), $fromTag);
+                $stmt->close();
+            }
             $stmt = $db->prepare("UPDATE `{$table}` SET `{$col}` = ? WHERE `{$col}` = ?");
             $stmt->bind_param('ss', $toTag, $fromTag);
             $stmt->execute();
-            $perSource[$label] = ['updated' => $stmt->affected_rows, 'skipped' => 0, 'note' => null];
+            $updated = $stmt->affected_rows;
             $stmt->close();
+            if ($titleKey !== null) {
+                $followed = $table === 'tblSongs'
+                    ? songTitlesFollowLanguage($db, $before, [], $userId, $batch)
+                    : songTitlesFollowLanguage($db, [], $before, $userId, $batch);
+                $db->commit();
+                $titles = array_merge_recursive($titles, $followed);
+            }
+            $perSource[$label] = ['updated' => $updated, 'skipped' => 0, 'note' => null];
         } catch (\Throwable $e) {
+            if ($titleKey !== null) { $db->rollback(); }
             $perSource[$label] = ['updated' => 0, 'skipped' => 0, 'note' => 'remap failed: ' . $e->getMessage()];
         }
     }
+    songTitlesFollowLog($titles, $batch);
 
     return [
         'ok' => true, 'error' => null, 'perSource' => $perSource,
         'songsTouched' => $songsTouched, 'songsRemaining' => $songsRemaining,
+        'titlesAdjusted' => count($titles['changed']), 'titlesToCheck' => count($titles['check']),
     ];
 }
 

@@ -90,12 +90,12 @@ $r = api2($ctx, $token, 'metadata_field_update', ['songId' => $t, 'field' => 'ti
 chk('a ticked song keeps a later edit as typed', titleOf($db, $t) === 'abide WITH me', [$r['status'], $r['raw']]);
 
 $r = api2($ctx, $token, 'metadata_field_update', ['songId' => $es, 'field' => 'language', 'value' => 'en']);
-chk('a new language offers the other title and changes nothing', ($r['data']['titleSuggestion'] ?? null) === 'Dios De Amor' && titleOf($db, $es) === 'Dios de Amor', $r['raw']);
+chk('a new language adjusts the title and says so (D-232)', ($r['data']['previousTitle'] ?? null) === 'Dios de Amor' && titleOf($db, $es) === 'Dios De Amor' && !isset($r['data']['titleSuggestion']), $r['raw']);
 $r = api2($ctx, $token, 'metadata_field_update', ['songId' => $dr, 'field' => 'language', 'value' => 'cy']);
-chk('the offer is in the answer', ($r['data']['titleSuggestion'] ?? null) !== null && titleOf($db, $dr) === 'The Lord of the Dance', $r['raw']);
+chk('a language with no list of its own capitalises every word', titleOf($db, $dr) === 'The Lord Of The Dance' && ($r['data']['title'] ?? null) === 'The Lord Of The Dance', $r['raw']);
 
 echo "Whole-song save\n";
-$db->query("UPDATE tblSongs SET Title = 'an old lower title' WHERE SongId = 'CP-1'");
+$db->query("UPDATE tblSongs SET Title = 'an old lower title', Language = 'en' WHERE SongId = 'CP-1'");
 $save = ['id' => 'CP-1', 'title' => 'an old lower title', 'songbook' => 'CP', 'number' => 1, 'language' => 'en', 'components' => []];
 $r = api2($ctx, $token, 'save_song', $save);
 chk('an unchanged stored title is not touched', $r['status'] === 200 && titleOf($db, 'CP-1') === 'an old lower title', [$r['status'], $r['raw'], titleOf($db, 'CP-1')]);

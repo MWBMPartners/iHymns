@@ -25319,7 +25319,7 @@ if ($action !== null) {
                     break;
                 }
 
-                $result = languageTagRemap($db, $fromTag, $toTag);
+                $result = languageTagRemap($db, $fromTag, $toTag, (int)($authUser['Id'] ?? 0) ?: null);
                 if (!$result['ok']) { sendJson(['error' => $result['error']], 400); break; }
 
                 logActivity('api.admin.language.remap_tag', 'language', $fromTag, [
@@ -25333,6 +25333,8 @@ if ($action !== null) {
                     'per_source'      => $result['perSource'],
                     'songs_touched'   => $result['songsTouched'],
                     'songs_remaining' => $result['songsRemaining'],
+                    'titles_adjusted' => $result['titlesAdjusted'],
+                    'titles_to_check' => $result['titlesToCheck'],
                 ]);
             } catch (\Throwable $e) {
                 logActivityError('api.admin.language.remap_tag', 'language', $fromTag, $e);

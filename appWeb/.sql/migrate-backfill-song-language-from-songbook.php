@@ -81,6 +81,7 @@ if (!function_exists('getDbMysqli')) {
     require_once $_incDir . '/db_mysql.php';
 }
 require_once $_incDir . '/media_language.php';
+require_once $_incDir . '/song_title_language.php';
 
 /** The activity-log action every fill is recorded under. */
 const IHYMNS_BACKFILL_SONG_LANGUAGE_ACTION = 'migration.song_language_backfill';
@@ -220,6 +221,8 @@ function migrateBackfillSongLanguageFromSongbook(\mysqli $db, bool $apply, calla
     /* One transaction for every fill AND its log row: a fill whose record
        could not be written must not survive (tested by making the log refuse
        a row part-way through). */
+    $filledBefore = [];   // song id => the language it had, for the titles
+    $batch = bin2hex(random_bytes(16));
     if ($apply) {
         $db->begin_transaction();
     }
@@ -271,13 +274,20 @@ function migrateBackfillSongLanguageFromSongbook(\mysqli $db, bool $apply, calla
                     $logUser = $ranBy === 'web' ? $userId : null;
                     $record->bind_param('isss', $logUser, $action, $songId, $details);
                     $record->execute();
+                    $filledBefore[$songId] = (string)$before;
                 }
                 $result['filled'][] = ['songId' => $songId, 'to' => $bookTag, 'songbook' => $abbr];
             }
             $songs->close();
         }
         if ($apply) {
+            /* #2544, D-232: the titles follow the language just given, in this same
+               transaction, listed under one batch so they can be undone. */
+            $followed = songTitlesFollowLanguage($db, $filledBefore, [], $actor['userId'], $batch);
             $db->commit();
+            songTitlesFollowLog($followed, $batch);
+            $out(sprintf('Titles adjusted to the new language: %d. To check by hand: %d.',
+                count($followed['changed']), count($followed['check'])));
         }
     } catch (\Throwable $e) {
         if ($apply) {

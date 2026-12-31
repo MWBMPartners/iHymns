@@ -604,8 +604,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET'
            the confirm dialog is confirming. */
         $stmt = $db->prepare(
             "SELECT
-                SUM(CASE WHEN Language IS NULL OR Language = '' THEN 1 ELSE 0 END) AS untagged,
-                SUM(CASE WHEN Language IS NOT NULL AND Language <> '' THEN 1 ELSE 0 END) AS tagged
+                SUM(CASE WHEN Language IS NULL OR Language IN ('', 'und') THEN 1 ELSE 0 END) AS untagged,
+                SUM(CASE WHEN Language IS NOT NULL AND Language NOT IN ('', 'und') THEN 1 ELSE 0 END) AS tagged
               FROM tblSongs
              WHERE SongbookAbbr = ?"
         );
@@ -624,7 +624,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET'
                FROM tblSongs
               WHERE SongbookAbbr = ?
                 AND Language IS NOT NULL
-                AND Language <> ''
+                AND Language NOT IN ('', 'und')
               ORDER BY Language ASC
               LIMIT 10"
         );
@@ -654,7 +654,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET'
  * Performs the bulk UPDATE: sets tblSongs.Language = $language for
  * every song in the songbook. Two modes:
  *   overwrite=0 (default): only fills untagged songs
- *                          (Language IS NULL OR Language = '')
+ *                          (no Language, or 'und' = not set)
+ * Titles are then adjusted to the new language (#2544, D-232); the changes are
+ * listed under one batch on the clean-up page, where they can be undone.
  *   overwrite=1:           overwrites every song's Language regardless
  *
  * Logs to tblActivityLog as 'songbook.apply_song_language' with the
@@ -728,21 +730,38 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST'
         }
         $abbr = (string)$row['Abbreviation'];
 
-        /* Only-fill-untagged path adds an extra WHERE clause. The
-           bind list stays the same shape so the prepare can be
-           swapped behind a single conditional. */
-        if ($overwrite) {
-            $sql = 'UPDATE tblSongs SET Language = ? WHERE SongbookAbbr = ?';
-        } else {
-            $sql = "UPDATE tblSongs SET Language = ?
-                     WHERE SongbookAbbr = ?
-                       AND (Language IS NULL OR Language = '')";
+        /* Only-fill-untagged path adds an extra WHERE clause. 'und' is how a song
+           with no language is stored, so it is filled too. */
+        $where = $overwrite
+            ? 'SongbookAbbr = ?'
+            : "SongbookAbbr = ? AND (Language IS NULL OR Language IN ('', 'und'))";
+        require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_title_language.php';
+        $batch = bin2hex(random_bytes(16));
+
+        /* One transaction: the languages and the titles change together or not at all. */
+        $db->begin_transaction();
+        try {
+            /* @deleted-visible: the same rows the unfiltered UPDATE below writes. */
+            /* @disabled-visible: staff write, any songbook (#1765). */
+            $stmt = $db->prepare("SELECT SongId, Language FROM tblSongs WHERE {$where} FOR UPDATE");
+            $stmt->bind_param('s', $abbr);
+            $stmt->execute();
+            $before = array_column($stmt->get_result()->fetch_all(MYSQLI_ASSOC), 'Language', 'SongId');
+            $stmt->close();
+
+            $stmt = $db->prepare("UPDATE tblSongs SET Language = ? WHERE {$where}");
+            $stmt->bind_param('ss', $language, $abbr);
+            $stmt->execute();
+            $affected = $stmt->affected_rows;
+            $stmt->close();
+
+            $followed = songTitlesFollowLanguage($db, $before, [], (int)($currentUser['id'] ?? 0) ?: null, $batch);
+            $db->commit();
+        } catch (\Throwable $e) {
+            $db->rollback();
+            throw $e;
         }
-        $stmt = $db->prepare($sql);
-        $stmt->bind_param('ss', $language, $abbr);
-        $stmt->execute();
-        $affected = $stmt->affected_rows;
-        $stmt->close();
+        songTitlesFollowLog($followed, $batch);
 
         if (function_exists('logActivity')) {
             logActivity(
@@ -764,6 +783,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST'
             'mode'         => $overwrite ? 'overwrite' : 'fill_only',
             'language'     => $language,
             'abbreviation' => $abbr,
+            'titlesAdjusted' => count($followed['changed']),
+            'titlesToCheck'  => count($followed['check']),
         ], JSON_UNESCAPED_UNICODE);
     } catch (\Throwable $e) {
         error_log('[apply_song_language] ' . $e->getMessage());

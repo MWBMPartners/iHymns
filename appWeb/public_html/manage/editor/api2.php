@@ -1966,7 +1966,19 @@ try {
            builder after the try/catch can branch on isset() without a
            second flag. See that branch's own comment for why this exists. */
         $isrcFinal = null;
+        $followed  = null;   /* #2544, D-232: what a new language did to the titles */
         try {
+            $languageBefore = null;
+            if ($column === 'Language') {
+                require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_title_language.php';
+                /* @deleted-visible: the song being edited, by its id (#1694). */
+                /* @disabled-visible: staff write, any songbook (#1765). */
+                $lb = $db->prepare('SELECT `Language` FROM `tblSongs` WHERE `SongId` = ? FOR UPDATE');
+                $lb->bind_param('s', $songId);
+                $lb->execute();
+                $languageBefore = (string)($lb->get_result()->fetch_row()[0] ?? '');
+                $lb->close();
+            }
             /* #2280 — public-domain flags: snapshot BEFORE, reconcile who/when AFTER
                (the ONE core, includes/pd_confirm.php). Ticking 0->1 by someone holding
                confirm_public_domain stamps the confirmation; anything else clears it. */
@@ -2019,6 +2031,10 @@ try {
                 $un->execute();
                 $un->close();
             }
+            /* #2544, D-232: before the revision copy, so the copy holds the adjusted title. */
+            if ($languageBefore !== null) {
+                $followed = songTitlesFollowLanguage($db, [$songId => $languageBefore], [], $ed2UserId);
+            }
             ed2_touchRevision($db, $songId, $ed2UserId, 'metadata');
             $db->commit();
         } catch (\Throwable $e) {
@@ -2041,6 +2057,7 @@ try {
         $workAutolink = ($column === 'Ccli' || $column === 'Iswc') ? ed2_songWorkAutolink($db, $songId) : null;
 
         logActivity('song.metadata', 'song', $songId, ['field' => $field]);
+        if ($followed !== null) { songTitlesFollowLog($followed); }
         /* #1749 — for field=isrc, echo the STORE's projected value (never
            the caller's raw $value): a clear-with-manual promotion (§2.1) is
            then visible in the very response the client is already awaiting,
@@ -2051,13 +2068,8 @@ try {
         ed2_respond(['ok' => true, 'field' => $field, 'value' => $isrcFinal ?? $value]
             + ($titleTyped !== null && $titleTyped !== $value ? ['typed' => $titleTyped] : [])
             + ($workAutolink !== null ? ['workAutolink' => $workAutolink] : [])
-            /* #2544 — a new language can mean other capitals. Offered, never applied. */
-            + ($column === 'Language' ? (static function () use ($db, $songId): array {
-                $now = songTitleStored($db, $songId);
-                if ($now === null || $now['asTyped']) { return []; }
-                $title = songTitleForSave($now['title'], $now['language']);
-                return $title === $now['title'] ? [] : ['titleSuggestion' => $title];
-            })() : []));
+            /* #2544, D-232: a new language adjusts the title; say what it did. */
+            + ($followed !== null ? songTitlesFollowAnswer($followed, $songId) : []));
         break;
     }
 

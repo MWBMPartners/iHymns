@@ -291,7 +291,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     exit;
                 }
 
-                $result = languageTagRemap($db, $fromTag, $toTag);
+                $result = languageTagRemap($db, $fromTag, $toTag, (int)($currentUser['id'] ?? 0) ?: null);
                 if (!$result['ok']) {
                     http_response_code(400);
                     echo json_encode(['error' => $result['error']]);
@@ -312,6 +312,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     'per_source'     => $result['perSource'],
                     'songs_touched'  => $result['songsTouched'],
                     'songs_remaining'=> $result['songsRemaining'],
+                    'titles_adjusted' => $result['titlesAdjusted'],
+                    'titles_to_check' => $result['titlesToCheck'],
                 ]);
                 exit;
             }

@@ -74,7 +74,7 @@ $expected = [
     P . 'includes/lyrics_ingest.php'     => [2, ['songTitleToSave' => 1], 'lyrics ingest, on create only'],
     P . 'includes/song_alt_titles.php'   => [1, ['songTitleToSave' => 1], 'alternative titles'],
     P . 'includes/song_create.php'       => [2, ['songTitleToSave' => 1, 'songInsertNewRow' => 1], 'the new-song draft is converted before the row is inserted'],
-    P . 'manage/editor/api2.php'         => [3, ['songTitleToSave' => 2, 'songTitleForSave' => 1, 'songInsertNewRow' => 2],
+    P . 'manage/editor/api2.php'         => [3, ['songTitleToSave' => 2, 'songInsertNewRow' => 2],
         'create_song and the Title field convert; duplicate_song copies stored titles (row and alternative titles)'],
     P . 'manage/editor/save_song_core.php' => [2, ['songTitleToSave' => 1], 'whole-song save, only when the title changed'],
     P . 'includes/song_editor_core.php'  => [1, [], 'revision restore puts back exactly what was stored'],

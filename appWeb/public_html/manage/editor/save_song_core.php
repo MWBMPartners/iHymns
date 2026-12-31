@@ -675,6 +675,20 @@ function editorSaveSongCore(): array
             $upsert->close();
             if ($titleTick !== null) { songTitleSetAsTyped($db, 'tblSongs', $songId, $titleTick); }
             if ($titleSave !== null) { songTitleSetTyped($db, 'tblSongs', $songId, $titleSave['typed']); }
+            /* #2544, D-232: a new language means other capitals, for this title when it
+               was not typed now, and for the alternative titles and works that follow. */
+            $followed = null;
+            $keptTyped = $titleSave !== null ? $titleSave['typed'] : ($titleStored['typed'] ?? null);
+            if ($titleStored !== null) {
+                require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_title_language.php';
+                $followed = songTitlesFollowLanguage($db, [$songId => (string)($titleStored['language'] ?? '')], [], null, null,
+                    $titleSave !== null ? [(string)$songId] : []);
+                if (isset(songTitlesFollowAnswer($followed, (string)$songId)['previousTitle'])) {
+                    $now = songTitleStored($db, $songId);
+                    $title     = $now['title'];
+                    $keptTyped = $now['typed'];
+                }
+            }
 
             /* #1860 go-live — mint this song's permanent IL-id (ILS…) right
                after the row is safely committed-to. Called UNCONDITIONALLY
@@ -1425,7 +1439,7 @@ function editorSaveSongCore(): array
                    browser sent as `titleTyped`). */
                 $newData = json_encode(array_replace($song, [
                     'title'      => $title,
-                    'titleTyped' => $titleSave !== null ? $titleSave['typed'] : ($titleStored['typed'] ?? null),
+                    'titleTyped' => $keptTyped,
                 ]), JSON_UNESCAPED_UNICODE);
                 $rev = $db->prepare(
                     'INSERT INTO tblSongRevisions
@@ -1745,6 +1759,10 @@ function editorSaveSongCore(): array
             /* #2544 — the saved title, and what was typed when the two differ. */
             $respBody['title'] = $title;
             if ($title !== $titleTyped) { $respBody['typedTitle'] = $titleTyped; }
+            if ($followed !== null) {
+                $respBody = array_replace($respBody, songTitlesFollowAnswer($followed, (string)$songId));
+                songTitlesFollowLog($followed);
+            }
             /* #2489 — only when a named running order changed or had to be emptied. */
             $was = runningOrdersWas($runningOrders);
             if ($was !== []) { logActivity('song.running_order.changed', 'song', $songId, ['by' => 'save_song', 'was' => $was]); }
