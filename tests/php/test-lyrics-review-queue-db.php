@@ -329,6 +329,54 @@ importCheckRecord($db, $src, 'checked', ['ticked' => true], $amy);
 chk('when the song is removed for good the item can be reopened', importItemReopen($db, $h, (int)$row($h)['Version'], $amy)['status'] === 200
     && $row($h)['State'] === 'waiting', json_encode($row($h)));
 
+echo "\na borrow-only book: no words, whatever the answer (D-166)\n";
+$memory = &appSettingMemory();
+$memory['ia_base_url'] = 'http://127.0.0.1:1'; $memory['ia_allow_loopback'] = '1'; $memory['ia_slow_down_until'] = '0';
+$collection = ['americana'];
+$GLOBALS['ia_test_transport'] = static function (string $url, ?string $range = null) use (&$collection): array {
+    return ['status' => 200, 'retryAfter' => null, 'bytes' => json_encode(['server' => 'ia1.us.archive.org', 'dir' => '/1/items/invented',
+        'files' => [['name' => 'invented_jp2.zip']], 'metadata' => ['identifier' => 'invented', 'title' => 'Inv', 'collection' => $collection]])];
+};
+$ia = (int)importSourceCreate($db, ['kind' => 'ia', 'sourceKey' => 'invented', 'title' => 'Inv',
+    'metadata' => ['metadata' => ['collection' => ['americana']]]], $amy)['body']['sourceId'];
+importCheckRecord($db, $ia, 'checked', ['ticked' => true], $amy);
+importSourceSetTarget($db, $ia, $book);
+$asked = static function (string $title, int $number) use ($db, $ia, $amy, &$n): int {
+    $run = (int)importRunStart($db, $ia, ['route' => 'archive', 'clientRef' => sprintf('22222222-0000-0000-0000-%012d', ++$n)], $amy)['body']['runId'];
+    importItemsStore($db, $run, [['headingNumber' => (string)$number, 'rawTitle' => $title, 'pageGuess' => $n, 'pageEnd' => $n,
+        'bodyLines' => ["{$number}. {$title}", "1. the invented {$title} is rising", 'above the sleepy lane']]]);
+    return (int)$db->query("SELECT Id FROM tblImportItems WHERE RunId = {$run}")->fetch_row()[0];
+};
+$entries = [];
+foreach (['pending' => null, 'approved' => 'approved', 'rejected' => 'rejected', 'needs_edits' => 'needs_edits', 'gone' => 'rejected'] as $name => $answer) {
+    $number = 40 + count($entries);
+    $songId = 'TST-00' . $number;
+    $song($songId, $number);
+    $i = $asked("lark{$number}", $number);
+    $sent = importItemSendCorrection($db, $i, 1, $songId, $amy);
+    $id = (int)($entry($i)['Id'] ?? 0);
+    if ($answer !== null) { $decide($id, $answer, $amy, 'no', ['confirmDrop' => true]); }
+    $entries[$name] = [$id, $i, $sent['status']];
+}
+$shown = static fn(string $name): array => lyricsQueueGet($db, $entries[$name][0], $amy)['body'];
+foreach ($entries as $name => [$id]) {
+    chk("open book: the {$name} entry shows its words", is_array($shown($name)['proposed'] ?? null), json_encode($entries[$name]));
+}
+$collection = ['inlibrary'];
+$db->query('DELETE FROM tblIaFetchCache');
+foreach (array_keys($entries) as $name) {
+    $e = $shown($name);
+    chk("borrow-only: the {$name} entry shows none", array_key_exists('proposed', $e) && $e['proposed'] === null
+        && str_contains((string)$e['sourceClosed'], 'borrowed'), json_encode($e['proposed'] ?? 'missing'));
+}
+$collection = ['americana'];
+$db->query('DELETE FROM tblIaFetchCache');
+$db->query("DELETE FROM tblImportItemEvents WHERE ItemId = {$entries['gone'][1]}");
+$db->query("DELETE FROM tblImportItems WHERE Id = {$entries['gone'][1]}");
+$e = $shown('gone');
+chk('a book that cannot be told: no words', $e['proposed'] === null && is_string($e['sourceClosed']), json_encode($e['proposed']));
+unset($GLOBALS['ia_test_transport']);
+
 echo "\nwho may change the setting\n";
 $page = (string)file_get_contents($web . '/manage/configuration.php');
 $handler = substr($page, (int)strpos($page, "\$action === 'save_import_approval'"), 900);

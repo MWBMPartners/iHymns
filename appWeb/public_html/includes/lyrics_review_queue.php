@@ -179,6 +179,30 @@ function lyricsQueueList(\mysqli $db, int $userId): array
 }
 
 /**
+ * ELI5: why a correction's proposed words may not be shown, or null when they may (D-166).
+ *
+ * The book is found from the proposed version's own `Source` (it names the inbox song), so it is
+ * found whatever has happened to the song since. A book that cannot be found counts as closed.
+ */
+function _lyricsQueueBookRefusal(\mysqli $db, int $lyricsId): ?string
+{
+    $s = $db->prepare('SELECT `Source` FROM `tblLyrics` WHERE `Id` = ?');
+    $s->bind_param('i', $lyricsId);
+    $s->execute();
+    $from = (string)($s->get_result()->fetch_row()[0] ?? '');
+    $s->close();
+    $named = str_starts_with($from, IMPORT_CORRECTION_SOURCE) ? (int)substr($from, strlen(IMPORT_CORRECTION_SOURCE)) : 0;
+    $s = $db->prepare('SELECT src.`Kind`, src.`SourceKey` FROM `tblImportItems` i
+        JOIN `tblImportSources` src ON src.`Id` = i.`SourceId` WHERE i.`Id` = ? OR i.`LyricsId` = ? ORDER BY i.`Id` = ? DESC LIMIT 1');
+    $s->bind_param('iii', $named, $lyricsId, $named);
+    $s->execute();
+    $book = $s->get_result()->fetch_assoc();
+    $s->close();
+    if (!$book) { return 'The book these words came from is no longer known, so they are not shown.'; }
+    return $book['Kind'] === 'ia' ? iaMayShowSaved($db, (string)$book['SourceKey']) : null;
+}
+
+/**
  * ELI5: one entry, with the song's words now and the proposed words.
  *
  * `proposalSha` names the proposal shown; lyricsQueueDecide() needs it back, so
@@ -202,18 +226,17 @@ function lyricsQueueGet(\mysqli $db, int $queueId, int $userId): array
     $body['pdConfirmed'] = _lyricsQueuePdConfirmed($db, (string)$row['SongId']);
     if ($body['itemId'] !== null) {
         $itemId = $body['itemId'];
-        $s = $db->prepare('SELECT i.`BaseFingerprint`, src.`Kind`, src.`SourceKey` FROM `tblImportItems` i
-            JOIN `tblImportSources` src ON src.`Id` = i.`SourceId` WHERE i.`Id` = ?');
+        $s = $db->prepare('SELECT `BaseFingerprint` FROM `tblImportItems` WHERE `Id` = ?');
         $s->bind_param('i', $itemId);
         $s->execute();
-        $item = $s->get_result()->fetch_assoc();
+        $base = $s->get_result()->fetch_row()[0] ?? null;
         $s->close();
-        $body['songChanged'] = $item['BaseFingerprint'] !== importSongFingerprint($body['current']);
-        /* A book that can now only be borrowed is not shown (D-166). */
-        if ($item['Kind'] === 'ia' && ($refusal = iaMayShowSaved($db, (string)$item['SourceKey'])) !== null) {
-            $body['sourceClosed'] = $refusal;
-            $body['proposed'] = null;
-        }
+        $body['songChanged'] = $base !== importSongFingerprint($body['current']);
+    }
+    /* A book that can now only be borrowed is not shown (D-166), answered entries included. */
+    if ($proposal !== null && ($refusal = _lyricsQueueBookRefusal($db, (int)$row['LyricsId'])) !== null) {
+        $body['sourceClosed'] = $refusal;
+        $body['proposed'] = null;
     }
     return importAnswer(200, $body);
 }
