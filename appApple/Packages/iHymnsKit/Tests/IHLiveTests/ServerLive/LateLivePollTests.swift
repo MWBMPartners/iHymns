@@ -16,8 +16,9 @@ import IHAPITestSupport
 @testable import IHLive
 @testable import IHModels
 
-/// Keeps the mock server from answering one `action=` until `release()`.
-private final class HeldReply: @unchecked Sendable {
+/// Keeps the mock server from answering the FIRST request for one `action=`
+/// until `release()`. Later requests for it are answered at once.
+final class HeldReply: @unchecked Sendable {
     private let action: String
     private let gate = DispatchSemaphore(value: 0)
     private let lock = NSLock()
@@ -32,7 +33,8 @@ private final class HeldReply: @unchecked Sendable {
 
     func holdIfMine(_ request: URLRequest) {
         guard ActionResponseQueue.action(from: request) == action else { return }
-        lock.lock(); arrived = true; lock.unlock()
+        lock.lock(); let first = !arrived; arrived = true; lock.unlock()
+        guard first else { return }
         // A limit, so a mistake in a test fails it instead of hanging the run.
         _ = gate.wait(timeout: .now() + 5)
     }

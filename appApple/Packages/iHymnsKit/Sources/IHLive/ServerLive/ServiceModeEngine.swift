@@ -67,9 +67,9 @@ public actor ServiceModeEngine {
     var pollIntervalMs: Int?
     var loopTask: Task<Void, Never>?
     var suspended = false
-    /// Counts presses of Leave. A poll sent before one of them is out of date,
-    /// even while the server has not yet confirmed the leave (#2537).
-    private var leaveCount = 0
+    /// The presence Leave was pressed for, while the server has not yet
+    /// confirmed it. Nothing is polled or delivered for it (#2537, #2555).
+    private var leavingToken: String?
 
     nonisolated public let events: AsyncStream<ServiceModeEvent>
     let eventContinuation: AsyncStream<ServiceModeEvent>.Continuation
@@ -135,12 +135,21 @@ public actor ServiceModeEngine {
             eventContinuation.yield(.presenceChanged)
             return result.info
         } catch APIError.server(let status, _) where status == 404 {
+            resumePollingAfterFailedJoin()
             throw LiveSyncError.codeNotActive
         } catch APIError.maintenance {
+            resumePollingAfterFailedJoin()
             throw LiveSyncError.temporarilyUnavailable
         } catch {
+            resumePollingAfterFailedJoin()
             throw LiveSyncError.network
         }
+    }
+
+    /// `join` stops the poll loop before it asks. If the answer is no, the
+    /// session this device was already in carries on (#2555).
+    private func resumePollingAfterFailedJoin() {
+        if !suspended { startPollLoopIfNeeded() }
     }
 
     /// The congregant's deliberate "Leave" — revokes server-side FIRST
@@ -148,11 +157,15 @@ public actor ServiceModeEngine {
     /// THEN delete" discipline strategy §3.2 mandates for the account
     /// token — order matters, spec §3.5).
     public func leave() async {
-        guard phase == .following, let token = presenceToken else { return }
+        guard phase == .following, let token = presenceToken, token != leavingToken else { return }
         loopTask?.cancel()
         loopTask = nil
-        leaveCount += 1
+        leavingToken = token
         _ = try? await apiClient.serviceLeave(presenceToken: token)
+        if leavingToken == token { leavingToken = nil }
+        // #2555: joined again while we waited. Every join gets a new token, and
+        // the newer session is not the one being left.
+        guard presenceToken == token else { return }
         await clearCustody()
         eventContinuation.yield(.left(.userLeft))
         eventContinuation.yield(.presenceChanged)
@@ -240,7 +253,7 @@ public actor ServiceModeEngine {
     }
 
     func startPollLoopIfNeeded() {
-        guard loopTask == nil, phase == .following else { return }
+        guard loopTask == nil, phase == .following, presenceToken != leavingToken else { return }
         loopTask = Task { [weak self] in
             guard let self else { return }
             while !Task.isCancelled {
@@ -261,13 +274,12 @@ public actor ServiceModeEngine {
     }
 
     private func performPoll() async {
-        guard phase == .following, let token = presenceToken else { return }
+        guard phase == .following, let token = presenceToken, token != leavingToken else { return }
         let now = config.now()
         let wasFresh = LiveFollowerReducer.isFresh(followerState, now: now)
-        let leavesBefore = leaveCount
         do {
             let update = try await apiClient.servicePoll(presenceToken: token, since: followerState.revision)
-            guard leaveCount == leavesBefore, presenceToken == token else { return }
+            guard presenceToken == token, leavingToken != token else { return }
             let effect = LiveFollowerReducer.applyPoll(update, state: &followerState, now: now)
             persistence.updateServiceRevision(followerState.revision)
             switch effect {
@@ -282,7 +294,7 @@ public actor ServiceModeEngine {
                 break
             }
         } catch {
-            guard leaveCount == leavesBefore, presenceToken == token else { return }
+            guard presenceToken == token, leavingToken != token else { return }
             LiveFollowerReducer.applyFailure(state: &followerState, now: now)
         }
         let isFreshNow = LiveFollowerReducer.isFresh(followerState, now: now)

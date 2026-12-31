@@ -45,8 +45,11 @@ extension LiveFollowEngine {
             eventContinuation.yield(.followingStarted(code: code, hostDisplayName: result.info.hostDisplayName, initial: result.info.initial))
             return result.info
         } catch APIError.server(let status, _) where status == 404 {
+            // #2555: a session already being followed carries on.
+            if !suspended { startFollowerLoopIfNeeded() }
             throw LiveSyncError.codeNotActive
         } catch {
+            if !suspended { startFollowerLoopIfNeeded() }
             // Any other failure (offline/maintenance/rate-limited/decoding)
             // — a generic network-ish outcome, mirroring `ServiceModeEngine
             // .join`'s own failure-mapping table (spec §3.5).

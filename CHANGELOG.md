@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- fix(apple): joining a second live code that fails no longer stops the session you were in from updating; pressing Leave or End, then joining or going live again while the server is still answering, keeps the new session; a late answer about an old hosted session no longer ends a newer one (#2555).
 - fix(songs): a language save now sends the “keep my capitals” tick only when it was changed; linked-details copies of titles, and works made from a song title, keep the typed wording; a language tag rename mentions song requests only when some use the old tag (#2553).
 - fix(songs): a section save and a whole-song save of the same song now take their locks in the same order, so they no longer deadlock; a language tag rename no longer counts a song whose change was not committed (#2552).
 - fix(import): on **Import a book**, recovering from a failed step no longer clears another button's message, the cursor stays in the reason box when a reading ends, a songbook made as the connection dropped is still listed, and a damaged download is said to have arrived twice only when it did (#2551).

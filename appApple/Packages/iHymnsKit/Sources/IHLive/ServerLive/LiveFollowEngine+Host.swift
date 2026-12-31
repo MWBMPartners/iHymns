@@ -32,7 +32,18 @@ extension LiveFollowEngine {
         loopTask?.cancel()
         loopTask = nil
 
-        let created = try await apiClient.liveFollowCreate(songId: songId, componentIndex: componentIndex)
+        let created: LiveFollowCreateResult
+        do {
+            created = try await apiClient.liveFollowCreate(songId: songId, componentIndex: componentIndex)
+        } catch {
+            // #2555: a session already being hosted keeps its heartbeat.
+            if !suspended { startHeartbeatLoopIfNeeded() }
+            throw error
+        }
+        // A heartbeat loop may have been restarted while we waited.
+        loopTask?.cancel()
+        loopTask = nil
+        hostGeneration += 1
         role = .hosting(code: created.code)
         // #1429 C7 — custody of the new session's numeric id, for the LIFE
         // of this hosting session; cleared on every end path below (see
@@ -57,10 +68,13 @@ extension LiveFollowEngine {
         guard case .hosting(let code) = role else { return }
         let key = Self.broadcastKey(songId: songId, componentIndex: componentIndex)
         guard key != lastBroadcastKey else { return }
+        let generation = hostGeneration
         do {
             _ = try await apiClient.liveFollowUpdate(code: code, songId: songId, componentIndex: componentIndex)
+            guard generation == hostGeneration else { return }
             lastBroadcastKey = key
         } catch APIError.server(let status, _) where status == 409 {
+            guard generation == hostGeneration else { return }
             await endHostingLocally(reason: .superseded)
         } catch {
             // Transient (offline/maintenance/rate-limited/decoding) —
@@ -77,7 +91,13 @@ extension LiveFollowEngine {
         guard case .hosting(let code) = role else { return }
         loopTask?.cancel()
         loopTask = nil
+        let generation = hostGeneration
         _ = try? await apiClient.liveFollowLeave(code: code)
+        // #2555: a newer session may have started while we waited.
+        guard generation == hostGeneration else { return }
+        loopTask?.cancel()
+        loopTask = nil
+        hostGeneration += 1
         persistence.clearHostSession()
         role = .idle
         hostSessionId = nil
@@ -92,6 +112,7 @@ extension LiveFollowEngine {
         guard case .hosting = role else { return }
         loopTask?.cancel()
         loopTask = nil
+        hostGeneration += 1
         persistence.clearHostSession()
         role = .idle
         hostSessionId = nil
@@ -123,9 +144,10 @@ extension LiveFollowEngine {
     /// own sleep cadence.
     func performHeartbeat() async {
         guard case .hosting(let code) = role else { return }
+        let generation = hostGeneration
         do {
             let alive = try await apiClient.liveFollowHeartbeat(code: code)
-            if !alive {
+            if !alive, generation == hostGeneration {
                 await endHostingLocally(reason: .serverEnded)
             }
         } catch {
@@ -138,6 +160,7 @@ extension LiveFollowEngine {
     private func endHostingLocally(reason: LiveSyncEndReason) async {
         loopTask?.cancel()
         loopTask = nil
+        hostGeneration += 1
         persistence.clearHostSession()
         role = .idle
         hostSessionId = nil

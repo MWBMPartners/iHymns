@@ -101,6 +101,9 @@ public actor LiveFollowEngine {
     /// The host's own dedup key (`"songId|componentIndex"`, `live-follow.js
     /// :41,173-174`) — `broadcast(songId:componentIndex:)` no-ops a repeat.
     var lastBroadcastKey: String?
+    /// Changes every time hosting starts or ends, so an answer that arrives
+    /// late can tell it belongs to an earlier session (#2555).
+    var hostGeneration = 0
     /// The ONE active loop (heartbeat while hosting, poll while following) —
     /// never both at once.
     var loopTask: Task<Void, Never>?
