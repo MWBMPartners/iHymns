@@ -5699,4 +5699,20 @@ return [
             return !usageRecordsShapeReady($db) || usageRecordsHasUnfilled($db);
         },
     ],
+    /* #2544, D-226/D-227: song titles in Title Case. Additive; changes no stored title (rule #41). */
+    'title-case' => [
+        'script' => 'migrate-title-case.php',
+        'card' => [
+            'title'  => 'Title Case song titles (#2544)',
+            'body'   => 'Adds the "keep my capitals exactly as typed" tick to song, other and work titles, and the'
+                      . ' list that lets a title clean-up be undone. <strong>No title is changed.</strong> Safe to re-run.',
+            'button' => 'Run Title Case Migration',
+        ],
+        'probe' => static function (\mysqli $db): bool {
+            return !_migProbe_columnExists($db, 'tblSongs', 'TitleAsTyped')
+                || !_migProbe_columnExists($db, 'tblSongAlternativeTitles', 'TitleAsTyped')
+                || !_migProbe_columnExists($db, 'tblWorks', 'TitleAsTyped')
+                || !_migProbe_tableExists($db, 'tblTitleCaseChanges');
+        },
+    ],
 ];
