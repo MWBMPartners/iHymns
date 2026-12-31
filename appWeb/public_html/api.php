@@ -550,6 +550,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ], 403);
             exit;
         }
+    } elseif ((!empty($_COOKIE['ihymns_auth']) || !empty($_COOKIE['ihymns_manage_session']))
+        && preg_match('/^Bearer\s+[a-f0-9]{64}$/i', (string)($_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '')) !== 1
+        && isset($_SERVER['HTTP_ORIGIN']) + isset($_SERVER['HTTP_REFERER']) + isset($_SERVER['HTTP_SEC_FETCH_SITE']) > 0) {
+        /* 4. A POST signed in by cookie must also pass the same-origin check
+              (rules #29, #48), here once for every action so that a new one
+              cannot be missed. A Bearer sign-in is added by the client itself,
+              so it is not asked. A request naming no address at all is left to
+              the header rule above: browsers name one on every POST, the apps
+              name none. The two no-JS actions above are unchanged. */
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
+        if (!validateCsrfRequest(null)) {
+            sendJson(['error' => 'Cross-origin request rejected.', 'reason' => 'csrf'], 403);
+            exit;
+        }
     }
 }
 
@@ -26250,6 +26264,12 @@ if ($action !== null) {
                 sendJson(['error' => 'The edit_songs entitlement is required.'], 403);
                 break;
             }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
+            /* The same check as admin_song_link_join. */
+            if (apiTokenBearerHeaderValue() === null && !validateCsrfRequest(null)) {
+                sendJson(['error' => 'Cross-origin request rejected.', 'reason' => 'csrf'], 403);
+                break;
+            }
             $db   = getDbMysqli();
             $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
             require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_link_admin.php';
@@ -26690,10 +26710,15 @@ if ($action !== null) {
          * ----------------------------------------------------------------- */
         case 'admin_pd_confirm': {
             $authUser = getAuthenticatedUser();
-            if (!$authUser || !userHasEntitlement('confirm_public_domain', $authUser['Role'] ?? null)) {
+            if (!$authUser) {
+                sendJson(['error' => 'Sign in first.', 'reason' => 'signed_out'], 401);
+                break;
+            }
+            if (!userHasEntitlement('confirm_public_domain', $authUser['Role'] ?? null)) {
                 sendJson(['error' => 'The confirm_public_domain entitlement is required.'], 403);
                 break;
             }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
             require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_confirm.php';
             $db = getDbMysqli();
             $pdUid = (int)($authUser['Id'] ?? 0);
@@ -26706,8 +26731,8 @@ if ($action !== null) {
                     sendJson(['error' => 'GET or POST required.'], 405);
                     break;
                 }
-                if (!validateCsrfRequest(null) && getAuthBearerToken() === null) {
-                    sendJson(['error' => 'CSRF check failed.'], 403);
+                if (apiTokenBearerHeaderValue() === null && !validateCsrfRequest(null)) {
+                    sendJson(['error' => 'Cross-origin request rejected.', 'reason' => 'csrf'], 403);
                     break;
                 }
                 $pdBody = json_decode((string)file_get_contents('php://input'), true) ?: [];

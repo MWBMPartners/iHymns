@@ -19119,6 +19119,8 @@ paths:
                   ok:      { type: boolean, example: true }
                   groupId: { type: integer }
                   members: { type: array, items: { type: string } }
+        "403":
+          description: "Not allowed, or `reason: csrf` (signed in by cookie, and not from this site)."
         "400":
           description: Fewer than two song_ids provided
         "403":
@@ -19892,6 +19894,7 @@ paths:
                 type: object
                 properties:
                   songs: { type: array, items: { type: object } }
+        "401": { description: "Not signed in (`reason: signed_out`)" }
         "403": { description: The confirm_public_domain entitlement is required }
     post:
       operationId: adminPdConfirmRun

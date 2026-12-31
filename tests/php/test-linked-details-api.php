@@ -72,6 +72,7 @@ $writers = static fn(string $id): int => (int)$one("SELECT COUNT(*) FROM tblSong
 
 echo "who is let in\n";
 $posts = ['admin_linked_details_preview', 'admin_linked_details_apply', 'admin_linked_details_undo', 'admin_linked_details_mark', 'admin_song_link_join'];
+$is('linking: a browser from another site is refused', [403, 'csrf'], $answer($cookie('admin_song_link', [], 'https://elsewhere.test')));
 foreach ($posts as $action) {
     $is("{$action}: an ordinary user is refused", [403, 'forbidden'], $answer($post($action, [], 'user')));
     $is("{$action}: nobody is told to sign in", [401, 'signed_out'], $answer($post($action, [], null)));
