@@ -26712,7 +26712,9 @@ if ($action !== null) {
          * checked here. Seeing and answering need edit_songs; previewing,
          * applying and undoing need bulk_edit_songs. Refusals carry an HTTP
          * status and a `reason` word.
-         * GET  admin_linked_details&song=ID[&source=ID][&song_ids=a,b]
+         * A caller who is not signed in gets 401 `signed_out`.
+         * GET  admin_linked_details&song=ID[&source=ID][&song_ids=a,b][&words=ID]
+         * GET  admin_linked_details_groups[&after=GROUP][&all=1]
          * POST admin_linked_details_preview { sourceId, songIds?, choices? }
          * POST admin_linked_details_apply   { sourceId, choices, fingerprints, previewKey }
          * POST admin_linked_details_undo    { batchId }
@@ -26721,18 +26723,23 @@ if ($action !== null) {
          *      (this difference is correct)
          * ----------------------------------------------------------------- */
         case 'admin_linked_details':
+        case 'admin_linked_details_groups':
         case 'admin_linked_details_preview':
         case 'admin_linked_details_apply':
         case 'admin_linked_details_undo':
         case 'admin_linked_details_mark': {
-            $ldMethod = $action === 'admin_linked_details' ? 'GET' : 'POST';
+            $ldMethod = in_array($action, ['admin_linked_details', 'admin_linked_details_groups'], true) ? 'GET' : 'POST';
             if ($_SERVER['REQUEST_METHOD'] !== $ldMethod) {
                 sendJson(['error' => $ldMethod . ' method required.'], 405);
                 break;
             }
-            $ldEntitlement = in_array($action, ['admin_linked_details', 'admin_linked_details_mark'], true) ? 'edit_songs' : 'bulk_edit_songs';
+            $ldEntitlement = in_array($action, ['admin_linked_details', 'admin_linked_details_groups', 'admin_linked_details_mark'], true) ? 'edit_songs' : 'bulk_edit_songs';
             $authUser = getAuthenticatedUser();
-            if (!$authUser || !userHasEntitlement($ldEntitlement, $authUser['Role'] ?? null)) {
+            if (!$authUser) {
+                sendJson(['error' => 'Sign in first.', 'reason' => 'signed_out'], 401);
+                break;
+            }
+            if (!userHasEntitlement($ldEntitlement, $authUser['Role'] ?? null)) {
                 sendJson(['error' => "The {$ldEntitlement} entitlement is required.", 'reason' => 'forbidden'], 403);
                 break;
             }
@@ -26754,7 +26761,12 @@ if ($action !== null) {
                     case 'admin_linked_details':
                         $ldIds = is_string($_GET['song_ids'] ?? null) ? array_values(array_filter(array_map('trim', explode(',', $_GET['song_ids'])))) : [];
                         $ld = linkedDetailsView($db, is_string($_GET['song'] ?? null) ? $_GET['song'] : '',
-                            is_string($_GET['source'] ?? null) ? $_GET['source'] : null, $ldIds);
+                            is_string($_GET['source'] ?? null) ? $_GET['source'] : null, $ldIds,
+                            is_string($_GET['words'] ?? null) ? $_GET['words'] : null);
+                        break;
+                    case 'admin_linked_details_groups':
+                        $ld = linkedDetailsGroups($db, max(0, (int)(is_string($_GET['after'] ?? null) ? $_GET['after'] : 0)),
+                            ($_GET['all'] ?? '') === '1');
                         break;
                     case 'admin_linked_details_preview':
                         $ld = linkedDetailsPreview($db, $ldBody);
@@ -26802,7 +26814,11 @@ if ($action !== null) {
                 break;
             }
             $authUser = getAuthenticatedUser();
-            if (!$authUser || !userHasEntitlement('edit_songs', $authUser['Role'] ?? null)) {
+            if (!$authUser) {
+                sendJson(['error' => 'Sign in first.', 'reason' => 'signed_out'], 401);
+                break;
+            }
+            if (!userHasEntitlement('edit_songs', $authUser['Role'] ?? null)) {
                 sendJson(['error' => 'The edit_songs entitlement is required.', 'reason' => 'forbidden'], 403);
                 break;
             }

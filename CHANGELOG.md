@@ -1,5 +1,7 @@
 ## [unreleased] — alpha
 
+- feat(api): linked song details, the backend for its screens (#2441 step 12a): a list of linked songs whose details differ, the words of two copies on request, and 401 for a signed-out caller.
+- fix(admin): merging duplicate songs no longer loses the record of details copied to or from the removed song. It moves to the kept song and is never undone onto it (#2441). The "Linked song details" card no longer says done while an old database key remains (#2488).
 - test(import): a new check keeps book import words on the one way in: songs, inbox tables, the book check, public-domain columns and staff-only reading (#1766 step 3i).
 - feat(logging): the request line now says failed when an answer or an admin page refuses something with a normal status, and records which action was asked for (#2497 step 3).
 - feat(logging): the pages that left no line now do (pictures, QR codes, robots.txt, the service worker, the error page, the scheduled jobs and the old forwarding pages), including the web server's own 410 for the removed editor address (#2497 step 2).

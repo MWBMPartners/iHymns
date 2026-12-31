@@ -1007,7 +1007,8 @@ function linkedDetailsFingerprint(array $song, array $translations, array $answe
  *
  * @param list<string> $songIds Two or more songs of one link group.
  * @param ?string      $sourceId The copy to compare against; null takes the suggested one.
- * @return array{ok:bool,status?:int,reason?:string,error?:string,sourceId?:string,suggestedSourceId?:string,songs?:array<string,array>,differences?:array<string,list<string>>,offerable?:array<string,list<string>>,accepted?:array<string,array>,outOfStep?:array<string,list<string>>}
+ * @param ?string $wordsId A copy whose words are wanted beside the source's.
+ * @return array{ok:bool,status?:int,reason?:string,error?:string,sourceId?:string,suggestedSourceId?:string,songs?:array<string,array>,differences?:array<string,list<string>>,offerable?:array<string,list<string>>,accepted?:array<string,array>,outOfStep?:array<string,list<string>>,words?:array<string,list<string>>}
  *   Each song has `values`, `unavailable`, `fingerprint`, `note`, `publicDomain`
  *   (flag and confirmation, words and music; for showing only) and, unless it
  *   is the source, `answers`. `differences`: per copy, the details that do not
@@ -1016,9 +1017,11 @@ function linkedDetailsFingerprint(array $song, array $translations, array $answe
  *   the planner offers something. `accepted`: per copy, [detail => {by, at}]
  *   for the differences a person has said are correct; `outOfStep`: per copy,
  *   `differences` without those. Refusals: 422 `bad_request` or `too_many`, 404
- *   `not_found`, 409 `not_linked`.
+ *   `not_found`, 409 `not_linked`. With `$wordsId`, `words` holds the source's
+ *   lyric lines and that copy's; 422 `bad_request` when it is not another copy
+ *   of the comparison. Words are otherwise left out.
  */
-function linkedDetailsCompare(\mysqli $db, array $songIds, ?string $sourceId = null): array
+function linkedDetailsCompare(\mysqli $db, array $songIds, ?string $sourceId = null, ?string $wordsId = null): array
 {
     $no = static fn(int $status, string $reason, string $error): array
         => ['ok' => false, 'status' => $status, 'reason' => $reason, 'error' => $error];
@@ -1032,8 +1035,25 @@ function linkedDetailsCompare(\mysqli $db, array $songIds, ?string $sourceId = n
     if (count($wanted) > LINKED_DETAILS_MAX_SONGS) {
         return $no(422, 'too_many', 'At most ' . (LINKED_DETAILS_MAX_SONGS - 1) . ' copies can be compared with one song at a time.');
     }
-    ['songs' => $songs, 'translations' => $translations, 'answers' => $answers] = linkedDetailsLoad($db, array_values($wanted));
-    if (count($songs) !== count($wanted)) { return $no(404, 'not_found', 'One of these songs has been removed.'); }
+    $loaded = linkedDetailsLoad($db, array_values($wanted));
+    if (count($loaded['songs']) !== count($wanted)) { return $no(404, 'not_found', 'One of these songs has been removed.'); }
+    return linkedDetailsCompareLoaded($loaded, $sourceId, $wordsId);
+}
+
+/**
+ * The comparison itself, of songs already read: the one set of compare rules,
+ * used for one set and for the list of sets. Pure.
+ *
+ * @param array $loaded `songs` (two or more, of one link group), `translations`
+ *   and `answers`, as linkedDetailsLoad() returns them; rows about other songs
+ *   are ignored.
+ * @return array As linkedDetailsCompare().
+ */
+function linkedDetailsCompareLoaded(array $loaded, ?string $sourceId = null, ?string $wordsId = null): array
+{
+    $no = static fn(int $status, string $reason, string $error): array
+        => ['ok' => false, 'status' => $status, 'reason' => $reason, 'error' => $error];
+    ['songs' => $songs, 'translations' => $translations, 'answers' => $answers] = $loaded;
     $groups = array_unique(array_column($songs, 'groupId'), SORT_REGULAR);
     if (count($groups) !== 1 || reset($groups) === null) { return $no(409, 'not_linked', 'These songs are not all linked as the same hymn.'); }
 
@@ -1078,11 +1098,128 @@ function linkedDetailsCompare(\mysqli $db, array $songIds, ?string $sourceId = n
         }
         $outOfStep[$sid] = array_values(array_diff($differences[$sid], array_keys($accepted[$sid])));
     }
+    $words = null;
+    if ($wordsId !== null && trim($wordsId) !== '') {
+        foreach ($songs as $s) {
+            if (strcasecmp($s['songId'], trim($wordsId)) === 0 && $s['songId'] !== $source) {
+                $words = [$source => $songs[$source]['lines'], $s['songId'] => $s['lines']];
+            }
+        }
+        if ($words === null) { return $no(422, 'bad_request', 'The words asked for are not those of another copy being compared.'); }
+    }
     /* The words were needed for the answers only. */
     foreach ($songs as $sid => $song) { unset($songs[$sid]['lines']); }
 
     return ['ok' => true, 'sourceId' => $source, 'suggestedSourceId' => $suggested, 'songs' => $songs, 'differences' => $differences,
-        'offerable' => $offerable, 'accepted' => $accepted, 'outOfStep' => $outOfStep];
+        'offerable' => $offerable, 'accepted' => $accepted, 'outOfStep' => $outOfStep]
+        + ($words === null ? [] : ['words' => $words]);
+}
+
+/* ---- the list of linked songs (plan linked-details-screens, 2) -------- */
+
+/** Where one call of the list stops: rows returned, songs looked at, seconds. */
+const LINKED_DETAILS_LIST_LIMITS = ['rows' => 25, 'songs' => 500, 'seconds' => 3.0];
+
+/**
+ * Linked sets whose details are out of step, in link-group order. Reads only.
+ * Each set is compared against its suggested copy by the same rules as one set;
+ * differences a person has accepted do not count. A set with one song left is
+ * skipped. A set over LINKED_DETAILS_MAX_SONGS songs cannot be compared in one
+ * go: it is listed, with `tooMany`, whether or not it differs.
+ *
+ * @param int  $after Carry on after this link group; 0 starts at the beginning.
+ * @param bool $all   Also list the sets that match.
+ * @param array{rows?:int,songs?:int,seconds?:float} $limits Narrower limits.
+ *   Reaching one ends the call after the set in hand.
+ * @return array{ok:bool,status?:int,reason?:string,error?:string,groups?:list<array>,checked?:int,next?:?int,fields?:list<array{key:string,label:string}>}
+ *   `groups`: `groupId`, `songId` (ask `admin_linked_details` for this one),
+ *   `title`, `songs` (songId, songbook, number, title), `differs` (detail keys,
+ *   in screen order) and `tooMany`. `checked`: sets looked at in this call.
+ *   `next`: give it as `after` for more; null when there are none. 409
+ *   `not_ready`.
+ */
+function linkedDetailsGroups(\mysqli $db, int $after = 0, bool $all = false, array $limits = []): array
+{
+    if (!linkedDetailsReady($db)
+        || $db->query("SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblSongLinks'")->fetch_row() === null) {
+        $no = static fn(int $status, string $reason, string $error): array
+            => ['ok' => false, 'status' => $status, 'reason' => $reason, 'error' => $error];
+        return $no(409, 'not_ready', 'Run the "Linked song details" card on the database setup page first.');
+    }
+    $limits += LINKED_DETAILS_LIST_LIMITS;
+    $start = microtime(true);
+    $fields = array_map(static fn(array $f): array => ['key' => $f['key'], 'label' => $f['label']], linkedDetailsFields());
+
+    /* One more set than a call can reach, to know whether any are left. */
+    $take = max(1, (int)ceil($limits['songs'] / 2)) + 1;
+    /* @disabled-visible: admin surface (#1765) — staff compare a disabled songbook's copies too. */
+    $st = $db->prepare('SELECT l.`GroupId` FROM `tblSongLinks` l JOIN `tblSongs` s ON s.`SongId` = l.`SongId`
+                         WHERE l.`GroupId` > ? AND ' . songVisibleSql($db, 's') . '
+                         GROUP BY l.`GroupId` HAVING COUNT(*) > 1 ORDER BY l.`GroupId` LIMIT ?');
+    $st->bind_param('ii', $after, $take);
+    $st->execute();
+    $groupIds = array_map('intval', array_column($st->get_result()->fetch_all(MYSQLI_NUM), 0));
+    $st->close();
+
+    $members = [];
+    if ($groupIds !== []) {
+        /* @disabled-visible: admin surface (#1765). */
+        $st = $db->prepare('SELECT l.`GroupId`, s.`SongId`, s.`SongbookAbbr`, s.`Number`, s.`Title`
+                              FROM `tblSongLinks` l JOIN `tblSongs` s ON s.`SongId` = l.`SongId`
+                             WHERE l.`GroupId` IN (' . implode(',', array_fill(0, count($groupIds), '?')) . ') AND ' . songVisibleSql($db, 's') . '
+                             ORDER BY l.`GroupId`, s.`SongId`');
+        $st->bind_param(str_repeat('i', count($groupIds)), ...$groupIds);
+        $st->execute();
+        foreach ($st->get_result()->fetch_all(MYSQLI_NUM) as [$g, $sid, $book, $number, $title]) {
+            $members[(int)$g][] = ['songId' => (string)$sid, 'songbook' => (string)$book, 'number' => (int)$number, 'title' => (string)$title];
+        }
+        $st->close();
+    }
+
+    $rows = [];
+    $checked = 0;
+    $seen = 0;
+    $loaded = null;
+    $loadedGroups = [];
+    foreach ($groupIds as $i => $groupId) {
+        if ($checked > 0 && (count($rows) >= $limits['rows'] || $seen >= $limits['songs'] || microtime(true) - $start >= $limits['seconds'])) { break; }
+        $songs = $members[$groupId] ?? [];
+        $checked++;
+        $seen += count($songs);
+        $after = $groupId;
+        if (count($songs) < 2) { continue; }
+        $row = ['groupId' => $groupId, 'songId' => $songs[0]['songId'], 'title' => $songs[0]['title'], 'songs' => $songs, 'differs' => [], 'tooMany' => false];
+        if (count($songs) > LINKED_DETAILS_MAX_SONGS) {
+            $rows[] = ['tooMany' => true] + $row;
+            continue;
+        }
+        if (!isset($loadedGroups[$groupId])) {
+            /* One read for this set and as many of the next ones as fit. */
+            $ids = [];
+            $loadedGroups = [];
+            foreach (array_slice($groupIds, $i) as $next) {
+                $more = array_column($members[$next] ?? [], 'songId');
+                if (count($ids) + count($more) > LINKED_DETAILS_MAX_SONGS) { break; }
+                $ids = array_merge($ids, $more);
+                $loadedGroups[$next] = $more;
+            }
+            $loaded = linkedDetailsLoad($db, $ids);
+        }
+        $set = array_intersect_key($loaded['songs'], array_flip($loadedGroups[$groupId]));
+        /* Removed or unlinked since the list of members was read. */
+        $set = array_filter($set, static fn(array $s): bool => $s['groupId'] === $groupId);
+        if (count($set) < 2) { continue; }
+        $compared = linkedDetailsCompareLoaded(['songs' => $set] + $loaded);
+        if (!$compared['ok']) { continue; }
+        $differing = $compared['outOfStep'] === [] ? [] : array_merge([], ...array_values($compared['outOfStep']));
+        $row['differs'] = array_values(array_intersect(array_column($fields, 'key'), $differing));
+        if ($row['differs'] === [] && !$all) { continue; }
+        $row['songId'] = (string)$compared['sourceId'];
+        $row['title'] = $compared['songs'][$compared['sourceId']]['title'];
+        $rows[] = $row;
+    }
+
+    return ['ok' => true, 'groups' => $rows, 'checked' => $checked, 'next' => $checked < count($groupIds) ? $after : null, 'fields' => $fields];
 }
 
 /* ---- apply and undo (plan section 6) ---------------------------------- */
@@ -1577,6 +1714,11 @@ function linkedDetailsUndo(\mysqli $db, int $batchId, ?int $userId): array
                     $statuses[$itemId] = $status;
                     $left[] = ['songId' => $sid, 'field' => $key, 'why' => $why];
                 };
+                /* A merge moved this row from a song that no longer exists: never written back. */
+                if ($item['UndoStatus'] === 'merged') {
+                    $left[] = ['songId' => $sid, 'field' => $key, 'why' => "{$label} was copied to a song since merged into {$sid}, so it was left alone."];
+                    continue;
+                }
                 if (!isset($songs[$sid], $fields[$key]) || isset($songs[$sid]['unavailable'][$key])) {
                     $leave('song_removed', "{$label} on {$sid} could not be reached, so it was left alone.");
                     continue;
@@ -1675,7 +1817,8 @@ function linkedDetailsPlaceExists(\mysqli $db, int $placeId): bool
  *
  * @return list<array{id:int,sourceSongId:?string,status:string,createdBy:?int,createdByName:?string,createdAt:string,undoneBy:?int,undoneByName:?string,undoneAt:?string,songs:array<string,array<string,string>>}>
  *   `songs`: [songId][fieldKey] => '' (not undone yet), `restored`, `changed`,
- *   `song_removed` or `could_not_restore`. Times are as the database gives them.
+ *   `song_removed`, `could_not_restore` or `merged` (came from a song since merged into
+ *   this one; never undone). Times are as the database gives them.
  */
 function linkedDetailsBatches(\mysqli $db, int $groupId): array
 {
@@ -1706,6 +1849,9 @@ function linkedDetailsBatches(\mysqli $db, int $groupId): array
     $st->bind_param(str_repeat('i', count($ids)), ...$ids);
     $st->execute();
     foreach ($st->get_result()->fetch_all(MYSQLI_NUM) as [$batchId, $songId, $field, $undo]) {
+        /* After a merge one song can have two rows for a detail: its own status is the one shown. */
+        if ($undo === 'merged' && isset($batches[(int)$batchId]['songs'][$songId][$field])) { continue; }
+        if (($batches[(int)$batchId]['songs'][$songId][$field] ?? '') === 'merged') { unset($batches[(int)$batchId]['songs'][$songId][$field]); }
         $batches[(int)$batchId]['songs'][$songId][$field] = $undo;
     }
     $st->close();
@@ -1769,7 +1915,7 @@ function linkedDetailsForClient(array $compared): array
  *   `fields` (key, label, side, mode) and `batches`. Its refusals, plus 409
  *   `not_ready`; `too_many` also names the group's `members`.
  */
-function linkedDetailsView(\mysqli $db, string $songId, ?string $sourceId, array $songIds = []): array
+function linkedDetailsView(\mysqli $db, string $songId, ?string $sourceId, array $songIds = [], ?string $wordsId = null): array
 {
     $no = static fn(int $status, string $reason, string $error): array
         => ['ok' => false, 'status' => $status, 'reason' => $reason, 'error' => $error];
@@ -1786,7 +1932,7 @@ function linkedDetailsView(\mysqli $db, string $songId, ?string $sourceId, array
         $songIds = linkedDetailsMembers($db, $songId);
         if (count($songIds) < 2) { return $no(409, 'not_linked', 'This song is not linked to any other.'); }
     }
-    $compared = linkedDetailsCompare($db, $songIds, $sourceId);
+    $compared = linkedDetailsCompare($db, $songIds, $sourceId, $wordsId);
     if (!$compared['ok']) {
         return $compared + ($compared['reason'] === 'too_many' ? ['members' => $songIds] : []);
     }

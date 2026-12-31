@@ -348,6 +348,25 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
                 $u->close();
             }
         }
+        /* #2441 — the record of details copied between linked songs follows the
+           kept song; its foreign keys would otherwise delete or blank it with the
+           duplicate. Those rows are marked `merged`: the values in them were the
+           removed song's, so undo must never write them onto the kept one.
+           Answers and accepted differences about the duplicate are NOT moved (they
+           were about other words and values): the delete below drops them. */
+        if ($db->query("SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE()
+                         AND TABLE_NAME = 'tblSongDetailBatchItems'")->fetch_row() !== null) {
+            $u = $db->prepare("UPDATE `tblSongDetailBatchItems`
+                                  SET `SongId` = ?, `UndoStatus` = IF(`UndoStatus` = 'restored', 'restored', 'merged')
+                                WHERE `SongId` = ?");
+            $u->bind_param('ss', $survivor, $duplicate);
+            $u->execute();
+            $u->close();
+            $u = $db->prepare('UPDATE `tblSongDetailBatches` SET `SourceSongId` = ? WHERE `SourceSongId` = ?');
+            $u->bind_param('ss', $survivor, $duplicate);
+            $u->execute();
+            $u->close();
+        }
         /* #1343 — keep the duplicate's permalink alive: forward any
            redirects that already pointed AT the duplicate to the survivor,
            then add the duplicate -> survivor redirect itself. Done before

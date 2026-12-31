@@ -700,7 +700,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             /* Nothing is ticked for the curator, so the pre-selected Keep song may not be one they chose. */
             if (picked.indexOf(survivor) === -1) { toast('Tick the song you are keeping as well, or choose Keep on one of the ticked songs.', false); return; }
             var dups = picked.filter(function (id) { return id !== survivor; });
-            if (!(await window.iHymnsConfirm.confirm({ body: 'Merge ' + dups.length + ' song(s) into ' + survivor + '? This re-points all references and deletes the other song(s). This cannot be undone.', confirmLabel: 'Merge' }))) { return; }
+            if (!(await window.iHymnsConfirm.confirm({ body: 'Merge ' + dups.length + ' song(s) into ' + survivor + '? This re-points all references and deletes the other song(s). Records of details copied to or from them move to the song you keep; answers and accepted differences about them are dropped. This cannot be undone.', confirmLabel: 'Merge' }))) { return; }
             btn.disabled = true;
             function nameOf(id) {
                 var row = Array.prototype.find.call(form.querySelectorAll('tr[data-song]'), function (r) { return r.dataset.song === id; });

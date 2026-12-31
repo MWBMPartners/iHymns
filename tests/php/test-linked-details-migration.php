@@ -98,6 +98,12 @@ chk('with the earlier key it is not ready', !linkedDetailsDifferencesReady($db))
 chk('...and the card is pending', $entry !== null && $entry['probe']($db) === true);
 $run();
 chk('running the card gives it the new key', linkedDetailsDifferencesReady($db) && $entry !== null && $entry['probe']($db) === false);
+/* Both keys at once: the screens call that not ready, so the card must not say done (#2488). */
+$db->query('ALTER TABLE tblSongDetailDifferences ADD UNIQUE KEY uq_song_field (SongId, FieldKey)');
+chk('with the old key left beside the new one it is not ready', !linkedDetailsDifferencesReady($db));
+chk('...and the card says pending, not done', $entry !== null && $entry['probe']($db) === true);
+$run();
+chk('running the card clears it', linkedDetailsDifferencesReady($db) && $entry !== null && $entry['probe']($db) === false);
 
 foreach ($shape() as $t => $sql) { chk("{$t} is the same as on a new install", $sql === $fresh[$t], "\n" . $sql . "\n-- expected --\n" . $fresh[$t]); }
 

@@ -5619,6 +5619,8 @@ return [
                 || !_migProbe_tableExists($db, 'tblSongDetailBatchItems')
                 || !_migProbe_tableExists($db, 'tblSongDetailDifferences')
                 || !_migProbe_indexExists($db, 'tblSongDetailDifferences', 'uq_song_field_value')
+                /* The old one-row-per-detail key must be gone too, as linkedDetailsDifferencesReady() requires (#2488). */
+                || _migProbe_indexExists($db, 'tblSongDetailDifferences', 'uq_song_field')
                 || !_migProbe_tableExists($db, 'tblSongLinkAnswers')
                 || !_migProbe_columnExists($db, 'tblSongLinkSuggestions', 'ReasonsJson')
                 || !_migProbe_columnExists($db, 'tblSongLinkSuggestions', 'WordsMatch')

@@ -19123,6 +19123,7 @@ paths:
         - { name: song, in: query, required: false, schema: { type: string }, description: "Any song of the group. Needed unless song_ids is given." }
         - { name: source, in: query, required: false, schema: { type: string }, description: "The copy to compare against. Left out, one is suggested (`sourceId` in the answer)." }
         - { name: song_ids, in: query, required: false, schema: { type: string }, description: "Comma-separated songs of one group, to compare only these (at most 51)." }
+        - { name: words, in: query, required: false, schema: { type: string }, description: "Another copy of the comparison. The answer then holds `words`: the lyric lines of the copy-from song and of this one." }
       responses:
         "200":
           description: The comparison
@@ -19142,10 +19143,46 @@ paths:
                   outOfStep:         { type: object, description: "By song id: `differences` without the accepted ones." }
                   fields:            { type: array, items: { type: object }, description: "The details, in screen order: key, label, side, mode." }
                   batches:           { type: array, items: { type: object }, description: "Copies made within this group, newest first." }
+                  words:             { type: object, description: "Only with `words`: by song id, the lyric lines of the two songs." }
+        "401": { description: "`reason: signed_out`" }
         "403": { description: "The edit_songs entitlement is required (`reason: forbidden`)" }
         "404": { description: "`reason: not_found`" }
         "409": { description: "`reason: not_linked`, or `not_ready` (the database card has not been run)" }
         "422": { description: "`reason: bad_request`, or `too_many` (with `members`; ask again with song_ids)" }
+        "500": { description: "`reason: server_error`" }
+  /api.php?action=admin_linked_details_groups:
+    get:
+      operationId: adminLinkedDetailsGroups
+      tags: [Admin — Duplicate Songs]
+      summary: List linked songs whose details differ (#2441)
+      description: |
+        Needs `edit_songs`. Goes through the counterpart groups in order and returns those whose
+        copies differ from the suggested copy; accepted differences do not count. One call stops
+        at 25 rows, 500 songs or 3 seconds, after the group in hand; pass `next` back as `after`.
+        A group of more than 51 songs cannot be compared in one go and is always listed, with
+        `tooMany`. A group with one song left is skipped. Writes nothing.
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: action, in: query, required: true, schema: { type: string, enum: [admin_linked_details_groups] } }
+        - { name: after, in: query, required: false, schema: { type: integer }, description: "The `next` of the call before. Left out, starts at the beginning." }
+        - { name: all, in: query, required: false, schema: { type: string, enum: ["1"] }, description: "Also list the groups that match." }
+      responses:
+        "200":
+          description: One page of the list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:      { type: boolean, example: true }
+                  groups:  { type: array, items: { type: object }, description: "groupId, songId (give it to admin_linked_details), title, songs (songId, songbook, number, title), differs (detail keys) and tooMany." }
+                  checked: { type: integer, description: Groups looked at in this call. }
+                  next:    { type: integer, nullable: true, description: "Null when there are no more." }
+                  fields:  { type: array, items: { type: object }, description: "key and label of each detail." }
+        "401": { description: "`reason: signed_out`" }
+        "403": { description: "`reason: forbidden`" }
+        "409": { description: "`reason: not_ready`" }
         "500": { description: "`reason: server_error`" }
   /api.php?action=admin_linked_details_preview:
     post:
@@ -19201,6 +19238,7 @@ paths:
                         music:   { type: boolean }
                         fields:  { type: array, items: { type: string } }
                         message: { type: string }
+        "401": { description: "`reason: signed_out`" }
         "403": { description: "`reason: forbidden`, or `csrf`" }
         "404": { description: "`reason: not_found`" }
         "409": { description: "`reason: not_linked` or `not_ready`" }
@@ -19245,6 +19283,7 @@ paths:
                   ok:      { type: boolean, example: true }
                   batchId: { type: integer, description: Give this to admin_linked_details_undo. }
                   changed: { type: object, description: "By song id, then detail key: the action taken." }
+        "401": { description: "`reason: signed_out`" }
         "403": { description: "`reason: forbidden`, or `csrf`" }
         "404": { description: "`reason: not_found`" }
         "409": { description: "`reason: changed_since_preview` (with `songs`), `not_as_previewed`, `not_linked` or `not_ready`" }
@@ -19283,6 +19322,7 @@ paths:
                   restored:    { type: object, description: "By song id: the details put back." }
                   left:        { type: array, items: { type: object } }
                   notes:       { type: array, items: { type: string } }
+        "401": { description: "`reason: signed_out`" }
         "403": { description: "`reason: forbidden`, or `csrf`" }
         "404": { description: "`reason: not_found`" }
         "409": { description: "`reason: already_undone` or `not_ready`" }
@@ -19334,6 +19374,7 @@ paths:
                   field:        { type: string }
                   accepted:     { type: boolean }
                   fingerprints: { type: object, description: "Both songs' new fingerprints." }
+        "401": { description: "`reason: signed_out`" }
         "403": { description: "`reason: forbidden`, or `csrf`" }
         "404": { description: "`reason: not_found`" }
         "409": { description: "`reason: changed_since_preview` (with `songs`), `not_linked` or `not_ready`" }
@@ -19379,6 +19420,7 @@ paths:
                   added:   { type: array, items: { type: string } }
                   removed: { type: array, items: { type: string }, description: "Removed songs among those listed." }
         "400": { description: "`reason: bad_request`" }
+        "401": { description: "`reason: signed_out`" }
         "403": { description: "`reason: forbidden`, or `csrf`" }
         "404": { description: "`reason: not_found`" }
         "409": { description: "`reason: not_two_groups` or `changed_since_preview`" }

@@ -74,12 +74,18 @@ echo "who is let in\n";
 $posts = ['admin_linked_details_preview', 'admin_linked_details_apply', 'admin_linked_details_undo', 'admin_linked_details_mark', 'admin_song_link_join'];
 foreach ($posts as $action) {
     $is("{$action}: an ordinary user is refused", [403, 'forbidden'], $answer($post($action, [], 'user')));
-    $is("{$action}: so is nobody", 403, $post($action, [], null)['status']);
+    $is("{$action}: nobody is told to sign in", [401, 'signed_out'], $answer($post($action, [], null)));
     $is("{$action}: a GET is refused", 405, lh_call($ctx, 'alpha', $action, ['bearer' => $tokens['editor']])['status']);
     $is("{$action}: a browser from another site is refused", [403, 'csrf'], $answer($cookie($action, [], 'https://elsewhere.test')));
 }
 $is('compare: an ordinary user is refused', [403, 'forbidden'], $answer($get('&song=AA-1', 'user')));
 $is('compare: a POST is refused', 405, $post('admin_linked_details', [])['status']);
+$listing = static fn(string $query = '', ?string $role = 'editor'): array
+    => lh_call($ctx, 'alpha', 'admin_linked_details_groups', ['bearer' => $role === null ? null : $tokens[$role], 'query' => $query]);
+$is('compare: nobody is told to sign in', [401, 'signed_out'], $answer(lh_call($ctx, 'alpha', 'admin_linked_details', ['query' => '&song=AA-1'])));
+$is('list: nobody is told to sign in', [401, 'signed_out'], $answer($listing('', null)));
+$is('list: an ordinary user is refused', [403, 'forbidden'], $answer($listing('', 'user')));
+$is('list: a POST is refused', 405, $post('admin_linked_details_groups', [])['status']);
 
 echo "\ncompare\n";
 $r = $get('&song=BB-1&source=AA-1');
@@ -93,6 +99,22 @@ $is('no copies yet', [], $d['batches'] ?? null);
 $is('a song linked to nothing', [409, 'not_linked'], $answer($get('&song=DD-1')));
 $is('no song at all', [422, 'bad_request'], $answer($get('')));
 $is('a narrowed comparison', ['AA-1', 'CC-1'], array_keys($get('&song_ids=AA-1,CC-1')['data']['songs'] ?? []));
+$is('no words unless asked', false, isset($d['words']) || isset($d['songs']['AA-1']['lines']));
+foreach (['AA-1' => 'first line', 'CC-1' => 'third line', 'BB-1' => 'second line'] as $id => $line) {
+    $db->query("INSERT INTO tblLyrics (SongId) VALUES ('{$id}')");
+    $lyrics = (int)$db->insert_id;
+    $db->query("INSERT INTO tblSongComponents (SongId, Type, Number, SortOrder) VALUES ('{$id}', 'verse', 1, 0)");
+    $db->query("INSERT INTO tblLyricLines (LyricsId, ComponentId, LineText, SortOrder) VALUES ({$lyrics}, " . (int)$db->insert_id . ", '{$line}', 0)");
+}
+$is('the words of the copy-from song and one other copy', ['AA-1' => ['first line'], 'CC-1' => ['third line']], $get('&song=BB-1&source=AA-1&words=cc-1')['data']['words'] ?? null);
+$is('words of the copy-from song alone', [422, 'bad_request'], $answer($get('&song=AA-1&source=AA-1&words=AA-1')));
+$is('words of a song outside the comparison', [422, 'bad_request'], $answer($get('&song=AA-1&words=DD-1')));
+$db->query("DELETE FROM tblSongComponents");
+$db->query("DELETE FROM tblLyrics");
+$r = $listing();
+$is('the list: the one set, with what differs', [200, 1, ['AA-1', 'BB-1', 'CC-1'], ['writers', 'altTitles'], null],
+    [$r['status'], $r['data']['checked'] ?? null, array_column($r['data']['groups'][0]['songs'] ?? [], 'songId'), $r['data']['groups'][0]['differs'] ?? null, $r['data']['next'] ?? null]);
+$is('the list: carry on after it', [[], 0, null], array_values(array_intersect_key($listing('&after=1')['data'], ['groups' => 1, 'checked' => 1, 'next' => 1])));
 
 $db->query("UPDATE tblSongs SET IsDeleted = 1 WHERE SongId = 'CC-1'");
 $is('song= naming a removed song', [404, 'not_found'], $answer($get('&song=CC-1')));
@@ -248,6 +270,7 @@ $db->query('DROP TRIGGER zz_fail');
 echo "\nbefore the database card is run\n";
 $db->query('RENAME TABLE tblSongDetailBatches TO zz_batches');
 $is('compare says so', [409, 'not_ready'], $answer($get('&song=AA-1')));
+$is('so does the list', [409, 'not_ready'], $answer($listing()));
 $db->query("UPDATE tblAppSettings SET SettingValue = '{}' WHERE SettingKey = 'entitlements_overrides'");
 $is('preview says so', [409, 'not_ready'], $answer($post('admin_linked_details_preview', $want)));
 $db->query('RENAME TABLE zz_batches TO tblSongDetailBatches');
