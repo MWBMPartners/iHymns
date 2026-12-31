@@ -67,6 +67,9 @@ public actor ServiceModeEngine {
     var pollIntervalMs: Int?
     var loopTask: Task<Void, Never>?
     var suspended = false
+    /// Counts presses of Leave. A poll sent before one of them is out of date,
+    /// even while the server has not yet confirmed the leave (#2537).
+    private var leaveCount = 0
 
     nonisolated public let events: AsyncStream<ServiceModeEvent>
     let eventContinuation: AsyncStream<ServiceModeEvent>.Continuation
@@ -148,6 +151,7 @@ public actor ServiceModeEngine {
         guard phase == .following, let token = presenceToken else { return }
         loopTask?.cancel()
         loopTask = nil
+        leaveCount += 1
         _ = try? await apiClient.serviceLeave(presenceToken: token)
         await clearCustody()
         eventContinuation.yield(.left(.userLeft))
@@ -260,8 +264,10 @@ public actor ServiceModeEngine {
         guard phase == .following, let token = presenceToken else { return }
         let now = config.now()
         let wasFresh = LiveFollowerReducer.isFresh(followerState, now: now)
+        let leavesBefore = leaveCount
         do {
             let update = try await apiClient.servicePoll(presenceToken: token, since: followerState.revision)
+            guard leaveCount == leavesBefore, presenceToken == token else { return }
             let effect = LiveFollowerReducer.applyPoll(update, state: &followerState, now: now)
             persistence.updateServiceRevision(followerState.revision)
             switch effect {
@@ -276,6 +282,7 @@ public actor ServiceModeEngine {
                 break
             }
         } catch {
+            guard leaveCount == leavesBefore, presenceToken == token else { return }
             LiveFollowerReducer.applyFailure(state: &followerState, now: now)
         }
         let isFreshNow = LiveFollowerReducer.isFresh(followerState, now: now)

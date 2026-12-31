@@ -109,6 +109,8 @@ extension LiveFollowEngine {
         let wasFresh = LiveFollowerReducer.isFresh(followerState, now: now)
         do {
             let update = try await apiClient.liveFollowPoll(code: code, since: followerState.revision, token: followToken)
+            // #2537: Leave (or a new join) may have happened while we waited.
+            guard isStillFollowing(code: code, token: followToken) else { return }
             let effect = LiveFollowerReducer.applyPoll(update, state: &followerState, now: now)
             persistence.updateFollowRevision(followerState.revision)
             switch effect {
@@ -121,12 +123,20 @@ extension LiveFollowEngine {
                 break
             }
         } catch {
+            guard isStillFollowing(code: code, token: followToken) else { return }
             LiveFollowerReducer.applyFailure(state: &followerState, now: now)
         }
         let isFreshNow = LiveFollowerReducer.isFresh(followerState, now: now)
         if isFreshNow != wasFresh {
             eventContinuation.yield(.freshnessChanged(isFreshNow))
         }
+    }
+
+    /// Whether the session a poll was sent for is still the one being followed.
+    /// Every join mints a new token, so rejoining the same code counts as new.
+    private func isStillFollowing(code: String, token: String) -> Bool {
+        guard case .following(let current) = role else { return false }
+        return current == code && followToken == token
     }
 
     /// Server-driven ("the session ended") teardown — distinct from
