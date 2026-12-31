@@ -92,11 +92,15 @@ function usageRecordsKeepDetails(\mysqli $db, array $songIds): void
     if ($songIds === []) {
         return;
     }
-    $res = $db->query(
+    /* prepare(), like songPurge()'s other statements, so its recording test double can answer it. */
+    $stmt = $db->prepare(
         "SELECT 1 FROM INFORMATION_SCHEMA.TABLES
           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblSongUsageEvents'"
     );
-    if ($res->fetch_row() === null) {
+    $stmt->execute();
+    $hasTable = $stmt->get_result()->fetch_row() !== null;
+    $stmt->close();
+    if (!$hasTable) {
         return; /* no usage table: nothing to lose */
     }
     $ready = usageRecordsShapeReady($db);
