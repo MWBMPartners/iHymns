@@ -87,6 +87,8 @@ function _usageRecordsFillSql(string $where): string
 function usageRecordsFillUnfilled(\mysqli $db): int
 {
     /* The join leaves out ids that name no song, which could never be filled. */
+    /* @deleted-visible: a hidden song's usage records need its details too, so it is included (#2523). */
+    /* @disabled-visible: the same for a song in a switched-off songbook (#1765). */
     $ids = array_column($db->query(
         'SELECT DISTINCT u.`SongId` FROM `tblSongUsageEvents` u JOIN `tblSongs` s ON s.`SongId` = u.`SongId`
           WHERE u.`KeptSongId` IS NULL LIMIT 200'
