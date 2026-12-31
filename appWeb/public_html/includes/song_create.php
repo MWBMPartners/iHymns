@@ -276,7 +276,7 @@ function songCreateFromDraft(\mysqli $db, array $draft, ?int $userId, array $opt
     $draft['snapshot']['song']['TitleTyped'] = $save['typed'];
 
     songInsertNewRow($db, $songId, $title, ed2_normalizeTitle($title), $abbr);   // also mints the IL-id (#1860)
-    ed2_applySongSnapshot($db, $songId, $draft['snapshot']);
+    ed2_applySongSnapshot($db, $songId, $draft['snapshot'], true);
     foreach ($draft['altTitles'] as $altTitle) {
         songAltTitleAdd($db, $songId, (string)$altTitle, null, null);
     }

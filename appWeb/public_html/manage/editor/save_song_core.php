@@ -672,6 +672,8 @@ function editorSaveSongCore(): array
                 );
             }
             $upsert->execute();
+            /* 1 = this transaction inserted the row (an update of an existing one gives 2 or 0). */
+            $songInserted = $upsert->affected_rows === 1;
             $upsert->close();
             if ($titleTick !== null) { songTitleSetAsTyped($db, 'tblSongs', $songId, $titleTick); }
             if ($titleSave !== null) { songTitleSetTyped($db, 'tblSongs', $songId, $titleSave['typed']); }
@@ -1207,7 +1209,7 @@ function editorSaveSongCore(): array
                     }
                     $writeComps[] = $writeCompEntry;
                 }
-                lyricLinesWriteComponents($db, $songId, $writeComps);
+                lyricLinesWriteComponents($db, $songId, $writeComps, $songInserted);
             } else {
             /* lines-json-fallback (#1235 P4): un-migrated install (no tblLyricLines
                mirror) — the legacy component write. tblSongComponents was removed from

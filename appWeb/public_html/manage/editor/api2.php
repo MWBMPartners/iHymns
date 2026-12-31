@@ -1382,7 +1382,7 @@ try {
                flags reset above), components + lyric lines + per-line chords,
                ArrangementJson, all six credit roles (+musicianPromote), tags, and
                external links — all through the ONE apply engine. */
-            ed2_applySongSnapshot($db, $newId, $snap);
+            ed2_applySongSnapshot($db, $newId, $snap, true);
 
             /* Extra content NOT carried by ED2_META_FIELDS / the snapshot, copied
                explicitly. Each guarded so a missing optional table (un-migrated

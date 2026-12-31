@@ -879,7 +879,7 @@ assertEq(
    this guard can't be satisfied by the (deliberately untouched) legacy
    branch sitting right below it in the same file. */
 $mirroredWriteStart = strpos($saveCoreCode, '$writeComps = [];');
-$mirroredWriteEnd   = strpos($saveCoreCode, 'lyricLinesWriteComponents($db, $songId, $writeComps);', $mirroredWriteStart === false ? 0 : $mirroredWriteStart);
+$mirroredWriteEnd   = strpos($saveCoreCode, 'lyricLinesWriteComponents($db, $songId, $writeComps, $songInserted);', $mirroredWriteStart === false ? 0 : $mirroredWriteStart);
 $mirroredWriteBlock = ($mirroredWriteStart !== false && $mirroredWriteEnd !== false)
     ? substr($saveCoreCode, $mirroredWriteStart, $mirroredWriteEnd - $mirroredWriteStart)
     : '';

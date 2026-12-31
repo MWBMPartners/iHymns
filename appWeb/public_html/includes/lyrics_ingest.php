@@ -1480,7 +1480,7 @@ function lyricsIngest_createSong(\mysqli $db, array $payload, string $lyricsText
             if (lyricLinesSyncReady($db)) {
                 lyricLinesWriteComponents($db, $songId, [
                     ['type' => 'verse', 'number' => 1, 'lines' => $lines],
-                ]);
+                ], true);   /* true: inserted above */
             } else {
                 /* lines-json-fallback (#1235 P4): un-migrated install (no mirror) —
                    LinesJson provably still exists (C6 drop only runs once syncReady). */

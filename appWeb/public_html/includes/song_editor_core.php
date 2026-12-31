@@ -767,14 +767,15 @@ function ed2_currentComponents(\mysqli $db, string $songId): array {
  * Id-stably (drop-safe + revertable). The legacy DELETE+reinsert is the un-migrated-only
  * fallback. SortOrder is the array position; pass components already in display order, each
  * with its `id` where it has one (lyricLinesWriteComponents() explains the matching).
+ * `$newSong`: true only when the caller's own transaction inserted the song.
  *
  * @param list<array<string,mixed>> $components
  */
-function ed2_persistComponents(\mysqli $db, string $songId, array $components): void {
+function ed2_persistComponents(\mysqli $db, string $songId, array $components, bool $newSong = false): void {
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'lyric_lines_sync.php';
     $components = array_values(array_filter($components, 'is_array'));
     if (lyricLinesSyncReady($db)) {
-        lyricLinesWriteComponents($db, $songId, $components);
+        lyricLinesWriteComponents($db, $songId, $components, $newSong);
     } else {
         /* lines-json-fallback (#1235 P4): un-migrated install (no mirror) — legacy
            DELETE + reinsert of the JSON columns, which provably still exist here. */
@@ -1087,7 +1088,7 @@ function ed2_buildSongSnapshot(\mysqli $db, string $songId): ?array {
  * as re-typing the name would (re-resolving via find-or-create, never trusting
  * a snapshot's stale id).
  */
-function ed2_applySongSnapshot(\mysqli $db, string $songId, array $snap): array {
+function ed2_applySongSnapshot(\mysqli $db, string $songId, array $snap, bool $newSong = false): array {
     /* #1601 / D-144 — what this call kept, cleared or could not carry over, in plain
        words, for revision_restore to hand back. The other callers (duplicate_song,
        create_song_from_draft) ignore it. */
@@ -1297,7 +1298,7 @@ function ed2_applySongSnapshot(\mysqli $db, string $songId, array $snap): array 
            it is kept when it still fits, and the person is told to check it. */
         if (array_key_exists('ArrangementJson', $songRow) || ($orders['main'] !== null && $orders['main']['order'] === null)) { $orders['main'] = null; }
         lyricLinesDroppedDataTally(null, true);
-        ed2_persistComponents($db, $songId, $snapComps);
+        ed2_persistComponents($db, $songId, $snapComps, $newSong);
         /* Say what went with the lines this restore removed (the safety copy does not hold these). */
         $dropped = lyricLinesDroppedDataTally();
         if ($dropped['counts'] !== []) {

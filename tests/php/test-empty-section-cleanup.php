@@ -230,7 +230,9 @@ $other->query('SET SESSION innodb_lock_wait_timeout = 1');
 $song('ZZ-10');
 $full10  = $section('ZZ-10', 0, $words);
 $empty10 = $section('ZZ-10', 0);
-$db->query('SET SESSION innodb_snapshot_isolation = OFF');   /* as on MySQL */
+if ($db->query("SHOW VARIABLES LIKE 'innodb_snapshot_isolation'")->num_rows > 0) {   /* MariaDB only */
+    $db->query('SET SESSION innodb_snapshot_isolation = OFF');   /* as on MySQL */
+}
 $db->begin_transaction();
 $db->query("SELECT `Id` FROM `tblSongComponents` WHERE `SongId` = 'ZZ-10'")->fetch_all();   /* the editor's read */
 $other->query("DELETE FROM `tblSongComponents` WHERE `Id` = {$empty10}");                   /* the clean-up */

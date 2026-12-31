@@ -625,7 +625,7 @@ function lyricLinesShadowColumnsPresent(\mysqli $db): array
  * @param list<array<string,mixed>> $components  in display order
  * @return int  number of lines now stored
  */
-function lyricLinesWriteComponents(\mysqli $db, string $songId, array $components): int
+function lyricLinesWriteComponents(\mysqli $db, string $songId, array $components, bool $newSong = false): int
 {
     /* The validated per-line LanguagesJson builder is shared with the funnels so
        the inverted path stores per-line language identically (line_enrichment.php
@@ -730,7 +730,7 @@ function lyricLinesWriteComponents(\mysqli $db, string $songId, array $component
     }
 
     /* (1) Id-stable thin-component upsert + shadow JSON → position → ComponentId. */
-    $cidMap = lyricLinesUpsertComponents($db, $songId, $norm);
+    $cidMap = lyricLinesUpsertComponents($db, $songId, $norm, $newSong);
     foreach ($norm as $i => &$c) { $c['cid'] = (int)($cidMap[$i] ?? 0); }
     unset($c);
 
@@ -937,9 +937,10 @@ function lyricLinesLockSongSections(\mysqli $db, string $songId): void
  * never reads or writes a line's text, chords or notes.
  *
  * @param list<array<string,mixed>> $norm  normalised components (lyricLinesWriteComponents)
+ * @param bool $newSong true ONLY when the caller's own transaction inserted this song's row
  * @return array<int,int>  position → ComponentId
  */
-function lyricLinesUpsertComponents(\mysqli $db, string $songId, array $norm): array
+function lyricLinesUpsertComponents(\mysqli $db, string $songId, array $norm, bool $newSong = false): array
 {
     /* #1860 Phase 5 §3.1 step 1 — the shared probe lives in lyric_lines_read.php;
        reached via a same-directory require (mirrors the line_enrichment.php require
@@ -1010,8 +1011,12 @@ function lyricLinesUpsertComponents(\mysqli $db, string $songId, array $norm): a
     $extraSelCols = ($extras['Label'] ? ', Label' : '') . ($extras['SourceWorkId'] ? ', SourceWorkId' : '');
     /* FOR UPDATE (#2506): read the rows as they are NOW, not as this transaction first saw them.
        A section deleted meanwhile is then not found, so its words go into a new section instead of
-       being attached to a row that no longer exists (ComponentId has no database link to stop that). */
-    $exStmt = $db->prepare("SELECT Id{$extraSelCols} FROM tblSongComponents WHERE SongId = ? ORDER BY SortOrder, Id FOR UPDATE");
+       being attached to a row that no longer exists (ComponentId has no database link to stop that).
+       Not for a song this transaction has just inserted: nobody else can see it, so there is nothing
+       to hold, and locking "no sections" locks the space other new songs' sections go into, so two
+       saves at once deadlock. */
+    $lockRows = $newSong ? '' : ' FOR UPDATE';
+    $exStmt = $db->prepare("SELECT Id{$extraSelCols} FROM tblSongComponents WHERE SongId = ? ORDER BY SortOrder, Id{$lockRows}");
     $exStmt->bind_param('s', $songId);
     $exStmt->execute();
     $existingRows = $exStmt->get_result()->fetch_all(MYSQLI_ASSOC);

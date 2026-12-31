@@ -1258,7 +1258,7 @@ function _bulkImport_saveSong(\mysqli $db, array $song): array
            transaction so it commits / rolls back atomically with the song. */
         require_once __DIR__ . DIRECTORY_SEPARATOR . 'lyric_lines_sync.php';
         if (lyricLinesSyncReady($db)) {
-            lyricLinesWriteComponents($db, $songId, $song['components'] ?? []);
+            lyricLinesWriteComponents($db, $songId, $song['components'] ?? [], true);   /* true: inserted above */
         } else {
             /* lines-json-fallback (#1235 P4): un-migrated install (no mirror) — write
                LinesJson directly. LinesJson provably still exists here (the C6 drop
