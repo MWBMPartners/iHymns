@@ -10,6 +10,6 @@
 
 **Where:** Plan `docs/plans/title-case-song-titles.md`. Not built yet.
 
-**Supersedes:** Nothing. Extends D-226.
+**Supersedes:** Nothing.
 
-**Related:** #2544.
+**Related:** #2544. Adds to the rule in D-226.
