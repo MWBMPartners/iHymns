@@ -114,6 +114,12 @@ Steps 1 and 2 make a restore work again and can ship alone. #2260 (typed file na
 ## 7. If a restore is needed before this is built
 Someone with server access loads the file with the database's own program, into an **empty** database: `gunzip -c FILE | mariadb --default-character-set=utf8mb4 --force DATABASE`. Tried on an old file: everything came back except the live-service join codes, which are short-lived. Read the errors it prints; any other table named there is a real problem. Then follow the deletion note in `docs/HANDOFF.md`.
 
+**An encrypted file (`.sql.gz.enc`, #2521)** is turned back into plain SQL first, on any computer with PHP (with sodium and zlib) and this repository, using only the recovery key. Put the key in a text file, then:
+
+`php appWeb/.sql/decrypt-backup.php FILE.sql.gz.enc --key-file=KEY.txt --out=FILE.sql`
+
+Load `FILE.sql` as above (`mariadb … DATABASE < FILE.sql`), then delete `FILE.sql` and `KEY.txt`: the first is the whole database, unencrypted. A wrong key or a damaged file writes nothing.
+
 ## 8. Settled from the project's principles, not by the owner
 - No snapshot, no restore.
 - Tables newer than the backup are removed, not kept: kept rows could attach to the wrong person. Their rows are in the snapshot, and their database cards show as pending again.

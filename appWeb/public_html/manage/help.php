@@ -2189,6 +2189,15 @@ foreach ($sections as $s) {
                         <li><strong>Backup</strong> saves a SQL dump of the entire database on the server; use Download to keep a copy elsewhere. Keep at least one before running unfamiliar migrations.</li>
                         <li><strong>Restore</strong> replays a backup file already on the server (to use a downloaded copy, upload it first) &mdash; <em>completely overwrites</em> the current database. Read the warning before you click. Restore and Delete ask you to type the word <code>RESTORE</code> or <code>DELETE</code>; without it nothing changes.</li>
                     </ul>
+                    <h3 class="h6">Backup encryption</h3>
+                    <p class="small">Off until a global administrator turns it on, with the <strong>Backup encryption</strong> card. An encrypted backup file (ending <code>.sql.gz.enc</code>) can only be opened with this server's key or the <strong>recovery key</strong>.</p>
+                    <ul>
+                        <li><strong>To turn it on:</strong> click <strong>Show recovery key</strong> (you type your password again), save the key in your password manager and keep a second copy somewhere else, then type its last 8 characters. A first encrypted backup is made and read back before the switch goes on. Do this only once every site sharing the backups has this version.</li>
+                        <li><strong>Older unencrypted backups</strong> stay as they are until you choose: the card lists them, and after you type <code>ENCRYPT</code> it makes an encrypted copy of each, checks it, and then deletes the unencrypted file.</li>
+                        <li><strong>Restoring a file from another server:</strong> type that server's recovery key in the box on the restore form. It is used for that one restore and not kept.</li>
+                        <li><strong>If the card says backups are failing,</strong> the key file is missing or damaged. No unencrypted backup is made instead; updates and restores that need a backup stop. Put the key file back, or turn encryption off.</li>
+                        <li>If this server's key <em>and</em> the recovery key are both lost, encrypted backups can never be opened.</li>
+                    </ul>
                     <h3 class="h6">Cleanup</h3>
                     <p class="small">Deletes expired API tokens, old login attempts (&gt;30 days), expired email-login codes, etc. Safe to run any time.</p>
                     <div class="gotcha small">

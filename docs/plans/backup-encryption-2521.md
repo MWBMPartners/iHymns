@@ -94,5 +94,8 @@ Start after #2260 (the restore form as a checked POST).
 A backup stops rather than quietly being plain; off until the recovery key is saved; old plain files stay restorable; no second
 key file.
 
-**NOT RUN:** nothing here has been built or tested. Not checked on the live server: sodium, whether a master key exists, and
-whether the three sites really share one `.auth` and one backup folder. Step 7 depends on all three.
+**Where this stands (2026-12-31).** Steps 1 to 5 are built and tested against MariaDB (commits `da3fe136`, `1815e7d2`,
+`77085b97` and the documents commit). Added while building, beyond the design above: turning encryption off asks for the
+password again; if the master key is replaced, the card asks for the new recovery key to be saved and confirmed. Step 6's
+reviews: see #2521. Steps 7 and 8 are not done. **NOT RUN:** MySQL; anything on the live server (sodium, whether a master key
+exists, whether the three sites really share one `.auth` and one backup folder). Step 7 depends on all three.

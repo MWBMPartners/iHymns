@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- feat(backup): database backups can be encrypted, with a recovery key. Off until a global administrator turns it on on Database setup; older files are encrypted only when asked, after the list is shown (#2521, D-214, D-217, D-218).
 - fix(admin): the account deletion card says reminder emails also wait after a restore left its note (#2524).
 - test: three database tests now use the port of the test database, and say NOT RUN when they cannot connect (#2517).
 - fix(logging): old left-over files from a stopped request are removed, and the privacy page says what an email's log line holds and that the clean-up leaves its fingerprint (#2530).

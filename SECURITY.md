@@ -346,6 +346,10 @@ These are enforced conventions; new code must follow them (see
   reduced to `pathname:line`), and the beacon is throttled by three independent
   layers — no new PII surface.
 
+## Database backups
+
+Encryption of backup files is **available but off until a global administrator turns it on** (#2521). When on, files are encrypted with libsodium's secretstream in pieces, so a changed, shortened or lengthened file is refused before anything is restored. The key is derived (HKDF-SHA256) from the server's master key file, outside the web folder; a recovery key, shown only after re-entering a password and never stored or logged, opens backups without it. With encryption on and no usable key, no backup is made rather than an unencrypted one. It does not cover the hosting company's own database copies, files already downloaded, or other files on the server.
+
 ## Security review cadence
 
 - A **standing pre-PR security review** runs before any PR (input handling,

@@ -2719,6 +2719,19 @@ Full feature detail is in `CHANGELOG.md`'s `[unreleased]` section — the notes 
 Last updated: 2026-08-28
 
 
+## Encrypted database backups (#2521)
+
+Plan: `docs/plans/backup-encryption-2521.md`; decisions D-214, D-217, D-218. Code: `appWeb/.sql/lib/backup-crypto.php` (format, key, switch), `lib/db-dump.php` (one reader and writer), `manage/includes/backup-encryption-card.php` (the card), `.sql/decrypt-backup.php` (without the site).
+
+- **Every rule about backup file names is in `backup-crypto.php`.** `tests/php/test-backup-encryption.php` fails if other code matches them or writes a backup.
+- **Encrypted files are recognised by their contents,** not their name.
+- **The switch is a file** (`data_share/backups/encryption-on.json`), not a setting, so a restore cannot turn it back to an old state.
+- **The key** is derived from the active master key in `.auth/secrets_master_key.php`. Keep old key ids in that file: removing one means its backups need the recovery key.
+
+**Turning it on (once every site sharing the backups has the code):** check each site shows the same master key and can encrypt; show the recovery key and save it in a password manager plus a second place; restore an encrypted backup on a spare database; then confirm the end of the key on the card. Encrypt the older files from the same card. Only after that may the privacy page say backups are encrypted.
+
+**Recovery without the site:** `docs/plans/backup-restore-2375.md` section 7.
+
 ## Public-domain-only viewing (#2280)
 
 Why: the Apple and Google store builds must show only songs we have confirmed
