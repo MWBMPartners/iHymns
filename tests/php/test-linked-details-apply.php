@@ -90,6 +90,9 @@ $db->query("UPDATE tblSongs SET UpdatedAt = '2000-01-01 00:00:00'");
 
 $ids = ['AA-1', 'BB-1', 'CC-1'];
 $shown = static fn(): array => array_map(static fn(array $s): string => $s['fingerprint'], linkedDetailsCompare($db, $ids, 'AA-1')['songs']);
+/* #2553: the wording each title was typed in. */
+$db->query("UPDATE tblSongAlternativeTitles SET TitleTyped = 'THE AUTRE ZZ' WHERE SongId = 'AA-1' AND Title = 'the autre zz'");
+$db->query("UPDATE tblSongs SET TitleTyped = 'TITLE aa-1' WHERE SongId = 'AA-1'");
 $values = static function (string $id) use ($db): array { return linkedDetailsLoad($db, [$id])['songs'][$id]['values']; };
 /* Everything a refused or failed apply must leave as it was. */
 $state = static function () use ($db): string {
@@ -173,7 +176,7 @@ foreach (['writers', 'composers', 'arrangers', 'tune', 'firstPublishedYear', 'is
     $is("BB-1 holds the source's {$key}", $aa[$key], $bb[$key]);
 }
 $is('BB-1 holds the whole copyright', $aa['copyright'], $bb['copyright']);
-$is('...and each added title with its own language', [['title' => 'Title AA-1', 'language' => 'en'], ['title' => 'the autre zz', 'language' => 'fr'], ['title' => 'my OWN other zz', 'language' => null, 'asTyped' => true]], array_values(array_reverse(array_reverse($bb['altTitles']))));
+$is('...and each added title with its own language', [['title' => 'Title AA-1', 'language' => 'en', 'typed' => 'TITLE aa-1'], ['title' => 'the autre zz', 'language' => 'fr', 'typed' => 'THE AUTRE ZZ'], ['title' => 'my OWN other zz', 'language' => null, 'asTyped' => true]], array_values(array_reverse(array_reverse($bb['altTitles']))));
 $is('...stored exactly as the source has them, ticks included', [['Title AA-1', '0'], ['the autre zz', '0'], ['my OWN other zz', '1']],
     $db->query("SELECT Title, TitleAsTyped FROM tblSongAlternativeTitles WHERE SongId = 'BB-1' ORDER BY SortOrder, Id")->fetch_all(MYSQLI_NUM));
 $is('add keeps the people there and appends in order', ['Old Hand', 'Zed Last', 'Amy First'], $cc['writers']);

@@ -130,6 +130,11 @@ chk('a work found-or-created converts', one($db, "SELECT Title FROM tblWorks WHE
 
 echo "Lyrics ingest\n";
 require_once $inc . 'lyrics_ingest.php';
+/* #2553: a work made from a song's title keeps the song's typed wording. */
+$db->query("UPDATE tblSongs SET Title = 'Made From This Song', TitleTyped = 'made from THIS song', Ccli = '7654321' WHERE SongId = 'CP-3'");
+require_once $inc . 'work_admin.php';
+$made = workAutolinkSafe(getDbMysqli(), 'CP-3', '7654321', '', false);
+chk('a work made from a song title keeps the typed wording', one($db, "SELECT TitleTyped FROM tblWorks WHERE Title = 'Made From This Song'") === 'made from THIS song', $made);
 $id = lyricsIngest_createSong(getDbMysqli(), ['title' => 'WHAT A FRIEND WE HAVE IN JESUS', 'language' => 'en']);
 chk('ingest converts when it creates', titleOf($db, $id) === 'What a Friend We Have in Jesus', titleOf($db, $id));
 

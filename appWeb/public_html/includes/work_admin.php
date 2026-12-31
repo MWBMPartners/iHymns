@@ -778,6 +778,12 @@ function _workAdminExecutePlan(\mysqli $db, string $songId, string $songTitle, a
                     $created = true;
                 }
                 $refIds[$ref] = $newId;
+                /* #2553: the work takes the song's title, so it keeps that title's typed wording too. */
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_title_store.php';
+                $held = songTitleStored($db, $songId);
+                if ($held !== null) {
+                    songTitleSetTyped($db, 'tblWorks', $newId, songTitleTrustedTyped($held['typed'], $songTitle));
+                }
                 break;
             }
             case 'set_parent': {

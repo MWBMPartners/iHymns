@@ -537,13 +537,14 @@ function linkedDetailsTitleKey(array $song, string $title): string
  */
 function linkedDetailsTitles(array $song): array
 {
-    $own = [['title' => (string)$song['title'], 'language' => (string)$song['language'], 'asTyped' => !empty($song['titleAsTyped'])]];
+    $own = [['title' => (string)$song['title'], 'language' => (string)$song['language'], 'asTyped' => !empty($song['titleAsTyped']), 'typed' => $song['titleTyped'] ?? null]];
     $out = [];
     foreach (array_merge($own, $song['values']['altTitles']) as $t) {
         $title = trim((string)$t['title']);
         if ($title !== '' && mb_strlen($title) <= 255) {
             $out[] = ['title' => $title, 'language' => linkedDetailsLanguage($t['language'])]
-                + (empty($t['asTyped']) ? [] : ['asTyped' => true]);   /* #2544: the tick travels with the title */
+                + (empty($t['asTyped']) ? [] : ['asTyped' => true])    /* #2544: the tick travels with the title */
+                + (($t['typed'] ?? null) === null ? [] : ['typed' => $t['typed']]);   /* #2553: so does the typed wording */
         }
     }
     return $out;
@@ -932,15 +933,23 @@ function linkedDetailsLoad(\mysqli $db, array $songIds): array
     foreach (songTitleAsTypedSongIds($db, array_keys($songs)) as $sid) {
         if (isset($songs[$sid])) { $songs[$sid]['titleAsTyped'] = true; }
     }
+    /* #2553: and the wording each main title was typed in. */
+    if ($songs !== [] && songTitleTypedReady($db)) {
+        foreach ($rows("SELECT `SongId`, `TitleTyped` FROM `tblSongs` WHERE `SongId` IN ({$ph}) AND `TitleTyped` IS NOT NULL") as $r) {
+            if (isset($songs[$r['SongId']])) { $songs[$r['SongId']]['titleTyped'] = (string)$r['TitleTyped']; }
+        }
+    }
     if (isset($have['tblSongAlternativeTitles'])) {
         /* #2544: the "keep my capitals" tick travels with a copied title. Set only
            when ticked, and left out of the comparisons in linkedDetailsForm(). */
         $tick = songTitleAsTypedReady($db, 'tblSongAlternativeTitles') ? '`TitleAsTyped`' : '0';
-        foreach ($rows("SELECT `SongId`, `Title`, `Language`, {$tick} AS `AsTyped` FROM `tblSongAlternativeTitles`
+        $typed = songTitleTypedReady($db, 'tblSongAlternativeTitles') ? '`TitleTyped`' : 'NULL';
+        foreach ($rows("SELECT `SongId`, `Title`, `Language`, {$tick} AS `AsTyped`, {$typed} AS `Typed` FROM `tblSongAlternativeTitles`
                          WHERE `SongId` IN ({$ph}) ORDER BY `SongId`, `SortOrder`, `Title`") as $r) {
             if (isset($songs[$r['SongId']])) {
                 $songs[$r['SongId']]['values']['altTitles'][] = ['title' => (string)$r['Title'], 'language' => $r['Language'] === null || $r['Language'] === '' ? null : (string)$r['Language']]
-                    + ((int)$r['AsTyped'] === 1 ? ['asTyped' => true] : []);
+                    + ((int)$r['AsTyped'] === 1 ? ['asTyped' => true] : [])
+                    + ($r['Typed'] === null ? [] : ['typed' => (string)$r['Typed']]);
             }
         }
     }
@@ -1361,6 +1370,9 @@ function linkedDetailsWrite(\mysqli $db, string $songId, array $field, mixed $no
                     $added = songAltTitleAdd($db, $songId, $t['title'], $t['language'], null, true);
                     if ($added['created'] && empty($t['asTyped'])) {
                         songTitleSetAsTyped($db, 'tblSongAlternativeTitles', $added['id'], false);
+                    }
+                    if ($added['created'] && ($t['typed'] ?? null) !== null) {
+                        songTitleSetTyped($db, 'tblSongAlternativeTitles', $added['id'], (string)$t['typed']);
                     }
                 }
             }

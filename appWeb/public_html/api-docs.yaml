@@ -26134,7 +26134,7 @@ paths:
                 value: {}
                 titleAsTyped:
                   type: boolean
-                  description: "#2544. With `field: title`: true keeps the capitals exactly as sent and stores that tick on the song; false clears it. Left out, the stored tick decides. `field: titleAsTyped` sets the tick alone."
+                  description: "#2544. With `field: title`: true keeps the capitals exactly as sent and stores that tick on the song; false clears it. With `field: language`: sets or clears that tick before the title follows the new language. Left out of either, the stored tick decides. `field: titleAsTyped` sets the tick alone."
       responses:
         "200":
           description: Field updated. `songbook` moves echo `{ok,field,songId,previousId}`; `tuneName` echoes `{ok,field:'tuneName',tuneId}`; everything else echoes `{ok,field,value}`.

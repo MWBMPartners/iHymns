@@ -13,7 +13,7 @@ import { JSDOM } from 'jsdom';
 
 const dom = new JSDOM('<!DOCTYPE html><div><input id="t"></div>');
 globalThis.document = dom.window.document;
-const { mountTitleCaseBox } = await import('../appWeb/public_html/manage/editor/v2/title-case-box.js');
+const { mountTitleCaseBox, tickToSend } = await import('../appWeb/public_html/manage/editor/v2/title-case-box.js');
 
 let failed = 0, passed = 0;
 function check(label, fn) {
@@ -103,7 +103,20 @@ check('an answer with nothing about the title says nothing', () => {
 console.log('The wiring');
 const tab = readFileSync(new URL('../appWeb/public_html/manage/editor/v2/metadata-tab.js', import.meta.url), 'utf8');
 check('the metadata tab hands the language answer to the box', () => assert.match(tab, /titleBox\.languageSaved\(res\)/));
-check('a language save carries the tick', () => assert.match(tab, /field === 'title' \|\| field === 'language'\) && titleBox \? titleBox\.asTyped\(\)/));
+check('a title save carries the tick; a language save only when the person changed it (#2553)', () => {
+    const m = mount('Pan De Vida');
+    assert.equal(tickToSend('title', m.box, {}), false);
+    assert.equal(tickToSend('language', m.box, {}), undefined);   // an editor left open must not clear a colleague's tick
+    m.tick().checked = true;
+    assert.equal(tickToSend('language', m.box, { titleTickChanged: true }), true);
+    assert.equal(tickToSend('number', m.box, { titleTickChanged: true }), undefined);
+    assert.equal(tickToSend('language', null, { titleTickChanged: true }), undefined);
+});
+check('the tab uses it, marks a changed tick, and forgets the mark once saved', () => {
+    assert.match(tab, /const keep = tickToSend\(field, titleBox, store\.get\('song'\)\);/);
+    assert.match(tab, /onTick: \(v\) => \{ song\.TitleAsTyped = v; song\.titleTickChanged = true;/);
+    assert.match(tab, /delete saved\.titleTickChanged;/);
+});
 check('the old offer is gone', () => assert.doesNotMatch(tab, /titleSuggestion/));
 const books = readFileSync(new URL('../appWeb/public_html/manage/songbooks.php', import.meta.url), 'utf8');
 check('"apply to all songs" says titles will be adjusted, and reports the counts', () => {

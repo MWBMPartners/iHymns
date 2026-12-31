@@ -522,7 +522,16 @@ function languageTagRemap(\mysqli $db, string $fromTag, string $toTag, ?int $use
         $label = $src['label'];
 
         if ($src['remap'] === 'report-only') {
-            $perSource[$label] = ['updated' => 0, 'skipped' => 0, 'note' => 'report-only — not remapped (user-submitted text).'];
+            /* Said only when there is something to say (#2553). $table and $col come from
+               languageTagSources(), never from the caller. */
+            $s = $db->prepare("SELECT COUNT(*) FROM `{$table}` WHERE `{$col}` = ?");
+            $s->bind_param('s', $fromTag);
+            $s->execute();
+            $kept = (int)$s->get_result()->fetch_row()[0];
+            $s->close();
+            $perSource[$label] = ['updated' => 0, 'skipped' => 0, 'note' => $kept === 0 ? null
+                : ($kept === 1 ? '1 song request uses the old tag. It is what a person typed, so it was not changed.'
+                    : $kept . ' song requests use the old tag. They are what people typed, so they were not changed.')];
             continue;
         }
 

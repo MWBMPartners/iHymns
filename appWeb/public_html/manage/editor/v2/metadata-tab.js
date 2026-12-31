@@ -49,7 +49,7 @@ import { bootIetfLanguagePicker } from '../../../js/modules/ietf-language-picker
 import { languagePickerBox } from './language-picker-box.js';
 
 import { createPendingWrites } from './pending-writes.js';
-import { mountTitleCaseBox } from './title-case-box.js';   // #2544
+import { mountTitleCaseBox, tickToSend } from './title-case-box.js';   // #2544
 import { confirmDialog } from '../../../js/utils/confirm-dialog.js';
 
 /* field key (api2 ED2_META_FIELDS) -> [label, tblSongs column, input kind, block]
@@ -310,7 +310,7 @@ export function mountMetadataTab(container, opts) {
            the shell's Save-button outcome report. */
         /* #2544 — a title goes with the "keep my capitals" tick, so the server applies it to these words.
            So does a language: it is sent before the tick's own change, and the title follows it. */
-        const keep = (field === 'title' || field === 'language') && titleBox ? titleBox.asTyped() : undefined;
+        const keep = tickToSend(field, titleBox, store.get('song'));
         return api.updateMetadata(liveSongId, field, value, keep === undefined ? undefined : { titleAsTyped: keep }).then((res) => {
             if (field === 'title' && titleBox) {
                 const s = store.get('song');
@@ -319,6 +319,10 @@ export function mountMetadataTab(container, opts) {
                 if (res && typeof res.value === 'string') { value = res.value; }   // what the server holds now
             }
             if (field === 'language' && titleBox) { titleBox.languageSaved(res); }
+            if (keep !== undefined || field === 'titleAsTyped') {   // the server holds the tick now
+                const saved = store.get('song');
+                if (saved) { delete saved.titleTickChanged; }
+            }
             /* #1679 — changing the songbook RE-KEYS the SongId server-side
                (`tblSongbooks.Abbreviation` IS the id prefix, rule #27). Every id
                this tab captured at mount — and the shell's ?song= URL, the
@@ -755,7 +759,7 @@ export function mountMetadataTab(container, opts) {
                         input,
                         ready: !!window._iHymnsTitleAsTypedReady,
                         asTyped: !!Number(song.TitleAsTyped),
-                        onTick: (v) => { song.TitleAsTyped = v; queueValue('titleAsTyped', v); },
+                        onTick: (v) => { song.TitleAsTyped = v; song.titleTickChanged = true; queueValue('titleAsTyped', v); },
                         onTitle: (v) => { song.Title = v; debouncedSave('title', v); },
                         onAdjusted: (was, now) => {   /* the server holds a new title (D-232) */
                             if (song.Title === was) { song.Title = now; }

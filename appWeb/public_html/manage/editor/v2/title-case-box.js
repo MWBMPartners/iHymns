@@ -106,3 +106,17 @@ export function mountTitleCaseBox(o) {
         },
     };
 }
+
+/**
+ * ELI5: which "keep my capitals" tick, if any, goes with a save.
+ *
+ * A title save carries the box as it stands, so the server applies it to those words. A language
+ * save carries it only when the person changed the tick here: an editor left open would otherwise
+ * clear a tick a colleague set since (#2553). Left out, the server uses the stored tick.
+ */
+export function tickToSend(field, titleBox, song) {
+    if (!titleBox) { return undefined; }
+    if (field === 'title') { return titleBox.asTyped(); }
+    if (field === 'language' && song && song.titleTickChanged) { return titleBox.asTyped(); }
+    return undefined;
+}

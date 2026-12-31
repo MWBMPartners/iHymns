@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- fix(songs): a language save now sends the “keep my capitals” tick only when it was changed; linked-details copies of titles, and works made from a song title, keep the typed wording; a language tag rename mentions song requests only when some use the old tag (#2553).
 - fix(songs): a section save and a whole-song save of the same song now take their locks in the same order, so they no longer deadlock; a language tag rename no longer counts a song whose change was not committed (#2552).
 - fix(import): on **Import a book**, recovering from a failed step no longer clears another button's message, the cursor stays in the reason box when a reading ends, a songbook made as the connection dropped is still listed, and a damaged download is said to have arrived twice only when it did (#2551).
 - fix(import): on the book review screens a typed note and changed section choices now count as unsaved; section choices made earlier are shown again; a stored page picture that has gone is fetched again; the box before removing a book's words says it includes songs set aside; and removing a book's words no longer locks other books' corrections (#2561).
