@@ -6,8 +6,8 @@ declare(strict_types=1);
 if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
     require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'request_log_start.php';
     requestLogStart('manage');
-    http_response_code(403);
-    exit('Access denied.');
+    require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-error.php';
+    adminDeny(403, 'This file cannot be opened on its own.');
 }
 
 /**

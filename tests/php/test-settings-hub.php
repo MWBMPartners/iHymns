@@ -129,7 +129,7 @@ $ok($csrfIf !== false && strpos($code, "\$action === 'save_email'") > $csrfIf, '
 /* the json reply: only when the caller asks for it, and it answers with a json body */
 $respPos = strpos($code, "(\$_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && (string)(\$_POST['respond'] ?? '') === 'json'");
 $ok($respPos !== false, "the respond=json envelope (only for a POST that asks for 'json') is gone");
-$ok($respPos !== false && preg_match('~json_encode\(~', substr($code, $respPos, 1500)) === 1, 'the respond=json envelope no longer answers with json');
+$ok($respPos !== false && preg_match('~(json_encode|activityLogJsonEncode)\(~', substr($code, $respPos, 1500)) === 1, 'the respond=json envelope no longer answers with json');
 $ok($respPos !== false && $csrfIf !== false && $respPos > $csrfIf, 'the respond=json envelope must come after the handlers it reports on');
 $ok(str_contains($code, "(string)(\$_POST['action'] ?? '') === 'integration_test'") && str_contains($code, 'integrationTestDispatch('), 'the integration_test reply is gone');
 $itPos = strpos($code, "=== 'integration_test'");
