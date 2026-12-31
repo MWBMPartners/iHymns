@@ -99,6 +99,11 @@ require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes'
    every page still makes its own allow/deny decision. */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'admin-error.php';
 
+/* #2524 / D-225: while a database restore runs, stop here with a short notice,
+   before anything reads or writes the database. Database setup stays open. */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'restore-pause-gate.php';
+adminEnforceRestorePause();
+
 /* Activity log helper (#535) — every auth event below writes one row
    via logActivity(). Loaded here so the helper is available as soon
    as anything in the /manage/ stack runs. Best-effort, never throws. */

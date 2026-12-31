@@ -2608,7 +2608,7 @@ foreach ($sections as $s) {
 
                     <h3 class="h6">&ldquo;The setup pages say the service is temporarily unavailable.&rdquo;</h3>
                     <p class="small">
-                        The setup pages open without signing in only on a new site: the database answers and there are no accounts yet. If the database cannot be reached, they say this instead, so check the database and its details in the server's settings file (<code>appWeb/.auth/db_credentials.php</code>). They also say this while a restore is running and there are no accounts. If a restore was cut off or failed, and you cannot sign in, remove the table <code>tblRestoreInProgress</code> in your database tool, then restore again from Database setup.
+                        The setup pages open without signing in only on a new site: the database answers and there are no accounts yet. If the database cannot be reached, they say this instead, so check the database and its details in the server's settings file (<code>appWeb/.auth/db_credentials.php</code>). They also say this while a restore is running and there are no accounts. If a restore was cut off or failed, and you cannot sign in, remove the table <code>tblRestoreInProgress</code> in your database tool, then restore again from Database setup. While a restore is running, the other admin pages and the song editor are paused and nothing can be saved in them. Database setup stays open. If a restore was cut off, the pause ends by itself after two hours.
                     </p>
 
                     <h3 class="h6">&ldquo;A user reports the main app is showing the wrong songs / locking out features.&rdquo;</h3>
