@@ -177,7 +177,7 @@ if ($db === null) {
     exit($fail === 0 ? 0 : 1);
 }
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
-$name = 'ihymns_t2300_w7';
+$name = 'ihymns_t2300_w7_' . getmypid();   /* two runs at once must not drop each other's */
 $db->query("DROP DATABASE IF EXISTS `{$name}`");
 $db->query("CREATE DATABASE `{$name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
 $db->select_db($name);

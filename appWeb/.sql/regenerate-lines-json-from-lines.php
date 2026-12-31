@@ -37,7 +37,8 @@ if (PHP_SAPI === 'cli' && is_file($cliRunLog = __DIR__ . '/cli-run-log.php')) { 
 
 $isCli = (PHP_SAPI === 'cli');
 if (!defined('IHYMNS_SETUP_DASHBOARD') && !function_exists('getDbMysqli')) {
-    require_once dirname(__DIR__) . '/public_html/includes/db_mysql.php';
+    require_once __DIR__ . '/lib/site-folder.php';
+    require_once ihymnsSiteFolder(dirname(__DIR__), ['includes/db_mysql.php']) . '/includes/db_mysql.php';
 }
 
 function _migRegen_out(string $msg): void

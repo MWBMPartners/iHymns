@@ -31,8 +31,9 @@ if (PHP_SAPI !== 'cli' || isset($GLOBALS['_ihymnsCliRun'])
 }
 
 /* Rule #41: the web folder has a different name on each site. */
-$cliRunStart = (glob(dirname(__DIR__) . '/public_html*/includes/request_log_start.php') ?: [])[0] ?? null;
-if ($cliRunStart === null) {
+require_once __DIR__ . '/lib/site-folder.php';
+$cliRunStart = ihymnsSiteFolder(dirname(__DIR__), ['includes/request_log_start.php']) . '/includes/request_log_start.php';
+if (!is_file($cliRunStart)) {
     return;
 }
 require_once $cliRunStart;

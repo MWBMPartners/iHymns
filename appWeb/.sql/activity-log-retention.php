@@ -36,12 +36,9 @@ if (php_sapi_name() !== 'cli') {
     exit;
 }
 
-$core = null;
-foreach (glob(dirname(__DIR__) . '/public_html*/includes/activity_log_retention.php') ?: [] as $candidate) {
-    $core = $candidate;
-    break;
-}
-if ($core === null) {
+require_once __DIR__ . '/lib/site-folder.php';
+$core = ihymnsSiteFolder(dirname(__DIR__), ['includes/activity_log_retention.php']) . '/includes/activity_log_retention.php';
+if (!is_file($core)) {
     fwrite(STDERR, "ERROR: includes/activity_log_retention.php not found beside appWeb/.sql/.\n");
     exit(2);
 }

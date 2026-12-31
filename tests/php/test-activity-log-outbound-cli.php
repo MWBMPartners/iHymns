@@ -54,6 +54,8 @@ $inc = "$root/appWeb/public_html_dev/includes";
 mkdir($inc, 0755, true); mkdir("$root/appWeb/.sql"); mkdir("$root/appWeb/.auth");
 foreach (glob("$repo/appWeb/public_html/includes/*.php") as $file) { copy($file, "$inc/" . basename($file)); }
 copy("$repo/appWeb/.sql/cli-run-log.php", "$root/appWeb/.sql/cli-run-log.php");
+@mkdir("$root/appWeb/.sql/lib", 0700, true);
+copy("$repo/appWeb/.sql/lib/site-folder.php", "$root/appWeb/.sql/lib/site-folder.php");
 $creds = "<?php\n";
 foreach (['DB_HOST' => $o['host'], 'DB_PORT' => (int)$o['port'], 'DB_NAME' => $name, 'DB_USER' => $o['user'], 'DB_PASS' => $o['pass']] as $key => $value) {
     $creds .= 'define(' . var_export($key, true) . ', ' . var_export($value, true) . ");\n";

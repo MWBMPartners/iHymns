@@ -59,11 +59,12 @@ if (!function_exists('output')) {
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'lib' . DIRECTORY_SEPARATOR . 'db-dump.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'lib' . DIRECTORY_SEPARATOR . 'restore-signout.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'lib' . DIRECTORY_SEPARATOR . 'site-folder.php';
 
 /* The site's shared code (rule #41). The Setup page says where it is. On the command line, search:
    the web folder is public_html_beta or public_html_dev on some sites (#2534). */
-$_restoreIncludes = defined('IHYMNS_INCLUDES_DIR') ? IHYMNS_INCLUDES_DIR
-    : (glob(dirname(__DIR__) . '/public_html*/includes', GLOB_ONLYDIR)[0] ?? '');
+$_restoreIncludes = ihymnsSiteFolder(dirname(__DIR__), ['includes/account_erasure_record.php',
+    'includes/account_deletion.php', 'includes/activity_log_keep.php', 'includes/api_tokens.php']) . '/includes';
 
 /* Words from the backup file or the database, ready to print. On the Setup page the output is
    HTML, so they are escaped there. A refusal's message is not: the page escapes that itself. */
@@ -134,6 +135,7 @@ if ($isCli) {
 }
 
 output('Source: ' . $requestedFile . ' (' . number_format((int)filesize($source)) . ' bytes)');
+output('Shared code from: ' . $_shown(basename(dirname($_restoreIncludes)) . '/includes'));
 output('');
 
 /* A large database takes a while; do not stop half way because the browser gave up. */
@@ -312,10 +314,6 @@ try {
 
 /* #2491: note every erased account before the data is replaced, so that it can be
    erased again if the file brings it back. A site without the feature has no such file. */
-if ($_restoreIncludes === '') {
-    output('  [NOTE] no public_html*/includes folder was found: deleted accounts will not be erased again, '
-        . 'and waiting account deletions will not be moved back.');
-}
 $_erasures = $_restoreIncludes . '/account_erasure_record.php';
 if (is_file($_erasures)) {
     require_once $_erasures;
@@ -331,6 +329,8 @@ if (is_file($_erasures)) {
         ihymnsRestorePauseClear($dataShare, $_pause);
         $_restoreFail('The restore could not start: ' . $e->getMessage() . ' Nothing has been changed.');
     }
+} else {
+    output('  [NOTE] deleted accounts will not be erased again: includes/account_erasure_record.php was not found.');
 }
 
 /* Backups do not hold triggers, so they go with their tables. Install them again and
@@ -515,6 +515,8 @@ try {
         /* A site without the 30-day deletion feature has no such file. */
         if (is_file($_restoreIncludes . '/account_deletion.php')) {
             require_once $_restoreIncludes . '/account_deletion.php';
+        } else {
+            output('  [NOTE] waiting account deletions were not moved back: includes/account_deletion.php was not found.');
         }
     }
     if (function_exists('accountDeletionPushAllBack')) {

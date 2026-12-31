@@ -221,9 +221,9 @@ try {
    this job uses the SAME code, so there is one rule. Until a period is chosen,
    nothing is deleted. The old activity_log_retention_days value is not obeyed.
    Rule #41: the include is found in whichever sibling docroot folder exists. */
-$keepCore = defined('IHYMNS_INCLUDES_DIR') ? IHYMNS_INCLUDES_DIR . '/activity_log_keep.php'
-    : (glob(dirname(__DIR__) . '/public_html*/includes/activity_log_keep.php')[0] ?? null);
-if ($keepCore === null || !is_file($keepCore)) {
+require_once __DIR__ . '/lib/site-folder.php';
+$keepCore = ihymnsSiteFolder(dirname(__DIR__), ['includes/activity_log_keep.php']) . '/includes/activity_log_keep.php';
+if (!is_file($keepCore)) {
     echo "tblActivityLog:        skipped (includes/activity_log_keep.php not found)\n";
 } else {
     require_once $keepCore;

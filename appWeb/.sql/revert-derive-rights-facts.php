@@ -52,7 +52,8 @@ function _revDeriveRights_tableExists(\mysqli $db, string $t): bool { $r = $db->
 $credFile = dirname(__DIR__) . DIRECTORY_SEPARATOR . '.auth' . DIRECTORY_SEPARATOR . 'db_credentials.php';
 if (!file_exists($credFile)) { _revDeriveRights_out("ERROR: MySQL credentials not found."); return; }
 require_once $credFile;
-require_once dirname(__DIR__) . '/public_html/includes/licence_registry.php';   // the ONE fold
+require_once __DIR__ . '/lib/site-folder.php';
+require_once ihymnsSiteFolder(dirname(__DIR__), ['includes/licence_registry.php']) . '/includes/licence_registry.php';   // the ONE fold
 
 _revDeriveRights_out("");
 _revDeriveRights_out("=== iHymns — #1769 P4 DM-2 RECOVERY: revert derived rights facts ===");

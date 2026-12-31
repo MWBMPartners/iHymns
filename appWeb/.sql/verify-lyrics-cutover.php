@@ -141,17 +141,19 @@ if (!class_exists(\Normalizer::class)) {
    mode) so the live web-root includes are used; the .sql-sibling path is the CLI
    fallback. db_mysql is already loaded when included by the dashboard. */
 $docRoot = rtrim((string)($_SERVER['DOCUMENT_ROOT'] ?? ''), '/');
+require_once __DIR__ . '/lib/site-folder.php';
+$lcvWeb = ihymnsSiteFolder(dirname(__DIR__), ['includes/db_mysql.php', 'includes/lyric_lines_read.php', 'includes/arrangement.php']);
 if (!function_exists('getDbMysqli')) {
     foreach ([
         ($docRoot !== '' ? $docRoot . '/includes/db_mysql.php' : null),
-        dirname(__DIR__) . '/public_html/includes/db_mysql.php',
+        $lcvWeb . '/includes/db_mysql.php',
     ] as $cand) {
         if ($cand !== null && is_file($cand)) { require_once $cand; break; }
     }
 }
 foreach ([
     ($docRoot !== '' ? $docRoot . '/includes/lyric_lines_read.php' : null),
-    dirname(__DIR__) . '/public_html/includes/lyric_lines_read.php',
+    $lcvWeb . '/includes/lyric_lines_read.php',
 ] as $cand) {
     if ($cand !== null && is_file($cand)) { require_once $cand; break; }
 }
@@ -163,7 +165,7 @@ foreach ([
    mid-run instead of failing the guard cleanly here. */
 foreach ([
     ($docRoot !== '' ? $docRoot . '/includes/arrangement.php' : null),
-    dirname(__DIR__) . '/public_html/includes/arrangement.php',
+    $lcvWeb . '/includes/arrangement.php',
 ] as $cand) {
     if ($cand !== null && is_file($cand)) { require_once $cand; break; }
 }
@@ -181,7 +183,7 @@ if (!function_exists('lyricLinesAssembleComponents') || !function_exists('getDbM
 if (!function_exists('logActivity')) {
     foreach ([
         ($docRoot !== '' ? $docRoot . '/includes/activity_log.php' : null),
-        dirname(__DIR__) . '/public_html/includes/activity_log.php',
+        $lcvWeb . '/includes/activity_log.php',
     ] as $cand) {
         if ($cand !== null && is_file($cand)) { require_once $cand; break; }
     }

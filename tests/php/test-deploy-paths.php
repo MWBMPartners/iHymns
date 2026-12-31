@@ -131,41 +131,55 @@ foreach (glob($sqlDir . '/migrate-*.php') ?: [] as $path) {
 }
 
 /* ---------------------------------------------------------------------------
- * Pass C (#2534) — the other scripts in .sql/ (and .sql/lib/) are run from the
- * command line, where IHYMNS_INCLUDES_DIR does not exist. A '/public_html/'
- * literal there finds nothing on a site whose web folder is renamed: search
- * public_html* instead. The counts below are older command-line tools not yet
- * changed (#2536). Counts are exact, so fixing one means lowering it here.
+ * Pass C (#2534, #2536) — the other scripts in .sql/ (and .sql/lib/) are run
+ * from the command line, where IHYMNS_INCLUDES_DIR does not exist. Neither a
+ * '/public_html/' literal (nothing on a renamed site) nor a 'public_html*'
+ * search (a leftover copy such as public_html-old sorts first) is allowed: ask
+ * lib/site-folder.php.
  * ------------------------------------------------------------------------- */
-$notYetFixed = [
-    'backfill-works-from-iswc.php'         => 3,
-    'regenerate-lines-json-from-lines.php' => 1,
-    'revert-derive-rights-facts.php'       => 1,
-    'verify-lyrics-cutover.php'            => 4,
-];
 $scripts = array_merge(glob($sqlDir . '/*.php') ?: [], glob($sqlDir . '/lib/*.php') ?: []);
 foreach ($scripts as $path) {
     if (str_starts_with(basename($path), 'migrate-')) { continue; }
-    $name  = substr($path, strlen($sqlDir) + 1);
-    $found = [];
+    $name = substr($path, strlen($sqlDir) + 1);
     foreach ($loadCodeLines($path) as $i => $line) {
         if ($isComment($line)) { continue; }
-        if (preg_match('#[\'"]/public_html/#', $line)) {
-            $found[] = "[C #2534] appWeb/.sql/$name:" . ($i + 1) . '  ' . trim($line);
+        if (preg_match('#[\'"]/public_html(/|\*)#', $line)) {
+            $smells[] = "[C #2534] appWeb/.sql/$name:" . ($i + 1) . '  ' . trim($line);
         }
     }
-    $allowed = $notYetFixed[$name] ?? 0;
-    if (count($found) > $allowed) {
-        array_push($smells, ...$found);
-    } elseif (count($found) < $allowed) {
-        $smells[] = "[C #2534] appWeb/.sql/$name: lower its count in this test to " . count($found);
-    }
 }
+
+/* Which folder lib/site-folder.php picks, with several present. */
+require $sqlDir . '/lib/site-folder.php';
+$tmp = sys_get_temp_dir() . '/ihymns-site-folder-' . getmypid();
+$put = static function (string $folder, string ...$files) use ($tmp): void {
+    foreach ($files as $f) {
+        @mkdir(dirname("$tmp/$folder/$f"), 0700, true);
+        touch("$tmp/$folder/$f");
+    }
+};
+$pick = static fn(): string => basename(ihymnsSiteFolder($tmp, ['includes/a.php', 'includes/b.php']));
+$want = static function (string $expected, string $when) use ($pick, &$smells): void {
+    if (($got = $pick()) !== $expected) { $smells[] = "[C #2534] lib/site-folder.php $when: picked $got, not $expected"; }
+};
+$put('public_html-old', 'includes/a.php', 'includes/b.php');
+$put('public_html_dev', 'includes/a.php', 'includes/b.php');
+$want('public_html_dev', 'beside a leftover public_html-old');
+$put('public_html', 'includes/a.php');
+$want('public_html_dev', 'with an incomplete public_html');
+$put('public_html_beta', 'includes/a.php', 'includes/b.php');
+$want('public_html_beta', 'with beta and dev both complete');
+$put('public_html', 'includes/b.php');
+$want('public_html', 'with all three complete');
+foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($tmp, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST) as $f) {
+    $f->isDir() ? rmdir($f->getPathname()) : unlink($f->getPathname());
+}
+rmdir($tmp);
 
 if ($smells === []) {
     echo "PASS: no deploy-path smell — no dirname(__DIR__)+public_html under public_html (#1196),\n";
     echo "      no unconditional /public_html/ require in a .sql migration (#1695),\n";
-    echo "      no new fixed /public_html/ path in a command-line script (#2534).\n";
+    echo "      no fixed or searched public_html path in a command-line script (#2534, #2536).\n";
     exit(0);
 }
 fwrite(STDERR, 'FAIL: ' . count($smells) . " deploy-path smell(s):\n");
@@ -174,5 +188,5 @@ fwrite(STDERR, "A (#1196): code inside public_html must not walk back into publi
 fwrite(STDERR, "B (#1695): a migration must resolve shared includes via IHYMNS_INCLUDES_DIR (runner) with a\n");
 fwrite(STDERR, "           repo fallback — the deployed docroot is renamed public_html_dev/_beta, so a hardcoded\n");
 fwrite(STDERR, "           '/public_html/includes/X.php' require fatals off main. Guard it or use IHYMNS_INCLUDES_DIR.\n");
-fwrite(STDERR, "C (#2534): a command-line script must search public_html*, as cleanup.php does.\n");
+fwrite(STDERR, "C (#2534): a command-line script must ask lib/site-folder.php for the web folder.\n");
 exit(1);

@@ -37,15 +37,18 @@ if (PHP_SAPI === 'cli' && is_file($cliRunLog = __DIR__ . '/cli-run-log.php')) { 
  * lives in migrate-works.php (#840).
  */
 
+require_once __DIR__ . '/lib/site-folder.php';
+$_iswcWeb = ihymnsSiteFolder(dirname(__DIR__), ['includes/db_mysql.php']);
+
 if (PHP_SAPI === 'cli') {
     if (!function_exists('getDbMysqli')) {
-        require_once dirname(__DIR__) . '/public_html/includes/db_mysql.php';
+        require_once $_iswcWeb . '/includes/db_mysql.php';
     }
     $isCli = true;
 } else {
     if (!defined('IHYMNS_SETUP_DASHBOARD')) {
         if (!function_exists('isAuthenticated')) {
-            require_once dirname(__DIR__) . '/public_html/manage/includes/auth.php';
+            require_once $_iswcWeb . '/manage/includes/auth.php';
         }
         if (!isAuthenticated()) {
             http_response_code(401);
@@ -58,7 +61,7 @@ if (PHP_SAPI === 'cli') {
         }
     }
     if (!function_exists('getDbMysqli')) {
-        require_once dirname(__DIR__) . '/public_html/includes/db_mysql.php';
+        require_once $_iswcWeb . '/includes/db_mysql.php';
     }
     $isCli = false;
 }
