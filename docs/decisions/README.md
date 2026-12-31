@@ -274,3 +274,4 @@ machine-detectable:
 | [D-228](228-title-case-in-each-language.md) | 2026-12-31 | Title Case applies to every language, using that language's own small words | In force |
 | [D-229](229-one-android-app-for-google-fire-and-aosp.md) | 2026-12-31 | One Android app fully supports Google Android, Fire OS / Fire TV and AOSP | In force |
 | [D-230](230-android-is-one-build.md) | 2026-12-31 | The Android app is one build for every Android device | In force |
+| [D-231](231-titles-with-no-language-capitalise-every-word.md) | 2026-12-31 | A title with no language set has every word capitalised | In force |
