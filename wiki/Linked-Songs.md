@@ -45,7 +45,7 @@ since, and says what it left alone. If a set was split, the same copy appears in
 
 Each copy's words and music show as not marked, marked but not confirmed, or confirmed. Only a copy already
 marked in the editor can be ticked, and nothing is ticked for you. **Confirm words** and **Confirm music** are
-separate, with **Undo** straight afterwards. Copying details never confirms anything and never removes a
+separate. **Undo** appears straight afterwards when something was confirmed. Copying details never confirms anything and never removes a
 confirmation.
 
 ## Joining two sets
