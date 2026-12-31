@@ -714,8 +714,14 @@ if (isset($_GET['saved'])) {
  * ACTION HANDLING
  * ========================================================================= */
 
-/* A restore is only ever a posted form (#2260): a GET ?action=restore is refused below. */
-$action = ($_POST['action'] ?? '') === 'restore' ? 'restore' : ($_GET['action'] ?? '');
+/* The forms here post back to the address they were drawn on, which may still name an action
+   (?action=backup, ?action=drop-legacy&confirm=1). So a POST never takes its action, or anything
+   that switches how one runs, from the address (#2260): the only action a POST can start is a
+   restore named in the posted fields. A restore is only ever posted; a GET one is refused below. */
+$isPost = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST';
+$action = $isPost
+    ? (($_POST['action'] ?? '') === 'restore' ? 'restore' : '')
+    : ($_GET['action'] ?? '');
 $actionOutput = '';
 $actionSuccess = false;
 
@@ -1250,7 +1256,8 @@ register_shutdown_function(function () use (&$pageRenderedCleanly): void {
  * @see tests/php/test-setup-database-csrf.php   the standing guard for this block
  * ========================================================================= */
 if ($action !== '' && $action !== 'deploy-forensics') {
-    $csrfSuppliedForAction = (string)($_GET['csrf_token'] ?? $_POST['csrf_token'] ?? '');
+    /* The posted token first: a POST's address may still carry an older one. */
+    $csrfSuppliedForAction = (string)($_POST['csrf_token'] ?? $_GET['csrf_token'] ?? '');
     if (!validateCsrfRequest($csrfSuppliedForAction)) {
         http_response_code(403);
         if ((string)($_GET['format'] ?? '') === 'text') {
@@ -1413,7 +1420,7 @@ if ($action !== '') {
        could hit a server-level timeout (FPM request_terminate_timeout,
        proxy timeout, CDN limit) — which is the real root cause of
        the symptom that #862 / #863 / #868 only papered over. */
-    $requestedFormat = (string)($_GET['format'] ?? '');
+    $requestedFormat = $isPost ? '' : (string)($_GET['format'] ?? '');
     if ($requestedFormat === 'text' && $action !== 'apply-all-migrations') {
         header('Content-Type: text/plain; charset=UTF-8');
         header('Cache-Control: no-store, no-cache, must-revalidate');
@@ -3365,15 +3372,12 @@ if ($hasCredentials && defined('DB_HOST')) {
                                 afterwards, and accounts deleted since the backup are deleted again.
                             </p>
 
-                            <!-- Manually delete ONE selected backup (#1509). Global-Admin
-                                 gated (page-wide gate at the top of this file) + CSRF via
-                                 validateCsrfRequest() (see the "DELETE A BACKUP (#1509)"
-                                 handler near the top of this file) + a server-side
-                                 confirm=1 flag. No DB connection needed (filesystem-only),
-                                 so — like Download above — it stays enabled even when
-                                 credentials are unset. The typed "DELETE" prompt below is a
-                                 client-side speed bump only, matching the Restore form's own
-                                 onclick convention just above; the real gates are server-side. -->
+                            <!-- Manually delete ONE selected backup (#1509). Global Admin only, with
+                                 the page's token, confirm=1 and the word DELETE, all checked by the
+                                 server (the "DELETE A BACKUP" handler near the top of this file). The
+                                 prompt only collects the word; without scripts it is typed into the
+                                 box. No database connection needed, so it stays enabled even when
+                                 credentials are unset. -->
                             <label class="form-label small text-secondary mb-1" for="backup-delete-file">
                                 <i aria-hidden="true" class="bi bi-trash me-1"></i>Delete a backup (permanent — cannot be undone):
                             </label>

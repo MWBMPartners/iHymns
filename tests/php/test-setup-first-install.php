@@ -97,14 +97,23 @@ register_shutdown_function(static function () use ($server, $o, $name, $limited,
 for ($i = 0; $i < 100 && !@fsockopen('127.0.0.1', $port); $i++) { usleep(50000); }
 
 $jar = [];
-$open = static function (string $path, ?array $post = null) use ($port, &$jar) {
+$open = static function (string $path, ?array $post = null, ?array $upload = null) use ($port, &$jar) {
     $body = $post === null ? '' : http_build_query($post);
+    $type = 'application/x-www-form-urlencoded';
+    if ($upload !== null) {   /* [field, file name, contents], sent with the posted fields as a file form */
+        $edge = 'ihymns' . bin2hex(random_bytes(8));
+        $body = '';
+        foreach ((array)$post as $key => $value) { $body .= "--$edge\r\nContent-Disposition: form-data; name=\"$key\"\r\n\r\n$value\r\n"; }
+        $body .= "--$edge\r\nContent-Disposition: form-data; name=\"{$upload[0]}\"; filename=\"{$upload[1]}\"\r\n"
+            . "Content-Type: application/octet-stream\r\n\r\n{$upload[2]}\r\n--$edge--\r\n";
+        $type = "multipart/form-data; boundary=$edge";
+    }
     $head = ($post === null ? 'GET' : 'POST') . " $path HTTP/1.0\r\nHost: 127.0.0.1:$port\r\n";
     if ($jar !== []) {
         $head .= 'Cookie: ' . implode('; ', array_map(static fn($k, $v) => "$k=$v", array_keys($jar), $jar)) . "\r\n";
     }
     if ($post !== null) {
-        $head .= "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: " . strlen($body) . "\r\n";
+        $head .= "Content-Type: $type\r\nContent-Length: " . strlen($body) . "\r\n";
     }
     $s = fsockopen('127.0.0.1', $port);
     stream_set_timeout($s, 120);
@@ -120,8 +129,8 @@ $read = static function ($s) use (&$jar): array {
     preg_match('/^Location: (.*?)\r?$/mi', $head, $location);
     return ['status' => (int)($status[1] ?? 0), 'location' => $location[1] ?? '', 'body' => $body, 'head' => $head];
 };
-$get = static function (string $path, ?array $post = null) use ($open, $read): array {
-    return $read($open($path, $post));
+$get = static function (string $path, ?array $post = null, ?array $upload = null) use ($open, $read): array {
+    return $read($open($path, $post, $upload));
 };
 $pages = ['/manage/setup.php', '/manage/setup-database.php', '/manage/setup-database.php?action=install',
     '/manage/setup-database.php?action=cleanup&format=text', '/manage/login.php', '/manage/index.php'];
@@ -355,6 +364,44 @@ foreach (['no word' => [], 'a wrong word' => ['confirm_word' => 'delete']] as $w
 $r = $get($page, $delete + ['confirm_word' => 'DELETE']);
 clearstatcache();
 chk('a posted delete with the word removes the file', $r['status'] === 302 && !is_file("$site/data_share/backups/$spare"), $r['status'] . ' ' . substr(strip_tags($r['body']), -300));
+
+/* A form on this page posts back to the address it was drawn on, which may name an action.
+   A posted form must never run that action. A table the schema does not know shows whether
+   Drop Legacy Tables ran; the backups folder shows whether Backup did. */
+$db->query('CREATE TABLE tblStrayForTest (Id INT PRIMARY KEY)');
+$kept = static function () use (&$db): bool {
+    return $db->query("SHOW TABLES LIKE 'tblStrayForTest'")->num_rows === 1;
+};
+$backups = static fn(): array => array_map('basename', glob("$site/data_share/backups/ihymns-backup-*.sql*") ?: []);
+$dropAddress = "$page?action=drop-legacy&confirm=1&csrf_token=" . rawurlencode($csrf);
+$backupAddress = "$page?action=backup&csrf_token=" . rawurlencode($csrf);
+
+copy("$site/data_share/backups/$good", "$site/data_share/backups/$spare");
+$r = $get($dropAddress, $delete + ['confirm_word' => 'delete']);
+clearstatcache();
+chk('a mistyped delete from a Drop Tables address drops nothing', $kept() && is_file("$site/data_share/backups/$spare")
+    && str_contains($r['body'], 'DELETE was not typed'), $r['status'] . ' ' . substr(strip_tags($r['body']), -300));
+unlink("$site/data_share/backups/$spare");
+
+mkdir("$site/data_share/aside", 0700);
+foreach (array_diff($backups(), [$good]) as $file) { rename("$site/data_share/backups/$file", "$site/data_share/aside/$file"); }
+$r = $get($backupAddress, ['file' => $good, 'confirm_word' => 'DELETE'] + $delete);
+clearstatcache();
+chk('refusing to delete the only backup, from a Backup address, takes no backup', $backups() === [$good]
+    && str_contains($r['body'], 'only remaining backup'), implode(' ', $backups()));
+foreach (glob("$site/data_share/aside/*") as $file) { rename($file, "$site/data_share/backups/" . basename($file)); }
+rmdir("$site/data_share/aside");
+
+$sent = ['backup', 'ihymns-backup-20200101-000004.sql.gz', (string)file_get_contents("$site/data_share/backups/$good")];
+$r = $get($dropAddress, ['action' => 'upload-backup', 'csrf_token' => $csrf], $sent);
+clearstatcache();
+chk('an upload from a Drop Tables address saves the file and drops nothing',
+    $kept() && is_file("$site/data_share/backups/{$sent[1]}"), $r['status'] . ' ' . substr(strip_tags($r['body']), -300));
+
+$r = $get("$page?action=backup&csrf_token=out-of-date", ['action' => 'restore', 'file' => $good, 'csrf_token' => $csrf]);
+chk('a posted form is judged by its own token, not an old one in the address',
+    $r['status'] === 200 && str_contains($r['body'], 'DRY RUN') && $untouched(), $r['status'] . ' ' . substr(strip_tags($r['body']), -300));
+$db->query('DROP TABLE IF EXISTS tblStrayForTest');
 
 $r = $get($page, ['action' => 'restore', 'file' => $good, 'csrf_token' => $csrf]);
 chk('Preview is posted and changes nothing', str_contains($r['body'], 'DRY RUN') && $untouched(), substr(strip_tags($r['body']), -300));
