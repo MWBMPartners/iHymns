@@ -309,6 +309,28 @@ function activityLogKeepLastRun(\mysqli $db): ?array
     }
 }
 
+/**
+ * The privacy page's sentences about how long lines are kept, from the live
+ * setting. A setting that could not be read is said so, never guessed.
+ *
+ * @param ?array $s activityLogKeepRead()'s answer; null when there is no database.
+ */
+function activityLogKeepPrivacyText(?array $s): string
+{
+    if ($s === null || $s['state'] === 'unreadable') {
+        $text = 'We could not show here, just now, how long its lines are kept.';
+    } elseif ($s['state'] !== 'period') {
+        $text = 'We do not at present delete its lines automatically: they are kept until we choose a period.';
+    } else {
+        $days = (int)$s['days'];
+        $text = !empty($s['pending'])
+            ? "We have chosen to remove its lines after {$days} days. Removing starts after a 24-hour wait, and then happens soon after a line reaches that age."
+            : "Its lines are removed after {$days} days, soon after they reach that age.";
+        $text .= ' A few lines that are the only copy of information about a song are kept longer, with the account number, internet address, browser and request details removed once they reach that age.';
+    }
+    return $text . ' Backups hold older lines until those backups are removed.';
+}
+
 /** May anything be removed at all here: the record table is there and no restore left its note. */
 function activityLogKeepBlocked(\mysqli $db): ?string
 {

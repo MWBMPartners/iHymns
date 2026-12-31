@@ -258,6 +258,17 @@ chk('the page says "Delete now" waits 7 days after a change: the real hold', ACC
 
 chk('the page says display settings stay on the device at sign-out and are replaced by the next person\'s own settings, and the app has that take-over', stripos(str_replace("\u{2019}", "'", $text), 'Your display settings stay on the device when you sign out. Where your settings are kept in your account, they are replaced by the next person\'s own settings when someone else signs in.') !== false && str_contains((string)file_get_contents($repo . '/appApple/Packages/iHymnsKit/Sources/IHFeatures/ProfileSyncCoordinator.swift'), 'func takeOver(userId:'));
 
+echo "\n13. how long the request log is kept (#2522, D-215, D-219)\n";
+require_once $web . '/includes/activity_log_keep.php';
+$keepText = static fn(array $over): string => activityLogKeepPrivacyText($over + activityLogKeepParse(null) + ['pending' => false]);
+chk('the page prints the sentences worked out from the live setting', str_contains($page, '$keepSetting = activityLogKeepRead(getDbMysqli());') && str_contains($page, '$keepSentences = activityLogKeepPrivacyText($keepSetting);') && str_contains($page, 'htmlspecialchars($keepSentences,'));
+chk('not chosen, for ever or damaged: kept until we choose, and no number', !array_filter(['never', 'forever', 'damaged'], static fn(string $st): bool => stripos($keepText(['state' => $st]), 'until we choose a period') === false || preg_match('/\d/', $keepText(['state' => $st])) === 1));
+chk('a period: removed after that many days, with the only-copy exception', stripos($keepText(['state' => 'period', 'days' => 365]), 'removed after 365 days') !== false && stripos($keepText(['state' => 'period', 'days' => 365]), 'only copy of information about a song are kept longer') !== false);
+chk('a waiting period says removal has not started', stripos($keepText(['state' => 'period', 'days' => 90, 'pending' => true]), 'after a 24-hour wait') !== false && ACTIVITY_LOG_KEEP_WAIT_SECONDS === 86400);
+chk('unreadable or no database: says it could not be shown, never a guess', activityLogKeepPrivacyText(null) === $keepText(['state' => 'unreadable']) && stripos($keepText(['state' => 'unreadable']), 'could not show') !== false && stripos($keepText(['state' => 'unreadable']), 'choose') === false);
+chk('every state mentions backups', stripos($keepText(['state' => 'never']), 'Backups hold older lines') !== false && stripos($keepText(['state' => 'period', 'days' => 90]), 'Backups hold older lines') !== false);
+chk('the page no longer says audit entries are kept for accountability', stripos($text, 'kept for accountability') === false);
+
 echo "\n12. the request log and its clean-up (#2401, D-116, D-117)\n";
 require_once $web . '/includes/activity_log.php';
 require_once $web . '/includes/activity_log_retention.php';

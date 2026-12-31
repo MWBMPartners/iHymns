@@ -18,6 +18,16 @@ $vendorName = $app["Application"]["Vendor"]["Name"];
 $legalEntity = $app["Application"]["Vendor"]["Parent"]["Name"] ?? $vendorName;
 $appUrl = $app["Application"]["Website"]["URL"];
 
+/* #2522: how long the request log is kept, read from the live setting. */
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'activity_log_keep.php';
+try {
+    $keepSetting = activityLogKeepRead(getDbMysqli());
+} catch (\Throwable $e) {
+    error_log('[privacy] ' . $e->getMessage());
+    $keepSetting = null;
+}
+$keepSentences = activityLogKeepPrivacyText($keepSetting);
+
 ?>
 
 <!-- Owner/legal review: confirm company number + registered address disclosures (UK e-commerce regs) -->
@@ -241,7 +251,7 @@ $appUrl = $app["Application"]["Website"]["URL"];
                 <li><strong>What gets a line in that log</strong> — every page and every request our apps make, including the pictures our own code serves (profile pictures, church logos and QR codes), with whether it worked. Other plain files, such as the site&rsquo;s own images, scripts and styles, are not in this log. When our site calls another service (for example to send an email or a notification), a line records which kind of service it was, whether it worked and how long it took, with the same request details as above; that line does <strong>not hold who the message was for or what it said</strong>. Sending an email also writes a second line: which kind of email it was, whether it was sent, the email service&rsquo;s reference number for it, and a short <strong>scrambled fingerprint of the address it went to</strong>. The address itself and the words of the email are not written there, but someone who already knows an address could check whether a fingerprint matches it.</li>
                 <li><strong>Automatic repeat checks</strong> — during a church service your device asks every few seconds whether anything has changed, and checks for notifications from time to time. Successful checks of this kind are kept as <strong>one line with a count for each 10 minutes</strong>; a check that fails has its own line. (A site that has not yet had its database updated for this writes a line for each check.)</li>
                 <li><strong>If our database cannot be reached</strong>, log lines wait in a private file on our server, which web visitors cannot open, and are moved into the log when the database is back.</li>
-                <li><strong>Clean-up of that log</strong> — we have set the rule that, after 90 days, details linked to an account are removed from the log. That means the account number, your browser&rsquo;s description on those lines, and any name, email or typed text kept on a line that is about a person (including a failed sign-in, where we cannot tell whose account it was). The secret part of an edit link is also removed from older lines of any age. A full network address is also shortened (its last part dropped) for visitors in the UK and the EU/EEA, or whose country we cannot work out, with the reason for each change recorded. The browser&rsquo;s description on lines that are not linked to an account, and typed titles or set-list names on lines that hold no name or email, are not covered by this clean-up. The tool that does this is built but has <strong>not been switched on yet</strong>; until it runs on a site, older log entries there are still kept as they were written.</li>
+                <li><strong>Clean-up of that log</strong> — we have set the rule that, after 90 days, details linked to an account are removed from the log. That means the account number, your browser&rsquo;s description on those lines, and any name, email or typed text kept on a line that is about a person (including a failed sign-in, where we cannot tell whose account it was). The secret part of an edit link is also removed from older lines of any age. A full network address is also shortened (its last part dropped) for visitors in the UK and the EU/EEA, or whose country we cannot work out, with the reason for each change recorded. The browser&rsquo;s description on lines that are not linked to an account, and typed titles or set-list names on lines that hold no name or email, are not covered by this clean-up. The tool that does this is built but has <strong>not been switched on yet</strong>; until it runs on a site, the details on older log entries there are still kept as they were written. How long the lines themselves are kept is in the section on keeping data.</li>
                 <li><strong>Administrative audit log</strong> — for signed-in administrators, significant actions (logins, content edits, restores, media uploads) are recorded for accountability.</li>
             </ul>
 
@@ -484,9 +494,11 @@ $appUrl = $app["Application"]["Website"]["URL"];
                 can no longer be changed.
             </p>
             <p>
-                <strong>Request log</strong> (Section 2.3), including IP addresses: we do not at present
-                delete or shorten its lines automatically. The clean-up described in that section has
-                not been switched on yet. Administrative audit-log entries are kept for accountability.
+                <strong>Request log</strong> (Section 2.3), including IP addresses and the
+                administrative audit-log entries in it: <?= htmlspecialchars($keepSentences, ENT_QUOTES, 'UTF-8') ?>
+                Licence-usage records are kept separately and are not part of this. The clean-up
+                of account details and network addresses described in that section has not been
+                switched on yet.
             </p>
             <p>
                 <strong>Analytics data</strong> (if collected) is retained by the respective
