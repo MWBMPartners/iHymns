@@ -34,6 +34,39 @@ final class IhymnsDumpUntouched extends \RuntimeException
 }
 
 /**
+ * Finds the names a very old backup wrote as tables although they were views:
+ * "DROP TABLE" for the name, then an empty instruction, and never a CREATE.
+ * Used the same way while checking a file and while loading it.
+ */
+final class IhymnsDumpOldViews
+{
+    private ?string $justDropped = null;
+    /** @var array<string, true> */
+    private array $found = [];
+
+    public function statement(string $kind, string $name): void
+    {
+        $this->justDropped = $kind === 'drop_table' ? $name : null;
+        if ($kind === 'create_table') {
+            unset($this->found[$name]);
+        }
+    }
+
+    public function nothing(): void
+    {
+        if ($this->justDropped !== null) {
+            $this->found[$this->justDropped] = true;
+            $this->justDropped = null;
+        }
+    }
+
+    public function is(string $name): bool
+    {
+        return isset($this->found[$name]);
+    }
+}
+
+/**
  * The file's text, a piece at a time.
  *
  * A packed (.gz) file is unpacked here with inflate rather than gzread(),
@@ -50,7 +83,8 @@ function ihymnsDumpChunks(string $path, int $chunkSize = 65536): \Generator
         throw new IhymnsDumpError('The backup file cannot be opened.');
     }
     try {
-        $inflate = str_ends_with($path, '.gz') ? inflate_init(ZLIB_ENCODING_GZIP) : null;
+        /* A backup still being written has ".part" on the end of its name. */
+        $inflate = preg_match('/\.gz(?:\.part)?$/', $path) === 1 ? inflate_init(ZLIB_ENCODING_GZIP) : null;
         while (!feof($handle)) {
             $piece = fread($handle, max(1, $chunkSize));
             if ($piece === false) {
@@ -83,7 +117,9 @@ function ihymnsDumpChunks(string $path, int $chunkSize = 65536): \Generator
 /**
  * Cut the text into statements and comment lines.
  *
- * Yields ['sql', statement without its semicolon] and ['comment', line]. It
+ * Yields ['sql', statement without its semicolon], ['comment', line] and
+ * ['empty', ''] for a semicolon with nothing before it (how a very old backup
+ * wrote a view's description). It
  * gives the same answer however the text is split into pieces: whenever it
  * needs to see a later byte, it keeps what it has and waits for the next piece.
  *
@@ -129,6 +165,8 @@ function ihymnsDumpPieces(iterable $chunks): \Generator
                     $i++;
                     if ($statement !== '') {
                         yield ['sql', $statement];
+                    } else {
+                        yield ['empty', ''];
                     }
                 } elseif ($ch === "'" || $ch === '"' || $ch === '`') {
                     $state = $ch;
@@ -409,7 +447,11 @@ function ihymnsDumpStripDefiner(string $sql): string
  * A newer backup says "-- Format: 2" and ends with a row count for each table
  * and "-- End of backup". An older one ends by switching link checking back on.
  *
- * @return array{format: int, takenAt: string, tables: array<string, int>, views: list<string>, longest: int}
+ * A backup made before 11 August 2026 wrote each view as if it were a table: a
+ * DROP TABLE, nothing where the description should be, then the view's rows. A
+ * view holds no data of its own, so those rows are left out and listed.
+ *
+ * @return array{format: int, takenAt: string, tables: array<string, int>, views: list<string>, longest: int, skipped: array<string, int>}
  * @throws IhymnsDumpError with the reason, when the file must not be used.
  */
 function ihymnsDumpCheck(string $path, int $chunkSize = 65536): array
@@ -423,9 +465,15 @@ function ihymnsDumpCheck(string $path, int $chunkSize = 65536): array
     $number = 0;
     $last = null;
     $lastSql = '';
+    $oldViews = new IhymnsDumpOldViews();
+    $skipped = [];
 
     foreach (ihymnsDumpPieces(ihymnsDumpChunks($path, $chunkSize)) as $last) {
         [$type, $text] = $last;
+        if ($type === 'empty') {
+            $oldViews->nothing();
+            continue;
+        }
         if ($type === 'comment') {
             if ($number === 0 && $text === '-- Format: 2') {
                 $format = 2;
@@ -444,6 +492,7 @@ function ihymnsDumpCheck(string $path, int $chunkSize = 65536): array
             throw new IhymnsDumpError("Instruction {$number} in the file is not one our backups write.");
         }
         $name = $what['name'];
+        $oldViews->statement($what['kind'], $name);
         if ($what['kind'] === 'create_table') {
             if (isset($tables[$name])) {
                 throw new IhymnsDumpError("The file creates the table {$name} twice.");
@@ -452,6 +501,10 @@ function ihymnsDumpCheck(string $path, int $chunkSize = 65536): array
         } elseif ($what['kind'] === 'create_view') {
             $views[] = $name;
         } elseif ($what['kind'] === 'insert') {
+            if (!isset($tables[$name]) && $format < 2 && $oldViews->is($name)) {
+                $skipped[$name] = ($skipped[$name] ?? 0) + 1;
+                continue;
+            }
             if (!isset($tables[$name])) {
                 throw new IhymnsDumpError("The file has rows for {$name} but never creates that table.");
             }
@@ -482,7 +535,7 @@ function ihymnsDumpCheck(string $path, int $chunkSize = 65536): array
         throw new IhymnsDumpError('The backup file is cut short: its last instruction is missing.');
     }
 
-    return ['format' => $format, 'takenAt' => $takenAt, 'tables' => $tables, 'views' => $views, 'longest' => $longest];
+    return ['format' => $format, 'takenAt' => $takenAt, 'tables' => $tables, 'views' => $views, 'longest' => $longest, 'skipped' => $skipped];
 }
 
 /* =========================================================================
@@ -586,9 +639,13 @@ function ihymnsDumpLoad(\mysqli $db, string $path): array
     $inserted = [];
     $generated = [];
     $emptied = [];
+    $oldViews = new IhymnsDumpOldViews();
     $db->autocommit(false);
     try {
         foreach (ihymnsDumpPieces(ihymnsDumpChunks($path)) as [$type, $text]) {
+            if ($type === 'empty') {
+                $oldViews->nothing();
+            }
             if ($type !== 'sql') {
                 continue;
             }
@@ -597,6 +654,10 @@ function ihymnsDumpLoad(\mysqli $db, string $path): array
                 throw new IhymnsDumpError('The file changed after it was checked.');
             }
             $name = $what['name'];
+            $oldViews->statement($what['kind'], $name);
+            if ($what['kind'] === 'insert' && !isset($inserted[$name]) && $oldViews->is($name)) {
+                continue;   /* rows of a view in a very old backup: a view holds no data */
+            }
             switch ($what['kind']) {
                 case 'set':
                     if (preg_match('/^SET\s+FOREIGN_KEY_CHECKS\s*=\s*1$/i', $text) === 1) {
@@ -697,4 +758,250 @@ function ihymnsDumpBrokenLinks(\mysqli $db): array
         }
     }
     return $broken;
+}
+
+
+/* =========================================================================
+ * WRITING A BACKUP (format 2)
+ * ========================================================================= */
+
+/** The most one instruction holding several rows may grow to, in bytes, and in rows. */
+const IHYMNS_DUMP_BATCH_BYTES = 768 * 1024;
+const IHYMNS_DUMP_BATCH_ROWS  = 200;
+
+/**
+ * The columns a backup copies, in order: every column the database does not work
+ * out for itself, hidden ones included.
+ *
+ * @return array<string, string> column name => its type, in small letters
+ */
+function ihymnsDumpWrittenColumns(\mysqli $db, string $table): array
+{
+    $stmt = $db->prepare(
+        "SELECT `COLUMN_NAME`, `DATA_TYPE` FROM `information_schema`.`COLUMNS`
+          WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = ?
+            AND (`GENERATION_EXPRESSION` IS NULL OR `GENERATION_EXPRESSION` = '')
+          ORDER BY `ORDINAL_POSITION`"
+    );
+    $stmt->bind_param('s', $table);
+    $stmt->execute();
+    $columns = [];
+    foreach ($stmt->get_result()->fetch_all(MYSQLI_NUM) as [$name, $type]) {
+        $columns[(string)$name] = strtolower((string)$type);
+    }
+    $stmt->close();
+    return $columns;
+}
+
+/**
+ * Write the whole database into an open file.
+ *
+ * Everything is read at one moment (one read-only transaction), with times in
+ * UTC, so the tables agree with each other and a time in the autumn clock-change
+ * hour keeps its value. Rows are streamed one at a time.
+ *
+ * @param callable(string): void $write    writes text, and throws when it cannot
+ * @param callable(string, ?int): void $progress told each table (with its rows) and view (null)
+ * @return array{tables: array<string, int>, views: list<string>}
+ */
+function ihymnsDumpWriteAll(\mysqli $db, string $databaseName, callable $write, callable $progress): array
+{
+    $db->query("SET SESSION sql_mode = 'NO_AUTO_VALUE_ON_ZERO'");
+    $db->query("SET SESSION time_zone = '+00:00'");
+    $db->query('SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+    $db->query('START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY');
+
+    $write("-- iHymns Database Backup\n-- Format: 2\n-- Generated: " . date('c') . "\n-- Database: {$databaseName}\n\n");
+    $write("SET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS = 0;\n");
+    $write("SET sql_mode = 'NO_AUTO_VALUE_ON_ZERO';\nSET time_zone = '+00:00';\n\n");
+
+    /* Tables first, then views: a view's description names its tables. */
+    $objects = ihymnsDumpObjects($db);
+    $counts = [];
+    foreach ($objects['tables'] as $table) {
+        $name = ihymnsDumpName($table);
+        $create = $db->query("SHOW CREATE TABLE {$name}")->fetch_assoc();
+        $columns = ihymnsDumpWrittenColumns($db, $table);
+        $write("-- Table: {$table}\nDROP TABLE IF EXISTS {$name};\n" . $create['Create Table'] . ";\n\n");
+
+        $select = [];
+        $binary = [];
+        foreach ($columns as $column => $type) {
+            $quoted = ihymnsDumpName((string)$column);
+            /* The database shows a FLOAT rounded to about six digits; adding 0E0 gives them all. */
+            $select[] = $type === 'float' ? "{$quoted} + 0E0 AS {$quoted}" : $quoted;
+            $binary[] = str_ends_with($type, 'blob') || str_ends_with($type, 'binary');
+        }
+        $prefix = 'INSERT INTO ' . $name . ' (' . implode(', ', array_map(
+            static fn($c): string => ihymnsDumpName((string)$c), array_keys($columns))) . ") VALUES\n";
+
+        $result = $db->query('SELECT ' . implode(', ', $select) . " FROM {$name}", MYSQLI_USE_RESULT);
+        $batch = [];
+        $bytes = 0;
+        $rows = 0;
+        while ($row = $result->fetch_row()) {
+            $values = [];
+            foreach ($row as $i => $value) {
+                $values[] = $value === null ? 'NULL'
+                    : ($binary[$i] ? '_binary' : '') . "'" . $db->real_escape_string((string)$value) . "'";
+            }
+            $tuple = '(' . implode(', ', $values) . ')';
+            /* Write what is waiting BEFORE a row that would take it over the limit, so two
+               large rows never join into one instruction the server would refuse (#2375). */
+            if ($batch && $bytes + strlen($tuple) + 2 > IHYMNS_DUMP_BATCH_BYTES) {
+                $write($prefix . implode(",\n", $batch) . ";\n");
+                $batch = [];
+                $bytes = 0;
+            }
+            $batch[] = $tuple;
+            $bytes += strlen($tuple) + 2;
+            $rows++;
+            if (count($batch) >= IHYMNS_DUMP_BATCH_ROWS || $bytes >= IHYMNS_DUMP_BATCH_BYTES) {
+                $write($prefix . implode(",\n", $batch) . ";\n");
+                $batch = [];
+                $bytes = 0;
+            }
+        }
+        if ($batch) {
+            $write($prefix . implode(",\n", $batch) . ";\n");
+        }
+        $result->free();   /* before the next table's queries */
+        if ($rows > 0) {
+            $write("\n");
+        }
+        $counts[$table] = $rows;
+        $progress($table, $rows);
+    }
+
+    foreach ($objects['views'] as $view) {
+        $name = ihymnsDumpName($view);
+        $create = $db->query("SHOW CREATE TABLE {$name}")->fetch_assoc();
+        $write("-- View: {$view}\nDROP VIEW IF EXISTS {$name};\n" . ihymnsDumpStripDefiner((string)$create['Create View']) . ";\n\n");
+        $progress($view, null);
+    }
+
+    $write("SET FOREIGN_KEY_CHECKS = 1;\n");
+    foreach ($counts as $table => $rows) {
+        $write("-- Rows: {$table} {$rows}\n");
+    }
+    $write("-- End of backup\n");
+    $db->commit();
+
+    return ['tables' => $counts, 'views' => $objects['views']];
+}
+
+/**
+ * Make one backup file in $directory.
+ *
+ * It is written under a name ending ".part", read back in full by the same check
+ * a restore uses, and only then given its real name. An existing file is never
+ * written over. On any failure the part file is removed and this throws.
+ *
+ * @param string $stamp date and time for the file name, e.g. 20261231-101500
+ * @param callable(string, ?int): void $progress see ihymnsDumpWriteAll()
+ * @return array{path: string, tables: array<string, int>, views: list<string>}
+ */
+function ihymnsDumpMakeFile(\mysqli $db, string $databaseName, string $directory, string $stamp, callable $progress): array
+{
+    $gz = function_exists('gzopen');
+    $extension = $gz ? '.sql.gz' : '.sql';
+    $path = '';
+    $part = '';
+    $handle = false;
+    for ($n = 1; $n <= 1000 && $handle === false; $n++) {
+        $path = $directory . '/ihymns-backup-' . $stamp . ($n > 1 ? "-{$n}" : '') . $extension;
+        $part = $path . '.part';
+        if (file_exists($path)) {
+            continue;
+        }
+        /* "x": only one backup can reserve a name. (zlib has no such mode of its own.) */
+        $reserved = @fopen($part, 'xb');
+        if ($reserved === false) {
+            if (!file_exists($part)) {
+                break;
+            }
+            continue;
+        }
+        fclose($reserved);
+        if (file_exists($path)) {
+            unlink($part);
+            continue;
+        }
+        $handle = $gz ? @gzopen($part, 'wb6') : @fopen($part, 'wb');
+        if ($handle === false) {
+            unlink($part);
+            break;
+        }
+    }
+    if ($handle === false) {
+        throw new IhymnsDumpError('Cannot create the backup file (check data_share/backups/ is writable and has free space).');
+    }
+
+    $open = true;
+    try {
+        $write = static function (string $text) use ($handle, $gz): void {
+            if ($text !== '' && ($gz ? @gzwrite($handle, $text) : @fwrite($handle, $text)) !== strlen($text)) {
+                throw new IhymnsDumpError('The backup file could not be written (is the disk full?).');
+            }
+        };
+        $made = ihymnsDumpWriteAll($db, $databaseName, $write, $progress);
+        $open = false;
+        if (!($gz ? gzclose($handle) : fclose($handle))) {
+            throw new IhymnsDumpError('The backup file could not be finished (is the disk full?).');
+        }
+        clearstatcache(true, $part);
+        if (ihymnsDumpCheck($part)['tables'] !== $made['tables']) {
+            throw new IhymnsDumpError('The backup file does not hold what was read from the database.');
+        }
+        if (!rename($part, $path)) {
+            throw new IhymnsDumpError('The backup file could not be given its name.');
+        }
+    } catch (\Throwable $e) {
+        if ($open) {
+            $gz ? @gzclose($handle) : @fclose($handle);
+        }
+        @unlink($part);
+        throw $e;
+    }
+
+    return ['path' => $path, 'tables' => $made['tables'], 'views' => $made['views']];
+}
+
+/**
+ * Which of these backups may be removed. Kept: the 7 newest, and the newest one
+ * from each of the last 7 days that have one (so a burst of backups on one day
+ * does not push out the earlier days). The date in the file's name counts,
+ * since copying or uploading a file changes when it was last changed.
+ * Whatever its name says, a file changed in the last 7 days is never removed:
+ * it may have just been put there to be restored, and may be the only copy.
+ *
+ * @param array<string, int> $files path => when it was last changed
+ * @return list<string>
+ */
+function ihymnsBackupsToPrune(array $files): array
+{
+    $recent = array_filter($files, static fn(int $changed): bool => $changed > time() - 7 * 86400);
+    foreach ($files as $path => $changed) {
+        if (preg_match('/^ihymns-backup-(\d{8})-(\d{6})(?:-(\d{1,4}))?\.sql/', basename((string)$path), $m) === 1
+            && ($named = strtotime($m[1] . 'T' . $m[2])) !== false) {
+            /* "-2", "-3"…: later backups made in the same second. */
+            $files[$path] = $named + (int)($m[3] ?? 0) / 10000;
+        }
+    }
+    arsort($files);
+    $days = [];
+    $prune = [];
+    $position = 0;
+    foreach ($files as $path => $time) {
+        $day = date('Y-m-d', (int)$time);
+        $keep = $position++ < 7;
+        if (!isset($days[$day])) {
+            $days[$day] = true;
+            $keep = $keep || count($days) <= 7;
+        }
+        if (!$keep && !isset($recent[$path])) {
+            $prune[] = (string)$path;
+        }
+    }
+    return $prune;
 }

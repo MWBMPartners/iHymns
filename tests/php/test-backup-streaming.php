@@ -52,10 +52,12 @@ $ms = bkStrip($mf);
 if (strpos($ms, 'NeedleCode') === false) { $mut[] = 'bkStrip FAILS-HIGH'; }
 if (strpos($ms, 'NeedleComment') !== false) { $mut[] = 'bkStrip FAILS-LOW (kept a comment; a MYSQLI_USE_RESULT in a comment would false-satisfy)'; }
 
-$code = bkStrip((string)file_get_contents($file));
+/* backup.php and the library it writes through (#2375). */
+$library = $repoRoot . '/appWeb/.sql/lib/db-dump.php';
+$code = bkStrip((string)file_get_contents($library)) . bkStrip((string)file_get_contents($file));
 
 /* Streaming (the OOM fix). */
-if (!preg_match('/SELECT\s+\*\s+FROM\s+`\{\$table\}`.*?MYSQLI_USE_RESULT/s', $code)) {
+if (strpos($code, "\$db->query('SELECT ' . implode(', ', \$select) . \" FROM {\$name}\", MYSQLI_USE_RESULT)") === false) {
     $failures[] = 'the per-table data SELECT is not UNBUFFERED (MYSQLI_USE_RESULT) — a buffered SELECT * OOM-fatals on a real corpus (#1771)';
 }
 if (strpos($code, '->free()') === false) {
@@ -72,17 +74,24 @@ if (strpos($code, "'Create View'") === false || strpos($code, 'DROP VIEW IF EXIS
 /* Views must be written AFTER base tables (a view references its base tables;
    e.g. tblCreditPeople sorts before tblMusicians). Assert the base-table pass
    precedes the view pass in source order. */
-$basePos = strpos($code, '$baseTables');
-$viewPass = strpos($code, 'foreach ($viewNames');
+$basePos = strpos($code, "foreach (\$objects['tables']");
+$viewPass = strpos($code, "foreach (\$objects['views']");
 if ($basePos === false || $viewPass === false || $viewPass < $basePos) {
     $failures[] = 'views are not dumped in a second pass AFTER base tables — a view whose base table sorts later would fail to create on restore (#1771)';
+}
+
+/* One moment, UTC and no view owner (#2375). */
+foreach (["SET SESSION time_zone = '+00:00'", "SET time_zone = '+00:00';", 'WITH CONSISTENT SNAPSHOT, READ ONLY', 'ihymnsDumpStripDefiner((string)$create'] as $needle) {
+    if (strpos($code, $needle) === false) {
+        $failures[] = "the backup writer no longer has: {$needle} (#2375)";
+    }
 }
 
 /* Gzip-direct (the disk fix) + partial-file safety. */
 if (strpos($code, 'gzopen') === false || strpos($code, 'gzwrite') === false) {
     $failures[] = 'the dump is not written straight to the gzip stream — a giant uncompressed .sql intermediate can exhaust disk (#1771)';
 }
-if (strpos($code, '@unlink($filepath)') === false || strpos($code, '$backupOk') === false) {
+if (strpos($code, '@unlink($part)') === false || strpos($code, 'ihymnsDumpCheck($part)') === false) {
     $failures[] = 'a failed backup does not remove its partial file — a truncated backup must never masquerade as good (#1771)';
 }
 
