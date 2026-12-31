@@ -83,6 +83,14 @@ chk('the address cannot put markup on the page', !str_contains($r['raw'], '<scri
 $r = $get('editor', '?song[]=AA-1');
 chk('a list in the address is ignored', $r['status'] === 200 && $attr($r['raw'], 'song') === '');
 
+echo "\nconfirming out of copyright\n";
+$r = $get('admin');
+chk('someone who may confirm is offered it', $attr($r['raw'], 'can-confirm') === '1', (string)$attr($r['raw'], 'can-confirm'));
+$db->query("INSERT INTO tblAppSettings (SettingKey, SettingValue) VALUES ('entitlements_overrides', '{\"confirm_public_domain\":[\"global_admin\"]}')
+            ON DUPLICATE KEY UPDATE SettingValue = VALUES(SettingValue)");
+$r = $get('admin');
+chk('without the permission it is not', $attr($r['raw'], 'can-confirm') === '0', (string)$attr($r['raw'], 'can-confirm'));
+
 echo "\ncopying\n";
 $r = $get('editor');
 chk('with the bulk edit permission', $attr($r['raw'], 'can-copy') === '1' && !str_contains($r['raw'], 'needs the bulk edit permission'));

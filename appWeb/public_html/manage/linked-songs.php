@@ -16,7 +16,8 @@ declare(strict_types=1);
  * DETAILED: a thin page — gate, navigation, headings and empty containers. All data comes from
  * /api and the screen is js/modules/linked-songs.js. Gate: edit_songs, the SAME entitlement the
  * nav entry and the compare actions use (#1587). Copying details and undoing it need
- * bulk_edit_songs; without that permission the page says it is compare only.
+ * bulk_edit_songs; without that permission the page says it is compare only. Confirming a copy as
+ * out of copyright needs confirm_public_domain; without it that part is not shown.
  * Plan: docs/plans/linked-details-screens-2441.md.
  *
  * @see https://github.com/MWBMPartners/iHymns/issues/2441
@@ -32,6 +33,7 @@ if (!$currentUser || !userHasEntitlement('edit_songs', $role)) {
 }
 $canCopy  = userHasEntitlement('bulk_edit_songs', $role);
 $canSetup = userHasEntitlement('run_db_install', $role);
+$canConfirm = userHasEntitlement('confirm_public_domain', $role);
 $activePage = 'linked-songs';
 
 $h = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
@@ -56,7 +58,8 @@ $search = $modules . 'place-search.js';
 
     <div class="container-admin py-4 linked-songs" id="linked-songs"
          data-song="<?= $h($song) ?>" data-source="<?= $h($source) ?>"
-         data-can-copy="<?= $canCopy ? '1' : '0' ?>" data-can-setup="<?= $canSetup ? '1' : '0' ?>">
+         data-can-copy="<?= $canCopy ? '1' : '0' ?>" data-can-setup="<?= $canSetup ? '1' : '0' ?>"
+         data-can-confirm="<?= $canConfirm ? '1' : '0' ?>">
         <h1 class="h4 mb-1"><i class="bi bi-link me-2" aria-hidden="true"></i>Linked songs</h1>
         <p class="text-secondary small mb-3">
             The same hymn in more than one songbook. Each copy keeps its own details; this page shows where they differ.

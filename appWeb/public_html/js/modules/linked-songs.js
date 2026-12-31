@@ -11,7 +11,7 @@
  * out of step.
  *
  * DETAILED: all data comes from /api (`admin_linked_details` and its `_mark`, `_preview`,
- * `_apply`, `_undo` and `_groups`, `admin_song_link_join` and `admin_song_link`), the same actions
+ * `_apply`, `_undo` and `_groups`, `admin_song_link_join`, `admin_song_link` and `admin_pd_confirm`), the same actions
  * a native app uses (rule #48). The one exception is the song search, which is the editor's own
  * (`song_search`), through the shared search box. Every value is put on the
  * page as TEXT, never as HTML. What to do with a reply is decided in linked-songs-state.js from
@@ -30,7 +30,7 @@ import {
     answerSentences, chooserIds, valueLines, knownSource, songName,
     addListPage, listSummary, ACTION_LABELS, openPlan, chosenAction, chosenChoices, choicesDirty, keepTouched, chooseForAll, sizeOf,
     applyBody, warningMessages, confirmBody, previewState, applyState, undoState, undoMessage, batchModel,
-    joinState, linkState, joinSides, joinConfirm, joinBody,
+    joinState, linkState, joinSides, joinConfirm, joinBody, pdCell, pdBody, pdState,
 } from './linked-songs-state.js';
 
 const root = document.getElementById('linked-songs');
@@ -45,6 +45,7 @@ const state = {
     generation: 0,          // a reply for an earlier request is ignored
     busy: false,
     canCopy: root.dataset.canCopy === '1',
+    canConfirm: root.dataset.canConfirm === '1',
     plan: {},               // the planner's rows, for the warnings and notes
     open: {},               // the open differences something can be done to: [songId][field] => planner row
     suggested: {},          // the planner's starting choices
@@ -537,6 +538,7 @@ function render() {
         ...(copying && Object.keys(state.open).length ? [renderChooseForAll()] : []),
         ...(copying ? [state.previewBox] : []),
         renderHistory(),
+        ...(state.canConfirm ? [renderPublicDomain()] : []),
         renderJoin());
     drawPreview();
     bootSortableTables();
@@ -779,6 +781,81 @@ function renderHistory() {
         el('h2', { className: 'h6', id: 'ls-history-title' }, 'History'),
         items.length ? el('ul', { className: 'list-unstyled mb-0' }, ...items)
             : el('p', { className: 'small mb-0' }, 'No details have been copied between these songs.'));
+}
+
+/* ------------------------------------------------------------------ out of copyright */
+
+const PD_HALVES = [['words', 'lyrics', 'words'], ['music', 'music', 'music']];   // screen key, request word, label
+
+/** Which copies are confirmed out of copyright, and the two buttons that confirm (plan section 6). */
+function renderPublicDomain() {
+    const songs = Object.entries(state.data.songs);
+    const boxes = { words: [], music: [] };
+    const head = (label, key) => el('th', { scope: 'col', 'data-col-priority': 'primary', 'data-sort-key': key, 'data-sort-type': 'text' }, label);
+    const cell = (songId, song, key, label) => {
+        const held = pdCell((song.publicDomain || {})[key]);
+        const attrs = { 'data-col-priority': 'primary', 'data-label': label === 'words' ? 'Words' : 'Music', role: 'cell' };
+        if (held === 'confirmed') return el('td', attrs, 'Confirmed');
+        if (held === 'unmarked') return el('td', attrs, el('div', {}, 'Not marked'), el('div', { className: 'small' }, 'Mark this in the editor first'));
+        const input = el('input', { type: 'checkbox', className: 'form-check-input', id: `ls-pd-${key}-${songId}`, value: songId });
+        boxes[key].push(input);
+        return el('td', attrs, el('div', {}, 'Marked, not confirmed'), el('div', { className: 'form-check ls-pick' }, input,
+            el('label', { className: 'form-check-label', for: input.id }, el('span', { 'aria-hidden': 'true' }, 'Tick to confirm'),
+                el('span', { className: 'visually-hidden' }, `Confirm ${label}: ${songName(song)}`))));
+    };
+    const rows = songs.map(([songId, song]) => el('tr', { role: 'row' },
+        el('th', { scope: 'row', role: 'rowheader', 'data-col-priority': 'primary', 'data-sort-value': songTitle(song) },
+            el('div', {}, songTitle(song)), editorLink(songId)),
+        ...PD_HALVES.map(([key, , label]) => cell(songId, song, key, label))));
+    const confirmButton = ([key, which, label]) => button(`Confirm ${label}`, { id: `ls-pd-${key}`, className: 'btn btn-sm btn-primary' }, () => {
+        const ids = boxes[key].filter((b) => b.checked).map((b) => b.value);
+        if (ids.length === 0) {
+            say(`Tick at least one song whose ${label} you want to confirm.`, { kind: 'warning', focus: true });
+            return;
+        }
+        confirmPublicDomain('confirm', which, label, ids);
+    });
+    return el('section', { className: 'card-admin p-3 mb-3', id: 'ls-pd' },
+        el('h2', { className: 'h6' }, 'Out of copyright'),
+        el('p', { className: 'small' }, 'Confirm only what you have checked. Copying details never confirms anything.'),
+        el('div', { className: 'table-responsive' },
+            el('table', { role: 'table', className: 'table table-sm align-top mb-2 cp-sortable admin-table-responsive ls-table' },
+                el('caption', { className: 'visually-hidden' }, 'Which copies are confirmed out of copyright'),
+                el('thead', {}, el('tr', {}, head('Song', 'song'), head('Words', 'words'), head('Music', 'music'))),
+                el('tbody', {}, ...rows))),
+        el('div', { className: 'd-flex flex-wrap gap-2' }, ...PD_HALVES.map(confirmButton)));
+}
+
+/** Confirm, or take back, one half. It is never sent again by itself. */
+async function confirmPublicDomain(op, which, label, songIds) {
+    if (state.busy) return;
+    const release = hold();
+    const reply = await post('admin_pd_confirm', pdBody(op, which, songIds));
+    const result = pdState(reply.status, reply.data);
+    if (result === 'ok') {
+        state.busy = false;
+        const changed = Array.isArray(reply.data.changed) ? reply.data.changed.map(String) : [];
+        const many = `${changed.length} ${changed.length === 1 ? 'song' : 'songs'}`;
+        let message = `Confirmed the ${label} of ${many}.`;
+        if (op === 'unconfirm') message = `Undone. The ${label} of ${many} ${label === 'words' ? 'are' : 'is'} no longer confirmed.`;
+        else if (changed.length === 0) message = 'Nothing needed confirming.';
+        await load({ message, extra: op === 'confirm' && changed.length
+            ? [button('Undo', { id: 'ls-undo-pd' }, () => confirmPublicDomain('unconfirm', which, label, changed))] : [] });
+        return;
+    }
+    if (result === 'unknown') {
+        state.busy = false;
+        await load({ message: 'We could not tell whether it was saved. Here is how it is now.', kind: 'warning' });
+        return;
+    }
+    release();
+    say({
+        signed_out: 'You have been signed out. Nothing was changed.',
+        forbidden: 'You do not have permission to do this.',
+        csrf: 'The page has expired. Reload it and try again.',
+        not_ready: 'This site’s database needs an update first.',
+        failed: 'Nothing was changed. Please try again.',
+    }[result], { kind: 'danger', focus: true, extra: result === 'signed_out' ? [signInLink()] : [] });
 }
 
 /* ------------------------------------------------------------------ joining with another set */

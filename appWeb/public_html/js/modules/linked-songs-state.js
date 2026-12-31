@@ -465,3 +465,26 @@ export function joinConfirm(sides) {
 export function joinBody(songIds, preview) {
     return { song_ids: songIds, preview: false, groups: preview.groups };
 }
+
+/* ------------------------------------------------------------------ out of copyright (plan section 6) */
+
+/** One half (words or music) of one copy: `unmarked`, `marked` (not confirmed) or `confirmed`. */
+export function pdCell(half) {
+    if (!half || !half.flag) return 'unmarked';
+    return half.confirmed ? 'confirmed' : 'marked';
+}
+
+/** The request to confirm, or take back, one half of some songs. `which`: `lyrics` or `music`. */
+export function pdBody(op, which, songIds) {
+    return { op, which, song_ids: songIds.slice() };
+}
+
+/** What the reply to it means. */
+export function pdState(status, data) {
+    if (status === 0 || (status === 200 && !(data && data.ok === true))) return 'unknown';
+    if (status === 200) return 'ok';
+    if (status === 401) return 'signed_out';
+    if (status === 403) return data && data.reason === 'csrf' ? 'csrf' : 'forbidden';
+    if (status === 409) return 'not_ready';
+    return 'failed';
+}

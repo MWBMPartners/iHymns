@@ -1,5 +1,8 @@
 ## [unreleased] — alpha
 
+- feat(admin): after a save the song editor says whether linked copies of the song have different details, with a Compare link; the Links tab has "Compare details" (#2441 step 14).
+- feat(admin): the Linked songs page shows which copies are confirmed out of copyright, and confirms words or music for copies already marked, with Undo (#2441 step 14).
+- fix(api): requests signed in by cookie get the same-origin check across actions, for consistency; confirming out of copyright through the API works again, and a signed-out caller gets 401.
 - fix(restore): a command-line restore finds the shared code on sites whose web folder is public_html_beta or public_html_dev, so deleted accounts are erased again and waiting deletions moved back; a leftover copy of the folder is never read (#2534, #2536).
 - ci: the workflow that copies security fixes to the release branches can start again, copies a fix however its pull request was merged, and shows red when it fails; it takes effect once it reaches main (#2535).
 - feat(admin): two sets of linked songs can be joined on the Linked songs page, after seeing both and confirming; a song linked to nothing can be linked there. Find Duplicates links to the page, and offers "Compare details" after Link (#2441 step 13).
