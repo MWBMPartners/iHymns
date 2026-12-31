@@ -221,7 +221,8 @@ const TCA_ALLOWED = [
         . 'its catch.'],
     ['appWeb/public_html/includes/activity_log_pending.php', '_activityLogPendingInsert', 1,
         'Reached only from activityLogPendingRecover() at the end of a request (request_log_start.php), after the '
-        . 'page\'s own work; the chain through a save is the file being included, not the insert running there.'],
+        . 'page\'s own work; the chain through a save is the file being included, not the insert running there. It passes '
+        . 'an error that ends the transaction back to the mover, which rolls the batch back.'],
     ['appWeb/public_html/api.php', 'slideAuthTokenExpiry', 1,
         'The sign-in token\'s sliding expiry runs only outside a transaction (the early return above its try), so a '
         . 'deadlock or a lock wait timeout on it has ended nothing but that one token row: it logs every error and '

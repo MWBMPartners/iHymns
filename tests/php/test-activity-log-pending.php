@@ -170,5 +170,13 @@ file_put_contents("$dir/pending.jsonl", str_repeat('x', 5242880));
 $call('full', false);
 chk('past 5 MB only the number of lost lines grows', filesize("$dir/pending.jsonl") === 5242880 && (string)@file_get_contents("$dir/lost.count") === '1');
 
+/* #2530: a .rest left by a killed request goes once it is old; a new one is someone's work in progress. */
+file_put_contents("$dir/claimed-killed.jsonl.rest", "x\n");
+touch("$dir/claimed-killed.jsonl.rest", time() - 3600);
+file_put_contents("$dir/claimed-working.jsonl.rest", "x\n");
+$call('x', true);
+chk('an old left-over .rest file is removed', !is_file("$dir/claimed-killed.jsonl.rest"));
+chk('a new one is left alone', is_file("$dir/claimed-working.jsonl.rest"));
+
 echo "{$pass} passed, {$fail} failed\n";
 exit($fail ? 1 : 0);

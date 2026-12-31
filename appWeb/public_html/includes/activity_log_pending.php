@@ -84,6 +84,13 @@ function activityLogPendingRecover(): void
     $file = $dir . DIRECTORY_SEPARATOR . 'pending.jsonl';
     $lost = $dir . DIRECTORY_SEPARATOR . 'lost.count';
     $old  = array_filter(glob($dir . DIRECTORY_SEPARATOR . 'claimed-*.jsonl') ?: [], static fn(string $f): bool => (int)@filemtime($f) < time() - IHYMNS_LOG_PENDING_STALE_SECONDS);
+    /* A request killed mid-move leaves a .rest file. Its lines are all still in the
+       claimed file (the .rest only replaces it by a rename), so an old one can go. */
+    foreach (glob($dir . DIRECTORY_SEPARATOR . 'claimed-*.jsonl.rest') ?: [] as $left) {
+        if ((int)@filemtime($left) < time() - IHYMNS_LOG_PENDING_STALE_SECONDS) {
+            @unlink($left);
+        }
+    }
     if (!is_file($file) && !is_file($lost) && $old === []) {
         return;
     }
