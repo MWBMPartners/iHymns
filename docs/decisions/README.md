@@ -277,3 +277,4 @@ machine-detectable:
 | [D-231](231-titles-with-no-language-capitalise-every-word.md) | 2026-12-31 | A title with no language set has every word capitalised | In force |
 | [D-232](232-a-title-is-adjusted-when-a-language-is-set.md) | 2026-12-31 | A title is adjusted when a language is set later | In force |
 | [D-233](233-title-clean-up-select-all-includes-no-language.md) | 2026-12-31 | "Select all clear changes" includes titles with no language set | In force |
+| [D-234](234-one-deploy-queue-on-all-four-branches-and-old-logs-removed.md) | 2026-12-31 | One deploy queue on all four branches, and 21 old deploy logs removed | In force |
