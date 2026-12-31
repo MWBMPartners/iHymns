@@ -317,7 +317,7 @@ export function mountMetadataTab(container, opts) {
                 titleBox.saved(value, res);
                 if (res && typeof res.value === 'string') { value = res.value; }   // what the server holds now
             }
-            if (field === 'language' && titleBox && res) { titleBox.suggest(res.titleSuggestion); }
+            if (field === 'language' && titleBox) { titleBox.languageSaved(res); }
             /* #1679 — changing the songbook RE-KEYS the SongId server-side
                (`tblSongbooks.Abbreviation` IS the id prefix, rule #27). Every id
                this tab captured at mount — and the shell's ?song= URL, the
@@ -756,6 +756,10 @@ export function mountMetadataTab(container, opts) {
                         asTyped: !!Number(song.TitleAsTyped),
                         onTick: (v) => { song.TitleAsTyped = v; queueValue('titleAsTyped', v); },
                         onTitle: (v) => { song.Title = v; debouncedSave('title', v); },
+                        onAdjusted: (was, now) => {   /* the server holds a new title (D-232) */
+                            if (song.Title === was) { song.Title = now; }
+                            if (loadedBase.title === was) { loadedBase.title = now; }
+                        },
                     });
                 }
             }

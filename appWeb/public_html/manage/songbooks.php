@@ -5015,6 +5015,7 @@ $ietfPickerVer    = is_file($_ietfPickerPath) ? (string)filemtime($_ietfPickerPa
                     + (willTouchTagged === 1 ? '' : 's') + ' will be overwritten'
                     + (old ? ' (current tags: ' + old + ')' : ''));
             }
+            lines.push('', 'Titles will be adjusted to match the language. You can undo that under Data cleanup.');
             if (!(await window.iHymnsConfirm.confirm({ body: lines.join('\n'), confirmLabel: 'Apply', danger: false }))) { return; }
 
             /* Execute. */
@@ -5040,7 +5041,8 @@ $ietfPickerVer    = is_file($_ietfPickerPath) ? (string)filemtime($_ietfPickerPa
                 } else {
                     stat.className = 'ms-2 small text-success';
                     stat.textContent = 'Updated ' + j.affected + ' song'
-                        + (j.affected === 1 ? '' : 's') + '.';
+                        + (j.affected === 1 ? '' : 's') + '. ' + j.titlesAdjusted + ' title'
+                        + (j.titlesAdjusted === 1 ? '' : 's') + ' adjusted, ' + j.titlesToCheck + ' to check.';
                 }
             } catch (err) {
                 stat.className = 'ms-2 small text-danger';

@@ -582,6 +582,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                                         <i aria-hidden="true" class="bi bi-arrow-left-right me-1"></i>Remap now
                                     </button>
                                     <span class="small text-secondary unk-remap-status"></span>
+                                    <div class="small text-muted w-100">Titles will be adjusted to match the new language.</div>
                                 </div>
                             </td>
                         </tr>
@@ -1164,6 +1165,17 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                     return;
                 }
                 statusEl.textContent = `Done — ${JSON.stringify(d.per_source)}`;
+                /* #2544, D-232 — let the counts be read before the page reloads. */
+                if (d.titles_adjusted || d.titles_to_check) {
+                    statusEl.textContent = `Done. ${d.titles_adjusted} titles adjusted, ${d.titles_to_check} to check. `;
+                    const again = document.createElement('button');
+                    again.type = 'button';
+                    again.className = 'btn btn-link btn-sm p-0 align-baseline';
+                    again.textContent = 'Reload the page';
+                    again.addEventListener('click', () => window.location.reload());
+                    statusEl.appendChild(again);
+                    return;
+                }
                 window.location.reload();
             } catch (err) {
                 console.error('[languages] remap failed:', err);

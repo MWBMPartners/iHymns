@@ -5,7 +5,7 @@
  * ELI5: the server saves song titles in Title Case. This little helper sits under
  * the Title box and says so: "Saved as "X"", with a button to keep what you typed,
  * and a tick "Keep my capitals exactly as typed". When the song's language changes
- * it offers the title that language's rule would give. It never saves by itself:
+ * the server adjusts the title (D-232) and this says so. It never saves by itself:
  * every change joins the tab's waiting list and goes out on Save (decision D-024).
  *
  * The rule itself lives only on the server (includes/song_title_case.php).
@@ -20,7 +20,8 @@
  * @param {boolean}  o.asTyped         the tick as it is stored now
  * @param {Function} o.onTick          (0|1) => void, queues the tick
  * @param {Function} o.onTitle         (string) => void, queues a title
- * @returns {{asTyped: function(): (boolean|undefined), saved: Function, suggest: Function}}
+ * @param {Function} [o.onAdjusted]    (was, now) => void, the server changed the stored title
+ * @returns {{asTyped: function(): (boolean|undefined), saved: Function, languageSaved: Function}}
  */
 export function mountTitleCaseBox(o) {
     const input = o.input;
@@ -81,13 +82,27 @@ export function mountTitleCaseBox(o) {
                 note.textContent = 'Press Save to keep what you typed.';
             });
         },
-        /** The language changed: offer (never apply) the title that language's rule gives. */
-        suggest(title) {
-            if (!title || (box && box.checked)) { return; }
-            show('For this language the title would be "' + title + '".', 'Use it', () => {
-                put(title);
-                note.textContent = 'Press Save to use this title.';
-            });
+        /** A language save answered (D-232): say what happened to the title. */
+        languageSaved(res) {
+            if (!res || (box && box.checked)) { return; }
+            if (typeof res.previousTitle === 'string' && typeof res.title === 'string') {
+                if (o.onAdjusted) { o.onAdjusted(res.previousTitle, res.title); }
+                /* Somebody typed another title since: leave their words alone. */
+                if (input.value !== res.previousTitle) { return; }
+                input.value = res.title;
+                show('Title changed to "' + res.title + '" to match the language.', box ? 'Keep the earlier capitals' : '', () => {
+                    box.checked = true;
+                    o.onTick(1);
+                    put(res.previousTitle);
+                    note.textContent = 'Press Save to keep the earlier capitals.';
+                });
+            } else if (res.titleCheck) {
+                const typed = typeof res.titleTyped === 'string' ? res.titleTyped : '';
+                show('Titles in this language are kept as typed. Please check the capitals.', typed ? 'Use what was typed' : '', () => {
+                    put(typed);
+                    note.textContent = 'Press Save to use this title.';
+                });
+            }
         },
     };
 }

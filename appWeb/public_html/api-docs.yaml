@@ -18225,6 +18225,8 @@ paths:
                         note:    { type: string, nullable: true }
                   songs_touched:   { type: integer }
                   songs_remaining: { type: integer, description: "> 0 means the line-path half hit its per-call batch cap — resend to continue." }
+                  titles_adjusted: { type: integer, description: "#2544. Titles changed to match the new language; listed on the Data cleanup page, where they can be undone." }
+                  titles_to_check: { type: integer, description: "#2544. Titles left as they were for a person to check." }
         "400":
           description: Missing/identical from_tag+to_tag, or to_tag is not a grammatically valid BCP 47 tag
         "403":
@@ -25651,7 +25653,10 @@ paths:
                   previousId: { type: string, description: Present on a songbook move. }
                   tuneId: { type: integer, nullable: true, description: Present on a tuneName write. }
                   typed: { type: string, description: "#2544. Present on a title write when `value` (what was saved, in Title Case) differs from what was sent." }
-                  titleSuggestion: { type: string, description: "#2544. Present on a language write when the new language's Title Case rule would give another title. Nothing is changed by this." }
+                  title: { type: string, description: "#2544. Present on a language write that changed the song's title (the new language has other capital rules)." }
+                  previousTitle: { type: string, description: "#2544. The title before that change, present with `title`." }
+                  titleCheck: { type: boolean, description: "#2544. Present on a language write when the titles of that language are kept as typed and a person should check the capitals." }
+                  titleTyped: { type: string, description: "#2544. Present with `titleCheck` when there is typed wording that was not used." }
         "400":
           description: Missing songId/field, or (songbook move) an empty target abbreviation
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
@@ -28321,6 +28326,9 @@ paths:
                   songId: { type: string }
                   title: { type: string, description: "#2544. The title as saved; present when it was changed." }
                   typedTitle: { type: string, description: "#2544. What was sent, present alongside `title`." }
+                  previousTitle: { type: string, description: "#2544. Present when a new language adjusted the title; `title` is the new one." }
+                  titleCheck: { type: boolean, description: "#2544. Present when a new language's titles are kept as typed and a person should check the capitals." }
+                  titleTyped: { type: string, description: "#2544. Present with `titleCheck` when there is typed wording that was not used." }
                   action: { type: string, enum: [create, edit] }
                   assignedId: { type: string, description: Present only on a draft-id promotion or a songbook move. }
                   previousId: { type: string, description: Present alongside assignedId. }
