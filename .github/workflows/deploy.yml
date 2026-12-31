@@ -194,6 +194,44 @@ jobs:
             echo "channel=alpha" >> $GITHUB_OUTPUT
           fi
 
+      # -- Stop before anything is uploaded if a target folder is not set (#2560) --
+      #
+      # ELI5: if we do not know which folder to upload to, stop.
+      #
+      # The step above sets remote_path for main, beta and alpha only, so a run
+      # started by hand on another branch had none, while the uploads still run
+      # `mirror --delete`. Refused: a value made only of dots, slashes, spaces
+      # and quote marks ("", ".", "/"), the home folder alone ("~", "~/"), and
+      # any ".." part. data_share/, .sql/ and .auth/ are named folders
+      # beside remote_path, so checking it covers them. An unset private folder
+      # stays allowed (those steps skip). No folder is printed.
+      # Guard: tests/test-deploy-target-guard.js
+      - name: Check the upload folders are set
+        env:
+          REMOTE_PATH: ${{ steps.target.outputs.remote_path }}
+          PRIVATE_PATH: ${{ secrets.SFTP_PRIVATE_PATH }}
+        run: |
+          echo "::add-mask::$REMOTE_PATH"
+          echo "::add-mask::${REMOTE_PATH%/}"
+          # True for a folder that must not be uploaded to. Quote marks are dropped
+          # first, so a value made only of them counts as empty.
+          unsafe() {
+            local p="${1//\"/}"
+            p="${p//\'/}"
+            local nothing='^[[:space:]./]*$' home='^[[:space:]]*~[[:space:]./]*$'
+            local up='(^|/)[[:space:]]*\.\.[[:space:]]*(/|$)'
+            [[ "$p" =~ $nothing || "$p" =~ $home || "$p" =~ $up ]]
+          }
+          if unsafe "$REMOTE_PATH"; then
+            echo "::error::Nothing was uploaded: the upload folder for this branch is empty, '.', '/', '~', only quote marks, or has a '..' part. Deploys run from main, beta and alpha only, each with its own folder secret."
+            exit 1 # unsafe target
+          fi
+          if [[ -n "$PRIVATE_PATH" ]] && unsafe "$PRIVATE_PATH"; then
+            echo "::error::Nothing was uploaded: SFTP_PRIVATE_PATH is empty, '.', '/', '~', only quote marks, or has a '..' part. Set it to the private folder, or remove it to skip that upload."
+            exit 1 # unsafe private folder
+          fi
+          echo "Upload folders are set."
+
       # -- Check if deployable files changed in the last 5 commits --
       - name: Get changed files
         id: changes
