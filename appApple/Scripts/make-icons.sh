@@ -2,22 +2,26 @@
 #
 # make-icons.sh - draws every app icon, for every Apple platform, from the Hymn Board artwork (#2298, #2275, D-057).
 #
-# ELI5: the brand picture is a burgundy hymn board with two cards, i and H. This script paints it onto
-# fresh square backgrounds of every size and style Apple asks for: iPhone/iPad/Vision (normal, dark, tinted),
-# Mac (rounded, with a soft shadow), Apple Watch, and Apple TV (flat layers that move when you hover over
-# the icon, plus the Top Shelf pictures). Run it again any time the artwork
-# changes; the PNG files it writes are then committed.
+# ELI5: the brand picture is a burgundy hymn board with two cards, i and H. This script turns it into each
+# form Apple asks for. iPhone, iPad, Mac and Apple Watch share one Icon Composer file (`AppIcon.icon`): separate
+# layers that Apple's system lights and recolours itself (light, dark, clear, tinted). Apple Vision and Apple TV
+# cannot use that file, so they get stacks of flat picture layers, plus the Top Shelf pictures. Run it again any
+# time the artwork changes; the files it writes are then committed.
 #
-# DETAILED: source of truth is appApple/Brand/HymnBoard/ (icon-light.svg, mark.svg; see its
-# README for where they came from and the Bitter font licence). The dark and tinted icons are the light one
-# with colours swapped (sed, below). Output goes to Apps/<target>/Resources/Assets.xcassets/, which the Xcode
-# project lists. Tools: rsvg-convert (brew install librsvg) and ImageMagick 7 (`magick`). Rules Apple sets:
-#   - iPhone/iPad, Watch, Vision, Apple TV icons are SQUARE and have NO transparency; Apple rounds the corners.
-#   - Mac icons must carry their own rounded shape, with transparent margin around it (an 824 px shape in a
-#     1024 px canvas) and a soft shadow.
-#   - Apple TV icons are layers (Back + Front here). Back must be opaque; Front keeps its transparency.
-# The script is plain text and idempotent: it deletes and rewrites only the PNG files and Contents.json
-# files it owns, so a re-run never leaves stale pictures behind. It never touches the Xcode project file.
+# DETAILED (#2274, docs/plans/apple-app-icon-2274.md): source of truth is appApple/Brand/HymnBoard/
+# (icon-light.svg, mark.svg; see its README for where they came from and the Bitter font licence). The layer
+# drawings are cut out of icon-light.svg unchanged in shape, size and place; the colours per appearance are the
+# table below. It writes Brand/HymnBoard/AppIcon.icon (one copy, used by the app and the Watch targets),
+# Apps/iHymns/.../AppIcon.solidimagestack (Vision) and the Apple TV brand assets. A change saved by hand in Icon
+# Composer must be copied into this script, or the next run undoes it. Tools: python3, rsvg-convert
+# (brew install librsvg) and ImageMagick 7 (`magick`). Apple's rules this follows:
+#   - `.icon` artwork carries no shadow, highlight or blur: the system adds them.
+#   - Vision: an opaque Back plus up to two layers, 1024, shown in a circle. Without this stack Vision builds
+#     with NO icon and no error.
+#   - Apple TV: two to five layers; Back opaque, the others keep transparency; text on the top layer.
+# Idempotent: a second run changes nothing. It deletes ONLY the icon folders it writes, never a whole catalog
+# (the launch screen's LaunchLogo and LaunchBackground live beside them and belong to make-launch-screen.sh).
+# It never touches the Xcode project file.
 # The animated opening is app code; the burgundy launch screen is drawn by make-launch-screen.sh (tvOS
 # launch-image sets are deprecated and actool warns about them, so none is made).
 #
@@ -29,7 +33,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"           # appApple/
 SRC="${APP_DIR}/Brand/HymnBoard"
 
-for tool in rsvg-convert magick; do
+for tool in python3 rsvg-convert magick; do
     command -v "$tool" >/dev/null 2>&1 || { echo "make-icons: '$tool' is missing (brew install librsvg imagemagick)" >&2; exit 1; }
 done
 for f in icon-light.svg mark.svg; do
@@ -44,26 +48,99 @@ CAT_WATCH="${APP_DIR}/Apps/iHymnsWatch/Resources/Assets.xcassets"
 CAT_TV="${APP_DIR}/Apps/iHymnsTV/Resources/Assets.xcassets"
 
 INFO='"info" : { "author" : "xcode", "version" : 1 }'
+ICON="${SRC}/AppIcon.icon"
+
+# The finish of the board (#2274 question 1). This ONE number changes it: 0.35 = "soft glass" (the board fades
+# slightly towards its foot, option A); 0 = solid burgundy with glass edges only (option B). It applies to the
+# default and dark appearances; clear and tinted are always solid.
+BOARD_FADE=0.35
 
 # ---------------------------------------------------------------------------
-# 1. The three 1024 icons (light, dark, tinted) and the board on its own.
+# 1. AppIcon.icon (iPhone, iPad, Mac, Watch): five layers in three glass groups, cut from icon-light.svg.
+#    Also writes the two Apple TV layer drawings (middle and front) into $WORK, in mark.svg's frame.
 # ---------------------------------------------------------------------------
-cp "${SRC}/icon-light.svg" "$WORK/icon-light.svg"
-# Dark: night ground, pink board (the brand's "reversed" colours). The ink placeholder keeps the letters burgundy.
-sed -e 's|height="1024" fill="#fff6f0"|height="1024" fill="#1a0d12"|' \
-    -e 's|<g fill="#7a1f3d">|<g fill="@INK@">|g' \
-    -e 's|<path fill="#7a1f3d" d="M-54|<path fill="#f0b7ae" d="M-54|' \
-    -e 's|#4d0a22|#7a1f3d|g' -e 's|#e3a99f|#f0b7ae|g' -e 's|@INK@|#7a1f3d|g' \
-    "$WORK/icon-light.svg" > "$WORK/icon-dark.svg"
-# Tinted: greys on black. The system colours it.
-sed -e 's|height="1024" fill="#fff6f0"|height="1024" fill="#000000"|' \
-    -e 's|<g fill="#7a1f3d">|<g fill="#3a3a3a">|g' \
-    -e 's|<path fill="#7a1f3d" d="M-54|<path fill="#e6e6e6" d="M-54|' \
-    -e 's|#4d0a22|#3a3a3a|g' -e 's|#e3a99f|#9a9a9a|g' -e 's|#fff6f0|#ffffff|g' \
-    "$WORK/icon-light.svg" > "$WORK/icon-tinted.svg"
-# The board alone, cut tight (transparent ground) for the Apple TV front layer and Top Shelf.
-rsvg-convert -w 2048 -h 2048 "${SRC}/mark.svg" -o "$WORK/mark-full.png"
-magick "$WORK/mark-full.png" -trim +repage "$WORK/mark.png"
+rm -rf "$ICON"
+mkdir -p "$ICON/Assets"
+python3 - "$SRC/icon-light.svg" "$ICON" "$WORK" "$BOARD_FADE" <<'PY'
+import json, sys, xml.etree.ElementTree as ET
+src, icon, work, fade = sys.argv[1], sys.argv[2], sys.argv[3], float(sys.argv[4])
+NS = '{http://www.w3.org/2000/svg}'
+
+# Sort every shape of the artwork into its layer by its colour. Letters are the shapes inside the ink group.
+layers = {n: [] for n in ('1-board', '2-recess', '3-ledge', '4-cards', '5-letters')}
+by_fill = {'#7a1f3d': '1-board', '#4d0a22': '2-recess', '#e3a99f': '3-ledge', '#fff6f0': '4-cards'}
+def walk(el, ink=None):
+    tag = el.tag.replace(NS, '')
+    if tag == 'g':
+        for child in el:
+            walk(child, el.get('fill', ink))
+    elif tag in ('path', 'rect'):
+        if el.get('height') == '1024':      # the ground: it is set in icon.json, not drawn as a layer
+            return
+        layer = '5-letters' if ink else by_fill[el.get('fill')]
+        layers[layer].append((tag, dict(el.attrib), el.get('fill') or ink))
+    elif tag != 'title':
+        sys.exit(f'make-icons: unexpected <{tag}> in {src}')
+for child in ET.parse(src).getroot():
+    walk(child)
+
+def draw(tag, attrs, fill):
+    order = ('transform', 'x', 'y', 'width', 'height', 'rx', 'd')
+    return '<%s %s fill="%s"/>' % (tag, ' '.join('%s="%s"' % (k, attrs[k]) for k in order if k in attrs), fill)
+
+def svg(path, view, size, place, names):
+    body = ''.join(draw(*shape) for n in names for shape in layers[n])
+    with open(path, 'w') as f:
+        f.write('<svg xmlns="http://www.w3.org/2000/svg" viewBox="%s" width="%d" height="%d">'
+                '<g transform="%s">%s</g></svg>' % (view, size, size, place, body))
+
+for name, shapes in layers.items():
+    if not shapes:
+        sys.exit(f'make-icons: no shapes found for layer {name}')
+    svg(f'{icon}/Assets/{name}.svg', '0 0 1024 1024', 1024, 'translate(512 512) scale(4.2) translate(0 6)', [name])
+svg(f'{work}/mark-middle.svg', '-100 -100 200 200', 2048, 'translate(0 6)', ['1-board', '2-recess', '3-ledge'])
+svg(f'{work}/mark-front.svg', '-100 -100 200 200', 2048, 'translate(0 6)', ['4-cards', '5-letters'])
+
+# Colours per appearance. "tinted" is Apple's name for the greys used by BOTH the clear and the tinted styles.
+def rgb(h):
+    return {'solid': 'srgb:%.5f,%.5f,%.5f,1.00000' % tuple(int(h[i:i + 2], 16) / 255 for i in (1, 3, 5))}
+def grey(v):
+    return {'solid': 'extended-gray:%.5f,1.00000' % v}
+def layer(name, glass, default, dark, mono):
+    return {'image-name': f'{name}.svg', 'name': name, 'glass': glass, 'fill-specializations': [
+        {'value': rgb(default)}, {'appearance': 'dark', 'value': rgb(dark)},
+        {'appearance': 'tinted', 'value': grey(mono)}]}
+def group(name, lighting, members, see_through=None):
+    g = {'name': name, 'layers': members, 'lighting': lighting, 'specular': True}
+    shadow = {'kind': 'neutral', 'opacity': 0.5}
+    off = {'enabled': False, 'value': 0}
+    if see_through is None:
+        g.update(translucency=off, shadow=shadow)
+    else:
+        on = {'enabled': True, 'value': see_through} if see_through > 0 else off
+        g.update({'shadow': shadow, 'translucency-specializations': [
+            {'value': on}, {'appearance': 'tinted', 'value': off}]})
+    return g
+
+#                  layer        glass   default    dark       clear/tinted grey
+document = {
+    'fill-specializations': [{'value': rgb('#fff6f0')}, {'appearance': 'dark', 'value': rgb('#1a0d12')}],
+    'groups': [       # front to back; Apple allows at most four
+        group('Cards', 'individual', [
+            layer('5-letters', False, '#7a1f3d', '#7a1f3d', 0),
+            layer('4-cards',   True,  '#fff6f0', '#fff6f0', 1.00)]),
+        group('Ledge', 'combined', [
+            layer('3-ledge',   True,  '#e3a99f', '#f0b7ae', 0.95)]),
+        group('Board', 'combined', [
+            layer('2-recess',  False, '#4d0a22', '#7a1f3d', 0),
+            layer('1-board',   True,  '#7a1f3d', '#f0b7ae', 0.75)], see_through=fade),
+    ],
+    'supported-platforms': {'circles': ['watchOS'], 'squares': 'shared'},
+}
+with open(f'{icon}/icon.json', 'w') as f:
+    json.dump(document, f, indent=2)
+    f.write('\n')
+PY
 
 # art_on <background-spec> <width> <height> <fraction-of-the-shorter-side> <out.png>
 # Paints the board in the middle of a background. Background spec examples: "xc:#fff6f0".
@@ -75,58 +152,83 @@ art_on() {
         -gravity center -compose over -composite -alpha off "$out"
 }
 
-# Same, but the board only, on a transparent canvas (Apple TV front layer).
+# art_only <art.png> <width> <height> <fraction> <out.png>: the same on a transparent canvas (Apple TV layers).
 art_only() {
-    local w="$1" h="$2" frac="$3" out="$4"
+    local art="$1" w="$2" h="$3" frac="$4" out="$5"
     local short=$(( w < h ? w : h ))
     local target=$(( short * frac / 100 ))
-    magick -size "${w}x${h}" xc:none \( "$WORK/mark.png" -resize "x${target}" \) \
+    magick -size "${w}x${h}" xc:none \( "$art" -resize "x${target}" \) \
         -gravity center -compose over -composite "$out"
 }
 
-GROUND="xc:#fff6f0"                      # cream: the icon ground and the Apple TV back layer
+GROUND="xc:#fff6f0"                      # cream: the Vision and Apple TV back layer
 
-# ---------------------------------------------------------------------------
-# 2. iPhone / iPad / Vision: 1024 square, light + dark + tinted. Also the Watch.
-# ---------------------------------------------------------------------------
-rm -rf "$CAT_APP" "$CAT_WATCH" "$CAT_TV"
-mkdir -p "$CAT_APP/AppIcon.appiconset" "$CAT_WATCH/AppIcon.appiconset"
-
-AI="$CAT_APP/AppIcon.appiconset"
-for v in light:AppIcon-1024 dark:AppIcon-1024-dark tinted:AppIcon-1024-tinted; do
-    rsvg-convert -w 1024 -h 1024 "$WORK/icon-${v%%:*}.svg" -o "$WORK/icon-${v%%:*}.png"
-    magick "$WORK/icon-${v%%:*}.png" -alpha off "$AI/${v##*:}.png"
+# The board alone, cut tight, for Apple TV and Top Shelf. Middle and front are cut with the SAME box as the
+# whole board, so the three stay lined up when they are resized.
+rsvg-convert -w 2048 -h 2048 "${SRC}/mark.svg" -o "$WORK/mark-full.png"
+BOX="$(magick "$WORK/mark-full.png" -format '%@' info:)"
+magick "$WORK/mark-full.png" -crop "$BOX" +repage "$WORK/mark.png"
+for part in middle front; do
+    rsvg-convert -w 2048 -h 2048 "$WORK/mark-${part}.svg" -o "$WORK/mark-${part}-full.png"
+    magick "$WORK/mark-${part}-full.png" -crop "$BOX" +repage "$WORK/mark-${part}.png"
 done
 
-# Watch uses the same artwork (Apple masks it into a circle).
-cp "$AI/AppIcon-1024.png" "$CAT_WATCH/AppIcon.appiconset/AppIcon-1024.png"
-cat > "$CAT_WATCH/AppIcon.appiconset/Contents.json" <<EOF
+# ---------------------------------------------------------------------------
+# 2. Only the icon folders this script writes are removed (and the flat icon sets it used to write).
+# ---------------------------------------------------------------------------
+VISION="$CAT_APP/AppIcon.solidimagestack"
+BA="$CAT_TV/App Icon & Top Shelf Image.brandassets"
+rm -rf "$CAT_APP/AppIcon.appiconset" "$CAT_WATCH/AppIcon.appiconset" "$VISION" "$BA"
+mkdir -p "$CAT_APP" "$CAT_WATCH" "$CAT_TV"
+
+# ---------------------------------------------------------------------------
+# 3. Apple Vision: a stack of three 1024 pictures made from the same layer drawings.
+#    Back = cream; Middle = board, recess, ledge; Front = cards and letters.
+# ---------------------------------------------------------------------------
+vision_layer() {                         # vision_layer <Back|Middle|Front> [layer drawings, bottom first]
+    local name="$1"; shift
+    local set="$VISION/${name}.solidimagestacklayer/Content.imageset" drawing
+    mkdir -p "$set"
+    if [ "$name" = "Back" ]; then
+        magick -size 1024x1024 "$GROUND" -alpha off "$set/${name}.png"
+    else
+        # PNG32 keeps it in colour: an empty canvas would otherwise be saved as grey, and everything
+        # painted on it afterwards would turn grey too.
+        magick -size 1024x1024 xc:none "PNG32:$set/${name}.png"
+        for drawing in "$@"; do
+            rsvg-convert -w 1024 -h 1024 "$ICON/Assets/${drawing}.svg" -o "$WORK/drawing.png"
+            magick "$set/${name}.png" "$WORK/drawing.png" -compose over -composite "PNG32:$set/${name}.png"
+        done
+    fi
+    cat > "$set/Contents.json" <<EOF
 {
   "images" : [
-    { "filename" : "AppIcon-1024.png", "idiom" : "universal", "platform" : "watchos", "size" : "1024x1024" }
+    { "filename" : "${name}.png", "idiom" : "vision", "scale" : "2x" }
   ],
   ${INFO}
 }
 EOF
-cat > "$CAT_WATCH/Contents.json" <<EOF
+    cat > "$VISION/${name}.solidimagestacklayer/Contents.json" <<EOF
 { ${INFO} }
+EOF
+}
+vision_layer Back
+vision_layer Middle 1-board 2-recess 3-ledge
+vision_layer Front 4-cards 5-letters
+cat > "$VISION/Contents.json" <<EOF
+{
+  ${INFO},
+  "layers" : [
+    { "filename" : "Front.solidimagestacklayer" },
+    { "filename" : "Middle.solidimagestacklayer" },
+    { "filename" : "Back.solidimagestacklayer" }
+  ]
+}
 EOF
 
 # ---------------------------------------------------------------------------
-# 3. Mac: rounded shape (824 px inside 1024) plus a soft shadow, then every size Apple lists.
+# 4. Apple TV: brand assets (Large + Small icons as Back/Middle/Front layers, plus the Top Shelf pictures).
 # ---------------------------------------------------------------------------
-magick -size 1024x1024 xc:none -fill white -draw "roundrectangle 100,100 923,923 185,185" "$WORK/mac-mask.png"
-magick "$AI/AppIcon-1024.png" "$WORK/mac-mask.png" -compose CopyOpacity -composite "$WORK/mac-shape.png"
-magick "$WORK/mac-shape.png" \( +clone -background black -shadow 35x14+0+12 \) +swap \
-    -background none -gravity center -compose over -composite -extent 1024x1024 "$WORK/mac-1024.png"
-for px in 16 32 64 128 256 512 1024; do
-    magick "$WORK/mac-1024.png" -filter Lanczos -resize "${px}x${px}" "$AI/AppIcon-mac-${px}.png"
-done
-
-# ---------------------------------------------------------------------------
-# 4. Apple TV: brand assets (Large + Small icons as Back/Front layers, plus the Top Shelf pictures).
-# ---------------------------------------------------------------------------
-BA="$CAT_TV/App Icon & Top Shelf Image.brandassets"
 mkdir -p "$BA"
 
 # make_stack <stack-folder-name> <width> <height>   (1x size; 2x is exactly double)
@@ -134,7 +236,7 @@ make_stack() {
     local name="$1" w="$2" h="$3" w2=$(( $2 * 2 )) h2=$(( $3 * 2 ))
     local stack="$BA/${name}.imagestack"
     local layer
-    for layer in Back Front; do
+    for layer in Back Middle Front; do
         local lay="$stack/${layer}.imagestacklayer"
         local set="$lay/Content.imageset"
         mkdir -p "$set"
@@ -142,8 +244,10 @@ make_stack() {
             magick -size "${w}x${h}" "$GROUND" -alpha off "$set/${layer}-1x.png"
             magick -size "${w2}x${h2}" "$GROUND" -alpha off "$set/${layer}-2x.png"
         else
-            art_only "$w"  "$h"  70 "$set/${layer}-1x.png"
-            art_only "$w2" "$h2" 70 "$set/${layer}-2x.png"
+            local art="$WORK/mark-middle.png"
+            [ "$layer" = "Front" ] && art="$WORK/mark-front.png"
+            art_only "$art" "$w"  "$h"  70 "$set/${layer}-1x.png"
+            art_only "$art" "$w2" "$h2" 70 "$set/${layer}-2x.png"
         fi
         cat > "$set/Contents.json" <<EOF
 {
@@ -162,6 +266,7 @@ EOF
 {
   "layers" : [
     { "filename" : "Front.imagestacklayer" },
+    { "filename" : "Middle.imagestacklayer" },
     { "filename" : "Back.imagestacklayer" }
   ],
   ${INFO}
@@ -205,35 +310,17 @@ cat > "$CAT_TV/Contents.json" <<EOF
 EOF
 
 # ---------------------------------------------------------------------------
-# 5. The catalogue index files (written last, once the pictures exist).
+# 5. The catalogue index files (written last, once the pictures exist). The Watch catalog holds nothing else:
+#    its icon is AppIcon.icon.
 # ---------------------------------------------------------------------------
-cat > "$CAT_APP/Contents.json" <<EOF
+for cat in "$CAT_APP" "$CAT_WATCH"; do
+    cat > "$cat/Contents.json" <<EOF
 { ${INFO} }
 EOF
-cat > "$AI/Contents.json" <<EOF
-{
-  "images" : [
-    { "filename" : "AppIcon-1024.png", "idiom" : "universal", "platform" : "ios", "size" : "1024x1024" },
-    { "appearances" : [ { "appearance" : "luminosity", "value" : "dark" } ],
-      "filename" : "AppIcon-1024-dark.png", "idiom" : "universal", "platform" : "ios", "size" : "1024x1024" },
-    { "appearances" : [ { "appearance" : "luminosity", "value" : "tinted" } ],
-      "filename" : "AppIcon-1024-tinted.png", "idiom" : "universal", "platform" : "ios", "size" : "1024x1024" },
-    { "filename" : "AppIcon-mac-16.png",   "idiom" : "mac", "scale" : "1x", "size" : "16x16" },
-    { "filename" : "AppIcon-mac-32.png",   "idiom" : "mac", "scale" : "2x", "size" : "16x16" },
-    { "filename" : "AppIcon-mac-32.png",   "idiom" : "mac", "scale" : "1x", "size" : "32x32" },
-    { "filename" : "AppIcon-mac-64.png",   "idiom" : "mac", "scale" : "2x", "size" : "32x32" },
-    { "filename" : "AppIcon-mac-128.png",  "idiom" : "mac", "scale" : "1x", "size" : "128x128" },
-    { "filename" : "AppIcon-mac-256.png",  "idiom" : "mac", "scale" : "2x", "size" : "128x128" },
-    { "filename" : "AppIcon-mac-256.png",  "idiom" : "mac", "scale" : "1x", "size" : "256x256" },
-    { "filename" : "AppIcon-mac-512.png",  "idiom" : "mac", "scale" : "2x", "size" : "256x256" },
-    { "filename" : "AppIcon-mac-512.png",  "idiom" : "mac", "scale" : "1x", "size" : "512x512" },
-    { "filename" : "AppIcon-mac-1024.png", "idiom" : "mac", "scale" : "2x", "size" : "512x512" }
-  ],
-  ${INFO}
-}
-EOF
+done
 
-# Apple wants 8-bit PNGs (ImageMagick makes 16-bit ones from gradients).
-find "$CAT_APP" "$CAT_WATCH" "$CAT_TV" -name "*.png" -exec magick mogrify -depth 8 {} +
+# Apple wants 8-bit PNGs (ImageMagick makes 16-bit ones from gradients). Date stamps are left out so that a
+# second run writes byte-identical files.
+find "$VISION" "$BA" -name "*.png" -exec magick mogrify -strip -depth 8 -define png:exclude-chunks=date,time {} +
 
-echo "make-icons: wrote icons under Apps/iHymns, Apps/iHymnsWatch and Apps/iHymnsTV (Resources/Assets.xcassets)."
+echo "make-icons: wrote Brand/HymnBoard/AppIcon.icon, the Vision stack and the Apple TV brand assets."
