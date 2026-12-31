@@ -190,6 +190,18 @@ seed('Seed-0211', 'Hill song!', ['Climbing to the top']);
 [$code, $r] = ingest(['title' => 'Hill Song', 'ttml' => ttml(['Climbing to the top'])]);
 chk('the song with these words is found', ($r['songId'] ?? '') === 'Seed-0211' && ($r['matched'] ?? null) === true);
 
+echo "\n6c. two titles differ only in punctuation and have the same words: sending again makes no more songs\n";
+seed('Seed-0220', 'Deep Well', ['Draw the water up']);
+seed('Seed-0221', 'Deep well!', ['Draw the water up']);
+$n = one('SELECT COUNT(*) FROM tblSongs');
+[$code, $r] = ingest(['title' => 'Deep Well', 'ttml' => ttml(['Draw the water up'])]);
+[$code, $r2] = ingest(['title' => 'Deep Well', 'ttml' => ttml(['Draw the water up'])]);
+chk('sent twice with an exact title: that song both times, none made', ($r['songId'] ?? '') === 'Seed-0220' && ($r2['songId'] ?? '') === 'Seed-0220' && one('SELECT COUNT(*) FROM tblSongs') === $n);
+[$code, $r] = ingest(['title' => 'Deep Well?', 'ttml' => ttml(['Draw the water up'])]);
+$made = (string)($r['songId'] ?? '');
+[$code, $r2] = ingest(['title' => 'Deep Well?', 'ttml' => ttml(['Draw the water up'])]);
+chk('sent twice with neither exact title: at most one made, then reused', ($r2['songId'] ?? '') === $made && ($r2['created'] ?? null) === false && (int)one('SELECT COUNT(*) FROM tblSongs') === (int)$n + 1);
+
 echo "\n7. words that cannot be read\n";
 $bare = $name . '_bare';
 $db->query("CREATE DATABASE `{$bare}`");

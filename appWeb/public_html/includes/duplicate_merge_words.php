@@ -187,8 +187,10 @@ function duplicateMergeWordsPlan(\mysqli $db, string $survivor, string $duplicat
  * Lyrics rows and line ids are kept, so everything anchored on them follows.
  * The duplicate's other sections are left to go with it: none are carried
  * unless words that move belong to them.
+ *
+ * @return bool true when the kept song's words public-domain confirmation was removed (#2508).
  */
-function duplicateMergeWordsApply(\mysqli $db, string $survivor, string $duplicate, array $plan): void
+function duplicateMergeWordsApply(\mysqli $db, string $survivor, string $duplicate, array $plan): bool
 {
     $main = (int)$plan['moveMain'];
     $keptBefore = $plan['moveIn'] ? lyricLinesEditableComponents($db, $survivor) : null;
@@ -219,15 +221,17 @@ function duplicateMergeWordsApply(\mysqli $db, string $survivor, string $duplica
         $st->execute();
         $st->close();
     }
-    if ($keptBefore === null) { return; }
+    if ($keptBefore === null) { return false; }
 
     /* #2508 — a public-domain confirmation was about the words that were there. Words arriving
        from a song whose own words nobody confirmed need confirming again (#2280). */
+    $unconfirmed = false;
     if (pdConfirmColsReady($db)) {
         $st = $db->prepare('UPDATE tblSongs s, tblSongs d SET s.LyricsPdConfirmedAt = NULL, s.LyricsPdConfirmedBy = NULL
-             WHERE s.SongId = ? AND d.SongId = ? AND d.LyricsPdConfirmedAt IS NULL');
+             WHERE s.SongId = ? AND d.SongId = ? AND d.LyricsPdConfirmedAt IS NULL AND s.LyricsPdConfirmedAt IS NOT NULL');
         $st->bind_param('ss', $survivor, $duplicate);
         $st->execute();
+        $unconfirmed = $st->affected_rows > 0;
         $st->close();
     }
 
@@ -294,6 +298,7 @@ function duplicateMergeWordsApply(\mysqli $db, string $survivor, string $duplica
         $st->execute();
         $st->close();
     }
+    return $unconfirmed;
 }
 
 /**

@@ -128,7 +128,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 ]);
             } catch (\Throwable $_e) { /* audit best-effort */ }
         }
-        echo activityLogJsonEncode(['success' => true, 'survivorId' => $verdict['survivorId'], 'mergedFrom' => $verdict['mergedFrom']]);
+        echo activityLogJsonEncode(['success' => true, 'survivorId' => $verdict['survivorId'], 'mergedFrom' => $verdict['mergedFrom']]
+            + array_intersect_key($verdict, ['wordsConfirmationRemoved' => 1]));
         exit;
     }
 
@@ -716,9 +717,18 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 if (confirmDifferent) { params.confirmDifferent = '1'; }
                 if (confirmWordsLost) { params.confirmWordsLost = '1'; }
                 return fetch('/manage/duplicate-songs', { method: 'POST', body: new URLSearchParams(params), credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
-                    .then(function (r) { return r.json().then(function (j) { return { ok: r.ok && !!j.success, reason: j.reason, error: j.error, lost: j.lost || [] }; }); });
+                    .then(function (r) { return r.json().then(function (j) { return { ok: r.ok && !!j.success, reason: j.reason, error: j.error, lost: j.lost || [], unconfirmed: !!j.wordsConfirmationRemoved }; }); });
             }
-            var merged = 0, left = 0;
+            var merged = 0, left = 0, unconfirmed = false;
+            /* #2508 — stays on the page: a toast or a reload would take it away. */
+            function sayUnconfirmed(before) {
+                var note = document.createElement('div');
+                note.className = 'alert alert-warning';
+                note.setAttribute('role', 'alert');
+                note.textContent = 'The words of ' + survivor + ' are no longer confirmed as public domain, because words nobody had confirmed were merged into it. Confirm them again if they are public domain.';
+                before.parentNode.insertBefore(note, before);
+                return note;
+            }
             try {
                 for (var i = 0; i < dups.length; i++) {
                     var res = await mergeOne(dups[i], false, false);
@@ -739,19 +749,27 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                     if (declined) { left++; continue; }
                     if (!res.ok) { throw new Error(res.error || 'Merge failed'); }
                     merged++;
+                    if (res.unconfirmed) { unconfirmed = true; }
                 }
             } catch (e) {
                 btn.disabled = false;
+                if (unconfirmed) { sayUnconfirmed(btn.closest('.dup-cluster') || form); }
                 toast(e.message || 'Merge failed.', false);
                 return;
             }
             if (!left) {
                 toast('Merged into ' + survivor + '.', true);
                 var card = btn.closest('.dup-cluster');
+                if (unconfirmed) { sayUnconfirmed(card || form); }
                 if (card) { card.remove(); }
                 return;
             }
             if (!merged) { btn.disabled = false; return; }
+            if (unconfirmed) {
+                var note = sayUnconfirmed(btn.closest('.dup-cluster') || form);
+                note.appendChild(document.createTextNode(' Merged ' + merged + ' song(s) into ' + survivor + '; ' + left + ' left as they were. Reload the page to see the list as it is now.'));
+                return;
+            }
             toast('Merged ' + merged + ' song(s) into ' + survivor + '; ' + left + ' left as they were. Reloading…', true);
             setTimeout(function () { location.reload(); }, 1500);
         });

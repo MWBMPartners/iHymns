@@ -1251,42 +1251,46 @@ function lyricsIngest_resolveSong(\mysqli $db, array $payload, string $lyricsTex
         $res = $st->get_result();
         while ($r = $res->fetch_assoc()) { $candidates[] = $r; }
         $st->close();
+        /* The exact titles are compared first. Only when none of them has these words is the wider
+           search run, for a title differing in capitals or punctuation (#2518). Widening after a
+           hit would count a second same-worded song, and each re-send would make another song. */
+        $incoming   = lyricsIngest_wordsKey($lyricsText);
+        $unreadable = false;
+        $anyWords   = false;
+        $seen       = [];
+        $matches    = [];
+        $same       = [];
+        /* D-190 — the title only narrows the field; the words decide. */
+        $compare = static function (array $rows) use ($db, $norm, $incoming, &$unreadable, &$anyWords, &$seen, &$matches, &$same): void {
+            foreach ($rows as $c) {
+                $id = (string)$c['SongId'];
+                if (isset($seen[$id]) || ihymns_normalize_title((string)$c['Title']) !== $norm) { continue; }
+                $seen[$id] = true;
+                $matches[] = $id;
+                $words = lyricsIngest_existingWords($db, $id);
+                if ($words === null) { $unreadable = true; continue; }
+                $key = lyricsIngest_wordsKey($words);
+                if ($key === '') { continue; }
+                $anyWords = true;
+                if ($key === $incoming) { $same[] = $id; }
+            }
+        };
+        $compare($candidates);
         /* Broader scan, bounded by a LIKE on the first normalized word so the
-           cost stays small even as the catalogue grows. Run even after an exact hit:
-           another song's title may differ only in capitals or punctuation (#2518). */
+           cost stays small even as the catalogue grows. */
         $firstWord = preg_split('/\s+/', $norm)[0] ?? '';
-        if ($firstWord !== '' && mb_strlen($firstWord) >= 2) {
+        if ($same === [] && $firstWord !== '' && mb_strlen($firstWord) >= 2) {
             $like = '%' . $firstWord . '%';
             /* @deleted-visible: identity resolver — see the marker at step 1. */
             $st = $db->prepare('SELECT SongId, Title FROM tblSongs WHERE Title LIKE ? LIMIT 300');
             $st->bind_param('s', $like);
             $st->execute();
-            $res = $st->get_result();
-            while ($r = $res->fetch_assoc()) { $candidates[] = $r; }
+            $wider = $st->get_result()->fetch_all(MYSQLI_ASSOC);
             $st->close();
+            $compare($wider);
         }
-        $matches = [];
-        foreach ($candidates as $c) {
-            if (ihymns_normalize_title((string)$c['Title']) === $norm) {
-                $matches[(string)$c['SongId']] = true;
-            }
-        }
-        $matches = array_keys($matches);
-        $same    = [];
 
         if (count($matches) > 0) {
-            /* D-190 — the title only narrows the field; the words decide. */
-            $incoming   = lyricsIngest_wordsKey($lyricsText);
-            $unreadable = false;
-            $anyWords   = false;
-            foreach ($matches as $id) {
-                $words = lyricsIngest_existingWords($db, (string)$id);
-                if ($words === null) { $unreadable = true; continue; }
-                $key = lyricsIngest_wordsKey($words);
-                if ($key === '') { continue; }
-                $anyWords = true;
-                if ($key === $incoming) { $same[] = (string)$id; }
-            }
             if (count($same) === 1) {
                 return ['songId' => $same[0], 'matched' => true, 'created' => false];
             }

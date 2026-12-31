@@ -26315,7 +26315,8 @@ if ($action !== null) {
                     'merged_from' => $verdict['mergedFrom'],
                     'tables'      => $verdict['tables'],
                 ]);
-                sendJson(['ok' => true, 'survivorId' => $verdict['survivorId'], 'mergedFrom' => $verdict['mergedFrom']]);
+                sendJson(['ok' => true, 'survivorId' => $verdict['survivorId'], 'mergedFrom' => $verdict['mergedFrom']]
+                    + array_intersect_key($verdict, ['wordsConfirmationRemoved' => 1]));
             } catch (\Throwable $e) {
                 logActivityError('api.admin.song.merge', 'song', $duplicate, $e);
                 error_log('[admin_song_merge] ' . $e->getMessage());

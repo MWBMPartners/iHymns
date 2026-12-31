@@ -195,6 +195,8 @@ const DUPLICATE_SONG_MERGE_LEFT = [
  *   survivorId?: string, mergedFrom?: string, tables?: int
  * } `tables` (present only on success) is the FK-table count, carried so a
  *   caller's own logActivity() can report it exactly as the page always did.
+ *   `wordsConfirmationRemoved` (only when true): the kept song's words are no longer confirmed
+ *   as public domain (#2508); the caller must tell the person.
  */
 function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplicate, bool $force, ?int $userId, bool $confirmDifferent = false, bool $confirmWordsLost = false): array
 {
@@ -327,7 +329,7 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
     try {
         /* #2520 — first, so the history copy is of the song as it was. */
         $ccli = duplicateMergeCcli($db, $survivor, $duplicate, $userId);
-        duplicateMergeWordsApply($db, $survivor, $duplicate, $plan);
+        $unconfirmed = duplicateMergeWordsApply($db, $survivor, $duplicate, $plan);
         /* #2520 — records that are not in the lists below. */
         $notKept = array_merge($ccli['notKept'], duplicateMergeRecordsApply($db, $survivor, $duplicate));
         /* Single-column FK tables. */
@@ -471,6 +473,12 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
         /* The number files the song with other versions of the same work (#1860). */
         if ($ccli['carried']) { ed2_songWorkAutolink($db, $survivor); }
         duplicateMergeRecordsLog($survivor, $duplicate, $notKept, $userId);
+        /* #2508, D-203 — removing a confirmation is an action of its own in the log. */
+        if ($unconfirmed && function_exists('logActivity')) {
+            try {
+                logActivity('song.merge_pd_removed', 'song', $survivor, ['merged_from' => $duplicate], 'success', $userId);
+            } catch (\Throwable $_) { /* the log is best effort */ }
+        }
 
         return [
             'ok'         => true,
@@ -479,7 +487,7 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
             'tables'     => count(DUPLICATE_SONG_MERGE_FK_TABLES_SINGLE)
                           + count(DUPLICATE_SONG_MERGE_FK_TABLES_PAIR)
                           + count(DUPLICATE_SONG_MERGE_SOFT_REFS),
-        ];
+        ] + ($unconfirmed ? ['wordsConfirmationRemoved' => true] : []);
     } catch (\Throwable $e) {
         try { $db->rollback(); } catch (\Throwable $_) {}
         return ['ok' => false, 'status' => 500, 'error' => 'Merge failed (rolled back): ' . $e->getMessage()];

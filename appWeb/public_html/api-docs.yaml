@@ -19221,6 +19221,7 @@ paths:
                   ok:          { type: boolean, example: true }
                   survivorId:  { type: string }
                   mergedFrom:  { type: string }
+                  wordsConfirmationRemoved: { type: boolean, description: "Present (true) only when the merge removed the survivor's words public-domain confirmation; confirm them again if they are public domain." }
         "400":
           description: Missing/self/nonexistent ids
         "403":

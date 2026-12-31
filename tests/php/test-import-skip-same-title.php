@@ -31,6 +31,9 @@ $check('punctuation between two numbers keeps them apart (#2448)',
     _bulkImport_normalizeTitle('Psalm 2:3') !== _bulkImport_normalizeTitle('Psalm 23')
     && _bulkImport_normalizeTitle('Psalm 2:3') === _bulkImport_normalizeTitle('psalm 2 3'));
 
+$check('a comma in a number is not a different title (#2448)',
+    _bulkImport_normalizeTitle('10,000 Reasons') === _bulkImport_normalizeTitle('10000 Reasons'));
+
 $dsn = getenv('IHYMNS_TEST_DSN') ?: '';
 $host = '127.0.0.1'; $port = 3306; $user = 'root'; $pass = '';
 foreach (explode(';', $dsn) as $kv) {

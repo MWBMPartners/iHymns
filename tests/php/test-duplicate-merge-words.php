@@ -302,12 +302,16 @@ $song('BBB-17', $h('r'));
 $confirm('AAA-17');
 $r = duplicateSongMergeExecute($db, 'AAA-17', 'BBB-17', false, null);
 chk('arriving unconfirmed words are not shown under the old confirmation', $r['ok'] && !$confirmed('AAA-17'), json_encode($r));
+$logged = static fn(string $id): int => $one("SELECT COUNT(*) FROM tblActivityLog WHERE Action = 'song.merge_pd_removed' AND EntityId = '{$id}' AND Result = 'success'");
+chk('the person is told the confirmation was removed (#2508)', ($r['wordsConfirmationRemoved'] ?? null) === true, json_encode($r));
+chk('and it is written to the activity log (D-203)', $logged('AAA-17') === 1);
 $song('AAA-18', []);
 $song('BBB-18', $h('s'));
 $confirm('AAA-18');
 $confirm('BBB-18');
 $r = duplicateSongMergeExecute($db, 'AAA-18', 'BBB-18', false, null);
 chk('words confirmed on both songs stay confirmed', $r['ok'] && $confirmed('AAA-18'), json_encode($r));
+chk('nothing removed: nothing said or logged', !isset($r['wordsConfirmationRemoved']) && $logged('AAA-18') === 0, json_encode($r));
 
 /* #2508 — a rejected copy is not shown to anybody, so words held only there are not kept. */
 $song('AAA-19', ['Silver morning']);
@@ -317,6 +321,15 @@ $lyr = (int)$db->insert_id;
 $db->query("INSERT INTO tblLyricLines (LyricsId, SortOrder, LineText) VALUES ({$lyr}, 0, 'Golden evening')");
 $r = duplicateSongMergeExecute($db, 'AAA-19', 'BBB-19', false, null, true);
 chk('a rejected copy does not count as keeping the words', !$r['ok'] && ($r['lost'] ?? []) === ['Golden evening'] && $there('BBB-19'), json_encode($r));
+
+$song('AAA-20', []);
+$song('BBB-20', $h('t'));
+$confirm('AAA-20');
+[$status, $body] = $post(['action' => 'merge', 'survivor_id' => 'AAA-20', 'duplicate_id' => 'BBB-20', 'force' => '1']);
+chk('the page passes the removed confirmation on', ($body['wordsConfirmationRemoved'] ?? null) === true && $logged('AAA-20') === 1, $status . ' ' . json_encode($body));
+$page = (string)file_get_contents($web . '/manage/duplicate-songs.php');
+chk('and shows it, and admin_song_merge passes it on too', str_contains($page, 'j.wordsConfirmationRemoved') && str_contains($page, 'sayUnconfirmed(')
+    && str_contains(substr($api, (int)strpos($api, "case 'admin_song_merge':"), 3000), "['wordsConfirmationRemoved' => 1]"));
 
 $db->query('DROP DATABASE `' . DB_NAME . '`');
 echo "\n{$pass} passed, {$fail} failed\n";
