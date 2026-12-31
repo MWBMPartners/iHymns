@@ -38,6 +38,12 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 
 
 $isInitialSetup = needsSetup();
 
+/* On a first install nothing else starts the session before the page is sent, and a
+   session cannot start after that: the tokens on the page's forms would be refused. */
+if ($isInitialSetup) {
+    initSession();
+}
+
 if (!$isInitialSetup) {
     if (!isAuthenticated()) {
         header('Location: /manage/login');

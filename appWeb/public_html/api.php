@@ -98,10 +98,8 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 
  * requests get JSON. Everything is logged to error_log with a request
  * id correlation token.
  *
- * Body shape on Alpha/Beta — message + class to speed up debugging:
- *   { "error": "Database error: ...", "request_id": "abc1234567",
- *     "exception_class": "mysqli_sql_exception" }
- * Body shape on production — generic message + request id only:
+ * Body shape on every site: a general message plus the request id. The error
+ * itself goes to the log only, under that id:
  *   { "error": "Internal server error.", "request_id": "abc1234567" }
  * ========================================================================= */
 (function () {
@@ -113,10 +111,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 
     $GLOBALS['_ihymnsApiRequestId'] = $rid;
 
     $isAction = isset($_GET['action']) && trim((string)$_GET['action']) !== '';
-    $devStatus = $GLOBALS['app']['Application']['Version']['Development']['Status'] ?? null;
-    $verbose = ($devStatus === 'Alpha' || $devStatus === 'Beta');
-
-    $emit = function (string $msg, string $class, ?string $where = null, int $status = 500) use ($isAction, $verbose, $rid) {
+    $emit = function (string $msg, string $class, ?string $where = null, int $status = 500) use ($isAction, $rid) {
         /* Always log the full detail to error_log so production admins
            can correlate via the request id even when the response is
            generic. */
@@ -125,6 +120,8 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 
             $rid, $class, $msg, $where ? " @ {$where}" : ''
         ));
         if (headers_sent()) return; /* nothing we can do — response already started */
+        /* Tells the activity log's handler not to add a second answer. */
+        $GLOBALS['_ihymnsCrashAnswered'] = true;
         http_response_code($status);
         /* A DB outage is transient — tell clients (and the service worker,
            which then serves cache) to retry rather than treating it as a
@@ -136,23 +133,14 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 
             header('X-Content-Type-Options: nosniff');
             header('Cache-Control: no-cache, must-revalidate');
             $body = ['error' => $genericMsg, 'request_id' => $rid];
-            if ($verbose) {
-                $body['error']           = $msg;
-                $body['exception_class'] = $class;
-                if ($where !== null) $body['where'] = $where;
-            }
             echo json_encode($body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         } else {
             /* Page requests stay HTML so the SPA can render the chunk
-               into the page <div>. Same alpha/beta gating on what we
-               disclose. */
+               into the page <div>. */
             header('Content-Type: text/html; charset=UTF-8');
             echo '<div class="alert ' . ($status === 503 ? 'alert-warning' : 'alert-danger') . '" role="alert">';
             echo '<strong>' . htmlspecialchars($genericMsg, ENT_QUOTES) . '</strong> ';
             echo 'Reference: <code>' . htmlspecialchars($rid, ENT_QUOTES) . '</code>';
-            if ($verbose) {
-                echo '<br><small>' . htmlspecialchars($class . ': ' . $msg, ENT_QUOTES) . '</small>';
-            }
             echo '</div>';
         }
     };
@@ -177,6 +165,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 
            E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR. */
         $fatalMask = E_ERROR | E_PARSE | E_CORE_ERROR | E_COMPILE_ERROR | E_USER_ERROR;
         if (!$err || !($err['type'] & $fatalMask)) return;
+        $GLOBALS['_ihymnsFatalError'] = $err;   /* for the activity log's handler */
         $emit($err['message'], 'PHP fatal',
               basename($err['file'] ?? '?') . ':' . ($err['line'] ?? 0));
     });
@@ -3392,18 +3381,7 @@ if ($action !== null) {
             $stmt->close();
             $regMode = (string)($row[0] ?? '') ?: 'open';
 
-            /* Check if any users exist (first user always allowed for initial
-               setup). This read decides REGISTRATION MODE only — it is not the
-               genesis-role decision, which is taken under FOR UPDATE inside a
-               transaction further down (#1388). Do not merge the two: this one
-               runs before input validation and holds no lock. */
-            $stmt = $db->prepare('SELECT COUNT(*) FROM tblUsers');
-            $stmt->execute();
-            $row = $stmt->get_result()->fetch_row();
-            $stmt->close();
-            $userCount = (int)($row[0] ?? 0);
-
-            if ($userCount > 0 && $regMode === 'admin_only') {
+            if ($regMode === 'admin_only') {
                 /* Only admins can create accounts — check if requester is admin */
                 $authUser = getAuthenticatedUser();
                 if (!$authUser || !in_array($authUser['Role'], ['admin', 'global_admin'])) {
@@ -3567,32 +3545,24 @@ if ($action !== null) {
                empty string when the optional email was omitted. (#898) */
             $emailToStore = $regEmail;
 
-            /* Auto-assign 'global_admin' to the very first registered user; all
-               subsequent public registrations get 'user'.
-
-               TRANSACTION + FOR UPDATE (#1388). The count and the INSERT must be
-               atomic. Previously they were two bare statements, so two
-               registrations racing on a virgin install could BOTH read 0 and
-               both be created as global_admin — an unauthenticated path to the
-               highest privilege in the system. The window only exists before the
-               first user exists, which is precisely when a fresh deploy's URL is
-               being shared around.
-
-               ELI5: "am I the first person here?" has to be asked and answered
-               without anyone else slipping in between.
-
-               $userCount above is NOT reusable for this: it was read earlier,
-               unlocked, and only decides whether admin_only registration mode
-               applies. FOR UPDATE gap-locks the empty table so the loser of the
-               race blocks, re-reads 1, and gets 'user'.
+            /* Sign-up never makes the first account: only /manage/setup does.
+               With no accounts yet, refuse outright. Creating a plain user
+               instead would close the setup page with no administrator. The
+               count is taken under FOR UPDATE, in the same transaction as the
+               INSERT, so it cannot change in between.
                https://dev.mysql.com/doc/refman/8.0/en/innodb-locking-reads.html */
+            $role = 'user';
             $db->begin_transaction();
             try {
                 $stmt = $db->prepare('SELECT COUNT(*) FROM tblUsers FOR UPDATE');
                 $stmt->execute();
                 $row = $stmt->get_result()->fetch_row();
                 $stmt->close();
-                $role = ((int)($row[0] ?? 0) === 0) ? 'global_admin' : 'user';
+                if ((int)($row[0] ?? 0) === 0) {
+                    $db->rollback();
+                    sendJson(['error' => 'Accounts cannot be created right now. Please try again later.'], 503);
+                    break;
+                }
 
                 $stmt = $db->prepare('INSERT INTO tblUsers (Username, Email, PasswordHash, DisplayName, Role) VALUES (?, ?, ?, ?, ?)');
                 $stmt->bind_param('sssss', $username, $emailToStore, $hash, $displayTrimmed, $role);
@@ -5787,6 +5757,9 @@ if ($action !== null) {
                 $loginResult = completeEmailLogin($verified['email'], $verified['userId'], $deviceMeta['deviceName'], $deviceMeta['platform'], $deviceMeta['appVersion'], $deviceMeta['deviceInstallId']);   /* H1: the install id travels with this sign-in too */
             } catch (EmailLoginAddressMoved $_moved) {
                 sendJson(['error' => 'Invalid or expired login code. Please request a new one.'], 401);
+                break;
+            } catch (EmailLoginNoAccountsYet $_none) {
+                sendJson(['error' => 'Accounts cannot be created right now. Please try again later.'], 503);
                 break;
             }
             /* A right code is not a failed attempt. */
@@ -28754,12 +28727,10 @@ function _authAppleInsertLink(\mysqli $db, int $userId, string $sub, array $clai
  * iHymns user (mirroring `_completeEmailLoginTxn()`, manage/includes/auth.php
  * ~1624) and link it to the verified Apple `sub`.
  *
- * Role is HARD-CODED to 'user' — deliberately NOT the first-user→global_admin
- * bootstrap `_completeEmailLoginTxn()` uses. A fresh-install race where the
- * very first account arrives via a public, replayable-looking endpoint must
- * never mint an admin; the web installer owns that bootstrap.
+ * Role is HARD-CODED to 'user', and with no accounts yet it refuses: the
+ * first account is made only by /manage/setup.
  *
- * @return array{ok:true,userId:int,flow:'created',user:array}|array{retry:true}
+ * @return array{ok:true,userId:int,flow:'created',user:array}|array{ok:false,status:int,message:string}|array{retry:true}
  */
 function _authAppleCreateAndLink(\mysqli $db, string $sub, array $claims, ?array $fullName): array
 {
@@ -28799,6 +28770,16 @@ function _authAppleCreateAndLink(\mysqli $db, string $sub, array $claims, ?array
     }
     if ($displayName === '') {
         $displayName = ucfirst($baseUsername);
+    }
+
+    /* Never the first account: a plain user here would close /manage/setup
+       with no administrator. The wrapper rolls back on a refusal. */
+    $stmt = $db->prepare('SELECT COUNT(*) FROM tblUsers FOR UPDATE');
+    $stmt->execute();
+    $countRow = $stmt->get_result()->fetch_row();
+    $stmt->close();
+    if ((int)($countRow[0] ?? 0) === 0) {
+        return ['ok' => false, 'status' => 503, 'message' => 'Accounts cannot be created right now. Please try again later.'];
     }
 
     $emailVerifiedInt = $emailVerifiedClaim ? 1 : 0;

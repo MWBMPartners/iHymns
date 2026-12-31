@@ -1,5 +1,11 @@
 ## [unreleased] — alpha
 
+- fix(security): harden visitor address logging.
+- fix(security): show a general message after a crash.
+- fix(setup): decide first-install more carefully.
+- fix(security): debug output needs a signed-in administrator.
+- fix(setup): the first account is made only by the setup page.
+
 - fix(admin): merging duplicate songs no longer deletes people's private notes and highlights on the
   removed song. All of them move to the kept song; a note on a line that goes becomes a note on the
   whole song (#2507).
