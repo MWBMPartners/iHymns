@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- fix(api): updating a work that has no tune name no longer answers 500 (#2548).
 - fix(songs): two new songs saved or imported at the same moment no longer deadlock, and a song that is moved, merged or deleted while being saved is no longer re-created without its words: the save answers 409 and writes nothing (#2506).
 - feat(import): the songs read from a book can be reviewed on **Import a book**: page picture beside the words with unsure words marked, edit and save, then accept, set aside, turn down or mark as already there, one song at a time. Accepting is refused while a songbook switched on before the import was finished stays on. Page pictures are fetched only for openly downloadable books and served to signed-in staff at `/manage/import-file` (#1766 step 5a, #2551).
 - fix(search): search no longer fails with "DOUBLE value is out of range" when MySQL's stored row count for the songs table is 0; ordering is unchanged (#1937).

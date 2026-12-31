@@ -1795,7 +1795,8 @@ function workPersistExtraFields(\mysqli $db, array $worksExtraCols, int $workId,
         $vals[] = $fields['tuneName'] !== '' ? $fields['tuneName'] : null;
         if (isset($worksExtraCols['TuneId'])) {
             $sets[] = 'TuneId = ?'; $types .= 'i';
-            $vals[] = tuneFindOrCreateByName($db, $fields['tuneName']);
+            /* #2548 - a kept (not sent) tune name arrives as the stored NULL. */
+            $vals[] = tuneFindOrCreateByName($db, (string)($fields['tuneName'] ?? ''));
         }
     }
 
