@@ -119,6 +119,7 @@ export function clearSentence(p) {
     if (p.pagesOfWords) parts.push(`the words of ${plural(p.pagesOfWords, 'page', 'pages')}`);
     if (p.undecidedSongs) parts.push(`${plural(p.undecidedSongs, 'song', 'songs')} nobody has decided on`);
     if (p.decidedSongs) parts.push(`the words kept for ${plural(p.decidedSongs, 'decided song', 'decided songs')}`);
+    if (p.corrections) parts.push(`the proposed words of ${plural(p.corrections, 'correction', 'corrections')}`);
     if (p.filesLeftOver) parts.push(`${plural(p.filesLeftOver, 'picture file', 'picture files')} left over from last time`);
     return parts.length === 0 ? '' : 'This removes ' + parts.join(', ') + '. It cannot be undone.';
 }

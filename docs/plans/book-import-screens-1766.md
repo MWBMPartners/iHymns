@@ -239,10 +239,10 @@ GET `admin_import_items` (`source`, `show`, `after`), GET `admin_import_item` (`
 
 ## 8. Commit 5c: remove a withdrawn book's words and pictures
 
-`includes/import_inbox_remove.php`: `importSourceClearPreview($db, $sourceId)` gives counts of pictures and megabytes, pages of words, undecided songs, decided songs, and a `fingerprint` of them. `importSourceClear($db, $sourceId, $fingerprint, $userId)`.
+`includes/import_inbox_remove.php`: `importSourceClearPreview($db, $sourceId)` gives counts of pictures and megabytes, pages of words, undecided songs, decided songs, corrections, and a `fingerprint` of them. `importSourceClear($db, $sourceId, $fingerprint, $userId)`.
 
 - Only when the newest check is `withdrawn`: else 409 `still_checked`. A correction still waiting: 409 `answer_in_queue`. A reading under way: 409 `reading`. Counts changed since the preview: 409 `changed_elsewhere`.
-- One transaction: delete page words, picture rows, and items with their events when undecided or replaced (clear `FromItemId` links first). Items that became or corrected a song keep their row, state, song and dates, with the machine text, machine JSON, draft and earlier drafts emptied. Sources, checks, runs and pages stay. Picture files are removed after the commit; a failure is logged and the next clear removes it.
+- One transaction: delete page words, picture rows, and items with their events when undecided or replaced (clear `FromItemId` links first). Items that became or corrected a song keep their row, state, song and dates, with the machine text, machine JSON, draft and earlier drafts emptied. The proposed words of this book's corrections (`tblLyricsSourceDocuments`) are deleted; their review-list entries, answers and `tblLyrics` rows stay. Sources, checks, runs and pages stay. Picture files are removed after the commit; a failure is logged and the next clear removes it.
 - Songs already accepted are **not** touched, and the screen says so.
 - GET `admin_import_clear_preview` (`source`), POST `admin_import_clear` `{sourceId, fingerprint}`. A button in part 3 of the book page, with `confirmDialog` showing the counts. Logged as `import.source.clear` with counts only.
 - The guard's `$notWords` gains it: it removes words, and must work after a check is withdrawn.

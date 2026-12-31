@@ -18,6 +18,7 @@ $_SERVER['SCRIPT_FILENAME'] = 'test';
 ini_set('error_log', '/dev/null');
 require_once $web . '/includes/import_inbox_api.php';
 require_once $web . '/includes/import_inbox_store.php';
+require_once $web . '/includes/lyrics_review_queue.php';
 
 $db = importTestDb('clear');
 $db->query("INSERT INTO tblUsers (Username, DisplayName, PasswordHash, Role) VALUES ('curator', 'Curator', 'x', 'admin')");
@@ -92,6 +93,18 @@ $edit($correcting, 'Corrected Words');
 $c = importItemSendCorrection($db, $correcting, $version($correcting), $songId, $uid);
 chk('set-up: one is sent as a correction', $c['status'] === 200, json_encode($c['body']));
 
+/* A second correction from this book, turned down, and one that belongs to another source. */
+$edit($waiting, 'Turned Down Words');
+chk('set-up: another correction is sent', importItemSendCorrection($db, $waiting, $version($waiting), $songId, $uid)['status'] === 200);
+$refused = (int)$db->query('SELECT MAX(Id) FROM tblLyricsReviewQueue')->fetch_row()[0];
+$sha = (string)(lyricsQueueGet($db, $refused, $uid)['body']['proposalSha'] ?? '');
+chk('set-up: it is turned down', lyricsQueueDecide($db, $refused, 'rejected', 'no', $uid, ['proposalSha' => $sha])['status'] === 200);
+$otherItem = (int)$db->query("SELECT Id FROM tblImportItems WHERE SourceId = {$other}")->fetch_row()[0];
+$db->query("INSERT INTO tblLyrics (SongId, Source, IsPrimary, Status) VALUES ('{$songId}', 'scan-import:{$otherItem}', 0, 'rejected')");
+$otherLyrics = (int)$db->insert_id;
+$db->query("INSERT INTO tblLyricsSourceDocuments (LyricsId, Format, Source, RawPayload, Sha256)
+    VALUES ({$otherLyrics}, 'import-draft-json', 'scan-import:{$otherItem}', '{\"components\":[]}', REPEAT('c', 64))");
+
 $songNow = static fn(): string => json_encode([$rows("SELECT * FROM tblSongs WHERE SongId = '{$songId}'"),
     $rows("SELECT l.* FROM tblLyricLines l JOIN tblSongComponents c ON c.Id = l.ComponentId WHERE c.SongId = '{$songId}' ORDER BY l.Id")]);
 
@@ -103,7 +116,7 @@ chk('while still checked there is no preview', importSourceClearPreview($db, $sr
 chk('...and nothing is removed', $clear(str_repeat('0', 64))['body']['reason'] === 'still_checked' && $snapshot() === $whole && is_file($onlyPath));
 importCheckRecord($db, $src, 'withdrawn', ['reason' => 'a test'], $uid);
 chk('a waiting correction stops it', importSourceClearPreview($db, $src)['body']['reason'] === 'answer_in_queue' && $snapshot() === $whole);
-$queueId = (int)$db->query('SELECT Id FROM tblLyricsReviewQueue')->fetch_row()[0];
+$queueId = (int)$db->query('SELECT MIN(Id) FROM tblLyricsReviewQueue')->fetch_row()[0];
 /* Approving needs the check, so it is given back for that and taken away again. */
 importCheckRecord($db, $src, 'checked', ['ticked' => true], $uid);
 $entry = lyricsQueueGet($db, $queueId, $uid)['body'];
@@ -120,7 +133,8 @@ chk('no such book', importSourceClearPreview($db, 999999)['body']['reason'] === 
 
 $preview = importSourceClearPreview($db, $src)['body'];
 chk('the counts', ($preview['pictures'] ?? 0) === 2 && $preview['pictureBytes'] > 0 && $preview['pagesOfWords'] === 2
-    && $preview['undecidedSongs'] === 4 && $preview['decidedSongs'] === 3 && $preview['songsKept'] === [$songId], json_encode($preview));
+    && $preview['undecidedSongs'] === 4 && $preview['decidedSongs'] === 3 && $preview['songsKept'] === [$songId]
+    && ($preview['corrections'] ?? 0) === 2, json_encode($preview));
 $db->query("UPDATE tblImportItems SET Version = Version + 1 WHERE Id = {$waiting}");
 $db->query("UPDATE tblImportItems SET State = 'rejected' WHERE Id = {$waiting}");
 $whole = $snapshot();
@@ -144,12 +158,20 @@ chk('...with their words emptied', array_unique(array_column($left, 'MachineText
 chk('...keeping state, song and date', $left[0]['State'] === 'accepted' && $left[0]['SongId'] === $songId && $left[0]['DecidedAt'] !== null);
 chk('...and no earlier drafts', $count('tblImportItemEvents', 'BeforeJson IS NOT NULL') === 0 && $count('tblImportItemEvents', "ItemId = {$accepted}") > 0);
 chk('the accepted song is unchanged', $songNow() === $before);
+chk('the proposed words of this book\'s corrections are gone', $count('tblLyricsSourceDocuments') === 1
+    && $count('tblLyricsSourceDocuments', "LyricsId = {$otherLyrics}") === 1, (string)$count('tblLyricsSourceDocuments'));
+chk('...and the record of each answer stays', $count('tblLyricsReviewQueue', "ReviewDecision IN ('approved', 'rejected')") === 2
+    && $count('tblLyrics', "Source LIKE 'scan-import:%'") === 3);
+foreach ([$queueId, $refused] as $k) {
+    $e = lyricsQueueGet($db, $k, $uid)['body'];
+    chk("...so entry {$k} shows no words", $e['proposed'] === null && $e['proposalSha'] === null, json_encode($e['proposed']));
+}
 chk('the other book is untouched', $count('tblImportItems', "SourceId = {$other} AND MachineText <> ''") === 1 && $count('tblImportPageTexts') === 2);
 chk('the picture another book holds stays on disk', is_file($sharedPath));
 chk('a file that would not go is remembered', is_file($onlyPath));
 $again = importSourceClearPreview($db, $src)['body'];
 chk('...and the next look says so', $again['filesLeftOver'] >= 1, json_encode($again));
-chk('...with nothing else to remove', $again['pictures'] === 0 && $again['undecidedSongs'] === 0 && $again['decidedSongs'] === 0 && $again['pagesOfWords'] === 0);
+chk('...with nothing else to remove', $again['pictures'] === 0 && $again['undecidedSongs'] === 0 && $again['decidedSongs'] === 0 && $again['pagesOfWords'] === 0 && $again['corrections'] === 0);
 $done = $clear($again['fingerprint']);
 chk('the next clear removes it', $done['status'] === 200 && $done['body']['filesNotRemoved'] === 0 && !is_file($onlyPath) && is_file($sharedPath), json_encode($done['body']));
 chk('and nothing is remembered', importSourceClearPreview($db, $src)['body']['filesLeftOver'] === 0);

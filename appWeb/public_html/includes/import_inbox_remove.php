@@ -7,8 +7,8 @@ declare(strict_types=1);
  * Copyright (c) 2026 MWBM Partners Ltd.
  *
  * ELI5: once the "I have checked" tick has been taken back, a person can remove what was read
- * from the book: its page words, its page pictures and the songs nobody accepted. Songs already
- * in a songbook are not touched.
+ * from the book: its page words, its page pictures, the songs nobody accepted and the proposed
+ * words of its corrections. Songs already in a songbook are not touched.
  *
  * DETAILED: nothing here stores words, so it does not ask whether the book is open; it works ONLY
  * when the newest check is `withdrawn`. The person is shown counts first and sends back their
@@ -18,7 +18,8 @@ declare(strict_types=1);
  * stop half way, is taken up by the next clear.
  *
  * What stays: the source, its checks, runs and pages; a decided item's row, state, song, dates
- * and title. musicxml files are not page pictures and are not touched.
+ * and title; each correction's review-list entry, its answer and its proposed version's row (only
+ * the stored proposed words go). musicxml files are not page pictures and are not touched.
  *
  * Plan: docs/plans/book-import-screens-1766.md section 8.
  */
@@ -90,6 +91,22 @@ function _importClearPlan(\mysqli $db, int $sourceId): array
         JOIN `tblImportPages` p ON p.`Id` = t.`PageId` WHERE p.`SourceId` = ? ORDER BY t.`Id` FOR UPDATE');
     $files = $rows("SELECT `Id`, `StoragePath`, `SizeBytes` FROM `tblImportFiles`
         WHERE `SourceId` = ? AND `Kind` = 'page_picture' ORDER BY `Id` FOR UPDATE");
+    /* The proposed words of this book's corrections. None can still be waiting (refused above). A proposed
+       version names the inbox song it came from, so only this book's are found. */
+    $corrections = [];
+    $tables = $db->query("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE()
+        AND TABLE_NAME IN ('tblLyrics', 'tblLyricsSourceDocuments')")->fetch_row();
+    if ((int)$tables[0] === 2 && $items !== []) {
+        $from = array_map(static fn(array $i): string => IMPORT_CORRECTION_SOURCE . (int)$i['Id'], $items);
+        $format = IMPORT_CORRECTION_FORMAT;
+        $marks = implode(',', array_fill(0, count($from), '?'));
+        $s = $db->prepare("SELECT d.`Id`, d.`LyricsId` FROM `tblLyricsSourceDocuments` d JOIN `tblLyrics` ly ON ly.`Id` = d.`LyricsId`
+            WHERE d.`Format` = ? AND ly.`Source` IN ({$marks}) ORDER BY d.`Id` FOR UPDATE");
+        $s->bind_param(str_repeat('s', count($from) + 1), $format, ...$from);
+        $s->execute();
+        $corrections = $s->get_result()->fetch_all(MYSQLI_ASSOC);
+        $s->close();
+    }
     $meta = json_decode((string)($source['MetaJson'] ?? ''), true) ?: [];
     $left = array_values(array_filter((array)($meta['filesToRemove'] ?? []), 'is_string'));
 
@@ -99,6 +116,7 @@ function _importClearPlan(\mysqli $db, int $sourceId): array
         'empty' => $empty,
         'textIds' => array_map('intval', array_column($pageTexts, 'Id')),
         'fileIds' => array_map('intval', array_column($files, 'Id')),
+        'documentIds' => array_map('intval', array_column($corrections, 'Id')),
         'paths' => array_values(array_unique([...$left, ...array_column($files, 'StoragePath')])),
         'meta' => $meta,
         'counts' => [
@@ -108,12 +126,13 @@ function _importClearPlan(\mysqli $db, int $sourceId): array
             'undecidedSongs' => $undecided,
             'decidedSongs' => count($empty),
             'filesLeftOver' => count($left),
+            'corrections' => count(array_unique(array_column($corrections, 'LyricsId'))),
         ],
         'songsKept' => array_keys($taken),
     ];
     sort($plan['songsKept']);
     $plan['fingerprint'] = hash('sha256', json_encode([$sourceId, $plan['remove'], $plan['empty'], $plan['textIds'],
-        $plan['fileIds'], $plan['paths']], JSON_THROW_ON_ERROR));
+        $plan['fileIds'], $plan['documentIds'], $plan['paths']], JSON_THROW_ON_ERROR));
     return ['source' => $source, 'plan' => $plan];
 }
 
@@ -172,6 +191,9 @@ function _importClearRows(\mysqli $db, int $sourceId, array $plan): void
     if ($plan['fileIds'] !== []) {
         /* The page rows stay; their link to the picture is cleared by the database. */
         $db->query('DELETE FROM `tblImportFiles` WHERE `Id` IN (' . implode(',', $plan['fileIds']) . ')');
+    }
+    if ($plan['documentIds'] !== []) {
+        $db->query('DELETE FROM `tblLyricsSourceDocuments` WHERE `Id` IN (' . implode(',', $plan['documentIds']) . ')');
     }
     if ($plan['remove'] !== []) {
         $ids = implode(',', $plan['remove']);

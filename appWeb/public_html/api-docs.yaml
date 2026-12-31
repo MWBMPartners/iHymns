@@ -19985,7 +19985,7 @@ paths:
         - { name: action, in: query, required: true, schema: { type: string, enum: [admin_import_clear_preview] } }
         - { name: source, in: query, required: true, schema: { type: integer } }
       responses:
-        "200": { description: "sourceId, pictures, pictureBytes, pagesOfWords, undecidedSongs, decidedSongs, filesLeftOver, songsKept (song ids), and `fingerprint` (send it back to remove them)." }
+        "200": { description: "sourceId, pictures, pictureBytes, pagesOfWords, undecidedSongs, decidedSongs, filesLeftOver, corrections (whose proposed words go; the answers stay), songsKept (song ids), and `fingerprint` (send it back to remove them)." }
         "401": { description: "`reason: signed_out`" }
         "403": { description: "`reason: forbidden` (or `csrf` for a cookie without the same-origin header)" }
         "404": { description: "`reason: no_source`" }
@@ -20016,7 +20016,7 @@ paths:
                 sourceId: { type: integer }
                 fingerprint: { type: string, description: "From admin_import_clear_preview." }
       responses:
-        "200": { description: "sourceId, pictures, pictureBytes, pagesOfWords, undecidedSongs, decidedSongs, filesLeftOver, songsKept (song ids), and filesNotRemoved (picture files the disk kept; the next call tries again)." }
+        "200": { description: "sourceId, pictures, pictureBytes, pagesOfWords, undecidedSongs, decidedSongs, filesLeftOver, corrections (whose proposed words go; the answers stay), songsKept (song ids), and filesNotRemoved (picture files the disk kept; the next call tries again)." }
         "401": { description: "`reason: signed_out`" }
         "403": { description: "`reason: forbidden` (or `csrf` for a cookie without the same-origin header)" }
         "404": { description: "`reason: no_source`" }
@@ -20056,7 +20056,7 @@ paths:
         - { name: action, in: query, required: true, schema: { type: string, enum: [admin_lyrics_queue_entry] } }
         - { name: id, in: query, required: true, schema: { type: integer }, description: "queueId." }
       responses:
-        "200": { description: "The entry, current and proposed sections, proposalSha, songChanged, sourceClosed, pdConfirmed." }
+        "200": { description: "The entry, current and proposed sections, proposalSha, songChanged, sourceClosed, pdConfirmed. `proposed` is null, and `sourceClosed` says why, when the book is borrow-only, cannot be checked or is no longer known, whether or not the entry has been answered." }
         "401": { description: "`reason: signed_out`" }
         "403": { description: "`reason: forbidden` or `not_allowed`" }
         "404": { description: "`reason: no_entry`" }

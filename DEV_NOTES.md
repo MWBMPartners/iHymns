@@ -540,8 +540,9 @@ Proposed corrections are answered on `/manage/lyrics-review` (step 5b: `admin_ly
 - `lyrics_review_queue.php`: corrections change nothing until approved (`review_lyrics_queue`, D-185).
 - `import_inbox_remove.php` (step 5c): removes a withdrawn book's words and pictures. Database first, in one
   transaction; the picture files still to remove are listed in the source's `MetaJson.filesToRemove` there, so a
-  failed removal is taken up next time. A picture file another source also holds is left. musicxml files and the
-  proposals kept by the review list are not touched.
+  failed removal is taken up next time. A picture file another source also holds is left. musicxml files are not
+  touched. The proposed words of the book's corrections (`tblLyricsSourceDocuments`) are deleted; the review-list
+  entry, its answer and the proposed version's row stay, and no song is changed.
 
 **Finding and reading a book (step 4, `import_inbox_archive.php`, `import_inbox_read.php`, `import_inbox_api.php`).**
 

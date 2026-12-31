@@ -151,6 +151,8 @@ echo "\n1. Songs are written only by the shared functions\n";
 $otherTables = [
     'public_html/includes/import_inbox_decide.php' => ['tblLyrics', 'tblLyricsReviewQueue', 'tblLyricsSourceDocuments'],
     'public_html/includes/lyrics_review_queue.php' => ['tblLyrics', 'tblLyricsReviewQueue'],
+    /* Removing a withdrawn book's words: its corrections' proposed words (deleted only). */
+    'public_html/includes/import_inbox_remove.php' => ['tblLyricsSourceDocuments'],
 ];
 foreach ($inbox as $rel) {
     $others = array_values(array_unique(array_diff(guardWrites($stripped[$rel]), $tables)));

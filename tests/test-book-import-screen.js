@@ -248,13 +248,14 @@ bookReply = { status: 200, data: {} };
 
 /* ------------------------------------------------------------------ removing a withdrawn book's words */
 view = Object.assign(freshView(), { check: { kind: 'withdrawn', madeBy: 'Curator', madeAt: '2026-12-31 10:00:00', evidenceText: '', reason: 'wrong' } });
-clearPreview = { status: 200, data: { fingerprint: 'f'.repeat(64), songsKept: ['INV-0001'], pictures: 2, pictureBytes: 2097152, pagesOfWords: 3, undecidedSongs: 4, decidedSongs: 1, filesLeftOver: 0 } };
+clearPreview = { status: 200, data: { fingerprint: 'f'.repeat(64), songsKept: ['INV-0001'], pictures: 2, pictureBytes: 2097152, pagesOfWords: 3, undecidedSongs: 4, decidedSongs: 1, corrections: 2, filesLeftOver: 0 } };
 doc = await open('7');
 let asked = '';
 doc.defaultView.confirm = (text) => { asked = text; return false; };
 await press(button(doc, 'Remove its words and pictures'));
 eq('the counts are shown before anything is removed', [asked.includes('2 page pictures (2.0 MB)'), asked.includes('4 songs nobody has decided on'),
     asked.includes('1 song already accepted stays in its songbook and is not changed.'), calls('admin_import_clear').length], [true, true, true, 0]);
+eq('and the corrections whose proposed words go', asked.includes('the proposed words of 2 corrections'), true);
 doc.defaultView.confirm = () => true;
 await press(button(doc, 'Remove its words and pictures'));
 eq('saying yes removes what was shown', calls('admin_import_clear')[0]?.body, { sourceId: 7, fingerprint: 'f'.repeat(64) });
