@@ -1,6 +1,6 @@
 # Book import, step 3: the inbox tables and the shared save path (#1766)
 
-Written 2026-12-29 by an Opus planning agent from the real code. **Status: plan only.** Nothing was built or run.
+Written 2026-12-29 by an Opus planning agent from the real code. **Status: built (steps 3a to 3i).** See the closing line.
 
 Decisions followed, not re-asked: D-034 (one inbox, evidence, corrections go to the review queue), D-163 ("already there" means the same title), D-166 (website first, then the Mac helper, then Windows; borrow-only books stay out), D-172 (System Admins and Global Admins only), D-185 (who approves a correction is a site setting), D-186 (any book, with the tick), D-017 to D-020 (only a person can confirm public domain).
 
@@ -411,4 +411,4 @@ Sonnet builds at medium effort. One commit each, in this order. Opus reviews at 
 None open. Answered on 30 December 2026: any book may be imported with the tick (D-186), and who approves a correction is a setting, one administrator by default (D-185).
 
 ---
-*Closing line to add when built: "Shipped in <commit>, #1766 step 3."*
+Shipped in 19fefcbe, #1766 step 3.
