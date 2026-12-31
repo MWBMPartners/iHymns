@@ -211,6 +211,8 @@ jobs:
           REMOTE_PATH: ${{ steps.target.outputs.remote_path }}
           PRIVATE_PATH: ${{ secrets.SFTP_PRIVATE_PATH }}
         run: |
+          echo "::add-mask::$REMOTE_PATH"
+          echo "::add-mask::${REMOTE_PATH%/}"
           # True for a folder that must not be uploaded to. Quote marks are dropped
           # first, so a value made only of them counts as empty.
           unsafe() {
