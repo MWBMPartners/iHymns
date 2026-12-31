@@ -901,7 +901,8 @@ function lyricLinesShadowCellsToJson(array $cells): ?string
  */
 function lyricLinesLockSongSections(\mysqli $db, string $songId): void
 {
-    /* @deleted-visible @disabled-visible: a lock only, nothing is read from it.
+    /* @deleted-visible: a lock only, nothing is read from it, and a hidden song must lock too.
+       @disabled-visible: the same.
        @pd-scope-exempt: a lock only, nothing is shown to anyone. */
     foreach ([
         'SELECT `SongId` FROM `tblSongs` WHERE `SongId` = ? FOR UPDATE',
