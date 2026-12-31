@@ -94,7 +94,7 @@ No JavaScript, Swift or Kotlin copy: the server answers with the saved title.
 7. **Apostrophes and digits:** the letter after an apostrophe stays small ("Lord's", "I'm"); a leading one is skipped ("'Tis"); "23rd" is untouched.
 8. **Hyphens:** each part is capitalised, with small words inside kept small ("Long-Expected", "By-and-By").
 9. **Languages:** see section 6. Scripts without capitals (Chinese, Arabic, Hindi and others) never change. Unknown language (`und`), which
-   every new song has until someone sets it, is treated as English.
+   every new song has until someone sets it: every word is capitalised (D-231, which replaced "treated as English").
 10. Running the rule twice gives the same answer.
 
 Language tags are read through `includes/media_language.php`, as the shared language policy requires. The small-word lists are plain data in one map.
@@ -118,11 +118,12 @@ Language tags are read through `includes/media_language.php`, as the shared lang
 The tick is stored, so later saves and the clean-up respect it. The iHymns export carries it and only that format may set it on import.
 In the ingest API it is an optional `titleAsTyped`.
 
-**When a song's language changes** and the rule would now give another title, the editor offers the new title. It never changes it silently.
+**When a song's language changes** and the rule would now give another title, the title is adjusted (D-232). Section 9
+replaces the earlier plan to only offer the new title.
 
 **Database (one card, one batch).** `TitleAsTyped TINYINT(1) NOT NULL DEFAULT 0` on `tblSongs`, `tblSongAlternativeTitles` and
 `tblWorks`; and a new `tblTitleCaseChanges` (batch, kind, record id, old title, new title, who, when, undone when) for undo.
-Until a site has the card, conversion still works; the tick is hidden and sending it answers 409.
+Until a site has the card, conversion still works (except as section 9.2 says); the tick is hidden and sending it answers 409.
 
 ## 4. Titles already stored
 
@@ -198,3 +199,158 @@ Step 8 must reach a site only after step 7. Steps 1 to 5 can be released on thei
 - **Clean-up:** batch, undo, a title edited after the batch is left alone, kept titles never return.
 - **Display check:** after step 8 no `toTitleCase` remains, and a kept title ("still") appears exactly so on the song page, search, set list, print, share picture and API.
 - **Apple:** a kept title decodes and shows unchanged, using the isolated test script only.
+
+## 9. When a language is set later (D-231, D-232)
+
+**Goal.** A title with no language set has every word capitalised (D-231). When the language is set or changed, the title is
+adjusted to that language's rule (D-232), without losing what was first typed.
+
+**The problem.** Today only the converted title is stored. "Großer Gott, wir loben dich", imported with no language, becomes
+"Großer Gott, Wir Loben Dich". When someone then sets German, whose titles stay as typed (D-228), the typed form is gone.
+English has a smaller version of it: "Abide In Me" keeps its capital "In", because rule 6 reads it as deliberate.
+
+**The design in three lines.**
+
+1. Keep the typed wording beside the title, in one new column, whenever conversion changed it.
+2. One function adjusts titles after a language is written. Every place that writes a song's language calls it.
+3. It always starts again from the typed wording, so a wrong language is put right by setting the right one.
+
+### 9.1 The new column
+
+`TitleTyped VARCHAR(500) NULL DEFAULT NULL` on `tblSongs`, and `VARCHAR(255)` on `tblSongAlternativeTitles` and `tblWorks`, after `TitleAsTyped`.
+It holds the wording the title was made from. NULL means the title itself is that wording.
+
+It joins the existing "Title Case song titles" card. That card is on none of `alpha`, `beta` or `main` (checked 31 December 2026), so
+this is still one batch (rule 20). The card already adds each column only if it is missing, so a test database that ran it can run it again.
+
+| Event | `TitleTyped` becomes |
+|---|---|
+| A person or an import gives a title, and conversion changes it | The wording given (see "small corrections" below) |
+| The same, and conversion changes nothing, or the tick is on | NULL |
+| A title is changed automatically (this section, or the clean-up) | Unchanged if it can be trusted; otherwise the title as it was before |
+| The tick alone is set or cleared; a clean-up batch is undone | Unchanged |
+| Revision restore, duplicate | Copied with the title; NULL if the old copy has none |
+| Song moved to another songbook | Unchanged (same row) |
+
+**Can it be trusted?** Only if `ihymns_normalize_title()` gives the same answer for it and for `Title`. Otherwise something changed the title without it, and
+it is ignored. That fold treats Turkish "ı" and "i" alike, which a plain lower-case comparison does not (checked).
+
+**Small corrections.** Someone fixing one word edits the converted title, so taking their text whole would lose the typed capitals of every other word.
+When the new text, the stored title and the trusted typed wording have the same number of words, each word that is *identical to the stored title's word in that place*
+keeps its typed form; a changed word uses the new text. In every other case, or if the typed wording is all capitals or all small letters, the new text is
+kept whole. This affects only `TitleTyped`. The title is always made from what the person entered.
+
+The iHymns export does not carry `TitleTyped`; it exports the title as shown. The database backup carries it. No public answer includes it.
+
+### 9.2 Saving a title
+
+`songTitleForSave()` stays for the pure rule. A new function in `song_title_store.php` is what writers call:
+
+`songTitleToSave(\mysqli $db, string $table, string $given, string $language, bool $asTyped, ?array $stored = null): array{title, typed}`
+
+`$stored` is the existing title and typed wording, when there is one. A second function, `songTitleSetTyped()`, writes the column, and does nothing without it.
+
+**Before the card has run** there is nowhere to keep the typed wording. So:
+
+- a title with **no language set is saved as typed**, and the clean-up page lists it once the card has run;
+- a title with a known language is converted, as now;
+- section 9.3 changes nothing.
+
+This delays D-231 on a site without the card. Converting would destroy the only copy of the typed capitals. The three sites share a database, so one run covers all.
+
+**Titles converted before the column existed** can only be on test databases. They have no typed wording and follow the "nothing to put back" row in 9.3.
+Live titles were never converted, so they are still their own typed wording.
+
+### 9.3 Adjusting titles after a language is written
+
+`songTitlesFollowLanguage(\mysqli $db, array $songsBefore, array $altsBefore = [], ?int $userId = null, ?string $batch = null): array{changed, check, clashes}`
+
+It goes in a new `includes/song_title_language.php`. `$songsBefore` is song id => language before the write; `$altsBefore` is the same for alternative titles
+whose own language changed. The caller runs it **inside its own transaction, after the language is written**.
+
+**What counts as a change of language:** `songTitleCaseLanguage()` gives a different answer before and after.
+
+| Change | Result |
+|---|---|
+| Not set, to a language | Adjusted |
+| One language to another | Adjusted. The title should always match the song's language |
+| Cleared | Every word capitalised (D-231); the typed wording is kept |
+| `en` to `en-GB`, `pt-br` to `pt-BR`, `ger` to `de`, empty to `und` | Same rule, nothing happens |
+| Language sent again unchanged | Nothing happens, so an old title is not altered by an unrelated save |
+
+**For each title:**
+
+| Situation | New title |
+|---|---|
+| Ticked "keep my capitals" | Never changed |
+| The new language has a rule, or none is set | `songTitleCase()` of the typed wording, or of the title if there is none |
+| German, Turkish or Azerbaijani, and the typed wording has both capitals and small letters | The typed wording |
+| Same, but nothing to put back, or the typed wording is all capitals or all small letters | Unchanged, and reported in `check` so a person looks at it |
+
+The last row avoids replacing a readable title with "GROSSER GOTT", which D-226 rules out. The typed wording stays stored.
+
+**Which titles follow a song:** its main title, and its alternative titles with no language of their own. An alternative title with its own language follows only that.
+
+**Works** have no language of their own. After a song's language changes, look at each work holding it. Adjust the work's title only when all its songs *with a
+known language* now share **one**, and that differs from before (worked out from the same songs using `$songsBefore`). Otherwise leave it:
+an English work must not lose its capitals because a German translation was added. Adding or removing songs does not adjust a work; the clean-up page lists any mismatch.
+
+**Each change writes** `Title`, `TitleTyped`, for a song `NormalizedTitle`, and the song's `UpdatedAt`, through `titleCleanupWrite()` (moved to `song_title_store.php`).
+Song ids, links and work addresses do not change. Duplicate matching ignores capitals, so it is not affected.
+If two alternative titles of a song would become the same (database error 1062), that one is left and named in `clashes`. Any other error rolls everything back.
+
+### 9.4 Every place that writes a song's language
+
+| Place | What to do |
+|---|---|
+| Editor and API field save (`metadata_field_update`, `language`) | Call it before the revision copy is made, so the copy holds the new title |
+| Whole-song save (`save_song_core.php`) | Call it after the upsert, before the revision copy. If the title changed too, it is already right and nothing more happens |
+| "Apply language to all songs" (`apply_song_language` in `manage/songbooks.php`) | Put the update in a transaction. Read the songs' languages first with `FOR UPDATE`. Pass a batch id. **Also fix:** "songs with no language" must include `und`. Today it means only NULL or empty, so it skips every new song |
+| Language-tag rename (`languageTagRemap()`) | The same, for its `tblSongs` and `tblSongAlternativeTitles` updates, each in its own transaction. Add an optional user id |
+| Database card `migrate-backfill-song-language-from-songbook.php` | Call it before the commit, loading the file through `IHYMNS_INCLUDES_DIR` (rule 41). Batch id |
+| New song, first Save, book-import accept, every import, lyrics ingest | Nothing: title and language arrive together, and these never change an existing song's language |
+| Revision restore, duplicate | Nothing: both copy a title already decided |
+
+### 9.5 What people see
+
+The "For this language the title would be… Use it" offer goes, with `titleSuggestion` in the API. A language save answers instead with:
+`title` and `previousTitle` when the title changed; `titleCheck: true` when a person should look; `titleTyped` when there is typed wording that was not used.
+
+- **Changed:** the Title box shows the new title and *Title changed to "…" to match the language.* with **Keep the earlier capitals**, which sets the tick and puts the earlier title back on Save.
+- **To check:** *Titles in this language are kept as typed. Please check the capitals.* with **Use what was typed** when `titleTyped` is there.
+- If the person has typed something else in the Title box since, leave the box alone. The editor already sends the language before the title.
+- "Apply language to all songs" and the tag rename report: "N titles adjusted, M to check". Their confirm text says titles will be adjusted.
+
+A title edited by hand after an automatic change is an ordinary edit: it is what counts from then on. If the language changes again it is adjusted again,
+unless the tick is on. The tick is the one way to fix a title for good.
+
+### 9.6 Log and undo
+
+- **One song:** one activity-log entry, `song.title_case.language`, with the old and new titles and languages. The normal song history can restore it.
+- **Many songs:** every change also goes in `tblTitleCaseChanges` under one batch, so it appears under "Changes made" on the clean-up page with the existing **Undo**. One log entry holds the counts.
+- Undo puts the title back, not the language. No new column is needed for this.
+
+### 9.7 The clean-up page
+
+- It fills `TitleTyped` with the old title when it changes one, unless trusted wording is already there.
+- A title with no language set is **doubtful**, with the reason "No language set". Otherwise "select all" would turn "Grace and Mercy" into "Grace And Mercy" in a book that only needs its language set. The page suggests setting the language first.
+
+### 9.8 Steps
+
+Sonnet, medium effort, in this order. One commit each, tests first. Step 0 (D-231 in the rule itself) is being built separately and must land first.
+
+| # | Step | Files | Tests |
+|---|---|---|---|
+| 1 | The column | `migrate-title-case.php` (three columns, three `@migration-adds` lines), `schema.sql` with identical text, the probe in `migration-registry.php` | Schema and registry checks. On a real database: run twice; run over the earlier version of the card |
+| 2 | `songTitleToSave()`, `songTitleSetTyped()`, the trust check and the small-correction rule | `song_title_store.php` | Table test: typed kept; NULL when unchanged or ticked; one word corrected; a word added; all capitals; "ışık"; wording that no longer matches is ignored |
+| 3 | Every title writer uses them: create, draft, field save, whole-song save, imports, ingest, alternative titles, works. A browser's own `TitleTyped` is dropped from a draft, and the field save refuses it as a field. Restore and duplicate copy it. The case with no card | The files listed in `test-title-case-write-paths.php`, and `ed2_applySongSnapshot()` | Extend `test-title-case-write-paths-db.php`: per path, both columns are right; restore brings both back; an old revision gives NULL; without the card a title with no language is saved as typed |
+| 4 | `songTitlesFollowLanguage()` | New `song_title_language.php` | New `test-title-follows-language-db.php`: every row of both tables in 9.3; alternative titles with and without their own language; a work with one language, with two, and with a German song added; a clash; an error rolls back title and language together |
+| 5 | Call it from the five places in 9.4, with the `und` fix, log and batch | As listed | One test per place through the real page or API: German import, language set, typed wording back; whole book, then Undo; tag rename. **New guard**, reading every write of a song's `Language` from the code: it must call the function or carry a stated reason. Prove it fails with one call removed |
+| 6 | Editor messages; remove the offer; `api-docs.yaml` | `title-case-box.js`, `metadata-tab.js`, `api2.php`, `songbooks.php`, `languages.php` | Change the two existing "offer" tests to expect the adjustment. Screen test: changed, to check, box edited meanwhile, tick on |
+| 7 | Clean-up page (9.7) | `title_case_cleanup.php`, `data-cleanup.php` | Typed wording filled and survives Undo; a title with no language is doubtful |
+| 8 | Opus check, high effort. Then help pages, changelog, What's New, `DEV_NOTES.md` and #2544 | | No serious finding |
+
+**Release order:** run the card straight after the release that carries it. Nothing here changes a stored title until someone sets a language or approves a clean-up.
+
+**Settled from recorded decisions, not asked.** A changed or cleared language counts as well as a first one (D-226, D-231). The tick wins (D-227). All-capitals wording is not put
+back (D-226). Without the card, a title with no language waits (never lose the only good copy). **No question for the owner.**
