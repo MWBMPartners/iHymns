@@ -67,6 +67,8 @@ const ED2_CREDIT_TABLES = [
  *  never from input. */
 const ED2_META_FIELDS = [
     'title'              => ['Title', 's'],
+    /* #2544 — the "keep my capitals exactly as typed" tick; needs its database card. */
+    'titleAsTyped'       => ['TitleAsTyped', 'i'],
     'number'             => ['Number', 'i'],
     'songbook'           => ['SongbookAbbr', 's'],
     'language'           => ['Language', 's'],
@@ -1156,6 +1158,10 @@ function ed2_applySongSnapshot(\mysqli $db, string $songId, array $snap): array 
            saved and a stale registry mustn't block a whole revision restore. */
         if (array_key_exists($column, $ed2RightsPresence) && !$ed2RightsPresence[$column]) { continue; }
         if (!array_key_exists($column, $songRow)) { continue; }
+        if ($column === 'TitleAsTyped') {
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_title_store.php';
+            if (!songTitleAsTypedReady($db)) { continue; }
+        }
         $raw = $songRow[$column];
         if ($column === 'CopyrightHolder') {
             $ed2HolderRestore    = true;

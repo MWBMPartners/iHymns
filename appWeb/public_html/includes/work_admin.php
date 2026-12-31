@@ -653,9 +653,11 @@ function workSnapshot(\mysqli $db, int $workId): ?array
  * @param string  $title Curator-typed title, trimmed here.
  * @return array{id:int, created:bool}|null null for an empty/whitespace-only title.
  */
-function workFindOrCreateByTitle(\mysqli $db, string $title): ?array
+function workFindOrCreateByTitle(\mysqli $db, string $title, string $language = ''): ?array
 {
-    $title = trim($title);
+    /* #2544, D-227: a typed work title is put into Title Case, by the language of the song it was typed on. */
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_title_store.php';
+    $title = songTitleForSave(trim($title), $language);
     if ($title === '') {
         return null;
     }

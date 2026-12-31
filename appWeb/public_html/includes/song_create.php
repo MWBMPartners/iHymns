@@ -44,6 +44,7 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'media_language.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_public_id.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'ilyrics_id.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_title_store.php';
 
 /**
  * Insert a new song row whose language is not known yet.
@@ -173,11 +174,20 @@ function songDraftNormalise(array $body): array
     /* The identity is decided here, never by the browser's copy of it. */
     $song = isset($snapshot['song']) && is_array($snapshot['song']) ? $snapshot['song'] : [];
     unset($song['SongId'], $song['SongbookAbbr'], $song['IsDeleted'], $song['PublicId']);
+    /* #2544, D-227: the title is put into Title Case HERE, before it feeds the
+       snapshot, so applying the draft cannot undo the conversion. A ticked
+       draft keeps what was typed. */
+    $asTyped = !empty($body['titleAsTyped']) || !empty($song['TitleAsTyped']);
+    $typed   = $title;
+    $title   = songTitleForSave($title, (string)(is_string($song['Language'] ?? null) ? $song['Language'] : ''), $asTyped);
+    unset($song['TitleAsTyped']);
+    if ($asTyped) { $song['TitleAsTyped'] = 1; }
     $song['Title']  = $title;
     $song['Number'] = $number;
     $snapshot['song'] = $song;
 
-    return ['ok' => true, 'songbook' => $abbr, 'title' => $title, 'number' => $number, 'altTitles' => $altTitles, 'snapshot' => $snapshot];
+    return ['ok' => true, 'songbook' => $abbr, 'title' => $title, 'typedTitle' => $typed, 'titleAsTyped' => $asTyped,
+        'number' => $number, 'altTitles' => $altTitles, 'snapshot' => $snapshot];
 }
 
 /**
@@ -234,6 +244,11 @@ function songCreateFromDraft(\mysqli $db, array $draft, ?int $userId, array $opt
             return ['ok' => false, 'status' => 409, 'reason' => 'number_taken', 'existingSongId' => (string)$takenRow[0],
                 'error' => "Song {$number} already exists in {$abbr}."];
         }
+    }
+
+    if (!empty($draft['titleAsTyped']) && !songTitleAsTypedReady($db)) {
+        return ['ok' => false, 'status' => 409, 'reason' => 'not_migrated',
+            'error' => 'This site has not run the "Title Case song titles" card yet, so capitals cannot be kept as typed.'];
     }
 
     $songId = null;

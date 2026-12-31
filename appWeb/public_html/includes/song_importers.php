@@ -843,10 +843,42 @@ function _bulkImport_summariseWarnings(array $rows): array
     return $lines;
 }
 
+/**
+ * The titles this request put into Title Case, as [typed, saved] pairs (#2544).
+ *
+ * @param array{0:string,1:string}|null $add
+ * @return list<array{0:string,1:string}>
+ */
+function _bulkImport_titleNotes(?array $add = null, bool $reset = false): array
+{
+    static $notes = [];
+    if ($reset) { $notes = []; }
+    if ($add !== null) { $notes[] = $add; }
+    return $notes;
+}
+
+/** A preview's "would create" answer, noting a title that would be put into Title Case. */
+function _bulkImport_previewCreate(array $warnings, string $typed, string $saved): array
+{
+    if ($saved !== $typed) { _bulkImport_titleNotes([$typed, $saved]); }
+    return ['create', null, $warnings];
+}
+
+/** How many [typed, saved] pairs an import report names before "and N more". */
+const BULK_IMPORT_TITLE_PAIRS_SHOWN = 200;
+
 /** An import's result with the songs the report names added to its warnings (#2441). */
 function _bulkImport_withSkipReport(array $summary): array
 {
     $lines = _bulkImport_skipReport();
+    $titles = _bulkImport_titleNotes();
+    $summary['titles_recased'] = count($titles);
+    if ($titles !== []) {
+        $shown = array_map(static fn(array $t): string => "{$t[0]} → {$t[1]}", array_slice($titles, 0, BULK_IMPORT_TITLE_PAIRS_SHOWN));
+        $more  = count($titles) - count($shown);
+        $lines[] = (count($titles) === 1 ? '1 title was' : count($titles) . ' titles were')
+            . ' put into Title Case (typed → saved): ' . implode('; ', $shown) . ($more > 0 ? "; and {$more} more" : '');
+    }
     if ($lines !== []) {
         $summary['warnings'] = array_merge($summary['warnings'] ?? [], $lines);
     }
@@ -942,6 +974,14 @@ function _bulkImport_saveSong(\mysqli $db, array $song): array
     /* #2132 — a song whose file gives no language is `und` ("not known"),
        never a guessed English. */
     $language     = mediaLanguageOrUnknown($song['language']);
+    /* #2544, D-227: every format is converted here, once, so the duplicate check,
+       the preview and the saved song all see the same title. Only the iHymns
+       format can carry the "keep my capitals" tick. */
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_title_store.php';
+    $titleTyped   = $title;
+    $titleAsTyped = !empty($song['titleAsTyped']);
+    $title        = songTitleForSave($title, $language, $titleAsTyped);
+    $song['title'] = $title;
     /* #1673 / #1896 — read the licensing / identifier / public-domain fields the
        parsers already collected, instead of the blanks this used to hardcode. */
     $rights       = _bulkImportRightsFromSong($song);
@@ -1032,7 +1072,7 @@ function _bulkImport_saveSong(\mysqli $db, array $song): array
            too instead of a phantom second 'create'. */
         if (_bulkImport_dryRun()) {
             return _bulkImport_dryRunSeen($songId) ? ['skipped', null]
-                : ['create', null, _bulkImport_tuneMetreWarnings($db, $tuneName, (string)($song['tuneMeter'] ?? ''))];
+                : _bulkImport_previewCreate(_bulkImport_tuneMetreWarnings($db, $tuneName, (string)($song['tuneMeter'] ?? '')), $titleTyped, $title);
         }
 
         /* #2137 — report any language value the file reader could not read
@@ -1135,6 +1175,7 @@ function _bulkImport_saveSong(\mysqli $db, array $song): array
         pdConfirmReconcileAfterFlagWrite($db, $songId, [0, 0], null, false);
         /* #1860 go-live — mint this song's permanent IL-id (ILS…). */
         ilidStampNewRow($db, 'song', $songId, 'SongId');
+        if ($titleAsTyped) { songTitleSetAsTyped($db, 'tblSongs', $songId, true); }
 
         /* #1741 P5c — TuneName<->TuneId lockstep, the bulk-import-side mirror
          * of manage/works.php's :307-313 Work-side block and
@@ -1348,7 +1389,7 @@ function _bulkImport_saveSong(\mysqli $db, array $song): array
                     $altLang = ($alt['language'] ?? '') !== '' ? (string)$alt['language'] : null;
                     $altNote = ($alt['note'] ?? '') !== '' ? (string)$alt['note'] : null;
                     try {
-                        songAltTitleAdd($db, $songId, $altTitle, $altLang, $altNote);
+                        songAltTitleAdd($db, $songId, $altTitle, $altLang, $altNote, !empty($alt['titleAsTyped']));
                     } catch (\InvalidArgumentException $_e) {
                         /* #2137 review round 8: the guard here too. This catches only an InvalidArgumentException,
                            which a database error never is — but one could carry a database error as its cause,
@@ -1378,6 +1419,7 @@ function _bulkImport_saveSong(\mysqli $db, array $song): array
         } catch (\Throwable $_e) { if (songRelocateIsTransactionFatal($_e)) { throw $_e; } /* #2137 review round 7: never swallow an error that has ended the transaction */ /* revisions are best-effort */ }
 
         $db->commit();
+        if ($title !== $titleTyped) { _bulkImport_titleNotes([$titleTyped, $title]); }
         /* #2441 — look for this song's counterparts after the response has gone. */
         require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_match_index.php';
         songMatchQueueRefresh($songId);
@@ -1705,6 +1747,7 @@ function _bulkImport_dedupeMode(?string $set = null): string
         $mode = in_array($set, ['off', 'skip-title'], true) ? $set : 'off';
         _bulkImport_skipNotes(null, true);
         _bulkImport_lastSkip(null, true);
+        _bulkImport_titleNotes(null, true);
     }
     return $mode;
 }
@@ -9846,7 +9889,7 @@ function _bulkImport_parseIHymnsJson(string $body, ?string $filenameHint = null)
                 'title'    => $altTitleText,
                 'language' => $altLangText !== '' ? $altLangText : null,
                 'note'     => $altNoteText !== '' ? $altNoteText : null,
-            ];
+            ] + (!empty($altRaw['titleAsTyped']) ? ['titleAsTyped' => true] : []);
         }
 
         /* Song dict in the exact shape _bulkImport_saveSong() consumes — the same
@@ -9878,6 +9921,8 @@ function _bulkImport_parseIHymnsJson(string $body, ?string $filenameHint = null)
             'hasAudio'           => !empty($raw['hasAudio']) ? 1 : 0,
             'hasSheetMusic'      => !empty($raw['hasSheetMusic']) ? 1 : 0,
             'altTitles'          => $altTitles,
+            /* #2544 — only this format may set the "keep my capitals" tick. */
+            'titleAsTyped'       => !empty($raw['titleAsTyped']),
             'writers'            => array_values(array_filter(
                                         array_map('strval', (array)$raw['writers']),
                                         static fn(string $w): bool => trim($w) !== ''

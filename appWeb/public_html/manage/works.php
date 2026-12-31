@@ -54,6 +54,7 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
    Work created by hand through this page land on byte-identical slugs for
    identical titles. */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'work_admin.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_title_store.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'ilyrics_id.php';   /* #1860 go-live — ilidStampNewRow() for the manual create below */
 
 adminRequireSignedIn();
@@ -412,6 +413,9 @@ if ($hasSchema && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 $iswc = $validateIswc($iswcIn);
                 if ($iswc === null) { $error = 'ISWC must look like T-345.246.800-1 (10 digits).'; break; }
                 $title = mb_substr($title, 0, 255);
+                /* #2544, D-227: a work title is saved in Title Case (renames only). */
+                $workTitle = songWorkTitleForSave($db, null, $title, isset($_POST['title_as_typed_sent']) ? !empty($_POST['title_as_typed']) : null);
+                $title     = $workTitle['title'];
                 $slug  = mb_substr($slug,  0, 80);
                 $notes = mb_substr($notes, 0, 65000);
 
@@ -452,6 +456,7 @@ if ($hasSchema && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 $stmt->execute();
                 $newId = (int)$db->insert_id;
                 $stmt->close();
+                songTitleSetAsTyped($db, 'tblWorks', $newId, $workTitle['asTyped']);
 
                 /* #1860 go-live — mint this Work's permanent IL-id (ILW…).
                    No open transaction here (matches the rest of this create
@@ -500,6 +505,9 @@ if ($hasSchema && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 $iswc = $validateIswc($iswcIn);
                 if ($iswc === null) { $error = 'ISWC must look like T-345.246.800-1.'; break; }
                 $title = mb_substr($title, 0, 255);
+                /* #2544, D-227: a work title is saved in Title Case (renames only). */
+                $workTitle = songWorkTitleForSave($db, $id, $title, isset($_POST['title_as_typed_sent']) ? !empty($_POST['title_as_typed']) : null);
+                $title     = $workTitle['title'];
                 $slug  = mb_substr($slug,  0, 80);
                 $notes = mb_substr($notes, 0, 65000);
 
@@ -591,6 +599,7 @@ if ($hasSchema && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     $stmt->bind_param('issssi', $parentBind, $iswc, $title, $slug, $notes, $id);
                     $stmt->execute();
                     $stmt->close();
+                    songTitleSetAsTyped($db, 'tblWorks', $id, $workTitle['asTyped']);
 
                     /* Place columns — separate UPDATE so the main bind
                        stays untouched. Skipped on pre-adoption installs.

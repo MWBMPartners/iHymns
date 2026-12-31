@@ -509,7 +509,7 @@ $exemptions = [
             'api.php', 'includes/song_create.php', 'includes/user_groups.php', 'includes/capture_protection.php', 'includes/account_deletion.php', 'includes/account_write_gate.php', 'includes/password_reset_admin.php', 'includes/account_profile.php', 'includes/public_profile.php', 'includes/api_keys.php', 'includes/duplicate_song_admin.php',
             'includes/tools/auto-link-hard-id-counterparts.php',
             'includes/musician_duplicates.php', 'includes/setlist_versions.php', 'includes/song_link_admin.php',
-            'includes/song_soft_delete.php', 'includes/song_translations_panel.php', 'manage/api-keys.php',
+            'includes/song_soft_delete.php', 'includes/song_translations_panel.php', 'manage/editor/save_song_core.php', 'manage/api-keys.php',
             'manage/duplicate-songs.php', 'manage/editor/api.php', 'manage/editor/api2.php',
             'manage/external-link-types.php', 'manage/gating.php', 'manage/languages.php', 'manage/musician-duplicates.php',
             'manage/organisations.php', 'manage/setup-database.php', 'manage/songbooks.php', 'manage/tags.php',

@@ -1360,6 +1360,11 @@ function lyricsIngest_createSong(\mysqli $db, array $payload, string $lyricsText
        payload starts failing; '' folds to null (nullable column, matches
        prior shape). @see #1751 */
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'identifier_normalize.php';
+    /* #2544, D-227: a song made by this API gets a Title Case title (`titleAsTyped` keeps
+       the sender's capitals). An existing song is never renamed here. */
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_title_store.php';
+    $titleAsTyped = !empty($payload['titleAsTyped']) && songTitleAsTypedReady($db);
+    $title        = songTitleForSave($title, $language, !empty($payload['titleAsTyped']));
     $isrc     = ihymns_canonical_isrc((string)($payload['isrc'] ?? '')) ?: null;
     $upc      = trim((string)($payload['upc'] ?? '')) ?: null;
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'ilyrics_id.php';   /* #1860 go-live — ilidStampNewRow() below */
@@ -1435,6 +1440,7 @@ function lyricsIngest_createSong(\mysqli $db, array $payload, string $lyricsText
            workAutolinkSafe() to link here — the mint is independent of that
            and still applies. */
         ilidStampNewRow($db, 'song', $songId, 'SongId');
+        if ($titleAsTyped) { songTitleSetAsTyped($db, 'tblSongs', $songId, true); }
 
         /* #1039 Part A — maintain the diacritic-folded search mirror
            (LyricsTextFolded) + set NormalizedTitle for the newly-ingested song,

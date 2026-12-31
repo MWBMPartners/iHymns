@@ -1867,6 +1867,9 @@ paths:
         and ties (two songs legitimately sharing one ISRC) resolve
         deterministically to the lowest `SongId`.
 
+        **A song this creates gets its title in Title Case (#2544); `titleAsTyped: true`
+        **keeps the capitals as sent. An existing song is never renamed.
+
         **A title alone never attaches.** A song found by title receives the
         lyrics only when it has words and they are the same as the incoming
         ones, ignoring capitals, punctuation, spacing and line breaks. Words are
@@ -24932,6 +24935,7 @@ paths:
               properties:
                 songbook: { type: string, example: MISC, description: "Songbook Abbreviation; defaults to MISC." }
                 title: { type: string, example: New Song, description: "Defaults to \"New Song\"; clamped to 500 chars." }
+                titleAsTyped: { type: boolean, description: "#2544. The title is saved in Title Case unless this is true. `409` (`reason: not_migrated`) on a site that has not run the Title Case database card." }
       responses:
         "200":
           description: Song created
@@ -24961,6 +24965,9 @@ paths:
         request that makes the song. It replaces the old create-at-once
         `create_song` call in the editor (the `create_song` action still
         exists for other clients).
+
+        The title is saved in Title Case (#2544); `titleAsTyped: true` keeps the
+        capitals as sent (`409`, `reason: not_migrated`, without the database card).
 
         One transaction: check the songbook → check the number is not already
         used there (rows locked with `FOR UPDATE`) → allocate the id → insert the
@@ -25160,6 +25167,9 @@ paths:
                 songId: { type: string, example: CP-0202 }
                 field: { type: string, example: title }
                 value: {}
+                titleAsTyped:
+                  type: boolean
+                  description: "#2544. With `field: title`: true keeps the capitals exactly as sent and stores that tick on the song; false clears it. Left out, the stored tick decides. `field: titleAsTyped` sets the tick alone."
       responses:
         "200":
           description: Field updated. `songbook` moves echo `{ok,field,songId,previousId}`; `tuneName` echoes `{ok,field:'tuneName',tuneId}`; everything else echoes `{ok,field,value}`.
@@ -25174,6 +25184,8 @@ paths:
                   songId: { type: string, description: "Present on a songbook move (may differ from the request's songId)." }
                   previousId: { type: string, description: Present on a songbook move. }
                   tuneId: { type: integer, nullable: true, description: Present on a tuneName write. }
+                  typed: { type: string, description: "#2544. Present on a title write when `value` (what was saved, in Title Case) differs from what was sent." }
+                  titleSuggestion: { type: string, description: "#2544. Present on a language write when the new language's Title Case rule would give another title. Nothing is changed by this." }
         "400":
           description: Missing songId/field, or (songbook move) an empty target abbreviation
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
@@ -25181,7 +25193,7 @@ paths:
           description: Song not found
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "409":
-          description: The song-identity-fields migration card has not been run for one of the five #1741 P1 columns
+          description: "The song-identity-fields migration card has not been run for one of the five #1741 P1 columns, or (`reason: not_migrated`) capitals were to be kept as typed before the Title Case card ran"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "422":
           description: Bad ISRC shape, or an invalid/unresolvable target songbook on a move
@@ -26463,6 +26475,7 @@ paths:
                 songId: { type: string }
                 title: { type: string, example: "Faith's Review and Expectation" }
                 language: { type: string, example: es }
+                titleAsTyped: { type: boolean, description: "#2544. The title is saved in Title Case unless this is true (`409` without the Title Case card)." }
                 note: { type: string }
       responses:
         "200":
@@ -27814,7 +27827,8 @@ paths:
               required: [id, title]
               properties:
                 id: { type: string, example: CP-0202 }
-                title: { type: string }
+                title: { type: string, description: "#2544. A title that differs from the stored one is saved in Title Case unless the song is ticked." }
+                titleAsTyped: { type: boolean, description: "#2544. Set or clear the \"keep my capitals\" tick; true answers `409` without the Title Case card." }
                 songbook: { type: string }
                 songbookName: { type: string }
                 language: { type: string, example: en, description: IETF BCP 47 tag. }
@@ -27839,6 +27853,8 @@ paths:
                 properties:
                   ok: { type: boolean, example: true }
                   songId: { type: string }
+                  title: { type: string, description: "#2544. The title as saved; present when it was changed." }
+                  typedTitle: { type: string, description: "#2544. What was sent, present alongside `title`." }
                   action: { type: string, enum: [create, edit] }
                   assignedId: { type: string, description: Present only on a draft-id promotion or a songbook move. }
                   previousId: { type: string, description: Present alongside assignedId. }
@@ -31253,6 +31269,7 @@ components:
         the CORE `tblWorks`/`tblWorkSongs` schema those two actions need).
       required: [title]
       properties:
+        titleAsTyped: { type: boolean, description: "#2544. A new or changed title is saved in Title Case unless this is true." }
         title:
           type: string
           maxLength: 255

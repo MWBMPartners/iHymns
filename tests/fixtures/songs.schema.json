@@ -146,6 +146,10 @@
           "description": "Whether the song music/melody is in the public domain (no copyright restrictions on tune).",
           "type": "boolean"
         },
+        "titleAsTyped": {
+          "description": "Present (true) only when the title is ticked \"keep my capitals exactly as typed\" (#2544).",
+          "type": "boolean"
+        },
         "hasAudio": {
           "description": "Whether a companion MIDI audio file exists for this song.",
           "type": "boolean"
@@ -192,6 +196,10 @@
       "required": ["title"],
       "additionalProperties": false,
       "properties": {
+        "titleAsTyped": {
+          "description": "Present (true) only when this title is ticked \"keep my capitals exactly as typed\" (#2544).",
+          "type": "boolean"
+        },
         "title": {
           "description": "The alternative title text.",
           "type": "string",

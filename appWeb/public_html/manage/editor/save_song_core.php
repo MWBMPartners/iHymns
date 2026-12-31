@@ -225,6 +225,22 @@ function editorSaveSongCore(): array
             return ['status' => 400, 'body' => ['error' => $componentLanguageRefusal]];
         }
         $language     = mediaLanguageOrUnknown($valid);
+
+        /* #2544, D-227: the title is put into Title Case, but only when it differs from
+           the stored one, so saving an old song for another reason never alters its
+           title. `titleAsTyped` (optional) sets or clears the "keep my capitals" tick;
+           absent, the stored tick is respected. */
+        require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_title_store.php';
+        $titleDb     = getDbMysqli();
+        $titleStored = songTitleStored($titleDb, $songId);
+        $titleTick   = array_key_exists('titleAsTyped', $song) ? !empty($song['titleAsTyped']) : null;
+        if ($titleTick === true && !songTitleAsTypedReady($titleDb)) {
+            return ['status' => 409, 'body' => ['error' => 'This site has not run the "Title Case song titles" card yet, so capitals cannot be kept as typed.', 'reason' => 'not_migrated']];
+        }
+        $titleTyped = $title;
+        if ($titleStored === null || $title !== $titleStored['title']) {
+            $title = songTitleForSave($title, $language, $titleTick ?? ($titleStored['asTyped'] ?? false));
+        }
         $copyright    = (string)($song['copyright']   ?? '');
         /* Places adoption — composition / first-performance origin.
            VARCHAR mirror persists either way; the FK is set only
@@ -655,6 +671,7 @@ function editorSaveSongCore(): array
             }
             $upsert->execute();
             $upsert->close();
+            if ($titleTick !== null) { songTitleSetAsTyped($db, 'tblSongs', $songId, $titleTick); }
 
             /* #1860 go-live — mint this song's permanent IL-id (ILS…) right
                after the row is safely committed-to. Called UNCONDITIONALLY
@@ -1716,6 +1733,9 @@ function editorSaveSongCore(): array
                change was needed for the v1 editor. Both are OMITTED on a normal
                save, so the wire shape is byte-identical for the common case. */
             $respBody = ['ok' => true, 'songId' => $songId, 'action' => $action];
+            /* #2544 — the saved title, and what was typed when the two differ. */
+            $respBody['title'] = $title;
+            if ($title !== $titleTyped) { $respBody['typedTitle'] = $titleTyped; }
             /* #2489 — only when a named running order changed or had to be emptied. */
             $was = runningOrdersWas($runningOrders);
             if ($was !== []) { logActivity('song.running_order.changed', 'song', $songId, ['by' => 'save_song', 'was' => $was]); }

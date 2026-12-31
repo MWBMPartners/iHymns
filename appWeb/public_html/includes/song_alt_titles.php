@@ -199,7 +199,7 @@ function songAltTitlesList(\mysqli $db, string $songId): array
  * @throws \InvalidArgumentException on a validation failure (caller -> 422)
  * @throws \RuntimeException         when the table doesn't exist (caller -> 409)
  */
-function songAltTitleAdd(\mysqli $db, string $songId, string $title, ?string $language, ?string $note): array
+function songAltTitleAdd(\mysqli $db, string $songId, string $title, ?string $language, ?string $note, bool $asTyped = false): array
 {
     $title = trim($title);
     if ($title === '') {
@@ -230,6 +230,11 @@ function songAltTitleAdd(\mysqli $db, string $songId, string $title, ?string $la
         throw new \RuntimeException('tblSongAlternativeTitles does not exist on this install.');
     }
 
+    /* #2544, D-227: an added title is put into Title Case, by its own language or
+       else the song's, unless the person ticked "keep my capitals". */
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_title_store.php';
+    $title = songTitleForSave($title, $language ?? (songTitleStored($db, $songId)['language'] ?? ''), $asTyped);
+
     /* SortOrder = per-song MAX(SortOrder)+1 — preserves add order; the read
        path (songAltTitlesList() above) breaks ties by Title, so this only
        matters when two alts are added within the same read window. */
@@ -246,7 +251,9 @@ function songAltTitleAdd(\mysqli $db, string $songId, string $title, ?string $la
     $ins->bind_param('sssis', $songId, $title, $language, $sortOrder, $note);
     $ins->execute();
     $created = $ins->affected_rows > 0;
+    $newRowId = (int)$db->insert_id;
     $ins->close();
+    if ($created && $asTyped) { songTitleSetAsTyped($db, 'tblSongAlternativeTitles', $newRowId, true); }
 
     /* Re-select on EITHER outcome, so the echo is always the CANONICAL
        stored row (never the caller's own typed input) — matters most on a

@@ -131,6 +131,10 @@ function ihymnsInterchangeSong(array $row): array
         'hasSheetMusic'      => !empty($row['hasSheetMusic']),
         'components'         => $components,
     ];
+    /* #2544 — a title ticked "keep my capitals" stays that way when imported again. */
+    if (!empty($row['titleAsTyped'])) {
+        $song['titleAsTyped'] = true;
+    }
 
     if (is_array($row['arrangement'] ?? null) && $row['arrangement'] !== []) {
         $order = [];
@@ -158,6 +162,9 @@ function ihymnsInterchangeSong(array $row): array
         }
         if ($note !== '') {
             $alt['note'] = $note;
+        }
+        if (!empty($a['titleAsTyped'])) {
+            $alt['titleAsTyped'] = true;   /* #2544 */
         }
         $alts[] = $alt;
     }

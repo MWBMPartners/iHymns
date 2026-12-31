@@ -1193,6 +1193,13 @@ try {
         $title = trim((string)($body['title'] ?? ''));
         if ($title === '') { $title = 'New Song'; }
         $title = mb_substr($title, 0, 500);
+        /* #2544, D-227: a new song's title is saved in Title Case (its language is not known yet). */
+        require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_title_store.php';
+        $asTyped = !empty($body['titleAsTyped']);
+        if ($asTyped && !songTitleAsTypedReady($db)) {
+            ed2_respond(['ok' => false, 'reason' => 'not_migrated', 'error' => 'This site has not run the "Title Case song titles" card yet, so capitals cannot be kept as typed.'], 409);
+        }
+        $title = songTitleForSave($title, '', $asTyped);
 
         $db->begin_transaction();
         try {
@@ -1213,6 +1220,7 @@ try {
                card. Both live in songInsertNewRow(). */
             require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_create.php';
             songInsertNewRow($db, $songId, $title, $norm, $abbr);   /* also mints the IL-id (#1860) */
+            if ($asTyped) { songTitleSetAsTyped($db, 'tblSongs', $songId, true); }
             ed2_touchRevision($db, $songId, $ed2UserId, 'create');
             $db->commit();
         } catch (\Throwable $e) {
@@ -1924,6 +1932,22 @@ try {
             }
         }
 
+        /* #2544, D-227: a typed title is saved in Title Case unless the song is ticked
+           "keep my capitals". `titleAsTyped` sent with the title sets the tick too
+           (the editor's "Keep what I typed"). Sent on its own, the field `titleAsTyped`
+           only sets the tick. */
+        require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_title_store.php';
+        $titleTick = $field === 'title' && array_key_exists('titleAsTyped', $body) ? !empty($body['titleAsTyped']) : null;
+        if (($titleTick === true || $column === 'TitleAsTyped') && !songTitleAsTypedReady($db)) {
+            ed2_respond(['ok' => false, 'reason' => 'not_migrated', 'error' => 'This site has not run the "Title Case song titles" card yet, so capitals cannot be kept as typed.'], 409);
+        }
+        $titleTyped = null;
+        if ($field === 'title') {
+            $stored = songTitleStored($db, $songId);
+            $titleTyped = (string)$value;
+            $value = songTitleForSave($titleTyped, $stored['language'] ?? '', $titleTick ?? ($stored['asTyped'] ?? false));
+        }
+
         /* #2280 — decided BEFORE the transaction opens (it reads the entitlement table). */
         $ed2PdCan = in_array($column, ['LyricsPublicDomain', 'MusicPublicDomain'], true)
             && (function () use ($currentUser) { require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_confirm.php'; return pdConfirmActorCanConfirm(is_array($currentUser ?? null) ? $currentUser : null); })();
@@ -1976,6 +2000,7 @@ try {
             if ($column === 'Isrc') {
                 $isrcFinal = songExternalIdMirrorIsrc($db, $songId, $value);
             }
+            if ($titleTick !== null) { songTitleSetAsTyped($db, 'tblSongs', $songId, $titleTick); }
             /* Title drives NormalizedTitle too. */
             if ($field === 'title') {
                 $norm = ed2_normalizeTitle((string)$value);
@@ -2014,6 +2039,7 @@ try {
            echo — additive-only, no response-shape change for non-isrc
            fields. */
         ed2_respond(['ok' => true, 'field' => $field, 'value' => $isrcFinal ?? $value]
+            + ($titleTyped !== null && $titleTyped !== $value ? ['typed' => $titleTyped] : [])
             + ($workAutolink !== null ? ['workAutolink' => $workAutolink] : []));
         break;
     }
@@ -2309,7 +2335,8 @@ try {
                     ed2_respond(['ok' => false, 'error' => 'Work not found.'], 404);
                 }
             } else {
-                $found = workFindOrCreateByTitle($db, (string)$body['title']);
+                require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_title_store.php';
+                $found = workFindOrCreateByTitle($db, (string)$body['title'], songTitleStored($db, $songId)['language'] ?? '');
                 /* $found is never null here — $hasTitle already proved the
                    trimmed title is non-empty. */
                 $workId  = $found['id'];
@@ -3951,7 +3978,12 @@ try {
         }
 
         try {
-            $result = songAltTitleAdd($db, $songId, $title, $language, $note);
+            require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_title_store.php';
+            $asTyped = !empty($body['titleAsTyped']);
+            if ($asTyped && !songTitleAsTypedReady($db, 'tblSongAlternativeTitles')) {
+                ed2_respond(['ok' => false, 'reason' => 'not_migrated', 'error' => 'This site has not run the "Title Case song titles" card yet, so capitals cannot be kept as typed.'], 409);
+            }
+            $result = songAltTitleAdd($db, $songId, $title, $language, $note, $asTyped);
         } catch (\InvalidArgumentException $e) {
             ed2_respond(['ok' => false, 'error' => $e->getMessage()], 422);
         }
@@ -5631,6 +5663,21 @@ try {
             $viewer   = editorExportViewer($currentUser);
             $leftOut  = [];
             $pages    = editorExportAllowedPages($pages, $viewer, $leftOut);
+            /* #2544 — mark the songs ticked "keep my capitals as typed", a page at a time. */
+            require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_title_store.php';
+            $pages = (static function (iterable $all) use ($db): iterable {
+                foreach ($all as $page) {
+                    $ticked = array_flip(songTitleAsTypedSongIds($db, array_column($page, 'id')));
+                    $alts = songAltTitlesAsTyped($db, array_column($page, 'id'));
+                    foreach ($page as $k => $row) {
+                        if (isset($ticked[$row['id'] ?? ''])) { $page[$k]['titleAsTyped'] = true; }
+                        foreach ($row['alternativeTitles'] ?? [] as $n => $alt) {
+                            if (isset($alts[$row['id'] ?? ''][$alt['title'] ?? ''])) { $page[$k]['alternativeTitles'][$n]['titleAsTyped'] = true; }
+                        }
+                    }
+                    yield $page;
+                }
+            })($pages);
             $built = ihymnsInterchangeJson($pages, (string)($app['Application']['Version']['Number'] ?? ''), gmdate('Y-m-d\TH:i:s\Z'));
             if ($built['seen'] === 0 && $leftOut !== []) {
                 ed2_respond(['ok' => false, 'error' => 'None of these songs can be exported with your account.', 'reason' => 'songs_not_allowed', 'accessLeftOut' => editorExportLeftOut($leftOut)], 403);

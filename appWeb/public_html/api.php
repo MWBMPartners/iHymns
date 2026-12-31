@@ -23377,6 +23377,10 @@ if ($action !== null) {
             $iswc = ihymns_canonical_iswc($iswcIn);
             if ($iswc === null) { sendJson(['error' => 'ISWC must look like T-345.246.800-1 (10 digits).'], 400); break; }
             $title = mb_substr($title, 0, 255);
+            /* #2544, D-227: a work title is saved in Title Case (renames only). `titleAsTyped` keeps capitals. */
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_title_store.php';
+            $workTitle = songWorkTitleForSave($db, null, $title, array_key_exists('titleAsTyped', $body) ? !empty($body['titleAsTyped']) : null);
+            $title     = $workTitle['title'];
             $slug  = mb_substr($slug,  0, 80);
             $notes = mb_substr($notes, 0, 65000);
 
@@ -23425,6 +23429,7 @@ if ($action !== null) {
                 $stmt->execute();
                 $newId = (int)$db->insert_id;
                 $stmt->close();
+                songTitleSetAsTyped($db, 'tblWorks', $newId, $workTitle['asTyped']);
 
                 /* #1860 go-live — mint this Work's permanent IL-id (ILW…),
                    the same funnel manage/works.php's create action uses. */
@@ -23510,6 +23515,10 @@ if ($action !== null) {
             $iswc = ihymns_canonical_iswc($iswcIn);
             if ($iswc === null) { sendJson(['error' => 'ISWC must look like T-345.246.800-1.'], 400); break; }
             $title = mb_substr($title, 0, 255);
+            /* #2544, D-227: a work title is saved in Title Case (renames only). `titleAsTyped` keeps capitals. */
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_title_store.php';
+            $workTitle = songWorkTitleForSave($db, $id, $title, array_key_exists('titleAsTyped', $body) ? !empty($body['titleAsTyped']) : null);
+            $title     = $workTitle['title'];
             $slug  = mb_substr($slug,  0, 80);
             $notes = mb_substr($notes, 0, 65000);
 
@@ -23641,6 +23650,7 @@ if ($action !== null) {
                     $stmt->bind_param('issssi', $parentBind, $iswc, $title, $slug, $notes, $id);
                     $stmt->execute();
                     $stmt->close();
+                    songTitleSetAsTyped($db, 'tblWorks', $id, $workTitle['asTyped']);
 
                     workPersistOriginCity($db, $id, $originCity, $originCityId);
                     workPersistExtraFields($db, $worksExtraCols, $id, $extraFields);

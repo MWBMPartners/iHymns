@@ -48,7 +48,7 @@ if ($ctx === null) {
     ok('an empty title is refused with 422', $send('') === 422);
     ok('...and so is one of only spaces', $send('   ') === 422);
     ok('...and the title is unchanged', $title() === 'A title');
-    ok('a real title still saves', $send('Another title') === 200 && $title() === 'Another title');
+    ok('a real title still saves', $send('Another Title') === 200 && $title() === 'Another Title');
 }
 echo "\n{$pass} passed, {$fail} failed\n";
 exit($fail ? 1 : 0);
