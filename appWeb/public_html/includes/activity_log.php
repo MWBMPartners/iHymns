@@ -1149,12 +1149,16 @@ function activityLogWriteRequestLine(
            them cannot fill the table. */
         $countedBy = null;
         $isCheck = in_array($asked, IHYMNS_COUNTED_CHECKS, true);
-        if (($isCheck && $result === 'success' && !isset($extra['inner'])) || (!$isCheck && $statusInt === 429)) {
+        if ($isCheck && $result === 'success' && !isset($extra['inner'])) {
             $who = [(string)$statusInt];
             foreach (['presenceToken', 'token', 'code', 'sessionId', 'job_id'] as $name) {
                 $who[] = is_string($_GET[$name] ?? null) ? $_GET[$name] : '';
             }
             $countedBy = implode("\n", $who);
+        } elseif (!$isCheck && $statusInt === 429) {
+            /* None of those values here: a flood that changes a token or code
+               each time would otherwise be a line each. */
+            $countedBy = (string)$statusInt;
         }
 
         logActivity(

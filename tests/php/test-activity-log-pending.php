@@ -116,6 +116,55 @@ touch("$dir/claimed-dead.jsonl", time() - 3600);
 $call('after', true);
 chk('a file left by a request that died is taken up', $count() === 251 && glob("$dir/claimed-*") === [], (string)$count());
 
+/* A database that answers but cannot list the columns: nothing is renamed. */
+$db->query('DELETE FROM tblActivityLog');
+file_put_contents("$dir/pending.jsonl", $line('c1'));
+$db->query('RENAME TABLE tblActivityLog TO tblActivityLogAway');
+$call('x', true); $call('x', true);
+chk('a failed column list leaves the waiting file where it is', glob("$dir/claimed-*") === [] && count($kept()) === 1, json_encode(glob("$dir/*")));
+$db->query('RENAME TABLE tblActivityLogAway TO tblActivityLog');
+
+/* One failure that ends a transaction: the whole batch is undone and kept, then saved once. */
+$n = static fn(string $like): int => (int)$db->query("SELECT COUNT(*) FROM tblActivityLog WHERE EntityId LIKE '{$like}'")->fetch_row()[0];
+file_put_contents("$dir/pending.jsonl", $line('t1') . $line('t2') . $line('t-boom') . $line('t3'));
+$db->query("CREATE TRIGGER `boom` BEFORE INSERT ON tblActivityLog FOR EACH ROW BEGIN IF NEW.EntityId = 't-boom' THEN SIGNAL SQLSTATE '40001' SET MYSQL_ERRNO = 1213, MESSAGE_TEXT = 'deadlock'; END IF; END");
+$call('x', true);
+chk('a batch that fails part way saves none of it', $n('t%') === 0, (string)$n('t%'));
+chk('and all of it waits again', count($kept()) === 4 && glob("$dir/claimed-*") === [], count($kept()) . ' ' . json_encode(glob("$dir/*")));
+$db->query('DROP TRIGGER `boom`');
+$call('x', true);
+chk('then each line is saved exactly once', $n('t%') === 4 && $kept() === [], (string)$n('t%'));
+
+/* A claimed file that cannot be read is not an empty one. */
+file_put_contents("$dir/claimed-unread.jsonl", $line('u1'));
+touch("$dir/claimed-unread.jsonl", time() - 3600);
+chmod("$dir/claimed-unread.jsonl", 0000);
+if (@file_get_contents("$dir/claimed-unread.jsonl") !== false) {
+    echo "  SKIP  unreadable file: this user can read anything - NOT RUN\n";
+    unlink("$dir/claimed-unread.jsonl");
+} else {
+    $call('x', true);
+    $left = glob("$dir/claimed-*");
+    chk('a file that cannot be read is kept', count($left) === 1 && $n('u1') === 0, json_encode($left));
+    foreach ($left as $f) { chmod($f, 0600); touch($f, time() - 3600); }
+    $call('x', true);
+    chk('and moved in once it can be read', $n('u1') === 1 && glob("$dir/claimed-*") === [], (string)$n('u1'));
+}
+
+/* The lines over the batch cannot be put back: they stay in the claimed file. */
+$many = '';
+for ($i = 0; $i < 205; $i++) { $many .= $line('w' . $i); }
+file_put_contents("$dir/claimed-full.jsonl", $many);
+touch("$dir/claimed-full.jsonl", time() - 3600);
+mkdir("$dir/pending.jsonl"); /* so nothing can be appended to it */
+$call('x', true);
+$left = glob("$dir/claimed-*");
+chk('lines that cannot be put back are not lost', count($left) === 1 && count(file($left[0])) === 5 && $n('w%') === 200, $n('w%') . ' saved, ' . json_encode($left));
+rmdir("$dir/pending.jsonl");
+foreach ($left as $f) { touch($f, time() - 3600); }
+$call('x', true);
+chk('and each is saved once afterwards', $n('w%') === 205 && glob("$dir/claimed-*") === [], (string)$n('w%'));
+
 /* A full file: only the number goes up. */
 file_put_contents("$dir/pending.jsonl", str_repeat('x', 5242880));
 $call('full', false);

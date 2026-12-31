@@ -28,6 +28,13 @@ if ($dsn === '') {
 }
 $o = ['host' => '127.0.0.1', 'port' => '3306', 'user' => 'root', 'pass' => ''];
 foreach (explode(';', $dsn) as $kv) { [$k, $v] = array_pad(explode('=', $kv, 2), 2, ''); $o[$k] = $v; }
+/* The last log line is written after the database is dropped, so it is kept in a file (#2497):
+   not in the repository's own folder. Child runs reach this too. */
+define('IHYMNS_DATA_SHARE_DIR', sys_get_temp_dir() . '/ihymns-dup-songs-page-' . getmypid());
+mkdir(IHYMNS_DATA_SHARE_DIR, 0700);
+register_shutdown_function(static function (): void {
+    @rmdir(IHYMNS_DATA_SHARE_DIR);
+});
 define('DB_HOST', $o['host']); define('DB_PORT', $o['port']); define('DB_USER', $o['user']);
 define('DB_PASS', $o['pass']); define('DB_NAME', 'ihymns_t2441_page'); define('DB_CHARSET', 'utf8mb4'); define('DB_PREFIX', '');
 /* Child run: one request to the page, answered as "status|body". */

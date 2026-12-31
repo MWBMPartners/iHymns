@@ -408,6 +408,13 @@ chk('the page says repeat checks are counted per 10 minutes, the real slot', str
 chk('lines really wait in a private file while the database is down', str_contains($text, 'wait in a private file') && is_file($web . '/includes/activity_log_pending.php'));
 preg_match('/function activityLogOutbound\(([^)]*)\)/', (string)file_get_contents($web . '/includes/request_log_start.php'), $om);
 chk('a call to another service is logged with no address, recipient or content to pass in', ($om[1] ?? '') === 'string $service, int $status, float $startedAt, bool $counted = false, ?bool $ok = null');
+/* The older email line DOES hold something about the recipient, so the page must say so. */
+$mail = (string)file_get_contents($web . '/includes/EmailService.php');
+$mailLine = preg_match("/logActivity\(\s*'email\.send'.*?\);/s", $mail, $ml) ? $ml[0] : '';
+chk('the email.send log line was found', $mailLine !== '');
+chk('the page says an email line holds a scrambled fingerprint of the address, because the code writes one', !str_contains($mailLine, "'to_hash'") || stripos($text, 'scrambled fingerprint of the address') !== false);
+chk('the page says it holds the email service\'s reference number, because the code writes one', !str_contains($mailLine, 'providerMessageId') || stripos($text, "service\u{2019}s reference number") !== false);
+chk('the email line writes the recipient only as that fingerprint', preg_match('/\$to\b/', str_replace("substr(hash('sha256', mb_strtolower(\$to)), 0, 12)", '', $mailLine)) === 0);
 chk('the page does not say the request log is discarded while nothing deletes it', !preg_match('/then\s+discarded/i', $text));
 
 exit($fail === 0 ? 0 : 1);

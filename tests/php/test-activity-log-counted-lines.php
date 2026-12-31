@@ -117,6 +117,14 @@ $call('action=song_search', 429); $call('action=song_search', 429); $call('actio
 $r = $rows();
 chk('a flood of refused-for-too-often calls is one line saying 3', count($r) === $before + 1 && (int)end($r)['HitCount'] === 3, json_encode(end($r)));
 
+$before = count($rows());
+foreach (['token', 'code', 'presenceToken', 'sessionId', 'job_id'] as $i => $param) {
+    $call("action=song_search&{$param}=first{$i}", 429, ['ip' => '203.0.113.77']);
+    $call("action=song_search&{$param}=second{$i}", 429, ['ip' => '203.0.113.77']);
+}
+$r = $rows();
+chk('a refused flood that changes a token or code each time is still one line', count($r) === $before + 1 && (int)end($r)['HitCount'] === 10, (count($r) - $before) . ' new lines');
+
 /* A new 10 minutes gives a new line: the mark carries the time slot. */
 $mark = static fn(int $slot): string => substr(hash('sha256', implode("\n", ['x', (string)$slot])), 0, 32);
 chk('the slot length is ten minutes', str_contains((string)file_get_contents("$repo/appWeb/public_html/includes/activity_log.php"), 'IHYMNS_COUNTED_SLOT_SECONDS = 600;') && $mark(1) !== $mark(2));
