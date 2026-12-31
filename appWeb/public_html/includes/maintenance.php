@@ -229,10 +229,29 @@ function setAppSetting(\mysqli $db, string $key, string $value): void
     unset($memory[$key]);
 }
 
-/** Is THIS environment in admin-triggered maintenance mode? (false on a DB error.) */
+/* #2375: a database restore pauses every site with a file in data_share/ (not a
+   setting: the settings table is being replaced). restore.php writes it; the
+   name must match IHYMNS_RESTORE_PAUSE_FILE in appWeb/.sql/lib/restore-marker.php.
+   It is ignored after two hours, so a killed restore cannot close the sites for good. */
+const MAINTENANCE_RESTORE_PAUSE_FILE = 'restore-in-progress.pause';
+const MAINTENANCE_RESTORE_PAUSE_SECONDS = 7200;
+
+/** Is a database restore replacing the data right now? Reads no database. */
+function isRestorePause(): bool
+{
+    /* The constant is for tests only. */
+    $path = defined('IHYMNS_RESTORE_PAUSE_PATH')
+        ? (string)IHYMNS_RESTORE_PAUSE_PATH
+        : dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'data_share' . DIRECTORY_SEPARATOR . MAINTENANCE_RESTORE_PAUSE_FILE;
+    clearstatcache(true, $path);
+    $since = is_file($path) ? @filemtime($path) : false;
+    return $since !== false && time() - $since < MAINTENANCE_RESTORE_PAUSE_SECONDS;
+}
+
+/** Is THIS environment in maintenance: switched on by an admin, or paused by a restore? (false on a DB error.) */
 function isMaintenanceMode(): bool
 {
-    return getAppSetting(maintenanceSettingKey('maintenance_mode'), '0') === '1';
+    return isRestorePause() || getAppSetting(maintenanceSettingKey('maintenance_mode'), '0') === '1';
 }
 
 /** May regular admins (not just global admins) bypass maintenance on THIS env?
@@ -501,7 +520,8 @@ function enforceMaintenanceForPublicSite(): void
     if (!isMaintenanceMode()) {
         return;
     }
-    if (maintenanceUserMayBypass()) {
+    /* Nobody gets past a restore pause: the accounts are being replaced. */
+    if (!isRestorePause() && maintenanceUserMayBypass()) {
         /* Admin bypass — see the live site; index.php renders a "maintenance is
            on" banner so the admin knows visitors are being gated. */
         $GLOBALS['_ihymnsMaintenanceBypass'] = true;
@@ -528,10 +548,12 @@ function enforceMaintenanceForApi(): void
     }
 
     $action = (string)($_GET['action'] ?? '');
-    if ($action === 'app_status' || strncmp($action, 'auth_', 5) === 0) {
+    /* During a restore pause, signing in waits too and nobody gets past (#2375). */
+    $paused = isRestorePause();
+    if ($action === 'app_status' || (!$paused && strncmp($action, 'auth_', 5) === 0)) {
         return;
     }
-    if (maintenanceUserMayBypass()) {
+    if (!$paused && maintenanceUserMayBypass()) {
         return;   // authenticated admin — let their API calls through during maintenance
     }
 

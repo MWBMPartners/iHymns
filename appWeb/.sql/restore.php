@@ -18,7 +18,13 @@ declare(strict_types=1);
  *   3. remove every view and table, then load the file, with link checking off;
  *   4. check the row counts; report any row pointing at a missing row;
  *   5. if 3 or 4 failed, put the snapshot back the same way;
- *   6. after a successful restore, sign everyone out (D-201).
+ *   6. after a successful restore: erase again the accounts deleted since (#2491),
+ *      put the song-count triggers back and recount, sign everyone out (D-201),
+ *      and list the database cards still to run. When the snapshot is put back,
+ *      accounts erased since it are erased again too.
+ * One restore at a time (a named lock in the database).
+ * The sites are paused (maintenance page) from just before step 3 until the end.
+ * They stay paused, for two hours at most, if the database could not be put back.
  * A refused or failed restore throws (the command line exits with 1), so the
  * Setup page shows an error and records one.
  * The reading and loading functions are in lib/db-dump.php.
@@ -167,6 +173,11 @@ if ($newer !== []) {
     output('  In the database now but NOT in this backup (a restore removes them):');
     output('    ' . $_shown(implode(', ', $newer)));
 }
+if ($backup['skipped'] !== []) {
+    output('  A very old backup wrote these views as if they were tables. A view holds no data, so');
+    output('  their rows are left out; the database cards make the views again:');
+    output('    ' . $_shown(implode(', ', array_keys($backup['skipped']))));
+}
 if ($backup['format'] < 2) {
     output('  This is an older kind of backup: a time inside the autumn clock-change hour may');
     output('  come back one hour out, and two decimal-number columns keep about six digits.');
@@ -188,6 +199,19 @@ if (!$confirmed) {
     output('DRY RUN — nothing has been restored.');
     output('Re-run with --confirm (CLI) or ?confirm=1 (web) to proceed.');
     return;
+}
+
+/* One restore at a time: two at once would load over each other and both could report
+   success. A named lock, held on its own connection until this run ends. */
+try {
+    $_lock = $_restoreConnect();
+    $_lock->query('SET SESSION wait_timeout = 28800');   /* it sits idle while the other connections work */
+    $_gotLock = (int)$_lock->query("SELECT GET_LOCK(CONCAT('ihymns_restore_', MD5(LOWER(DATABASE()))), 0)")->fetch_row()[0] === 1;
+} catch (\Throwable $e) {
+    $_restoreFail('The restore could not start: ' . $e->getMessage() . ' Nothing has been changed.');
+}
+if (!$_gotLock) {
+    $_restoreFail('Another restore is running. Nothing has been changed.');
 }
 
 /* ---- 2. Snapshot of the database as it is, checked like any other file ----
@@ -251,17 +275,152 @@ try {
     $_restoreFail('The restore could not start: ' . $e->getMessage() . ' Nothing has been changed.');
 }
 /* Remove the note: this run's (null: every one). A new connection: the loading one has its own settings. */
-$_restoreWhole = static function (?string $which) use ($_restoreConnect): void {
+$_restoreWhole = static function (?string $which) use ($_restoreConnect): bool {
     try {
         $connection = $_restoreConnect();
-        ihymnsRestoreMarkerClear($connection, $which);
+        $removed = ihymnsRestoreMarkerClear($connection, $which);
         $connection->close();
+        return $removed;
     } catch (\Throwable $e) {
         error_log('[restore] the "restore in progress" note could not be removed: ' . $e->getMessage());
+        return false;
     }
 };
+/* Every site shows the maintenance page while the data is being replaced. */
+$dataShare = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'data_share';
+try {
+    $_pause = ihymnsRestorePauseSet($dataShare);
+} catch (\Throwable $e) {
+    $_restoreWhole($_marker);
+    $_restoreFail('The restore could not start: ' . $e->getMessage() . ' Nothing has been changed.');
+}
+
+/* #2491: note every erased account before the data is replaced, so that it can be
+   erased again if the file brings it back. A site without the feature has no such file. */
+$_erasures = (defined('IHYMNS_INCLUDES_DIR') ? IHYMNS_INCLUDES_DIR : dirname(__DIR__) . '/public_html/includes')
+    . '/account_erasure_record.php';
+if (is_file($_erasures)) {
+    require_once $_erasures;
+    try {
+        $connection = $_restoreConnect();
+        accountErasureRememberAll($connection, $dataShare);
+        $connection->close();
+    } catch (\mysqli_sql_exception $e) {
+        /* A database being rescued may have no accounts table to read. The file already noted stays. */
+        output('  [NOTE] erased accounts could not be read from the database as it is now.');
+    } catch (\Throwable $e) {
+        $_restoreWhole($_marker);
+        ihymnsRestorePauseClear($dataShare, $_pause);
+        $_restoreFail('The restore could not start: ' . $e->getMessage() . ' Nothing has been changed.');
+    }
+}
+
+/* Backups do not hold triggers, so they go with their tables. Install them again and
+   recount. A host that refuses triggers is a note; the site still counts for itself. */
+$_songCounts = static function () use ($_restoreConnect, $_shown): void {
+    try {
+        $connection = $_restoreConnect();
+        $columns = (int)$connection->query(
+            "SELECT COUNT(*) FROM `information_schema`.`COLUMNS` WHERE `TABLE_SCHEMA` = DATABASE()
+              AND ((`TABLE_NAME` = 'tblSongbooks' AND `COLUMN_NAME` = 'SongCount')
+                OR (`TABLE_NAME` = 'tblSongs' AND `COLUMN_NAME` = 'SongbookAbbr'))"
+        )->fetch_row()[0];
+        if ($columns === 2) {
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'lib' . DIRECTORY_SEPARATOR . 'songcount-triggers.php';
+            $say = static function (string $line) use ($_shown): void {
+                output('  ' . $_shown($line));
+            };
+            ihymnsSongCountTriggersInstall($connection, $say);
+            ihymnsSongCountRecompute($connection, $say);
+        }
+        $connection->close();
+    } catch (\Throwable $e) {
+        output('  [NOTE] the song-count triggers were not put back: ' . $_shown($e->getMessage())
+            . ' Run the "SongCount Triggers" card on /manage/setup-database.');
+    }
+};
+/* A failure that leaves the database incomplete keeps the sites paused. */
+$_keepPaused = static function () use ($dataShare, $_pause): string {
+    try {
+        ihymnsRestorePauseSet($dataShare, $_pause);
+    } catch (\Throwable $e) {
+        error_log('[restore] ' . $e->getMessage());
+    }
+    return ' The sites stay paused (maintenance page) for two hours, or until a restore succeeds.';
+};
+
+/* A connection for the work after a load. The data is already replaced by then, so a
+   database that does not answer at once is tried again before giving up. */
+$_reconnect = static function () use ($_restoreConnect): \mysqli {
+    for ($try = 1; ; $try++) {
+        try {
+            $connection = $_restoreConnect();
+            $connection->query('SET FOREIGN_KEY_CHECKS = 1');
+            return $connection;
+        } catch (\Throwable $e) {
+            if ($try >= 3) {
+                throw $e;
+            }
+            sleep($try);
+        }
+    }
+};
+
+/* #2491: an account deleted after the loaded file was made has just come back. Erase it
+   again. Used after the backup is loaded, and after the snapshot is put back.
+   $since says which file that was. Returns what went wrong. */
+$_eraseAgain = static function (\mysqli $db, string $since = 'since this backup was made') use ($dataShare): array {
+    if (!function_exists('accountErasureApply')) {
+        return [];
+    }
+    $wrong = [];
+    try {
+        $unreadable = accountErasureUnreadableLines($dataShare);
+        if ($unreadable > 0) {
+            output('  [NOTE] ' . $unreadable . ' line(s) of data_share/erased-accounts.txt could not be read: check by hand that no deleted account is back.');
+        }
+        $erasure = accountErasureApply($db, $dataShare);
+        if ($erasure['erased'] !== []) {
+            output('  [OK] ' . count($erasure['erased']) . ' account(s) deleted ' . $since . ' have been erased again');
+            foreach ($erasure['erased'] as $id) {
+                if (function_exists('logActivity')) {
+                    logActivity('account.delete', 'user', (string)$id, ['via' => 'database_restore']);
+                }
+            }
+        }
+        if ($erasure['other'] !== []) {
+            output('  [NOTE] check by hand whether these accounts were deleted before: number(s) ' . implode(', ', $erasure['other'])
+                . ' are on the record of erased accounts, but were made at a different time. They were left alone.');
+        }
+        if ($erasure['failed'] !== []) {
+            foreach ($erasure['failed'] as $id => $why) {
+                error_log('[restore] account ' . $id . ' was not erased again: ' . $why);
+            }
+            $wrong[] = 'these deleted accounts came back and could not be erased again: number(s) '
+                . implode(', ', array_keys($erasure['failed'])) . ' (' . reset($erasure['failed'])
+                . '). First press "Apply all pending" on /manage/setup-database, then delete them on /manage/users.';
+        }
+    } catch (\Throwable $e) {
+        $wrong[] = 'accounts deleted ' . $since . ' could not be erased again (' . $e->getMessage() . ').';
+    }
+    return $wrong;
+};
+
 $_stuck = ' Until a restore succeeds, the first-install pages stay closed while there are no accounts; '
     . 'if you cannot sign in, remove the table tblRestoreInProgress in your database tool.';
+
+/* The lock goes if the server drops its idle connection, and another restore could then start. */
+try {
+    $_stillLocked = (int)$_lock->query("SELECT IS_USED_LOCK(CONCAT('ihymns_restore_', MD5(LOWER(DATABASE())))) = CONNECTION_ID()")->fetch_row()[0] === 1;
+} catch (\Throwable $e) {
+    $_stillLocked = false;
+}
+if (!$_stillLocked) {
+    $_restoreWhole($_marker);
+    ihymnsRestorePauseClear($dataShare, $_pause);
+    $_restoreFail('The restore was stopped before loading: its one-restore-at-a-time lock in the database was lost. '
+        . 'Nothing has been changed. Try again.');
+}
 
 output('Running restore… (this may take a moment)');
 $problem = null;
@@ -269,6 +428,7 @@ try {
     $mysql = $_loadAndCount($source, $backup['tables']);
 } catch (IhymnsDumpUntouched $e) {
     $_restoreWhole($_marker);
+    ihymnsRestorePauseClear($dataShare, $_pause);
     $_restoreFail('The restore could not start: ' . $e->getMessage() . ' Nothing has been changed.');
 } catch (\Throwable $e) {
     $problem = $e->getMessage();
@@ -278,18 +438,28 @@ try {
 if ($problem !== null) {
     output('  [FAIL] ' . $_shown($problem));
     if ($snapshot === null) {
-        $_restoreFail('The restore failed (' . $problem . '). The database is now incomplete, and no snapshot was taken.' . $_stuck);
+        $_restoreFail('The restore failed (' . $problem . '). The database is now incomplete, and no snapshot was taken.' . $_keepPaused() . $_stuck);
     }
     output('  Putting the database back as it was…');
     try {
         $_loadAndCount($snapshot, $snapshotHolds['tables'])->close();
     } catch (\Throwable $e) {
         $_restoreFail('The restore failed (' . $problem . '), and the database could not be put back (' . $e->getMessage()
-            . '). The database is incomplete. Keep people off the site and restore ' . basename($snapshot) . '.' . $_stuck);
+            . '). The database is incomplete. Restore ' . basename($snapshot) . '.' . $_keepPaused() . $_stuck);
     }
     $_restoreWhole($_marker);
+    $_songCounts();
+    /* An account may have been erased after the snapshot was taken. */
+    try {
+        $connection = $_reconnect();
+        $_left = $_eraseAgain($connection, 'since the copy taken before this restore');
+        $connection->close();
+    } catch (\Throwable $e) {
+        $_left = ['accounts deleted since the copy taken before this restore could not be erased again (' . $e->getMessage() . ').'];
+    }
+    ihymnsRestorePauseClear($dataShare, $_pause);
     $_restoreFail('The restore failed (' . $problem . '). The database has been put back as it was just before (snapshot '
-        . basename($snapshot) . ').');
+        . basename($snapshot) . ').' . ($_left === [] ? '' : ' Also: ' . implode(' Also: ', $_left)));
 }
 
 output('  [OK] ' . number_format(array_sum($backup['tables'])) . ' rows in ' . count($backup['tables']) . ' tables');
@@ -305,11 +475,17 @@ try {
     output('  [NOTE] the restored data could not be checked further: ' . $_shown($e->getMessage()));
 }
 $mysql->close();
-$_restoreWhole(null);
 
 /* A clean connection again: the one above was set up for loading. */
-$mysql = $_restoreConnect();
-$mysql->query('SET FOREIGN_KEY_CHECKS = 1');
+try {
+    $mysql = $_reconnect();
+} catch (\Throwable $e) {
+    $_restoreFail('The data was restored, but the database could not be reached afterwards (' . $e->getMessage()
+        . '). Not done: accounts deleted since the backup were not erased again; '
+        . 'the song-count triggers and counts were not put back; nobody was signed out; database cards were not checked. '
+        . 'Restore the same file again.' . $_keepPaused());
+}
+$_after = [];   /* what still went wrong once the data was back */
 
 /* #2300 W10: a restored copy may hold waiting 30-day deletions whose cancellations (people signing in
    again) were made after the copy was taken. So every waiting deletion moves 30 days from now and its
@@ -332,6 +508,14 @@ try {
 } catch (\Throwable $e) {
     output('  [NOTE] waiting account deletions were not moved: ' . $_shown($e->getMessage()));
 }
+if (!$_restoreWhole(null)) {
+    $_after[] = 'the "restore in progress" note could not be removed. Remove the table tblRestoreInProgress in your database tool.';
+}
+
+/* #2491 */
+array_push($_after, ...$_eraseAgain($mysql));
+
+$_songCounts();
 
 /* #2375, D-201: the file holds the sign-ins of the day it was made, so a device signed out since then
    would work again. Everybody is signed out once. Not best effort: if it cannot be done, say so. */
@@ -339,8 +523,37 @@ try {
     ihymnsRestoreSignEveryoneOut($mysql, defined('IHYMNS_INCLUDES_DIR') ? IHYMNS_INCLUDES_DIR : dirname(__DIR__) . '/public_html/includes');
     output('  [OK] everyone has been signed out, including you: sign in again.');
 } catch (\Throwable $e) {
-    $_restoreFail('The database was restored, but not everybody could be signed out (' . $e->getMessage()
-        . '). Restore the same file again, or use "Sign out everywhere" for each account.');
+    $_after[] = 'not everybody could be signed out (' . $e->getMessage()
+        . '). Restore the same file again, or use "Sign out everywhere" for each account.';
+}
+
+/* An older backup can predate newer database changes. The Setup page knows which
+   cards are still to run; the command line does not load them. */
+if (isset($migrationOrder, $migrationProbes) && is_array($migrationOrder)) {
+    $pending = [];
+    foreach ($migrationOrder as $slug) {
+        if (!empty($migrationManual[$slug])) {
+            continue;
+        }
+        try {
+            $isPending = !isset($migrationProbes[$slug]) || $migrationProbes[$slug]($mysql) === true;
+        } catch (\Throwable $e) {
+            $isPending = true;
+        }
+        if ($isPending) {
+            $pending[] = $slug;
+        }
+    }
+    output($pending === []
+        ? '  [OK] no database cards are waiting to run'
+        : '  [NOTE] database cards still to run (press "Apply all pending"): ' . $_shown(implode(', ', $pending)));
+} else {
+    output('  [NOTE] Open /manage/setup-database and apply any pending database cards.');
+}
+
+ihymnsRestorePauseClear($dataShare, $_pause);
+if ($_after !== []) {
+    $_restoreFail('The database was restored, but ' . implode(' Also: ', $_after));
 }
 
 output('');
