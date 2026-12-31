@@ -112,7 +112,7 @@ try {
 }
 
 header('Content-Type: application/json; charset=UTF-8');
-echo json_encode([
+echo activityLogJsonEncode([
     'ok'   => true,
     'data' => [
         'claimed' => (int)$drain['claimed'],

@@ -128,7 +128,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 ]);
             } catch (\Throwable $_e) { /* audit best-effort */ }
         }
-        echo json_encode(['success' => true, 'survivorId' => $verdict['survivorId'], 'mergedFrom' => $verdict['mergedFrom']]);
+        echo activityLogJsonEncode(['success' => true, 'survivorId' => $verdict['survivorId'], 'mergedFrom' => $verdict['mergedFrom']]);
         exit;
     }
 
@@ -159,7 +159,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 try { logActivity('song.link', 'song', (string)$ids[0], ['group' => $groupId, 'members' => $ids, 'added' => $added]); }
                 catch (\Throwable $_e) {}
             }
-            echo json_encode(['success' => true, 'groupId' => $groupId, 'added' => $added]);
+            echo activityLogJsonEncode(['success' => true, 'groupId' => $groupId, 'added' => $added]);
             exit;
         } catch (\Throwable $e) {
             try { $db->rollback(); } catch (\Throwable $_) {}
@@ -224,7 +224,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 try { logActivity('song.unlink', 'song', $songId, ['group' => $result['groupId']]); }
                 catch (\Throwable $_e) {}
             }
-            echo json_encode(['success' => true, 'deleted' => $result['deleted']]);
+            echo activityLogJsonEncode(['success' => true, 'deleted' => $result['deleted']]);
             exit;
         } catch (\Throwable $e) {
             http_response_code(500);
@@ -286,7 +286,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             }
             $insD->close();
             $delS->close();
-            echo json_encode(['success' => true, 'kept' => $kept]);
+            echo activityLogJsonEncode(['success' => true, 'kept' => $kept]);
             exit;
         } catch (\Throwable $e) {
             http_response_code(500);
@@ -306,7 +306,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             echo json_encode(['error' => $verdict['error']]);
             exit;
         }
-        echo json_encode(['success' => true, 'message' => $verdict['message']]);
+        echo activityLogJsonEncode(['success' => true, 'message' => $verdict['message']]);
         exit;
     }
 
@@ -339,7 +339,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         if ($groups !== null && function_exists('logActivity')) {
             try { logActivity('song.link.auto', 'song', '', $r); } catch (\Throwable $_e) {}
         }
-        echo json_encode(['success' => true] + $r);
+        echo activityLogJsonEncode(['success' => true] + $r);
         exit;
     }
 

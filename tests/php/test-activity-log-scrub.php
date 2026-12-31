@@ -143,5 +143,15 @@ _alsAssert(strpos($scrubbed, 'SESSIONCODE99') === false, 'the raw session code d
 
 /* ----------------------------------------------------------------------- */
 echo "\n";
+/* #2497 — the action kept in EntityId is only ever a short plain word. */
+$_SERVER['SCRIPT_FILENAME'] = '/x/songbooks.php';
+foreach ([[['action' => 'create'], [], 'manage', 'songbooks:create'], [[], ['action' => 'save'], 'api', 'save'],
+          [['page' => 'home'], [], 'api', 'page:home'], [['action' => 'Secret Words'], [], 'api', 'other'],
+          [['action' => "x\n"], [], 'api', 'other'], [[], [], 'api', '']] as [$get, $post, $source, $want]) {
+    $_GET = $get; $_POST = $post;
+    _alsEq(activityLogRequestAction($source), $want, "action of " . json_encode([$get, $post]) . " for $source");
+}
+$_GET = $_POST = [];
+
 echo "activity-log-scrub: {$passed} passed, {$failures} failed\n";
 exit($failures > 0 ? 1 : 0);

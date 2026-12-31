@@ -82,7 +82,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 }
                 $newId = tagAdminCreate($db, $fields['name'], $fields['slug'], $fields['description']);
                 $logTag('create', (string)$newId, ['name' => $fields['name'], 'slug' => $fields['slug']]);
-                echo json_encode(['success' => true, 'id' => $newId, 'name' => $fields['name']]);
+                echo activityLogJsonEncode(['success' => true, 'id' => $newId, 'name' => $fields['name']]);
                 exit;
             }
 
@@ -121,7 +121,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 if ($diff) {
                     $logTag('edit', (string)$id, ['diff' => $diff]);
                 }
-                echo json_encode(['success' => true, 'id' => $id, 'name' => $name, 'changed' => count($diff)]);
+                echo activityLogJsonEncode(['success' => true, 'id' => $id, 'name' => $name, 'changed' => count($diff)]);
                 exit;
             }
 
@@ -159,7 +159,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                         echo json_encode(['error' => 'Tag not found.']);
                         exit;
                     }
-                    echo json_encode(['success' => true]);
+                    echo activityLogJsonEncode(['success' => true]);
                 } catch (\Throwable $e) {
                     $db->rollback();
                     throw $e;
@@ -203,7 +203,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                         'repointed'   => $result['repointed'],
                         'conflicts'   => $result['conflicts'],
                     ]);
-                    echo json_encode([
+                    echo activityLogJsonEncode([
                         'success'    => true,
                         'repointed'  => $result['repointed'],
                         'conflicts'  => $result['conflicts'],

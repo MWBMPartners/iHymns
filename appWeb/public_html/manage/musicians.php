@@ -416,7 +416,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') ==
 
     if (!validateCsrfRequest((string)($_POST['csrf_token'] ?? ''))) {
         http_response_code(403);
-        echo json_encode(['ok' => false, 'error' => 'CSRF check failed — please retry.']);
+        echo activityLogJsonEncode(['ok' => false, 'error' => 'CSRF check failed — please retry.']);
         exit;
     }
 
@@ -442,7 +442,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') ==
         );
         if (!$result['ok']) {
             http_response_code(400);
-            echo json_encode($result);
+            echo activityLogJsonEncode($result);
             exit;
         }
         $logMusician('member_add', (string)$groupId, [
@@ -451,12 +451,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') ==
             'date_from' => $memDateFrom,
             'date_to'   => $memDateTo,
         ]);
-        echo json_encode($result);
+        echo activityLogJsonEncode($result);
         exit;
     } catch (\Throwable $e) {
         error_log('[manage/musicians.php] add_member failed: ' . $e->getMessage());
         http_response_code(500);
-        echo json_encode(['ok' => false, 'error' => 'Could not add member.']);
+        echo activityLogJsonEncode(['ok' => false, 'error' => 'Could not add member.']);
         exit;
     }
 }
@@ -468,7 +468,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') ==
 
     if (!validateCsrfRequest((string)($_POST['csrf_token'] ?? ''))) {
         http_response_code(403);
-        echo json_encode(['ok' => false, 'error' => 'CSRF check failed — please retry.']);
+        echo activityLogJsonEncode(['ok' => false, 'error' => 'CSRF check failed — please retry.']);
         exit;
     }
 
@@ -480,19 +480,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') ==
         $result = removeMusicianGroupMember($db, $groupId, $memberId);
         if (!$result['ok']) {
             http_response_code(400);
-            echo json_encode($result);
+            echo activityLogJsonEncode($result);
             exit;
         }
         $logMusician('member_remove', (string)$groupId, [
             'group_id'  => $groupId,
             'member_id' => $memberId,
         ]);
-        echo json_encode($result);
+        echo activityLogJsonEncode($result);
         exit;
     } catch (\Throwable $e) {
         error_log('[manage/musicians.php] remove_member failed: ' . $e->getMessage());
         http_response_code(500);
-        echo json_encode(['ok' => false, 'error' => 'Could not remove member.']);
+        echo activityLogJsonEncode(['ok' => false, 'error' => 'Could not remove member.']);
         exit;
     }
 }
@@ -526,7 +526,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') ==
 
     if (!validateCsrfRequest((string)($_POST['csrf_token'] ?? ''))) {
         http_response_code(403);
-        echo json_encode(['ok' => false, 'error' => 'CSRF check failed — please retry.']);
+        echo activityLogJsonEncode(['ok' => false, 'error' => 'CSRF check failed — please retry.']);
         exit;
     }
 
@@ -549,7 +549,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') ==
         );
         if (!$result['ok']) {
             http_response_code(400);
-            echo json_encode($result);
+            echo activityLogJsonEncode($result);
             exit;
         }
         $logMusician('relation_add', (string)$subjectId, [
@@ -559,12 +559,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') ==
             'date_from'     => $relDateFrom,
             'date_to'       => $relDateTo,
         ]);
-        echo json_encode($result);
+        echo activityLogJsonEncode($result);
         exit;
     } catch (\Throwable $e) {
         error_log('[manage/musicians.php] add_relation failed: ' . $e->getMessage());
         http_response_code(500);
-        echo json_encode(['ok' => false, 'error' => 'Could not add relation.']);
+        echo activityLogJsonEncode(['ok' => false, 'error' => 'Could not add relation.']);
         exit;
     }
 }
@@ -576,7 +576,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') ==
 
     if (!validateCsrfRequest((string)($_POST['csrf_token'] ?? ''))) {
         http_response_code(403);
-        echo json_encode(['ok' => false, 'error' => 'CSRF check failed — please retry.']);
+        echo activityLogJsonEncode(['ok' => false, 'error' => 'CSRF check failed — please retry.']);
         exit;
     }
 
@@ -587,16 +587,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') ==
         $result = removeMusicianRelation($db, $relationId);
         if (!$result['ok']) {
             http_response_code(400);
-            echo json_encode($result);
+            echo activityLogJsonEncode($result);
             exit;
         }
         $logMusician('relation_remove', (string)$relationId, ['id' => $relationId]);
-        echo json_encode($result);
+        echo activityLogJsonEncode($result);
         exit;
     } catch (\Throwable $e) {
         error_log('[manage/musicians.php] remove_relation failed: ' . $e->getMessage());
         http_response_code(500);
-        echo json_encode(['ok' => false, 'error' => 'Could not remove relation.']);
+        echo activityLogJsonEncode(['ok' => false, 'error' => 'Could not remove relation.']);
         exit;
     }
 }

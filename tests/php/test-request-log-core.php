@@ -53,6 +53,7 @@ $copy = static function (string $from, string $to) use (&$copy): void {
 };
 $copy("$repo/appWeb/public_html/includes", "$site/includes");
 $copy("$repo/appWeb/public_html/manage", "$site/manage");
+copy("$repo/appWeb/public_html/api.php", "$site/api.php");
 /* Real files, to show each leaves its line under its own name. */
 foreach (['robots.txt.php', 'service-worker.js.php', 'error.php', 'opcache-bust.php', 'qr.php'] as $file) {
     copy("$repo/appWeb/public_html/$file", "$site/$file");
@@ -78,6 +79,11 @@ switch ($_GET['do'] ?? '') {
     case 'later':    register_shutdown_function(static function (): void { http_response_code(503); }); exit;
     case 'throw':    throw new \RuntimeException('boom');
     case 'late':     echo str_repeat('x', 100000); flush(); throw new \RuntimeException('boom after 200');
+    case 'json':     echo activityLogJsonEncode(['ok' => false, 'error' => 'no']); exit;
+    case 'jsonok':   echo activityLogJsonEncode(['success' => true]); exit;
+    case 'inner':    logActivity('probe.step', 'probe', '1', [], 'failure'); break;
+    case 'deny':     require __DIR__ . '/manage/includes/admin-error.php'; adminDeny(403, 'no', ['format' => 'json', 'reason' => 'csrf']);
+    case 'denyrole': require __DIR__ . '/manage/includes/admin-error.php'; adminDenyRole('admin', ['format' => 'json']);
     case 'memory':   ini_set('memory_limit', '24M'); $a = []; while (true) { $a[] = str_repeat('m', 1 << 20); }
     case 'tx':
         $db = getDbMysqli();
@@ -90,6 +96,12 @@ switch ($_GET['do'] ?? '') {
 }
 echo 'done';
 PROBE);
+/* Admin pages that show a message on a normal 200 page. */
+foreach (['refused' => "\$error = 'Name is required.';", 'fine' => "\$error = ''; \$flash = 'Saved.';",
+          'flashbad' => "\$flash = ['type' => 'danger', 'message' => 'no'];", 'flashgood' => "\$flash = ['type' => 'success', 'message' => 'ok'];",
+          'caught' => "try { throw new \\RuntimeException('x'); } catch (\\RuntimeException \$error) {}"] as $page => $code) {
+    file_put_contents("$site/manage/$page.php", "<?php\nrequire_once __DIR__ . '/includes/auth.php';\n{$code}\necho 'page';\n");
+}
 /* A real admin page that breaks, after the real admin start-up. */
 file_put_contents("$site/manage/broken-page.php", "<?php\nrequire_once __DIR__ . '/includes/auth.php';\nthrow new \\RuntimeException('admin boom');\n");
 
@@ -192,6 +204,78 @@ chk('database away: robots.txt still answers 200 with only its own text', str_co
     && !preg_match('/Warning|Fatal|activity_log/', $answer), $answer);
 $answer = $get('/service-worker.js.php');
 chk('database away: the service worker is still a script', str_contains($answer, ' 200 ') && !preg_match('/Warning:|Fatal|activity_log/', $answer), substr($answer, 0, 300));
+
+/* ---- Success or failure when the status does not say (step 3). ---- */
+file_put_contents("$root/appWeb/.auth/db_credentials.php", $php);
+$detail = static function () use ($db): array {
+    $row = $db->query("SELECT EntityId, Details FROM tblActivityLog WHERE Action LIKE 'request.%'")->fetch_assoc() ?: ['EntityId' => null, 'Details' => '{}'];
+    return [$row['EntityId'], (array)json_decode((string)$row['Details'], true)];
+};
+$case('ok:false with status 200', '/probe.php?do=json', 200, 'failure');
+chk('ok:false: the reason is a fixed word', ($detail()[1]['outcome'] ?? '') === 'not_ok');
+$case('success:true', '/probe.php?do=jsonok', 200, 'success');
+chk('success:true: no outcome stored', !isset($detail()[1]['outcome']));
+$case('a side step failed', '/probe.php?do=inner', 200, 'success');
+chk('a side step failed: the line says so', ($detail()[1]['inner'] ?? '') === 'failure', json_encode($detail()));
+$case('a refused form code', '/probe.php?do=deny', 403, 'failure');
+chk('a refused form code: reason', ($detail()[1]['outcome'] ?? '') === 'csrf');
+$case('not allowed', '/probe.php?do=denyrole', 403, 'failure');
+chk('not allowed: reason', ($detail()[1]['outcome'] ?? '') === 'not_allowed');
+$case('a crash: reason', '/probe.php?do=throw', 500, 'error');
+chk('a crash: reason stored', ($detail()[1]['outcome'] ?? '') === 'unhandled_exception');
+$case('an admin page that refuses on a 200 page', '/manage/refused.php', 200, 'failure', 'manage');
+chk('page_error: the fact, never the text', ($detail()[1]['outcome'] ?? '') === 'page_error' && !str_contains(json_encode($detail()), 'Name is required'));
+$case('an admin page with no error', '/manage/fine.php', 200, 'success', 'manage');
+$case('an admin page with a danger message', '/manage/flashbad.php', 200, 'failure', 'manage');
+$case('an admin page with a success message', '/manage/flashgood.php', 200, 'success', 'manage');
+$case('an admin page that caught an error itself', '/manage/caught.php', 200, 'success', 'manage');
+
+/* ---- The action is in EntityId. ---- */
+foreach ([
+    '/probe.php?action=song_detail' => 'song_detail', '/probe.php?page=home' => 'page:home', '/probe.php?action=Bad%20Value' => 'other',
+    '/probe.php?action[]=x' => 'other', '/probe.php?action=' . str_repeat('a', 60) => 'other', '/probe.php' => '',
+    '/manage/fine.php?action=create' => 'fine:create', '/manage/fine.php?page=2' => '',
+] as $path => $want) {
+    $db->query('DELETE FROM tblActivityLog');
+    $get($path);
+    chk("action of $path is '$want'", $detail()[0] === $want, (string)$detail()[0]);
+}
+/* A form's action, and a real admin page and API call. */
+$post = static function (string $path, string $body, string $type = 'application/x-www-form-urlencoded', array $head = []) use ($port): string {
+    $s = fsockopen('127.0.0.1', $port);
+    fwrite($s, "POST $path HTTP/1.0\r\nHost: 127.0.0.1:$port\r\nContent-Type: $type\r\nContent-Length: " . strlen($body) . "\r\n"
+        . implode('', array_map(static fn($h) => "$h\r\n", $head)) . "\r\n" . $body);
+    $answer = (string)stream_get_contents($s);
+    fclose($s);
+    return $answer;
+};
+$db->query('DELETE FROM tblActivityLog');
+$post('/manage/fine.php', 'action=save');
+chk("a form's action is stored", $detail()[0] === 'fine:save', (string)$detail()[0]);
+$db->query("INSERT INTO tblUsers (Username, DisplayName, PasswordHash, Role, IsActive) VALUES ('someone', 'someone', 'x', 'global_admin', 1)");
+$db->query('DELETE FROM tblActivityLog');
+$answer = $post('/manage/login.php', 'username=someone&password=wrong');
+chk('the real sign-in page refusing on a 200 page reads as a failure', str_contains($answer, ' 200 ')
+    && $lines() !== [] && $lines()[0]['Result'] === 'failure' && ($detail()[1]['outcome'] ?? '') === 'page_error', json_encode($lines()));
+$db->query('DELETE FROM tblActivityLog');
+$answer = $get('/api.php?action=no_such_action');
+chk('a real API call: one line, failure, with its action', count($lines()) === 1 && $lines()[0]['Result'] === 'failure'
+    && $lines()[0]['EntityType'] === 'api' && $detail()[0] === 'no_such_action', json_encode([$lines(), $detail()]) . substr($answer, 0, 200));
+
+/* ---- Nothing typed or secret is stored. ---- */
+$secret = 'Zq9SecretMARKER';
+$db->query('DELETE FROM tblActivityLog');
+$headers = ["Cookie: ihymns_auth=$secret; other=$secret", "Authorization: Bearer $secret", "X-Api-Key: $secret",
+    "Referer: https://elsewhere.example/page?q=$secret#$secret"];
+$post("/probe.php?q=$secret&token=$secret&password=$secret&email=$secret%40x.org", "password=$secret&action=$secret&token=$secret", 'application/x-www-form-urlencoded', $headers);
+$post("/api.php?action=auth_login", json_encode(['username' => $secret, 'password' => $secret, 'token' => $secret]), 'application/json', $headers);
+$post('/manage/login.php', "username=$secret&password=$secret&csrf_token=$secret", 'application/x-www-form-urlencoded', $headers);
+$all = json_encode($db->query('SELECT * FROM tblActivityLog')->fetch_all(MYSQLI_ASSOC), JSON_PARTIAL_OUTPUT_ON_ERROR);
+chk('a form action that is not a plain lower-case word is stored as other', (int)$db->query("SELECT COUNT(*) AS n FROM tblActivityLog WHERE EntityId = 'other'")->fetch_assoc()['n'] === 1);
+chk('the marker requests were logged', count($lines()) === 3, $all);
+/* The sign-in pages record the user name that was tried; that line is theirs, not the request line's. */
+$requestOnly = json_encode($db->query("SELECT * FROM tblActivityLog WHERE Action LIKE 'request.%'")->fetch_all(MYSQLI_ASSOC), JSON_PARTIAL_OUTPUT_ON_ERROR);
+chk('no request line holds the marker', stripos($requestOnly, $secret) === false, substr($requestOnly, max(0, (int)stripos($requestOnly, $secret) - 300), 500));
 
 echo "{$pass} passed, {$fail} failed\n";
 exit($fail ? 1 : 0);

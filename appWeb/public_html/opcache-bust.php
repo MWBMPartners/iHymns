@@ -63,7 +63,7 @@ if ($expected === '') {
 }
 if ($expected === '') {
     http_response_code(503);
-    echo json_encode(['ok' => false, 'error' => 'OPcache bust not configured.']);
+    echo activityLogJsonEncode(['ok' => false, 'error' => 'OPcache bust not configured.']);
     exit;
 }
 
@@ -100,7 +100,7 @@ if ($provided !== '' && $expected !== '') {
 }
 if (!$ok) {
     http_response_code(403);
-    echo json_encode(['ok' => false, 'error' => 'Forbidden.']);
+    echo activityLogJsonEncode(['ok' => false, 'error' => 'Forbidden.']);
     exit;
 }
 
@@ -109,7 +109,7 @@ $sentinel = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'ihymns_opcache_bust.ts';
 $now  = time();
 $last = is_file($sentinel) ? (int) @file_get_contents($sentinel) : 0;
 if ($now - $last < 5) {
-    echo json_encode(['ok' => true, 'reset' => false, 'note' => 'skipped (a reset ran <5s ago)']);
+    echo activityLogJsonEncode(['ok' => true, 'reset' => false, 'note' => 'skipped (a reset ran <5s ago)']);
     exit;
 }
 @file_put_contents($sentinel, (string) $now);
@@ -158,7 +158,7 @@ try {
     error_log('[opcache-bust] activity log failed: ' . $e->getMessage());
 }
 
-echo json_encode([
+echo activityLogJsonEncode([
     'ok'                => true,
     'reset'             => (bool) $reset,
     'opcache_available' => $available,

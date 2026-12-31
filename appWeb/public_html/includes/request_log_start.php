@@ -19,7 +19,8 @@ declare(strict_types=1);
  * only at the end.
  *
  * At the end, in two steps:
- *   1. note the time taken and the last error, then register step 2, which puts
+ *   1. note the time taken, the last error and any error message an admin page
+ *      is about to show, then register step 2, which puts
  *      step 2 behind every other end-of-request function, so the status is
  *      final (a crash handler may still change it);
  *   2. send the answer first where the server can, roll back a transaction left
@@ -35,6 +36,75 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
 
 /** PHP error types that end a request. */
 const IHYMNS_REQUEST_LOG_FATAL_MASK = E_ERROR | E_PARSE | E_CORE_ERROR | E_COMPILE_ERROR | E_USER_ERROR;
+
+/**
+ * The page-error variables of the admin pages. A page that refuses to save
+ * usually shows its message on a normal 200 page, so a non-empty one of these
+ * means the request failed. Only the fact is stored, never the text.
+ * tests/php/test-request-log-outcome.php finds the names in the pages and fails
+ * when a new one is missing here.
+ */
+const IHYMNS_PAGE_ERROR_VARIABLES = [
+    'error', 'err', 'errs', 'errBody', 'errorMessage', 'pageError', 'saveError', 'flashError', 'queryError',
+    'loadError', 'detectError', 'scanError', 'dbError', 'credError', 'deleteBackupError', 'renameError',
+    'uniqError', 'extraUniqError', 'paramError', 'singleErr', 'migErr', 'failed', 'totalFailed',
+    'bulkTotalFailed', 'bulkBackupFailed', 'listFailed', 'holdersFailed', 'csrfFailed',
+];
+
+/** Messages shown after an action, which count only when they say something went wrong (`type`). */
+const IHYMNS_PAGE_FLASH_VARIABLES = ['flash', 'accessPresetFlash'];
+
+/**
+ * Report how the request went when the status code does not say (#2497). The
+ * worst report wins, and the HTTP status is weighed against it at the end.
+ *
+ * @param string $result 'failure' (refused) or 'error' (something broke).
+ * @param string $reason A fixed word, never message text.
+ */
+function activityLogOutcome(string $result, string $reason): void
+{
+    $rank = ['failure' => 1, 'error' => 2];
+    $have = $GLOBALS['_ihymnsRequestOutcome'] ?? null;
+    if (!isset($rank[$result]) || ($have !== null && $rank[$result] <= $rank[$have[0]])) {
+        return;
+    }
+    $GLOBALS['_ihymnsRequestOutcome'] = [$result, preg_match('/^[a-z_]{1,40}$/', $reason) === 1 ? $reason : 'other'];
+}
+
+/** A JSON answer that says `ok: false` or `success: false` is a failure, whatever its status. */
+function activityLogNoteJson(array $data): void
+{
+    if (($data['ok'] ?? null) === false || ($data['success'] ?? null) === false) {
+        activityLogOutcome('failure', 'not_ok');
+    }
+}
+
+/** json_encode() for an answer, noting a refusal inside it. The output is json_encode's own. */
+function activityLogJsonEncode(mixed $data, int $flags = 0): string|false
+{
+    if (is_array($data)) {
+        activityLogNoteJson($data);
+    }
+    return json_encode($data, $flags);
+}
+
+/** Does an admin page hold an error message? Objects (a caught exception) do not count. */
+function _requestLogPageFailed(): bool
+{
+    foreach (IHYMNS_PAGE_ERROR_VARIABLES as $name) {
+        $value = $GLOBALS[$name] ?? null;
+        if (!is_object($value) && !empty($value)) {
+            return true;
+        }
+    }
+    foreach (IHYMNS_PAGE_FLASH_VARIABLES as $name) {
+        $type = is_array($GLOBALS[$name] ?? null) ? ($GLOBALS[$name]['type'] ?? '') : '';
+        if (in_array($type, ['danger', 'error'], true)) {
+            return true;
+        }
+    }
+    return false;
+}
 
 /**
  * Start recording this request. Only the first call counts.
@@ -57,11 +127,14 @@ function _requestLogNoteEnd(): void
     $log['durationMs'] = (int)round((microtime(true) - $log['startedAt']) * 1000);
     $err = error_get_last();
     if ($err !== null && ($err['type'] & IHYMNS_REQUEST_LOG_FATAL_MASK)) {
-        $log['crashed'] = true;
+        activityLogOutcome('error', 'fatal_error');
         /* A request that ran out of memory needs a little back, or nothing can be logged. */
         if (str_starts_with((string)$err['message'], 'Allowed memory size')) {
             @ini_set('memory_limit', (string)(memory_get_usage(true) + 32 * 1024 * 1024));
         }
+    }
+    if ($log['source'] === 'manage' && _requestLogPageFailed()) {
+        activityLogOutcome('failure', 'page_error');
     }
     $GLOBALS['_ihymnsRequestLog'] = $log;
     register_shutdown_function('_requestLogWrite');
@@ -96,7 +169,7 @@ function _requestLogWrite(): void
             $log['startedAt'],
             $log['durationMs'] ?? null,
             $userId,
-            !empty($log['crashed']) || !empty($GLOBALS['_ihymnsRequestCrashed'])
+            $GLOBALS['_ihymnsRequestOutcome'] ?? null
         );
         ob_end_clean();
     } catch (\Throwable $e) {

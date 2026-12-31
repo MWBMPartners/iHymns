@@ -758,7 +758,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST'
             );
         }
 
-        echo json_encode([
+        echo activityLogJsonEncode([
             'ok'           => true,
             'affected'     => (int)$affected,
             'mode'         => $overwrite ? 'overwrite' : 'fill_only',
@@ -1059,7 +1059,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         . 'includes' . DIRECTORY_SEPARATOR . 'songbook_maintenance.php';
                     songbookMaintenanceRun($db, 'songbooks.wizard_create');
 
-                    echo json_encode([
+                    echo activityLogJsonEncode([
                         'ok'           => true,
                         'id'           => $created['id'],
                         'abbreviation' => $fields['abbr'],

@@ -136,7 +136,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     'is_active'   => $isActive,
                 ]);
 
-                echo json_encode(['success' => true, 'code' => $fields['code']]);
+                echo activityLogJsonEncode(['success' => true, 'code' => $fields['code']]);
                 exit;
             }
 
@@ -182,7 +182,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     $logLanguage('edit', $fields['code'], ['diff' => $diff]);
                 }
 
-                echo json_encode(['success' => true, 'code' => $fields['code'], 'changed' => count($diff)]);
+                echo activityLogJsonEncode(['success' => true, 'code' => $fields['code'], 'changed' => count($diff)]);
                 exit;
             }
 
@@ -205,7 +205,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 }
 
                 $logLanguage('toggle_active', $code, ['is_active' => $isActive]);
-                echo json_encode(['success' => true, 'code' => $code, 'is_active' => $isActive]);
+                echo activityLogJsonEncode(['success' => true, 'code' => $code, 'is_active' => $isActive]);
                 exit;
             }
 
@@ -254,7 +254,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     'sbooks_at_time' => $songbookCount,
                     'translations_at_time' => $translationCount,
                 ]);
-                echo json_encode(['success' => true, 'code' => $code]);
+                echo activityLogJsonEncode(['success' => true, 'code' => $code]);
                 exit;
             }
 
@@ -287,7 +287,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                         $errBody['live_total']       = $pre['liveTotal'];
                         $errBody['requires_confirm'] = true;
                     }
-                    echo json_encode($errBody);
+                    echo activityLogJsonEncode($errBody);
                     exit;
                 }
 
@@ -305,7 +305,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     'songs_remaining' => $result['songsRemaining'],
                 ]);
 
-                echo json_encode([
+                echo activityLogJsonEncode([
                     'success'        => true,
                     'from_tag'       => $fromTag,
                     'to_tag'         => $toTag,

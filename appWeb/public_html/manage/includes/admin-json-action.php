@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'request_log_start.php'; /* activityLogOutcome(), #2497 */
+
 /**
  * iHymns — Admin "answer a script in JSON" helper (#2289, P11)
  *
@@ -84,7 +86,7 @@ function adminActionRespondJson(bool $ok, string $message, int $errorStatus = 40
         header('Cache-Control: no-store');
         header('X-Content-Type-Options: nosniff');
     }
-    echo json_encode(
+    echo activityLogJsonEncode(
         ['ok' => $ok, 'message' => $message],
         JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP
     );

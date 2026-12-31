@@ -189,4 +189,4 @@ if ($isPlaceholder) {
     header('X-IHymns-AASA-Status: placeholder-team-id-not-set');
 }
 
-echo json_encode($aasa, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+echo activityLogJsonEncode($aasa, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);

@@ -225,7 +225,7 @@ if (function_exists('secretCryptoReady')
                     ]);
                 } catch (\Throwable $_e) { /* audit is best-effort */ }
             }
-            echo json_encode(['success' => true, 'key' => $newKey]);
+            echo activityLogJsonEncode(['success' => true, 'key' => $newKey]);
             exit;
         }
 
@@ -390,7 +390,7 @@ if (function_exists('secretCryptoReady')
                 } catch (\Throwable $_e) { /* audit is best-effort */ }
             }
 
-            echo json_encode(['success' => true, 'result' => $rotateResult]);
+            echo activityLogJsonEncode(['success' => true, 'result' => $rotateResult]);
             exit;
         }
     } catch (\Throwable $e) {

@@ -298,7 +298,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     /* audit best-effort */
                 }
             }
-            echo json_encode(['success' => true, 'suggestion' => $result]);
+            echo activityLogJsonEncode(['success' => true, 'suggestion' => $result]);
         } catch (VocalPartReviewConflictException $e) {
             try {
                 $db->rollback();
@@ -346,7 +346,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 } catch (\Throwable $_e) {
                 }
             }
-            echo json_encode(['success' => true, 'suggestion' => $result]);
+            echo activityLogJsonEncode(['success' => true, 'suggestion' => $result]);
         } catch (VocalPartReviewConflictException $e) {
             http_response_code(409);
             echo json_encode(['error' => $e->getMessage(), 'reason' => $e->reason]);
@@ -377,7 +377,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 } catch (\Throwable $_e) {
                 }
             }
-            echo json_encode(['success' => true, 'suggestion' => $result]);
+            echo activityLogJsonEncode(['success' => true, 'suggestion' => $result]);
         } catch (VocalPartReviewConflictException $e) {
             try {
                 $db->rollback();
@@ -419,7 +419,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         }
         try {
             $counts = vocalPartReviewRefreshSong($db, $songId);
-            echo json_encode(['success' => true, 'counts' => $counts]);
+            echo activityLogJsonEncode(['success' => true, 'counts' => $counts]);
         } catch (\Throwable $e) {
             error_log('[vocal-parts-review:refresh] ' . $e->getMessage());
             http_response_code(500);

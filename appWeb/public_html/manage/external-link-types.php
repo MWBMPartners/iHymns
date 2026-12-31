@@ -133,7 +133,7 @@ if ($hasPatternsSchema && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     'pattern_count' => count($patternRows), 'via' => 'wizard',
                 ]);
             }
-            echo json_encode([
+            echo activityLogJsonEncode([
                 'ok'            => true,
                 'id'            => $newId,
                 'slug'          => $fields['slug'],

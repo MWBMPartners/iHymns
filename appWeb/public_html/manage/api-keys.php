@@ -112,14 +112,14 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     http_response_code($result['status'] ?? 400);
                     $resp = ['error' => $result['error']];
                     if (isset($result['field'])) { $resp['fields'] = [$result['field'] => ($result['field'] === 'label' ? 'Required.' : 'Use space-separated scope tokens.')]; }
-                    echo json_encode($resp);
+                    echo activityLogJsonEncode($resp);
                     exit;
                 }
 
                 $logKey('create', (string)$result['id'], ['label' => $result['label'], 'scope' => $result['scope'], 'prefix' => $result['prefix']]);
 
                 /* The raw key is returned ONCE — never retrievable again. */
-                echo json_encode([
+                echo activityLogJsonEncode([
                     'success' => true,
                     'id'      => $result['id'],
                     'rawKey'  => $result['rawKey'],
@@ -136,7 +136,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 $result = apiKeyAdminToggle($db, $id, $active);
                 if (!$result['ok']) { http_response_code($result['status']); echo json_encode(['error' => $result['error']]); exit; }
                 $logKey($result['active'] ? 'reactivate' : 'revoke', (string)$result['id'], ['active' => $result['active']]);
-                echo json_encode(['success' => true, 'id' => $result['id'], 'active' => $result['active']]);
+                echo activityLogJsonEncode(['success' => true, 'id' => $result['id'], 'active' => $result['active']]);
                 exit;
             }
 
@@ -145,7 +145,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 $result = apiKeyAdminDelete($db, $id);
                 if (!$result['ok']) { http_response_code($result['status']); echo json_encode(['error' => $result['error']]); exit; }
                 $logKey('delete', (string)$result['id'], []);
-                echo json_encode(['success' => true, 'id' => $result['id']]);
+                echo activityLogJsonEncode(['success' => true, 'id' => $result['id']]);
                 exit;
             }
 
@@ -158,7 +158,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 $result = apiKeyAdminSetLimits($db, $id, $perMin, $perDay);
                 if (!$result['ok']) { http_response_code($result['status']); echo json_encode(['error' => $result['error']]); exit; }
                 $logKey('set_limits', (string)$result['id'], ['perMin' => $result['perMin'], 'perDay' => $result['perDay']]);
-                echo json_encode(['success' => true, 'id' => $result['id'], 'perMin' => $result['perMin'], 'perDay' => $result['perDay']]);
+                echo activityLogJsonEncode(['success' => true, 'id' => $result['id'], 'perMin' => $result['perMin'], 'perDay' => $result['perDay']]);
                 exit;
             }
 
@@ -170,7 +170,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 $result = apiKeyAdminRequestCreate($db, $reqUserId, $label, $just);
                 if (!$result['ok']) { http_response_code($result['status']); echo json_encode(['error' => $result['error']]); exit; }
                 $logKey('request', (string)$result['id'], ['label' => $result['label'], 'scope' => $result['scope']]);
-                echo json_encode(['success' => true, 'id' => $result['id']]);
+                echo activityLogJsonEncode(['success' => true, 'id' => $result['id']]);
                 exit;
             }
 
@@ -181,7 +181,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 if (!$result['ok']) { http_response_code($result['status']); echo json_encode(['error' => $result['error']]); exit; }
                 $logKey('approve_request', (string)$result['id'], ['keyId' => $result['keyId'], 'label' => $result['label']]);
                 /* Raw key shown ONCE to the approver to relay to the requester. */
-                echo json_encode(['success' => true, 'id' => $result['id'], 'keyId' => $result['keyId'], 'rawKey' => $result['rawKey'], 'label' => $result['label']]);
+                echo activityLogJsonEncode(['success' => true, 'id' => $result['id'], 'keyId' => $result['keyId'], 'rawKey' => $result['rawKey'], 'label' => $result['label']]);
                 exit;
             }
 
@@ -192,7 +192,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 $result = apiKeyAdminRequestReject($db, $reqId, $reviewer, $note);
                 if (!$result['ok']) { http_response_code($result['status']); echo json_encode(['error' => $result['error']]); exit; }
                 $logKey('reject_request', (string)$result['id'], ['note' => $result['note']]);
-                echo json_encode(['success' => true, 'id' => $result['id']]);
+                echo activityLogJsonEncode(['success' => true, 'id' => $result['id']]);
                 exit;
             }
 

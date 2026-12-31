@@ -80,6 +80,8 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
     exit('Access denied.');
 }
 
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'request_log_start.php'; /* activityLogOutcome(), #2497 */
+
 /* The themed page itself. require_once so loading it twice (auth.php plus a
    page that also pulls it in) never redeclares its functions. It has no
    dependencies of its own, so this is safe at the very top of an admin
@@ -214,6 +216,9 @@ function adminDeny(int $status, string $message, array $opts = []): never
         $format = adminRequestWantsJson() ? 'json' : 'html';
     }
 
+    /* #2497 — every refusal is a failure (or, above 499, an error) in the activity log. */
+    activityLogOutcome($status >= 500 ? 'error' : 'failure', (string)($opts['reason'] ?? 'refused'));
+
     if ($format === 'json') {
         if (!headers_sent()) {
             http_response_code($status);
@@ -222,7 +227,7 @@ function adminDeny(int $status, string $message, array $opts = []): never
             header('Cache-Control: no-store');
         }
         $body = $opts['json'] ?? ['ok' => false, 'error' => $message];
-        echo json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        echo activityLogJsonEncode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         exit;
     }
 
@@ -257,7 +262,7 @@ function adminDenyEntitlement(string $entitlement, array $opts = []): never
         403,
         "You don't have permission to " . adminEntitlementPhrase($entitlement)
             . '. Ask an administrator if you need access.',
-        $opts + ['title' => "You don't have access"]
+        $opts + ['title' => "You don't have access", 'reason' => 'not_allowed']
     );
 }
 
@@ -281,7 +286,7 @@ function adminDenyRole(string $role, array $opts = []): never
     adminDeny(
         403,
         "This page is for {$who}. Ask an administrator if you need access.",
-        $opts + ['title' => "You don't have access"]
+        $opts + ['title' => "You don't have access", 'reason' => 'not_allowed']
     );
 }
 
@@ -304,6 +309,7 @@ function adminDenyCsrf(array $opts = []): never
         403,
         "For your security this form timed out. Go back, reload the page and try again — your changes weren't saved.",
         $opts + [
+            'reason'  => 'csrf',
             'title'   => 'Your session expired',
             'actions' => [
                 ['label' => 'Go back',          'href' => adminSelfPath(), 'primary' => true],

@@ -165,7 +165,7 @@ if ($requestMethod === 'GET' && isset($_GET['action'])) {
                 $resp['plannedSeedCount'] = count($plan);
             }
 
-            echo json_encode($resp, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            echo activityLogJsonEncode($resp, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         } catch (\Throwable $e) {
             error_log('[gating.php wizard_status] ' . $e->getMessage());
             http_response_code(500);
@@ -356,7 +356,7 @@ if ($requestMethod === 'POST') {
                     }
 
                     $freshStats = gatingWizardPreviewStats($db);
-                    echo json_encode([
+                    echo activityLogJsonEncode([
                         'ok'               => true,
                         'created'          => count($result['created']),
                         'skipped'          => $result['skipped'],
@@ -417,7 +417,7 @@ if ($requestMethod === 'POST') {
                        WROTE; ask the setting back so the client renders
                        exactly what the server now believes. */
                     $flagNow = contentLockEnabledHere() ? '1' : '0';
-                    echo json_encode(['ok' => true, 'flag' => $flagNow, 'sites' => contentLockSitesNow()]);
+                    echo activityLogJsonEncode(['ok' => true, 'flag' => $flagNow, 'sites' => contentLockSitesNow()]);
                     break;
                 }
 
@@ -457,7 +457,7 @@ if ($requestMethod === 'POST') {
                     }
 
                     $flagNow = contentLockEnabledHere() ? '1' : '0';
-                    echo json_encode(['ok' => true, 'flag' => $flagNow, 'sites' => contentLockSitesNow(), 'removedRows' => $removedRows]);
+                    echo activityLogJsonEncode(['ok' => true, 'flag' => $flagNow, 'sites' => contentLockSitesNow(), 'removedRows' => $removedRows]);
                     break;
                 }
             }

@@ -295,7 +295,7 @@ if ($hasSchema && isset($_GET['export'])) {
                 header('Content-Type: application/json; charset=UTF-8');
                 header('Content-Disposition: attachment; filename="print-template-' . trim($slug, '-') . '.json"');
                 header('X-Content-Type-Options: nosniff');
-                echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                echo activityLogJsonEncode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
                 exit;
             }
         } catch (\Throwable $e) {

@@ -240,6 +240,11 @@ function logActivity(
     ?int   $durationMs = null,
     bool   $exemptFromCap = false
 ): void {
+    /* A detailed line that failed inside a request that worked: the request line says so. */
+    if ($result !== 'success' && !$exemptFromCap && ($GLOBALS['_ihymnsInnerFailure'] ?? '') !== 'error') {
+        $GLOBALS['_ihymnsInnerFailure'] = $result;
+    }
+
     /* Per-request flood cap. A logging-induced infinite loop would
        otherwise drown the table; one warning is enough. */
     $count = activityLogWriteCount();
@@ -805,7 +810,7 @@ function _activityLogExternalIpLookup(string $ip): ?array
  *   - 'request.error'   for 5xx
  *
  * EntityType = $source label (matches installGlobalActivityLogHandlers).
- * EntityId   = empty string.
+ * EntityId   = the action asked for (activityLogRequestAction()), or ''.
  * Result     = success | failure | error (mirrors the HTTP class).
  * Details    = { status, path, query, duration_ms }
  *
@@ -948,6 +953,31 @@ function activityLogScrubReferrer(string $referrer): string
 }
 
 /**
+ * The action a request asked for, for the line's EntityId (#2497): `song_detail`,
+ * `page:home`, or on admin pages `songbooks:create`. Only a short plain word is
+ * kept; anything else reads as `other`. Read from the address or the form, never
+ * from a JSON body.
+ */
+function activityLogRequestAction(string $source): string
+{
+    $word = static function (mixed $value): string {
+        if ($value === null || $value === '') {
+            return '';
+        }
+        return is_string($value) && preg_match('/^[a-z][a-z0-9_-]{0,40}$/D', $value) === 1 ? $value : 'other';
+    };
+    $action = $word($_GET['action'] ?? $_POST['action'] ?? null);
+    if ($source === 'manage') {
+        return $action === '' ? '' : basename((string)($_SERVER['SCRIPT_FILENAME'] ?? ''), '.php') . ':' . $action;
+    }
+    if ($action !== '') {
+        return $action;
+    }
+    $page = $word($_GET['page'] ?? null);
+    return $page === '' ? '' : 'page:' . $page;
+}
+
+/**
  * Write the one per-request line (#535). Split out of the shutdown function so a
  * test can run it against a real database (#2401). Never throws.
  *
@@ -955,25 +985,25 @@ function activityLogScrubReferrer(string $referrer): string
  * @param float  $startedAt microtime(true) when the request began.
  * @param int|null $durationMs How long it took, if already measured.
  * @param int|null $userId     Who it was, if already worked out.
- * @param bool   $crashed      The request died of an unhandled error, whatever
- *                             the status says (part of the answer may already
- *                             have been sent as 200).
+ * @param array{0:string,1:string}|null $outcome What code reported about the
+ *                             request (activityLogOutcome()): [result, reason].
+ *                             The worse of this and the HTTP status wins.
  */
 function activityLogWriteRequestLine(
     string $source,
     float $startedAt,
     ?int $durationMs = null,
     ?int $userId = null,
-    bool $crashed = false
+    ?array $outcome = null
 ): void {
     try {
         $status = http_response_code();
         if ($status === false) $status = 200;
         $statusInt = (int)$status;
         $result = match (true) {
-            $crashed || $statusInt >= 500 => 'error',
-            $statusInt >= 400             => 'failure',
-            default                       => 'success',
+            $statusInt >= 500 || ($outcome[0] ?? '') === 'error'   => 'error',
+            $statusInt >= 400 || ($outcome[0] ?? '') === 'failure' => 'failure',
+            default                                                => 'success',
         };
         $action   = 'request.' . $result;
         $duration = $durationMs ?? (int)round((microtime(true) - $startedAt) * 1000);
@@ -984,10 +1014,18 @@ function activityLogWriteRequestLine(
         $query = $qpos !== false ? substr($path, $qpos + 1) : '';
         $path  = $qpos !== false ? substr($path, 0, $qpos)   : $path;
 
+        $extra = [];
+        if ($outcome !== null) {
+            $extra['outcome'] = $outcome[1];
+        }
+        if ($result === 'success' && !empty($GLOBALS['_ihymnsInnerFailure'])) {
+            $extra['inner'] = $GLOBALS['_ihymnsInnerFailure'];
+        }
+
         logActivity(
             $action,
             $source,
-            '',
+            activityLogRequestAction($source),
             [
                 'status'      => $statusInt,
                 'path'        => mb_strcut(activityLogScrubPath($path), 0, 255, 'UTF-8'),
@@ -998,7 +1036,7 @@ function activityLogWriteRequestLine(
                    other free-text value. */
                 'query'       => mb_strcut(activityLogScrubQuery($query), 0, 255, 'UTF-8'),
                 'duration_ms' => $duration,
-            ],
+            ] + $extra,
             $result,
             $userId,
             $duration,
@@ -1183,7 +1221,7 @@ function installGlobalActivityLogHandlers(string $source): void
     restore_exception_handler();
     set_exception_handler(function (\Throwable $e) use ($source, $prevExceptionHandler): void {
         /* The request line must say "error" even if part of the answer has gone out as 200. */
-        $GLOBALS['_ihymnsRequestCrashed'] = true;
+        activityLogOutcome('error', 'unhandled_exception');
         try {
             logActivityError(
                 'uncaught.throwable',

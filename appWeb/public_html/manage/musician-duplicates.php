@@ -202,7 +202,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 ],
             ]);
 
-            echo json_encode([
+            echo activityLogJsonEncode([
                 'success'    => true,
                 'survivorId' => $survivorId,
                 'mergedFrom' => $duplicateId,
@@ -238,7 +238,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             }
 
             $logDupe('dupe_dismiss', (string)$result['ids'][0], ['ids' => $result['ids'], 'reason' => $result['reason']]);
-            echo json_encode(['success' => true]);
+            echo activityLogJsonEncode(['success' => true]);
             exit;
         } catch (\Throwable $e) {
             error_log('[musician-duplicates dismiss] ' . $e->getMessage());
@@ -266,7 +266,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             }
 
             $logDupe('dupe_undismiss', (string)$result['idA'], ['id_a' => $result['idA'], 'id_b' => $result['idB']]);
-            echo json_encode(['success' => true, 'deleted' => $result['deleted']]);
+            echo activityLogJsonEncode(['success' => true, 'deleted' => $result['deleted']]);
             exit;
         } catch (\Throwable $e) {
             error_log('[musician-duplicates undismiss] ' . $e->getMessage());

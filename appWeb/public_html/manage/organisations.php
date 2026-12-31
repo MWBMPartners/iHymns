@@ -250,7 +250,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ];
             }
 
-            echo json_encode([
+            echo activityLogJsonEncode([
                 'ok'       => true,
                 'id'       => $newOrgId,
                 'slug'     => $fields['slug'],

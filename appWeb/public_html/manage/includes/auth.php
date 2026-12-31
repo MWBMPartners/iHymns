@@ -951,7 +951,7 @@ function adminSignedOutResponse(bool $rememberPage): never
     if (adminSignedOutDecision($_SERVER) === 'json') {
         http_response_code(401);
         header('Content-Type: application/json; charset=UTF-8');
-        echo json_encode(['success' => false, 'error' => 'You have been signed out.', 'reason' => 'signed_out']);
+        echo activityLogJsonEncode(['success' => false, 'error' => 'You have been signed out.', 'reason' => 'signed_out']);
         exit;
     }
     $target = $rememberPage ? adminRememberPageTarget($_SERVER, $_GET) : null;

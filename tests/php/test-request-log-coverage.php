@@ -100,6 +100,76 @@ foreach (['includes', 'manage/includes'] as $folder) {
 }
 chk('the removed-editor 410 goes through error.php', str_contains((string)file_get_contents($web . '/.htaccess'), "\nErrorDocument 410 /error.php\n"));
 
+/* ---- A failure shown on a 200 page or in a 200 answer must be noticed (#2497 step 3). ---- */
+require_once $web . '/includes/request_log_start.php';
+
+/** Names of top-level variables an admin page assigns that look like error messages. */
+function rlcErrorVariables(string $src): array
+{
+    $t = array_values(array_filter(token_get_all($src), static fn($x) => !is_array($x) || !in_array($x[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)));
+    $braces = []; $isFn = false; $found = [];
+    foreach ($t as $i => $tok) {
+        $text = is_array($tok) ? $tok[1] : $tok;
+        if (is_array($tok) && $tok[0] === T_FUNCTION) { $isFn = true; }
+        if ($text === '{' || (is_array($tok) && in_array($tok[0], [T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES], true))) {
+            $braces[] = $isFn; $isFn = false;
+        } elseif ($text === '}') {
+            array_pop($braces);
+        } elseif (is_array($tok) && $tok[0] === T_VARIABLE && !in_array(true, $braces, true) && preg_match('/^\$err|Err|[Ee]rror|[Ff]ail|[Ff]lash/', $text)) {
+            $next = $t[$i + 1] ?? '';
+            $next = is_array($next) ? $next[1] : $next;
+            if (in_array($next, ['=', '.=', '['], true)) { $found[substr($text, 1)] = true; }
+        }
+    }
+    return array_keys($found);
+}
+/* Names that look like errors and are not this request's error message. */
+$notErrors = [
+    'migErrFile' => 'covered by migErr', 'migErrLine' => 'covered by migErr',
+    'errorStatus' => 'the status a JSON answer would use; set before anything goes wrong',
+    'errEntityType' => 'a filter value', '_wizDbErrorTail' => 'the end of an older log, for display',
+    'reauthFailures' => 'how many recent sign-in checks failed, not this one', 'failures' => 'delivery counts shown on the page',
+    'failStmt' => 'a database statement', 'fileErr' => 'an upload code; the page sets $error when it matters',
+    'firstFailStep' => 'covered by totalFailed', 'firstFailMessage' => 'covered by totalFailed',
+    'firstFailFile' => 'covered by totalFailed', 'firstFailLine' => 'covered by totalFailed',
+    'bulkFirstFailStep' => 'covered by bulkTotalFailed', 'bulkFirstFailMessage' => 'covered by bulkTotalFailed',
+    'bulkFirstFailFile' => 'covered by bulkTotalFailed', 'bulkFirstFailLine' => 'covered by bulkTotalFailed',
+    'flashSuccess' => 'a success message', 'overrides' => 'settings, not errors',
+];
+$known = array_merge(IHYMNS_PAGE_ERROR_VARIABLES, IHYMNS_PAGE_FLASH_VARIABLES);
+$seen = [];
+foreach ($files as $rel => $src) {
+    if (!str_starts_with($rel, 'manage/')) { continue; }
+    foreach (rlcErrorVariables($src) as $name) {
+        $seen[$name] = true;
+        chk("$rel: \$$name is in the recorder's list of page errors (or named here as not one)", in_array($name, $known, true) || isset($notErrors[$name]));
+    }
+}
+chk('the error variables were found', isset($seen['error'], $seen['saveError'], $seen['flash']) && count($seen) > 25);
+chk('proof: a new top-level name is found', rlcErrorVariables("<?php\n\$brandNewError = 'x';\nfunction f() { \$innerError = 1; }\n") === ['brandNewError']);
+
+/**
+ * echo json_encode() of anything that may say ok/success false (a variable, or a
+ * literal whose ok/success is not the word true) must go through the helper.
+ */
+const RLC_BARE_JSON = '/\b(?:echo|print)\s+json_encode\s*\((?=\s*\$|[^;]*?[\'"](?:ok|success)[\'"]\s*=>(?!\s*true\b))/';
+foreach ($files + [] as $rel => $src) {
+    chk("$rel: no answer that may be a refusal skips activityLogJsonEncode()", preg_match(RLC_BARE_JSON, rlcCode($src)) !== 1);
+}
+foreach (glob($web . '/{includes,manage/includes}/*.php', GLOB_BRACE) as $f) {
+    chk(basename($f) . ': no answer that may be a refusal skips activityLogJsonEncode()', preg_match(RLC_BARE_JSON, rlcCode((string)file_get_contents($f))) !== 1);
+}
+chk('proof: a bare variable answer is caught', preg_match(RLC_BARE_JSON, '<?php echo json_encode($result);') === 1);
+chk('proof: a bare ok:false is caught', preg_match(RLC_BARE_JSON, "<?php echo json_encode(['ok' => false]);") === 1);
+chk('proof: a plain success is not', preg_match(RLC_BARE_JSON, "<?php echo json_encode(['ok' => true]);") !== 1);
+/* The shared answer helpers report a refusal themselves. */
+foreach (['api.php' => 'function sendJson(', 'manage/editor/api2.php' => 'function ed2_respond(', 'manage/includes/admin-json-action.php' => 'function adminActionRespondJson(', 'manage/includes/admin-error.php' => 'function adminDeny('] as $rel => $head) {
+    $src = rlcCode($files[$rel] ?? (string)file_get_contents("$web/$rel"));
+    $body = substr($src, (int)strpos($src, $head));
+    $body = substr($body, 0, (int)strpos($body, "\n}\n"));
+    chk("$rel: $head reports refusals", str_contains($body, 'activityLogNoteJson(') || str_contains($body, 'activityLogJsonEncode(') || str_contains($body, 'activityLogOutcome('));
+}
+
 /* The check can fail: each of these must be refused. */
 $start = "require_once __DIR__ . '/includes/' . 'request_log_start.php';\nrequestLogStart('x');\n";
 chk('proof: a good file passes', rlcProblem("<?php\n" . $start, false) === null);

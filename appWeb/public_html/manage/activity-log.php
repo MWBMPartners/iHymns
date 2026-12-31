@@ -105,7 +105,7 @@ if ($hasObsCols && ($_GET['action'] ?? '') === 'geo') {
        baked token on a long-open Activity Log no longer 403s the AJAX calls. */
     if (!validateCsrfRequest($token)) {
         http_response_code(403);
-        echo json_encode(['ok' => false, 'error' => 'csrf']);
+        echo activityLogJsonEncode(['ok' => false, 'error' => 'csrf']);
         exit;
     }
     /* #1969 API-coverage Batch 5 — the resolve+snapshot loop now lives in
@@ -113,7 +113,7 @@ if ($hasObsCols && ($_GET['action'] ?? '') === 'geo') {
        api.php's admin_ip_geolocate. */
     $ipsRaw = (string)($_POST['ips'] ?? '');
     $countries = activityLogGeoResolveIps($db, explode(',', $ipsRaw));
-    echo json_encode(['ok' => true, 'countries' => $countries]);
+    echo activityLogJsonEncode(['ok' => true, 'countries' => $countries]);
     exit;
 }
 

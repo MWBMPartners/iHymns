@@ -241,7 +241,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                resolvers the cards use, so the wizard's confirm step can
                never disagree with actual runtime behaviour. */
             $result['configState'] = integrationConfigState($integrationKey);
-            echo json_encode($result);
+            echo activityLogJsonEncode($result);
         } catch (\Throwable $e) {
             error_log('[manage configuration integration_test] ' . $e->getMessage());
             http_response_code(500);
@@ -1599,7 +1599,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && (string)($_POST['respond
     } elseif ($saveError !== '') {
         http_response_code(422);
     }
-    echo json_encode([
+    echo activityLogJsonEncode([
         'ok'      => !$csrfFailed && $saveError === '',
         'success' => $saveSuccess !== '' ? $saveSuccess : null,
         'error'   => $saveError   !== '' ? $saveError   : null,

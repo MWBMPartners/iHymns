@@ -107,7 +107,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             'title'    => (string)($verdict['title'] ?? ''),
             'songbook' => (string)($verdict['songbook'] ?? ''),
         ]);
-        echo json_encode(['success' => true, 'songId' => $songId]);
+        echo activityLogJsonEncode(['success' => true, 'songId' => $songId]);
         exit;
     }
 
@@ -141,7 +141,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             'songbook'    => (string)($verdict['songbook'] ?? ''),
             'redirect_to' => $verdict['redirectTo'] ?? '(tombstone)',
         ]);
-        echo json_encode([
+        echo activityLogJsonEncode([
             'success'    => true,
             'songId'     => $songId,
             'deleted'    => (int)($verdict['deleted'] ?? 0),

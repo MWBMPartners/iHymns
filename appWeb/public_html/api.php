@@ -137,7 +137,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 
             header('X-Content-Type-Options: nosniff');
             header('Cache-Control: no-cache, must-revalidate');
             $body = ['error' => $genericMsg, 'request_id' => $rid];
-            echo json_encode($body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+            echo activityLogJsonEncode($body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         } else {
             /* Page requests stay HTML so the SPA can render the chunk
                into the page <div>. */
@@ -30258,6 +30258,7 @@ function sendJson(array $data, int $statusCode = 200, ?string $cacheControl = nu
     http_response_code($statusCode);
     header('Content-Type: application/json; charset=UTF-8');
     header('X-Content-Type-Options: nosniff');
+    activityLogNoteJson($data);   /* #2497 — `ok: false` is a failure in the activity log, whatever the status */
     /* Every answer is "check with me first" unless the caller says otherwise. The
        one caller that does (C5, `profile_schema`, a public list that changes only
        when the code does) asks for a short shared cache plus an ETag. */

@@ -523,7 +523,7 @@ header('Cache-Control: no-store');
 /** Emit a JSON response + exit. */
 function ed2_respond(array $payload, int $code = 200): void {
     http_response_code($code);
-    echo json_encode($payload, JSON_UNESCAPED_UNICODE);
+    echo activityLogJsonEncode($payload, JSON_UNESCAPED_UNICODE);
     exit;
 }
 
@@ -4830,7 +4830,7 @@ try {
         /* Hand the browser its tracking handle, then release the connection.
            NOT ed2_respond — the worker must run AFTER the response is sent. */
         http_response_code(200);
-        echo json_encode([
+        echo activityLogJsonEncode([
             'ok'       => true,
             'async'    => true,
             'job_id'   => $jobId,

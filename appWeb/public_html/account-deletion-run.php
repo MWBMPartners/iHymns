@@ -80,4 +80,4 @@ if (!empty($counts['notReady'])) {
 }
 
 header('Content-Type: application/json; charset=UTF-8');
-echo json_encode(['ok' => true, 'counts' => $counts], JSON_UNESCAPED_SLASHES);
+echo activityLogJsonEncode(['ok' => true, 'counts' => $counts], JSON_UNESCAPED_SLASHES);
