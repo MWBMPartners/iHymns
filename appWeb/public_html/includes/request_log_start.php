@@ -219,6 +219,14 @@ function _requestLogWrite(): void
             require_once __DIR__ . DIRECTORY_SEPARATOR . 'activity_log_pending.php';
             activityLogPendingRecover();
         }
+        /* How long the log is kept (#2522): remove old lines, once the answer has gone. */
+        if (PHP_SAPI !== 'cli' && empty($GLOBALS['_ihymnsDbUnreachable'])) {
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'maintenance.php';
+            if (!isMaintenanceMode()) {   /* also true while a restore runs */
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'activity_log_keep.php';
+                activityLogKeepTurn(getDbMysqli(), function_exists('fastcgi_finish_request'));
+            }
+        }
         ob_end_clean();
     } catch (\Throwable $e) {
         /* @lock-check-ignore: the activity log only; any transaction was rolled back above. */

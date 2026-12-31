@@ -18,12 +18,9 @@ if (PHP_SAPI === 'cli' && is_file($cliRunLog = __DIR__ . '/cli-run-log.php')) { 
  *   - tblEmailLoginTokens:   expired or used tokens
  *   - tblPasswordResetTokens: expired or used tokens
  *   - tblLoginAttempts:      entries older than 30 days
- *   - tblActivityLog:        entries older than the retention window,
- *                            opt-in via tblAppSettings.activity_log_retention_days
- *                            (positive integer = retention in days,
- *                            1..3650). Default is 0 / unset = never
- *                            prune — audit, compliance, and forensics
- *                            all benefit from long retention.
+ *   - tblActivityLog:        lines older than the period a global administrator
+ *                            chose (includes/activity_log_keep.php); nothing
+ *                            until one is chosen.
  *
  * USAGE:
  *   CLI:  php appWeb/.sql/cleanup.php
@@ -189,35 +186,26 @@ try {
     echo "tblLiveFollowSessions: ERROR — " . $e->getMessage() . "\n";
 }
 
-/* 5. tblActivityLog retention prune (#535).
-   Pruning is OPT-IN — the default retention is 0 (unset), meaning
-   activity rows are kept indefinitely. Audit, compliance, and
-   forensics all benefit from long-term retention measured in years
-   rather than weeks; admins who actively want to bound the table's
-   growth set tblAppSettings.activity_log_retention_days to a
-   positive integer (1..3650 days, capped so a fat-fingered value
-   can't either no-op or wipe years of history in one go). */
-try {
-    $stmt = $db->prepare("SELECT SettingValue FROM tblAppSettings WHERE SettingKey = 'activity_log_retention_days'");
-    $stmt->execute();
-    $row = $stmt->get_result()->fetch_row();
-    $stmt->close();
-    $raw = (string)($row[0] ?? '');
-    $retentionDays = $raw !== '' ? (int)$raw : 0;   /* 0 / unset = never prune */
-    if ($retentionDays <= 0) {
-        echo "tblActivityLog:        skipped (retention unset — pruning is opt-in)\n";
+/* 5. How long the activity log is kept (#2522, D-215).
+   The period is chosen on /manage/configuration and removed by the site itself;
+   this job uses the SAME code, so there is one rule. Until a period is chosen,
+   nothing is deleted. The old activity_log_retention_days value is not obeyed.
+   Rule #41: the include is found in whichever sibling docroot folder exists. */
+$keepCore = defined('IHYMNS_INCLUDES_DIR') ? IHYMNS_INCLUDES_DIR . '/activity_log_keep.php'
+    : (glob(dirname(__DIR__) . '/public_html*/includes/activity_log_keep.php')[0] ?? null);
+if ($keepCore === null || !is_file($keepCore)) {
+    echo "tblActivityLog:        skipped (includes/activity_log_keep.php not found)\n";
+} else {
+    require_once $keepCore;
+    $kept = activityLogKeepTurn($db, true, true, ACTIVITY_LOG_KEEP_BATCH, 60.0);
+    if ($kept['why'] === 'error') {
+        echo "tblActivityLog:        ERROR — the clean-up stopped; see the PHP error log\n";
+    } elseif (!$kept['ran']) {
+        echo "tblActivityLog:        skipped (" . $kept['why'] . ")\n";
     } else {
-        $retentionDays = max(1, min(3650, $retentionDays));
-        $stmt = $db->prepare('DELETE FROM tblActivityLog WHERE CreatedAt < DATE_SUB(NOW(), INTERVAL ? DAY)');
-        $stmt->bind_param('i', $retentionDays);
-        $stmt->execute();
-        $count = $stmt->affected_rows;
-        echo "tblActivityLog:        $count row(s) older than {$retentionDays} day(s) deleted\n";
-        $totalDeleted += $count;
-        $stmt->close();
+        echo "tblActivityLog:        {$kept['removed']} old line(s) deleted" . ($kept['more'] ? ', more remain' : '') . "\n";
+        $totalDeleted += $kept['removed'];
     }
-} catch (\mysqli_sql_exception $e) {
-    echo "tblActivityLog:        ERROR — " . $e->getMessage() . "\n";
 }
 
 /* 6. QR image cache TTL prune (#1920).

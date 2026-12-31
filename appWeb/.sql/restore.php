@@ -524,6 +524,21 @@ if ($_deletionsMoved && !$_restoreWhole(null)) {
 /* #2491 */
 array_push($_after, ...$_eraseAgain($mysql));
 
+/* #2522: the backup brings back old log lines and the old "how long to keep" choice. The clean-up
+   waits 24 hours, so nothing that has just come back goes before someone can look. */
+try {
+    $_keepCore = (defined('IHYMNS_INCLUDES_DIR') ? IHYMNS_INCLUDES_DIR : dirname(__DIR__) . '/public_html/includes') . '/activity_log_keep.php';
+    if (is_file($_keepCore)) {
+        require_once $_keepCore;
+        if (activityLogKeepAfterRestore($mysql)) {
+            output('  [OK] old activity-log lines will not be removed for 24 hours');
+        }
+    }
+} catch (\Throwable $e) {
+    $_after[] = 'the clean-up of old activity-log lines could not be put off for 24 hours (' . $e->getMessage()
+        . '). Check "Activity log: how long it is kept" on /manage/configuration now.';
+}
+
 $_songCounts();
 
 /* #2375, D-201: the file holds the sign-ins of the day it was made, so a device signed out since then
