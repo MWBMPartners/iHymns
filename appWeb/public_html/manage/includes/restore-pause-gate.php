@@ -57,7 +57,7 @@ function adminEnforceRestorePause(): void
             header('Content-Type: application/json; charset=UTF-8');
             header('X-Content-Type-Options: nosniff');
         }
-        echo json_encode(['ok' => false, 'error' => ADMIN_RESTORE_PAUSE_MESSAGE, 'maintenance' => true], JSON_UNESCAPED_SLASHES);
+        echo activityLogJsonEncode(['ok' => false, 'error' => ADMIN_RESTORE_PAUSE_MESSAGE, 'maintenance' => true], JSON_UNESCAPED_SLASHES);
         exit;
     }
 
