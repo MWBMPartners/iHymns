@@ -145,6 +145,23 @@ export function mountAltTitlesPanel(container, opts) {
 
     addRow.append(titleCol, langCol, noteCol, btnCol);
 
+    /* #2544 — "keep my capitals", offered only where the site can store it. */
+    let keepBox = null;
+    if (window._iHymnsTitleAsTypedReady) {
+        const keepCol = document.createElement('div');
+        keepCol.className = 'col-12 form-check ms-2';
+        keepBox = document.createElement('input');
+        keepBox.type = 'checkbox';
+        keepBox.className = 'form-check-input';
+        keepBox.id = 'ed2-alttitle-keep';
+        const keepLab = document.createElement('label');
+        keepLab.className = 'form-check-label small';
+        keepLab.htmlFor = keepBox.id;
+        keepLab.textContent = 'Keep my capitals exactly as typed';
+        keepCol.append(keepBox, keepLab);
+        addRow.appendChild(keepCol);
+    }
+
     fieldset.append(list, status, addRow);
     wrap.appendChild(fieldset);
     container.appendChild(wrap);
@@ -156,6 +173,7 @@ export function mountAltTitlesPanel(container, opts) {
         titleInput.disabled = !on;
         langInput.disabled = !on;
         noteInput.disabled = !on;
+        if (keepBox) { keepBox.disabled = !on; }
     }
 
     /** The rows to draw: what the server holds, minus anything waiting to be removed, plus anything waiting to be added. */
@@ -237,8 +255,9 @@ export function mountAltTitlesPanel(container, opts) {
         const note = noteInput.value.trim();
         const dup = shownRows().some(({ row }) => String(row.title).toLowerCase() === title.toLowerCase());
         if (dup) { toast('Already recorded.', 'info'); return; }
-        queueWrite(q, 'add:' + (++altSeq), { op: 'add', title: title, language: language, note: note }, async () => {
-            try { await api.addAltTitle(songId, title, language, note); } catch (e) {
+        const asTyped = keepBox !== null && keepBox.checked;
+        queueWrite(q, 'add:' + (++altSeq), { op: 'add', title: title, language: language, note: note, asTyped: asTyped }, async () => {
+            try { await api.addAltTitle(songId, title, language, note, asTyped); } catch (e) {
                 /* Rule #35 — the STATUS picks the toast kind, never a prose match; the server's own sentence is
                    still what's shown (for a 422 it says what was wrong, e.g. "That is already the song's main title.").
                    A refused change stays in the list so it is not silently lost. */
@@ -252,6 +271,7 @@ export function mountAltTitlesPanel(container, opts) {
         titleInput.value = '';
         langInput.value = '';
         noteInput.value = '';
+        if (keepBox) { keepBox.checked = false; }
         renderRows();
     }
     addBtn.addEventListener('click', onAdd);

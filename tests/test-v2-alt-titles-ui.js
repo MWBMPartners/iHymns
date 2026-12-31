@@ -175,6 +175,13 @@ for (const [method, expectedAction] of Object.entries(EXPECTED_METHODS)) {
         serverActions.has(expectedAction));
 }
 
+/* ---- 7. "keep my capitals" can be ticked here (#2544) -------------------- */
+
+check('the panel offers the "keep my capitals" tick, only where the site can store it',
+    /_iHymnsTitleAsTypedReady/.test(panel) && /Keep my capitals exactly as typed/.test(panel));
+check('the panel passes the tick to addAltTitle, and the client sends it',
+    /api\.addAltTitle\([^)]*asTyped\)/.test(panel) && /titleAsTyped:\s*true/.test(client));
+
 /* ---------------------------------------------------------------------- */
 
 console.log(`\n${passed} passed, ${failed} failed`);

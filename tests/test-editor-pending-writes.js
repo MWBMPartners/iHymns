@@ -125,6 +125,18 @@ const fakeTimers = () => {
         check('flushKey sends only that key', (await pw.flushKey('a')) === true && sent === 1 && pw.has('b'));
         check('flushKey on nothing is a success', (await pw.flushKey('zzz')) === true);
     }
+    // --- `first` (a song's language decides how its title is saved, #2544) ---
+    {
+        const log = [];
+        const pw = createPendingWrites({ tab: 't' });
+        let langOk = false;
+        pw.queue('title', 'x', async () => { log.push('title'); return true; });
+        pw.queue('language', 'de', async () => { log.push('language'); return langOk; }, { first: true });
+        check('if the language is not saved, the title waits', (await pw.flush()) > 0 && log.join(',') === 'language' && pw.has('title'), log.join(','));
+        log.length = 0; langOk = true;
+        await pw.flush();
+        check('the language is sent before a title typed earlier', log.join(',') === 'language,title' && pw.size() === 0, log.join(','));
+    }
     check('phases are content, registry, identity', PHASES.join() === 'content,registry,identity');
     check('the straight-away list is frozen and non-empty', Object.isFrozen(STRAIGHT_AWAY_ACTIONS) && STRAIGHT_AWAY_ACTIONS.length > 10);
 

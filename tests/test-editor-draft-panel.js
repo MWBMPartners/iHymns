@@ -26,7 +26,7 @@ globalThis.window = dom.window;
 globalThis.document = dom.window.document;
 let requests = 0;
 globalThis.fetch = () => { requests++; return Promise.reject(new Error('no requests allowed')); };
-const { makeDraft, mountDraftPanel, mountDraftPlaceholders } = await import('../appWeb/public_html/manage/editor/v2/draft-song.js');
+const { makeDraft, mountDraftPanel, mountDraftPlaceholders, draftToRequest } = await import('../appWeb/public_html/manage/editor/v2/draft-song.js');
 
 let pass = 0, fail = 0;
 const check = (label, cond, detail = '') => {
@@ -79,6 +79,20 @@ typeSel.value = 'verse'; fire(Array.from(st.querySelectorAll('button')).find((b)
 check('adding another verse numbers it 2', draft.components[2].type === 'verse' && draft.components[2].number === 2 && draft.components.every((c, i) => c.sortOrder === i));
 fire(Array.from(st.querySelectorAll('button')).find((b) => b.textContent === 'Remove'), 'click');
 check('removing a section renumbers the order', draft.components.length === 2 && draft.components.every((c, i) => c.sortOrder === i));
+
+const langOut = meta.querySelector('.ietf-picker .ietf-tag-output');
+check('the new-song form offers the shared language picker', langOut !== null);
+if (langOut) {
+    draft.language = 'de';
+    fire(meta.querySelector('.ietf-picker-language'), 'focusout');
+    check('leaving the boxes before the picker has filled them keeps the language', draft.language === 'de');
+    langOut.value = 'tr';
+    fire(meta.querySelector('.ietf-picker-language'), 'input');
+    check('choosing a language puts it on the draft and in the first Save', draft.language === 'tr' && draftToRequest(draft).snapshot.song.Language === 'tr');
+    langOut.value = '';
+    fire(meta.querySelector('.ietf-picker-language'), 'input');
+    check('clearing it sends none', draft.language === '' && !('Language' in draftToRequest(draft).snapshot.song));
+}
 
 fire(Array.from(meta.querySelectorAll('button')).find((b) => b.textContent === 'Discard this draft'), 'click');
 check('the Discard button asks the shell (it does not delete anything itself)', discards === 1);

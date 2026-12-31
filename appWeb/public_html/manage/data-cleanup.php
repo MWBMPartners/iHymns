@@ -49,12 +49,19 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             if ($action === 'title_apply') {
                 $r = titleCleanupApply($db, $_POST['items'] ?? [], $book, (string)($_POST['confirm'] ?? ''), $userId);
                 $message = $r['ok'] ? "Changed {$r['changed']} title(s)." . ($r['skipped'] > 0 ? " {$r['skipped']} had changed since the list was shown and were left alone." : '') : $r['error'];
+                foreach ($r['clashes'] ?? [] as $clash) {
+                    $message .= " \"{$clash['title']}\"" . ($clash['songId'] !== '' ? " ({$clash['songId']})" : '')
+                        . " was left as it is: another title of that song is already \"{$clash['new']}\".";
+                }
             } elseif ($action === 'title_keep') {
                 $r = titleCleanupKeep($db, $_POST['items'] ?? []);
                 $message = $r['ok'] ? "Kept {$r['kept']} title(s) as they are." : $r['error'];
             } elseif ($action === 'title_undo') {
                 $r = titleCleanupUndo($db, (string)($_POST['batch'] ?? ''));
-                $message = $r['ok'] ? "Put back {$r['restored']} title(s)." . ($r['leftAlone'] > 0 ? " {$r['leftAlone']} had been edited since and were left alone." : '') : $r['error'];
+                $message = $r['ok'] ? "Put back {$r['restored']} title(s)."
+                    . ($r['leftAlone'] > 0 ? " {$r['leftAlone']} had been edited since and were left alone." : '')
+                    . ($r['notFound'] > 0 ? " {$r['notFound']} could not be found (the song was moved, or the record removed)." : '')
+                    . ($r['clashed'] > 0 ? " {$r['clashed']} were left alone because another title is now the same." : '') : $r['error'];
             } else {
                 $r = ['ok' => false, 'status' => 400];
                 $message = 'Unknown action.';
@@ -110,6 +117,10 @@ $kinds = ['song' => 'Song', 'alt' => 'Other title', 'work' => 'Work'];
             New and edited titles are already saved in Title Case. These older titles would change. Nothing
             here changes until you pick it. The three sites share one database, so a change shows on all of
             them: take a fresh backup first.
+        </p>
+        <p class="text-secondary small">
+            A song with no language set is treated as English, and may not be English. Read the list before
+            you change it.
         </p>
 
         <?php if ($message !== ''): ?>
@@ -199,7 +210,7 @@ $kinds = ['song' => 'Song', 'alt' => 'Other title', 'work' => 'Work'];
             <?php foreach ($batches as $b): ?>
                 <li class="d-flex flex-wrap gap-2 align-items-center mb-1">
                     <span><?= ihymnsTimeHtml($b['changedAt']) ?> — <?= number_format($b['titles']) ?> title(s)<?= $b['by'] !== '' ? ' by ' . $h($b['by']) : '' ?></span>
-                    <?php if ($b['undone'] < $b['titles']): ?>
+                    <?php if ($b['restorable'] > 0): ?>
                         <form data-unsaved="off" data-unsaved-reason="Button-only action: nothing is typed into this form" method="post" action="?songbook=<?= $h(rawurlencode($book)) ?>">
                             <input type="hidden" name="csrf_token" value="<?= $h($csrf) ?>">
                             <input type="hidden" name="batch" value="<?= $h($b['batch']) ?>">
@@ -207,6 +218,8 @@ $kinds = ['song' => 'Song', 'alt' => 'Other title', 'work' => 'Work'];
                         </form>
                     <?php endif; ?>
                     <?php if ($b['undone'] > 0): ?><span class="small text-secondary"><?= number_format($b['undone']) ?> put back</span><?php endif; ?>
+                    <?php $stuck = $b['titles'] - $b['undone'] - $b['restorable']; ?>
+                    <?php if ($stuck > 0): ?><span class="small text-secondary"><?= number_format($stuck) ?> cannot be put back (changed or moved since)</span><?php endif; ?>
                 </li>
             <?php endforeach; ?>
             </ul>

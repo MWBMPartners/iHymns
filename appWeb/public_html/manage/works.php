@@ -506,7 +506,9 @@ if ($hasSchema && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 if ($iswc === null) { $error = 'ISWC must look like T-345.246.800-1.'; break; }
                 $title = mb_substr($title, 0, 255);
                 /* #2544, D-227: a work title is saved in Title Case (renames only). */
-                $workTitle = songWorkTitleForSave($db, $id, $title, isset($_POST['title_as_typed_sent']) ? !empty($_POST['title_as_typed']) : null);
+                /* The language comes from the songs this same save puts on the work. */
+                $workTitle = songWorkTitleForSave($db, $id, $title, isset($_POST['title_as_typed_sent']) ? !empty($_POST['title_as_typed']) : null,
+                    is_array($_POST['member_song_ids'] ?? null) ? $_POST['member_song_ids'] : null);
                 $title     = $workTitle['title'];
                 $slug  = mb_substr($slug,  0, 80);
                 $notes = mb_substr($notes, 0, 65000);

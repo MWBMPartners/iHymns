@@ -393,7 +393,8 @@ export const editorApi = {
        being just the song's own main title again) per rule #35 — the panel
        branches on that, never on err.message. */
     listAltTitles:     (songId)                          => getJson('song_alt_titles', { id: songId }),
-    addAltTitle:       (songId, title, language, note)   => postJson('song_alt_title_add', { songId: songId, title: title, language: language || '', note: note || '' }),
+    addAltTitle:       (songId, title, language, note, asTyped) => postJson('song_alt_title_add', Object.assign({ songId: songId, title: title, language: language || '', note: note || '' },
+        asTyped ? { titleAsTyped: true } : {})),
     deleteAltTitle:    (songId, id)                       => postJson('song_alt_title_delete', { songId: songId, id: id }),
 
     /* Translation links — the same hymn in other languages (#1601, D-144). The save sends the whole wanted list

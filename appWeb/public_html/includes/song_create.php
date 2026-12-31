@@ -174,12 +174,19 @@ function songDraftNormalise(array $body): array
     /* The identity is decided here, never by the browser's copy of it. */
     $song = isset($snapshot['song']) && is_array($snapshot['song']) ? $snapshot['song'] : [];
     unset($song['SongId'], $song['SongbookAbbr'], $song['IsDeleted'], $song['PublicId']);
+    /* The song's own language decides how its title is cased, so it is checked and
+       tidied first. None given = leave the column at its default. */
+    $language = $song['Language'] ?? null;
+    if (!$isTag($language)) { return $fail(422, 'language_invalid', 'The language of the song could not be read.'); }
+    $language = $language === null ? null : mediaLanguageTagForStorage($language);
+    if ($language === false) { return $fail(422, 'language_invalid', 'The language of the song could not be read.'); }
+    if ($language === null) { unset($song['Language']); } else { $song['Language'] = $language; }
     /* #2544, D-227: the title is put into Title Case HERE, before it feeds the
        snapshot, so applying the draft cannot undo the conversion. A ticked
        draft keeps what was typed. */
     $asTyped = !empty($body['titleAsTyped']) || !empty($song['TitleAsTyped']);
     $typed   = $title;
-    $title   = songTitleForSave($title, (string)(is_string($song['Language'] ?? null) ? $song['Language'] : ''), $asTyped);
+    $title   = songTitleForSave($title, (string)($song['Language'] ?? ''), $asTyped);
     unset($song['TitleAsTyped']);
     if ($asTyped) { $song['TitleAsTyped'] = 1; }
     $song['Title']  = $title;

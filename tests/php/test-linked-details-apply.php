@@ -77,7 +77,9 @@ $db->query("INSERT INTO tblSongWriters (SongId, Name) VALUES ('AA-1', 'Zed Last'
 $db->query("INSERT INTO tblSongComposers (SongId, Name) VALUES ('AA-1', 'Cora Note')");
 $db->query("INSERT INTO tblSongArrangers (SongId, Name) VALUES ('AA-1', 'Ann Arr')");
 $db->query("INSERT INTO tblSongTagMap (SongId, TagId) VALUES ('AA-1', 9001)");
-$db->query("INSERT INTO tblSongAlternativeTitles (SongId, Title, Language, SortOrder) VALUES ('AA-1', 'Autre Zz', 'fr', 0)");
+$db->query("INSERT INTO tblSongAlternativeTitles (SongId, Title, Language, SortOrder) VALUES ('AA-1', 'the autre zz', 'fr', 0)");
+/* #2544: a lower-case title and one ticked "keep my capitals" must be copied exactly. */
+$db->query("INSERT INTO tblSongAlternativeTitles (SongId, Title, Language, SortOrder, TitleAsTyped) VALUES ('AA-1', 'my OWN other zz', NULL, 1, 1)");
 /* BB-1 is mostly blank, with a tune only typed. CC-1 has its own people and holder. */
 $db->query("UPDATE tblSongs SET TuneName = 'zz tune' WHERE SongId = 'BB-1'");
 $db->query("INSERT INTO tblSongWriters (SongId, Name) VALUES ('CC-1', 'Old Hand')");
@@ -171,7 +173,9 @@ foreach (['writers', 'composers', 'arrangers', 'tune', 'firstPublishedYear', 'is
     $is("BB-1 holds the source's {$key}", $aa[$key], $bb[$key]);
 }
 $is('BB-1 holds the whole copyright', $aa['copyright'], $bb['copyright']);
-$is('...and each added title with its own language', [['title' => 'Title AA-1', 'language' => 'en'], ['title' => 'Autre Zz', 'language' => 'fr']], array_values(array_reverse(array_reverse($bb['altTitles']))));
+$is('...and each added title with its own language', [['title' => 'Title AA-1', 'language' => 'en'], ['title' => 'the autre zz', 'language' => 'fr'], ['title' => 'my OWN other zz', 'language' => null, 'asTyped' => true]], array_values(array_reverse(array_reverse($bb['altTitles']))));
+$is('...stored exactly as the source has them, ticks included', [['Title AA-1', '0'], ['the autre zz', '0'], ['my OWN other zz', '1']],
+    $db->query("SELECT Title, TitleAsTyped FROM tblSongAlternativeTitles WHERE SongId = 'BB-1' ORDER BY SortOrder, Id")->fetch_all(MYSQLI_NUM));
 $is('add keeps the people there and appends in order', ['Old Hand', 'Zed Last', 'Amy First'], $cc['writers']);
 $is('replace takes the old one off', ['Ann Arr'], $cc['arrangers']);
 $is('a changed year is written', '1990', $cc['copyright']['years']);
@@ -520,6 +524,29 @@ foreach (['the source' => 0, 'the copy' => 1] as $whose => $i) {
         [$m['ok'], $v['status'] ?? 0, $v['reason'] ?? '', $state() === $before]);
 }
 
+/* #2544: the same copy on a database that has no "keep my capitals" column. */
+$db->query('SET FOREIGN_KEY_CHECKS = 1');
+$db->query('ALTER TABLE tblSongAlternativeTitles DROP COLUMN TitleAsTyped');
+foreach (['AA-8' => ['AA', 8], 'BB-8' => ['BB', 8]] as $id => [$book, $number]) {
+    $db->query("INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, Language) VALUES ('{$id}', {$number}, 'Same Title', '{$book}', 'en')");
+    lyricLinesWriteComponents($db, $id, [['type' => 'verse', 'number' => 1, 'lines' => $text]]);
+}
+$db->query("INSERT INTO tblSongLinks (GroupId, SongId, Note) VALUES (8, 'AA-8', ''), (8, 'BB-8', '')");
+$db->query("INSERT INTO tblSongAlternativeTitles (SongId, Title, SortOrder) VALUES ('AA-8', 'a lower case name', 0)");
+/* A fresh process, because the site remembers which columns it has. */
+$child = sys_get_temp_dir() . '/ihymns-nocard-' . getmypid() . '.php';
+file_put_contents($child, '<?php ini_set("error_log", "/dev/null"); $_SERVER["HTTP_HOST"] = "example.test"; $_SERVER["SCRIPT_FILENAME"] = "test";'
+    . 'define("DB_HOST", ' . var_export(DB_HOST, true) . '); define("DB_PORT", ' . var_export(DB_PORT, true) . '); define("DB_USER", ' . var_export(DB_USER, true) . ');'
+    . 'define("DB_PASS", ' . var_export(DB_PASS, true) . '); define("DB_NAME", ' . var_export(DB_NAME, true) . ');'
+    . '$w = ' . var_export($web, true) . '; require $w . "/includes/linked_details.php"; require_once $w . "/includes/db_mysql.php"; require $w . "/includes/song_editor_core.php";'
+    . '$db = getDbMysqli(); $c = ["BB-8" => ["altTitles" => "add"]];'
+    . '$p = linkedDetailsPreview($db, ["sourceId" => "AA-8", "choices" => $c]);'
+    . '$f = array_map(static fn($s) => $s["fingerprint"], linkedDetailsCompare($db, ["AA-8", "BB-8"], "AA-8")["songs"]);'
+    . 'echo json_encode(linkedDetailsApply($db, ["sourceId" => "AA-8", "choices" => $c, "fingerprints" => $f, "previewKey" => $p["previewKey"] ?? "none"], 7001));');
+$said = (string)shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($child));
+unlink($child);
+chk('without the card a lower-case alternative title copies', (json_decode($said, true)['ok'] ?? false) === true, $said);
+$is('...exactly as stored', 'a lower case name', $one("SELECT Title FROM tblSongAlternativeTitles WHERE SongId = 'BB-8'"));
 $db->query('SET FOREIGN_KEY_CHECKS = 0');
 $db->query('DROP TABLE tblSongDetailBatchItems');
 $is('without the database card: apply', [409, 'not_ready'], array_values(array_intersect_key($apply(['BB-1' => ['writers' => 'add']], ['AA-1' => 'x']), ['status' => 1, 'reason' => 1])));

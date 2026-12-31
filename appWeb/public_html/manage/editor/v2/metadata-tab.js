@@ -46,6 +46,7 @@
    `decomposeTag` is never called directly here — importing it unused would
    also fail this repo's `no-unused-vars` ESLint rule. */
 import { bootIetfLanguagePicker } from '../../../js/modules/ietf-language-picker.js';
+import { languagePickerBox } from './language-picker-box.js';
 
 import { createPendingWrites } from './pending-writes.js';
 import { mountTitleCaseBox } from './title-case-box.js';   // #2544
@@ -419,7 +420,8 @@ export function mountMetadataTab(container, opts) {
      * ELI5: typing no longer writes to the database; it puts the new value in the waiting list.
      */
     function debouncedSave(field, value) {
-        pw.queue(field, value, (v) => save(field, v), { base: loadedBase[field] });
+        /* The language decides how a title is cased (#2544), so it is sent before anything else. */
+        pw.queue(field, value, (v) => save(field, v), { base: loadedBase[field], first: field === 'language' });
         if (field === 'title') showTitleRefusal('');
     }
 
@@ -449,7 +451,8 @@ export function mountMetadataTab(container, opts) {
      * edits, so it goes out on Save with them and not on its own.
      */
     function queueValue(field, value) {
-        pw.queue(field, value, (v) => save(field, v), { base: loadedBase[field] });
+        /* The language decides how a title is cased (#2544), so it is sent before anything else. */
+        pw.queue(field, value, (v) => save(field, v), { base: loadedBase[field], first: field === 'language' });
     }
 
     /** Queue a songbook move or number change. Sent last (identity phase). */
@@ -774,38 +777,9 @@ export function mountMetadataTab(container, opts) {
         llab.className = 'form-label small mb-1';
         llab.htmlFor = 'meta-language-lang';
         llab.textContent = 'Language (IETF BCP 47)';
-        const lwrap = document.createElement('div');
-        lwrap.className = 'ietf-picker';
-        lwrap.setAttribute('data-ietf-picker-id', 'ed2');
-        /* Seed via the module's OWN hydration path: bootIetfLanguagePicker()
-           reads `data-initial-tag` off the root element and calls its
-           internal setTag() itself (which decomposes the tag, awaits the
-           languages/script/region lookups, then fills the three inputs) —
-           the SAME attribute manage/includes/partials/ietf-language-
-           picker.php sets server-side for v1. Setting it here, rather than
-           calling decomposeTag()/setTag() by hand, avoids a second,
-           parallel way to seed the one picker the module already knows how
-           to hydrate on every page that mounts it today. */
-        lwrap.setAttribute('data-initial-tag', song.Language != null ? String(song.Language) : '');
-        /* Static structure mirroring the module's own doc-comment markup
-           contract (js/modules/ietf-language-picker.js header): three
-           labelled inputs (each with a hidden `-code` sibling), a live tag
-           preview, and a hidden composed-tag output — NO `<datalist>` any
-           more (#1907 live-search rework, BCP 47 registry plan §4). The
-           only interpolation is the literal 'ed2' picker id above (never
-           user data), so this innerHTML is not an XSS surface — the same
-           shape v2/enrichment-panel.js's buildIetfPicker() already builds
-           for its own inline per-line picker, and the same reasoning for
-           why THAT innerHTML is safe. */
-        lwrap.innerHTML =
-            '<div class="row g-1">'
-          +   '<div class="col"><input type="text" class="form-control form-control-sm ietf-picker-language" id="meta-language-lang" autocomplete="off" placeholder="English"><input type="hidden" class="ietf-picker-language-code"></div>'
-          +   '<div class="col"><input type="text" class="form-control form-control-sm ietf-picker-script" autocomplete="off" placeholder="Script (e.g. Latin)"><input type="hidden" class="ietf-picker-script-code"></div>'
-          +   '<div class="col"><input type="text" class="form-control form-control-sm ietf-picker-region" autocomplete="off" placeholder="Region"><input type="hidden" class="ietf-picker-region-code"></div>'
-          + '</div>'
-          + '<div class="form-text small mt-1">IETF tag: <code class="ietf-tag-preview">—</code> <span class="ietf-tag-display fst-italic ms-1"></span></div>'
-          + '<div class="ietf-picker-unknown-warning form-text text-warning-emphasis d-none"></div>'
-          + '<input type="hidden" class="ietf-tag-output" value="">';
+        /* Seeded through the picker module's own `data-initial-tag` path; the
+           markup is shared with the new-song form (language-picker-box.js). */
+        const lwrap = languagePickerBox('ed2', 'meta-language-lang', song.Language != null ? String(song.Language) : '');
         /* Grabbed now (querySelector walks lwrap's own subtree regardless of
            whether lwrap is connected to the document yet) but not USED until
            after the block is attached to `container` below — see the comment

@@ -16584,7 +16584,7 @@ paths:
                       check: { type: string, description: "The `check` value from the list: an edited title no longer matches and is left alone." }
       responses:
         "200":
-          description: "`batch`, `changed`, `skipped`"
+          description: "`batch`, `changed`, `skipped`, `clashes` (titles left as they were because another title of the same song already has the new form: `songId`, `title`, `new`)"
         "403":
           description: "The `bulk_edit_songs` entitlement is required."
         "409":
@@ -16636,7 +16636,10 @@ paths:
       tags: [Admin — Songs]
       summary: Undo one batch of title changes
       description: |
-        A title edited since the batch is left as it is.
+        Left as they are: a title edited since the batch (`leftAlone`), one that
+        can no longer be found, for example because the song moved to another
+        songbook (`notFound`), and one whose old form another title now has
+        (`clashed`).
       security:
         - bearerAuth: []
       parameters:
@@ -16654,7 +16657,7 @@ paths:
                 batch: { type: string }
       responses:
         "200":
-          description: "`restored`, `leftAlone`"
+          description: "`restored`, `leftAlone`, `notFound`, `clashed`"
         "403":
           description: "The `bulk_edit_songs` entitlement is required."
         "409":
@@ -25428,6 +25431,9 @@ paths:
 
         The title is saved in Title Case (#2544); `titleAsTyped: true` keeps the
         capitals as sent (`409`, `reason: not_migrated`, without the database card).
+        `snapshot.song.Language` (a BCP 47 tag) is the song's language and picks the
+        title's rule: German, Turkish and Azerbaijani titles are kept as sent. A tag
+        that cannot be read is refused with `422`, as listed below.
 
         One transaction: check the songbook → check the number is not already
         used there (rows locked with `FOR UPDATE`) → allocate the id → insert the

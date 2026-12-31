@@ -65,10 +65,29 @@ const SONG_TITLE_CASE_SMALL_WORDS = [
 const SONG_TITLE_CASE_AS_TYPED = ['de', 'tr', 'az'];
 
 /** Roman numerals that are far more often words ("MI", "DI"), so never kept in capitals. */
-const SONG_TITLE_CASE_NOT_ROMAN = ['CD', 'CI', 'CV', 'DI', 'LI', 'MI', 'MIX'];
+const SONG_TITLE_CASE_NOT_ROMAN = ['CD', 'CI', 'CV', 'DI', 'DIX', 'LI', 'MI', 'MIX'];   // "dix" is French for ten
 
 /** Kept in capitals when a whole title was typed in capitals (Roman numerals are kept too). */
 const SONG_TITLE_CASE_ALL_CAPS_KEEP = ['YHWH'];
+
+/** Shortened words that start with an apostrophe and stay small: Afrikaans "'n", Dutch "'t", "'s" and so on. */
+const SONG_TITLE_CASE_SHORTENED = [
+    'af' => ['n'],
+    'nl' => ['k', 'm', 'n', 'r', 's', 't'],
+];
+
+/**
+ * Is this word one that stays small although it starts a title or a phrase?
+ * "'n'" between two apostrophes ("rock 'n' roll") in any language; a leading
+ * apostrophe only where the language writes it so (the next word then takes
+ * the capital: "'t Is Goed").
+ */
+function songTitleCaseIsShortened(string $word, ?string $code): bool
+{
+    if (preg_match('/^[^\p{L}\p{N}]*[\'’](\p{L})([\'’]?)[^\p{L}\p{N}\'’]*$/u', $word, $m) !== 1) { return false; }
+    $letter = mb_strtolower($m[1]);
+    return ($letter === 'n' && $m[2] !== '') || in_array($letter, SONG_TITLE_CASE_SHORTENED[$code] ?? [], true);
+}
 
 /**
  * The small words for one language; an empty list capitalises every word; null
@@ -92,6 +111,11 @@ function songTitleCaseLanguage(string $language): ?string
            code at all is left as typed: when unsure, change nothing. */
         if (trim($language) !== '') { return null; }
         $group = IHYMNS_LANGUAGE_UNKNOWN;
+    }
+    /* Old three-letter codes ("deu", "ger", "spa") mean the same as the two-letter
+       ones; the shared rules hold the table. Without them, the code stays as it is. */
+    if (strlen($group) === 3 && mediaLanguageReady()) {
+        $group = mediaLanguageReadExternal($group)['tag'] ?? $group;
     }
     return $group;
 }
@@ -152,7 +176,7 @@ function songTitleCase(string $title, string $language): string
        word is capitalised too ("Ride On in Majesty"). */
     $mainWordsCapitalised = true;
     foreach ($words as $i) {
-        if (in_array(mb_strtolower($core($pieces[$i])), $small, true)) { continue; }
+        if (in_array(mb_strtolower($core($pieces[$i])), $small, true) || songTitleCaseIsShortened($pieces[$i], $code)) { continue; }
         if (preg_match('/^[^\p{L}\p{N}]*\p{Ll}[^\p{Lu}\p{Lt}]*$/u', $pieces[$i]) === 1) {
             $mainWordsCapitalised = false;
             break;
@@ -163,6 +187,7 @@ function songTitleCase(string $title, string $language): string
     $last  = $words[count($words) - 1];
     foreach ($words as $i) {
         $word = $pieces[$i];
+        if (songTitleCaseIsShortened($word, $code)) { $pieces[$i] = mb_strtolower($word); continue; }
         /* A capital after the first letter was meant (LORD, McDonald, uThixo, XXIII). */
         if (preg_match('/^[^\p{L}]*\p{L}.*[\p{Lu}\p{Lt}]/u', $word) === 1) { continue; }
         if (preg_match('/^([^\p{L}\p{N}]*)(\p{L})(.*)$/u', $word, $m) !== 1) { continue; }   // starts with a digit

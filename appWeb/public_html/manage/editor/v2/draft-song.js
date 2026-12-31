@@ -32,6 +32,8 @@
  * @see ../api2.php  create_song_from_draft
  */
 
+import { languagePickerBox } from './language-picker-box.js';
+
 export const DRAFT_ID_PREFIX = 'draft:';
 export const DRAFT_STORE_VERSION = 1;
 /** The title the server uses when none is given; a draft still showing it counts as "no title typed". */
@@ -79,6 +81,7 @@ export function makeDraft(seed = {}) {
         title: String(seed.title || ''),
         altTitles: Array.isArray(seed.altTitles) ? seed.altTitles.map((t) => String(t)).filter((t) => t.trim() !== '') : [],
         titleAsTyped: seed.titleAsTyped === true,   // #2544 "keep my capitals exactly as typed"
+        language: typeof seed.language === 'string' ? seed.language : '',   // BCP 47; decides how the title is saved
         components: cleanSections(seed.components),
     };
 }
@@ -113,7 +116,7 @@ export function draftToRequest(draft) {
         title: String(draft.title || '').trim(),
         number: draft.number,
         altTitles: (draft.altTitles || []).map((t) => String(t).trim()).filter((t) => t !== ''),
-        snapshot: { song: {}, components: cleanSections(draft.components) },
+        snapshot: { song: draft.language ? { Language: draft.language } : {}, components: cleanSections(draft.components) },
         ...(draft.titleAsTyped === true ? { titleAsTyped: true } : {}),
     };
 }
@@ -175,7 +178,7 @@ export function mountDraftPlaceholders(byId) {
  * Draw the draft into the two panes it covers.
  *
  * @param {object} p  { structure: HTMLElement, metadata: HTMLElement }
- * @param {object} ctx { draft, getSongbooks, whenSongbooksReady, findByBookAndNumber, onChange, onDiscard }
+ * @param {object} ctx { draft, getSongbooks, whenSongbooksReady, findByBookAndNumber, bootLanguagePicker, onChange, onDiscard }
  * @returns {{teardown: Function, showProblem: Function, refresh: Function}}
  */
 export function mountDraftPanel(p, ctx) {
@@ -251,6 +254,28 @@ export function mountDraftPanel(p, ctx) {
     const altList = el('ul', 'list-unstyled d-flex flex-wrap gap-1 mt-2 mb-0');
     rowA.append(lblA, altLine, altList);
     meta.appendChild(rowA);
+
+    /* The song's language (#2544): it decides how the title is saved, so it can be chosen before the first Save. */
+    const rowL = el('div', 'mb-2');
+    const lblL = el('label', 'form-label small mb-1', 'Language (optional)');
+    lblL.htmlFor = uid + '-lang';
+    const langBox = languagePickerBox('ed2-draft', uid + '-lang', draft.language);
+    rowL.append(lblL, langBox);
+    rowL.appendChild(el('div', 'form-text small', 'German, Turkish and Azerbaijani titles are saved as typed.'));
+    meta.appendChild(rowL);
+    if (ctx.bootLanguagePicker) { ctx.bootLanguagePicker(langBox); }
+    /* The picker fills its hidden output itself, after a moment; an empty output only
+       means "no language" once the person has typed in one of the boxes. */
+    let langTyped = false;
+    const readLanguage = () => {
+        const tag = langBox.querySelector('.ietf-tag-output').value;
+        const next = tag === 'und' ? '' : tag;
+        if (next === draft.language || (next === '' && !langTyped)) { return; }
+        draft.language = next;
+        changed();
+    };
+    langBox.addEventListener('input', () => { langTyped = true; readLanguage(); });
+    langBox.addEventListener('focusout', readLanguage);
     meta.appendChild(el('p', 'form-text small', 'Tunes, publishers and works are added after the song is saved, on the Metadata tab.'));
 
     function fillBooks() {

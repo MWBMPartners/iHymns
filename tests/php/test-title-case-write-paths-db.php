@@ -74,9 +74,9 @@ echo "First Save of a draft\n";
 $r = api2($ctx, $token, 'create_song_from_draft', ['songbook' => 'CP', 'title' => 'the lord of the dance', 'snapshot' => ['metadata' => ['Title' => 'the lord of the dance', 'Language' => 'en']]]);
 $dr = (string)($r['data']['songId'] ?? '');
 chk('the draft title is converted, and the snapshot does not undo it', $dr !== '' && titleOf($db, $dr) === 'The Lord of the Dance', [$r['status'], $r['raw']]);
-$r = api2($ctx, $token, 'create_song_from_draft', ['songbook' => 'CP', 'title' => 'DIOS ES AMOR', 'snapshot' => ['metadata' => ['Language' => 'es']]]);
+$r = api2($ctx, $token, 'create_song_from_draft', ['songbook' => 'CP', 'title' => 'DIOS DE AMOR', 'snapshot' => ['song' => ['Language' => 'es']]]);
 $es = (string)($r['data']['songId'] ?? '');
-chk('a Spanish draft uses the Spanish list', titleOf($db, $es) === 'Dios Es Amor', [titleOf($db, $es), $r['raw']]);
+chk('a Spanish draft uses the Spanish list', titleOf($db, $es) === 'Dios de Amor', [titleOf($db, $es), $r['raw']]);
 
 $r = api2($ctx, $token, 'create_song_from_draft', ['songbook' => 'CP', 'title' => 'my DRAFT of it', 'titleAsTyped' => true, 'snapshot' => ['song' => []]]);
 $kd = (string)($r['data']['songId'] ?? '');
@@ -90,7 +90,7 @@ $r = api2($ctx, $token, 'metadata_field_update', ['songId' => $t, 'field' => 'ti
 chk('a ticked song keeps a later edit as typed', titleOf($db, $t) === 'abide WITH me', [$r['status'], $r['raw']]);
 
 $r = api2($ctx, $token, 'metadata_field_update', ['songId' => $es, 'field' => 'language', 'value' => 'en']);
-chk('a new language offers the other title and changes nothing', ($r['data']['titleSuggestion'] ?? null) === null && titleOf($db, $es) === 'Dios Es Amor', $r['raw']);
+chk('a new language offers the other title and changes nothing', ($r['data']['titleSuggestion'] ?? null) === 'Dios De Amor' && titleOf($db, $es) === 'Dios de Amor', $r['raw']);
 $r = api2($ctx, $token, 'metadata_field_update', ['songId' => $dr, 'field' => 'language', 'value' => 'cy']);
 chk('the offer is in the answer', ($r['data']['titleSuggestion'] ?? null) !== null && titleOf($db, $dr) === 'The Lord of the Dance', $r['raw']);
 

@@ -1385,11 +1385,14 @@ try {
                explicitly. Each guarded so a missing optional table (un-migrated
                install) is skipped, never aborting the duplicate — the failed
                statement has no effect and the tx stays valid. */
+            /* #2544: the "keep my capitals" tick travels with its title, where the column is there. */
+            require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_title_store.php';
+            $altTick = songTitleAsTypedReady($db, 'tblSongAlternativeTitles') ? ', TitleAsTyped' : '';
             foreach ([
                 'INSERT INTO tblSongKeys (SongId, OriginalKey, Tempo, TimeSignature) '
                     . 'SELECT ?, OriginalKey, Tempo, TimeSignature FROM tblSongKeys WHERE SongId = ?',
-                'INSERT INTO tblSongAlternativeTitles (SongId, Title, Language, SortOrder, Note) '
-                    . 'SELECT ?, Title, Language, SortOrder, Note FROM tblSongAlternativeTitles WHERE SongId = ?',
+                "INSERT INTO tblSongAlternativeTitles (SongId, Title, Language, SortOrder, Note{$altTick}) "
+                    . "SELECT ?, Title, Language, SortOrder, Note{$altTick} FROM tblSongAlternativeTitles WHERE SongId = ?",
             ] as $copySql) {
                 try {
                     $cp = $db->prepare($copySql);

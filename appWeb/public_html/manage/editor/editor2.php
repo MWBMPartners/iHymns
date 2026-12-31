@@ -741,6 +741,7 @@ $pdSuggestForJs = [
         import { mountStructureTab } from './v2/structure-tab.js';
         import { mountArrangementEditor } from './v2/arrangement-editor.js';
         import { mountMetadataTab }  from './v2/metadata-tab.js';
+        import { bootIetfLanguagePicker } from '/js/modules/ietf-language-picker.js';
         import { mountCreditsTab }   from './v2/credits-tab.js';
         import { mountLinksTab }     from './v2/links-tab.js';
         import { mountCounterpartsPanel } from './v2/counterparts-panel.js';
@@ -1052,6 +1053,7 @@ $pdSuggestForJs = [
                 getSongbooks: () => sidebar.getSongbooks(),
                 whenSongbooksReady: () => sidebar.whenLoaded(),
                 findByBookAndNumber: (abbr, n) => sidebar.findByBookAndNumber(abbr, n),
+                bootLanguagePicker: bootIetfLanguagePicker,
                 onChange: () => { refreshSaveState(); scheduleDraft(); },
                 onDiscard: () => { discardDraftFromButton(); },
             });

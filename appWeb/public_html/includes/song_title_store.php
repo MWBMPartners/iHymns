@@ -26,6 +26,7 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
 }
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_title_case.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_soft_delete.php';
 
 /** The tables with a title and a tick, and each one's key column. */
 const SONG_TITLE_TABLES = [
@@ -117,15 +118,71 @@ function songTitleAsTypedSongIds(\mysqli $db, array $songIds): array
 }
 
 /**
- * What to save for a work's title (#2544). A work has no language of its own, so
- * it counts as "not known". Renaming converts; saving a work whose title did not
- * change never alters it.
+ * The language whose rule a work's title follows, taken from its songs' languages.
  *
- * @param int|null  $workId  null when the work is new
- * @param bool|null $asTyped the form's tick, or null when the form did not send it
+ * ELI5: a work has no language of its own, so we ask its songs. If any is
+ * German, Turkish or Azerbaijani the title is left as typed. If all the songs
+ * we know about share one language, that one. Otherwise we are not sure.
+ *
+ * @param list<string> $languages the songs' language codes
+ * @return array{language:string,sure:bool} `language` is '' when we are not sure
+ */
+function songWorkLanguageFrom(array $languages): array
+{
+    $known = [];
+    foreach ($languages as $language) {
+        $code = songTitleCaseLanguage((string)$language);
+        if ($code === IHYMNS_LANGUAGE_UNKNOWN) { continue; }
+        /* Something that is not a language code counts as its own language, so it is never guessed over. */
+        $known[$code ?? (string)$language] = true;
+    }
+    $asTyped = array_values(array_intersect(array_keys($known), SONG_TITLE_CASE_AS_TYPED));
+    if ($asTyped !== []) { return ['language' => $asTyped[0], 'sure' => true]; }
+    if (count($known) === 1) { return ['language' => (string)array_key_first($known), 'sure' => true]; }
+    return ['language' => '', 'sure' => false];
+}
+
+/**
+ * The languages of a work's songs: of the given songs, or else of those it holds now.
+ *
+ * @param list<string>|null $songIds the songs about to be saved on the work, when the caller knows them
+ * @return list<string>
+ */
+function songWorkSongLanguages(\mysqli $db, ?int $workId, ?array $songIds = null): array
+{
+    /* @pd-scope-exempt: reads only the language codes of songs a staff save is about to use; nothing is shown to the public. */
+    $visible = songVisibleSql($db, 's');
+    if ($songIds !== null) {
+        $songIds = array_values(array_filter(array_map('strval', $songIds)));
+        if ($songIds === []) { return []; }
+        $marks = implode(',', array_fill(0, count($songIds), '?'));
+        /* @disabled-visible: admin save path, any songbook (#1765). */
+        $st = $db->prepare("SELECT s.`Language` FROM `tblSongs` s WHERE s.`SongId` IN ({$marks}) AND {$visible}");
+        $st->bind_param(str_repeat('s', count($songIds)), ...$songIds);
+    } elseif ($workId !== null) {
+        /* @disabled-visible: same. */
+        $st = $db->prepare("SELECT s.`Language` FROM `tblWorkSongs` ws JOIN `tblSongs` s ON s.`SongId` = ws.`SongId` WHERE ws.`WorkId` = ? AND {$visible}");
+        $st->bind_param('i', $workId);
+    } else {
+        return [];
+    }
+    $st->execute();
+    $out = array_map(static fn(array $r): string => (string)($r[0] ?? ''), $st->get_result()->fetch_all(MYSQLI_NUM));
+    $st->close();
+    return $out;
+}
+
+/**
+ * What to save for a work's title (#2544). Its language comes from its songs
+ * (songWorkLanguageFrom()); not known or mixed counts as English. Renaming
+ * converts; saving a work whose title did not change never alters it.
+ *
+ * @param int|null         $workId  null when the work is new
+ * @param bool|null        $asTyped the form's tick, or null when the form did not send it
+ * @param list<string>|null $songIds the songs the same save puts on the work, when it sends them
  * @return array{title:string,asTyped:bool}
  */
-function songWorkTitleForSave(\mysqli $db, ?int $workId, string $typed, ?bool $asTyped): array
+function songWorkTitleForSave(\mysqli $db, ?int $workId, string $typed, ?bool $asTyped, ?array $songIds = null): array
 {
     $stored = null;
     if ($workId !== null) {
@@ -138,7 +195,8 @@ function songWorkTitleForSave(\mysqli $db, ?int $workId, string $typed, ?bool $a
     }
     $keep = $asTyped ?? (bool)($stored['AsTyped'] ?? false);
     if ($stored !== null && $typed === (string)$stored['Title']) { return ['title' => $typed, 'asTyped' => $keep]; }
-    return ['title' => songTitleForSave($typed, '', $keep), 'asTyped' => $keep];
+    $language = songWorkLanguageFrom(songWorkSongLanguages($db, $workId, $songIds))['language'];
+    return ['title' => songTitleForSave($typed, $language, $keep), 'asTyped' => $keep];
 }
 
 /**

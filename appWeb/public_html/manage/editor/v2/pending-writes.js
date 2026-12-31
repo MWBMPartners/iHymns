@@ -23,7 +23,9 @@
  *     same idea as `clearUnsentIf()` in js/modules/unsent-edits.js).
  *   - A failed entry stays queued (the old code cleared the map BEFORE the
  *     results came back, so a failure was lost).
- *   - Entries are sent one at a time, in the order they were first queued.
+ *   - Entries are sent one at a time, in the order they were first queued, except
+ *     that one queued `first` goes before the rest (a song's language, which
+ *     decides how its title is saved). If it fails, the rest wait.
  *   - With auto-save OFF there is no timer at all. With it ON, ONE timer per
  *     queue restarts on every change and calls `autoSave` when it fires; it
  *     never sends by itself, so the shell stays in charge of order.
@@ -94,7 +96,7 @@ export function createPendingWrites(o = {}) {
     const setTimer = o.setTimer || ((fn, ms) => setTimeout(fn, ms));
     const clearTimer = o.clearTimer || ((t) => clearTimeout(t));
 
-    /** key -> {key, value, send, base, stamp, hold}. Map keeps first-queued order. */
+    /** key -> {key, value, send, base, stamp, hold, first}. Map keeps first-queued order. */
     const entries = new Map();
     let timer = null;
     let chain = Promise.resolve();
@@ -115,13 +117,14 @@ export function createPendingWrites(o = {}) {
      * @param {string}   key
      * @param {*}        value  JSON-able description of the change (used for the draft)
      * @param {Function} send   () or (value) => Promise<boolean>; the tab's existing write
-     * @param {{base?: *, hold?: boolean}} [opts]  `hold`: only a Save pressed while it is already held may send it, never auto-save
+     * @param {{base?: *, hold?: boolean, first?: boolean}} [opts]  `hold`: only a Save pressed while it is already held may send it, never auto-save.
+     *   `first`: send before the other entries.
      */
     function queue(key, value, send, opts = {}) {
         key = String(key);
         const prev = entries.get(key);
         const base = prev ? prev.base : opts.base;
-        entries.set(key, { key, value, send, base, stamp: ++stampCounter, hold: opts.hold === true });
+        entries.set(key, { key, value, send, base, stamp: ++stampCounter, hold: opts.hold === true, first: opts.first === true });
         startTimer();
         changed();
     }
@@ -134,7 +137,8 @@ export function createPendingWrites(o = {}) {
 
     function runFlush(auto, pressedAt) {
         stopTimer();
-        const order = Array.from(entries.values());
+        const all = Array.from(entries.values());
+        const order = [...all.filter((e) => e.first), ...all.filter((e) => !e.first)];
         return (async () => {
             let failures = 0;
             for (const entry of order) {
@@ -150,6 +154,7 @@ export function createPendingWrites(o = {}) {
                     if (entries.get(entry.key) === live) { entries.delete(entry.key); }
                 } else {
                     failures++;
+                    if (live.first) { break; }   // the others depend on it: keep them for the next Save
                 }
             }
             changed();
