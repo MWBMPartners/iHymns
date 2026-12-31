@@ -1178,8 +1178,9 @@ function iaCachedFulltext(\mysqli $db, string $identifier, bool $forceRefresh = 
  * it is now. Not reachable, or told to slow down, counts as no. Nothing saved
  * is deleted.
  *
- * @param int $reuseSeconds 0 asks live. Only showing and fetching may reuse an answer (#1766
- *            step 5: at most 10 minutes); storing, accepting and sending never do.
+ * @param int $reuseSeconds 0 asks live. Showing and fetching may reuse an answer (#1766 step 5: at
+ *            most 10 minutes), and a fetched page picture is stored on that same answer (the plan
+ *            allows it). Storing the words and songs, accepting and sending a correction ask live.
  * @return string|null plain text (NOT HTML — escape before printing)
  */
 function iaMayShowSaved(\mysqli $db, string $identifier, int $reuseSeconds = 0): ?string

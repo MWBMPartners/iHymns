@@ -309,8 +309,8 @@ function importItemsList(\mysqli $db, int $sourceId, array $options = []): array
         'counts' => (object)(_importStateCounts($db, [$sourceId])[$sourceId] ?? [])]);
 }
 
-/** The item before or after this one in book order, or (with a state) the next waiting one. */
-function _importNeighbour(\mysqli $db, array $item, bool $after, bool $waitingOnly = false): ?array
+/** The item before or after this one in book order, among the states asked for (`$where`). */
+function _importNeighbour(\mysqli $db, array $item, bool $after, string $where = 'any'): ?array
 {
     $sourceId = (int)$item['SourceId'];
     $sort = (int)$item['SortOrder'];
@@ -318,8 +318,9 @@ function _importNeighbour(\mysqli $db, array $item, bool $after, bool $waitingOn
     /* Fixed text only. */
     $compare = $after ? '>' : '<';
     $order = $after ? 'ASC' : 'DESC';
-    $where = $waitingOnly ? "`State` = 'waiting'" : "`State` <> 'replaced'";
-    $s = $db->prepare("SELECT `Id`, `Version`, `MachineTitle`, `DraftJson` FROM `tblImportItems` WHERE `SourceId` = ? AND {$where}
+    $where = ['any' => "`State` <> 'replaced'", 'waiting' => "`State` = 'waiting'",
+        'join' => "`State` NOT IN ('" . implode("','", IMPORT_JOIN_SKIPS) . "')"][$where];
+    $s = $db->prepare("SELECT `Id`, `Version`, `State`, `MachineTitle`, `DraftJson` FROM `tblImportItems` WHERE `SourceId` = ? AND {$where}
           AND (`SortOrder` {$compare} ? OR (`SortOrder` = ? AND `Id` {$compare} ?)) ORDER BY `SortOrder` {$order}, `Id` {$order} LIMIT 1");
     $s->bind_param('iiii', $sourceId, $sort, $sort, $id);
     $s->execute();
@@ -332,7 +333,21 @@ function _importNeighbour(\mysqli $db, array $item, bool $after, bool $waitingOn
     if ($row['DraftJson'] !== null) {
         $title = (string)(json_decode((string)$row['DraftJson'], true)['title'] ?? '');
     }
-    return ['itemId' => (int)$row['Id'], 'version' => (int)$row['Version'], 'title' => $title];
+    return ['itemId' => (int)$row['Id'], 'version' => (int)$row['Version'], 'state' => $row['State'], 'title' => $title];
+}
+
+/** ELI5: the song this one may be joined with on that side, or null. The rule of importItemJoin(). */
+function _importJoinNeighbour(\mysqli $db, array $item, bool $after): ?array
+{
+    if (!in_array($item['State'], IMPORT_ITEM_STATES_OPEN, true)) {
+        return null;
+    }
+    $other = _importNeighbour($db, $item, $after, 'join');
+    if ($other === null || !in_array($other['state'], IMPORT_ITEM_STATES_OPEN, true)) {
+        return null;
+    }
+    unset($other['state']);
+    return $other;
 }
 
 /** ELI5: a section as the screen needs it. */
@@ -447,7 +462,7 @@ function importItemView(\mysqli $db, int $itemId): array
 
     $before = _importNeighbour($db, $item, false);
     $after = _importNeighbour($db, $item, true);
-    $nextWaiting = _importNeighbour($db, $item, true, true);
+    $nextWaiting = _importNeighbour($db, $item, true, 'waiting');
 
     return importAnswer(200, [
         'item' => ['itemId' => (int)$item['Id'], 'version' => (int)$item['Version'], 'state' => $item['State'],
@@ -469,7 +484,8 @@ function importItemView(\mysqli $db, int $itemId): array
         'previous' => $before === null ? null : $before['itemId'],
         'next' => $after === null ? null : $after['itemId'],
         'nextWaiting' => $nextWaiting === null ? null : $nextWaiting['itemId'],
-        'before' => $before,
-        'after' => $after,
+        /* `before` and `after` are what the join buttons may offer; `previous` and `next` are for moving about. */
+        'before' => _importJoinNeighbour($db, $item, false),
+        'after' => _importJoinNeighbour($db, $item, true),
     ]);
 }

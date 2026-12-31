@@ -18,6 +18,7 @@ ini_set('error_log', '/dev/null');
 require __DIR__ . '/fixtures/import_db.php';
 require_once $web . '/includes/import_inbox_store.php';
 require_once $web . '/includes/import_inbox_split.php';
+require_once $web . '/includes/import_inbox_read.php';
 
 $db = importTestDb('split');
 $db->query("INSERT INTO tblUsers (Username, DisplayName, PasswordHash, Role) VALUES ('curator', 'Curator', 'x', 'admin')");
@@ -259,8 +260,13 @@ chk('a later "12a" that is dropped is flagged', $row($id)['PrintedNumber'] === '
 
 [$x, $m, $y] = $read($source('invented-between'), [$song('The Paper Kite', $kite), $song('An Advert', $wall), $song('The Kettle', $boat)]);
 $db->query("UPDATE tblImportItems SET State = 'accepted' WHERE Id = {$m}");
+$view = static fn(int $id): array => importItemView($db, $id)['body'];
+chk('the screen offers no join across it', $view($x)['after'] === null && $view($y)['before'] === null && $view($x)['next'] === $m, json_encode($view($x)['after']));
+chk('nor any join on a song already dealt with', $view($m)['before'] === null && $view($m)['after'] === null);
 chk('an accepted song between two still blocks joining', (importItemJoin($db, $x, 1, $y, 1, $uid)['body']['reason'] ?? '') === 'not_neighbours');
 $db->query("UPDATE tblImportItems SET State = 'rejected' WHERE Id = {$m}");
+chk('a turned-down piece is skipped: the other half is offered', ($view($x)['after']['itemId'] ?? 0) === $y
+    && ($view($y)['before']['itemId'] ?? 0) === $x && $view($x)['next'] === $m, json_encode([$view($x)['after'], $view($y)['before']]));
 $r = importItemJoin($db, $x, 1, $y, 1, $uid);
 chk('a turned-down one does not', $r['status'] === 200, json_encode($r));
 

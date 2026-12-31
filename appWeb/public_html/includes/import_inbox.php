@@ -44,6 +44,8 @@ const IMPORT_CHECK_RESULTS     = ['not_checked', 'clean', 'look'];
 const IMPORT_PROPOSED_ACTIONS  = ['new_song', 'correction', 'already_there', 'unsure'];
 const IMPORT_ITEM_STATES       = ['waiting', 'set_aside', 'accepted', 'correction_sent', 'corrected', 'already_there', 'rejected', 'replaced'];
 /* Items in these states have put (or are putting) words into the songbook. */
+/* Pieces passed over when asking whether two inbox songs sit next to each other (joining). */
+const IMPORT_JOIN_SKIPS       = ['replaced', 'rejected'];
 const IMPORT_ITEM_STATES_SENT  = ['accepted', 'correction_sent', 'corrected'];
 
 /* Seconds an "it is still open" answer may be reused while showing or fetching (never when storing or accepting). */

@@ -406,7 +406,8 @@ function importItemJoin(\mysqli $db, int $itemId, int $version, int $otherId, in
         if (!importSourceIsOpen($db, $sourceId)) {
             return importRefusal(409, 'not_checked', 'Nothing can be stored until the book has been checked.');
         }
-        $s = $db->prepare("SELECT `Id` FROM `tblImportItems` WHERE `SourceId` = ? AND `State` NOT IN ('replaced', 'rejected') ORDER BY `SortOrder`, `Id` FOR UPDATE");
+        $skip = "'" . implode("','", IMPORT_JOIN_SKIPS) . "'"; /* constants only */
+        $s = $db->prepare("SELECT `Id` FROM `tblImportItems` WHERE `SourceId` = ? AND `State` NOT IN ({$skip}) ORDER BY `SortOrder`, `Id` FOR UPDATE");
         $s->bind_param('i', $sourceId);
         $s->execute();
         $order = array_map('intval', array_column($s->get_result()->fetch_all(MYSQLI_ASSOC), 'Id'));
