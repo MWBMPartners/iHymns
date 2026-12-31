@@ -4,6 +4,16 @@
 
 ---
 
+## The activity log records every call (#2497, D-203 to D-205)
+
+- Every file a browser can reach starts with `includes/request_log_start.php` (admin pages through `auth.php`).
+- A call to another service is followed by `activityLogOutbound()`. Never pass it an address, a recipient or content.
+- Every script in `appWeb/.sql/` includes `cli-run-log.php` after its `declare()` line. A script's exit code cannot
+  be seen: a printed `ERROR`/`FAIL`/`REFUSE`/`ABORT` line, a crash or `activityLogOutcome()` marks a failure.
+- `tests/php/test-request-log-coverage.php` finds the files and fails when one of the three is missing.
+- A repeat check is counted by naming it in `IHYMNS_COUNTED_CHECKS`. A database outage keeps lines in
+  `appWeb/data_share/activity_log/` (`includes/activity_log_pending.php`).
+
 ## 📋 Table of Contents
 
 - [Deployment Keys & Secrets](#-deployment-keys--secrets)

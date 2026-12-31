@@ -264,7 +264,7 @@ require_once $web . '/includes/activity_log_retention.php';
 chk('the page says typed search words and other free text in a web address are not stored: the real scrubber removes them', stripos($text, 'words you type into search, and other free text in a web address, are not stored there') !== false && activityLogScrubQuery('page=search&q=amazing+grace') === 'page=search&q=[removed]');
 $alSrc = (string)file_get_contents($web . '/includes/activity_log.php');
 $apiSrc = (string)file_get_contents($web . '/api.php');
-chk('the page says the browser description is kept for every visit: the real write stores it with no sign-in test', stripos($text, "browser\u{2019}s description for every visit, signed in or not") !== false && str_contains($alSrc, "\$ua             = mb_strcut(mb_scrub((string)(\$_SERVER['HTTP_USER_AGENT'] ?? ''), 'UTF-8'), 0, 500, 'UTF-8');") && str_contains($alSrc, "'UserAgent', 'RequestId'"));
+chk('the page says the browser description is kept for every visit: the real write stores it with no sign-in test', stripos($text, "browser\u{2019}s description for every visit, signed in or not") !== false && str_contains($alSrc, "'UserAgent'   => mb_strcut(mb_scrub((string)(\$_SERVER['HTTP_USER_AGENT'] ?? ''), 'UTF-8'), 0, 500, 'UTF-8'),") && str_contains($alSrc, "'UserAgent', 'RequestId'"));
 chk('the page says the secret part of a set-list EDIT link is not stored: the real scrubbers hide it', stripos($text, 'secret part of a set-list edit link') !== false && activityLogScrubPath('/setlist/shared/' . str_repeat('A', 43)) === '/setlist/shared/[token]' && str_starts_with(activityLogScrubEntityId(str_repeat('A', 43), 'setlist'), 'h:') && str_contains($apiSrc, "'share_id'   => activityLogScrubEntityId(\$tokShareId, 'setlist')"));
 chk('the page says the short VIEW-link id is kept on share create and withdraw lines: the real code keeps an 8-character id there, while an edit token is hashed', stripos($text, 'short id of a view link is kept on the lines that record a list being shared or the share being withdrawn') !== false && activityLogScrubEntityId('a1b2c3d4', 'setlist') === 'a1b2c3d4' && str_contains($apiSrc, "\$shareId = (\$shareScope === 'edit')") && str_contains($apiSrc, "bin2hex(random_bytes(4))") && str_contains($apiSrc, "logActivity('setlist.share_revoke', 'setlist', \$rvShareId"));
 chk('the page says each line records the country worked out from the address: the real write stores Country', stripos($text, 'country worked out from the network address') !== false && str_contains($alSrc, "array_push(\$cols, 'Environment', 'RequestPath', 'Referrer', 'Country');"));
@@ -398,5 +398,16 @@ chk('analytics.js does not pass the search words on, and has no favourite event'
 chk('the page does not list favourites as something analytics collects', !preg_match('/adding a favourite/i', $text));
 chk('the page says that under Do Not Track services load without asking', stripos($text, 'With Do Not Track you are not asked') !== false && !preg_match('/if enabled and consented\) — (privacy-focused, cookieless|self-hosted|usage statistics|privacy-focused analytics)/i', $text));
 chk('the Clarity promise (words hidden in the recording) is kept by <body data-clarity-mask>', preg_match('/<body [^>]*data-clarity-mask="true"/', $index) === 1);
+
+echo "15. what the request log section promises (#2497)\n";
+foreach (['avatar.php', 'org-logo.php', 'qr.php'] as $file) {
+    chk("$file, a picture the page says is logged, starts the request recorder", str_contains((string)file_get_contents("$web/$file"), 'requestLogStart('));
+}
+$log = (string)file_get_contents($web . '/includes/activity_log.php');
+chk('the page says repeat checks are counted per 10 minutes, the real slot', str_contains($text, 'for each 10 minutes') && str_contains($log, 'IHYMNS_COUNTED_SLOT_SECONDS = 600;'));
+chk('lines really wait in a private file while the database is down', str_contains($text, 'wait in a private file') && is_file($web . '/includes/activity_log_pending.php'));
+preg_match('/function activityLogOutbound\(([^)]*)\)/', (string)file_get_contents($web . '/includes/request_log_start.php'), $om);
+chk('a call to another service is logged with no address, recipient or content to pass in', ($om[1] ?? '') === 'string $service, int $status, float $startedAt, bool $counted = false, ?bool $ok = null');
+chk('the page does not say the request log is discarded while nothing deletes it', !preg_match('/then\s+discarded/i', $text));
 
 exit($fail === 0 ? 0 : 1);

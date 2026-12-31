@@ -1,6 +1,6 @@
 # Plan: record every action and API call in the activity log (#2497, D-203)
 
-**Written:** 2026-12-30 (planning tier). **Status:** not built. **Building:** Sonnet, medium effort. **Checks:** Opus, high effort.
+**Written:** 2026-12-30 (planning tier). **Status:** steps 1 to 3 and 5 to 8 built on the working branch (2026-12-31), not released. Step 9 (final check, then the second AI tool's review) is open. Question 1 is answered by D-204 and question 2 by D-205. Built differently from below: a failed repeat check is never counted, not even a 429 (D-204). **Building:** Sonnet, medium effort. **Checks:** Opus, high effort.
 **Follows, does not reopen:** D-116, D-117, D-126 (how long log data is kept and how it is cleaned), D-114 (counting visitors), D-199 (order of work).
 
 ## 1. What exists today

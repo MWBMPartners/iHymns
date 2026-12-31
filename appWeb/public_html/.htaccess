@@ -51,8 +51,8 @@ RewriteRule ^manage/ - [L]
 # plain page and nothing reached the activity log. REDIRECT_STATUS is set only
 # by the server on its own internal redirect, so asking for /error.php directly
 # is still a 404.
-RewriteCond %{THE_REQUEST} \.php[\s?/] [NC]
 RewriteCond %{ENV:REDIRECT_STATUS}:%{REQUEST_URI} !=410:/error.php
+RewriteCond %{THE_REQUEST} \.php[\s?/] [NC]
 RewriteRule ^ - [R=404,L]
 
 # ==========================================================================

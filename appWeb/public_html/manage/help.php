@@ -1993,10 +1993,14 @@ foreach ($sections as $s) {
                         <span class="badge bg-danger">Global Admin</span>
                     </p>
                     <p>
-                        Every action that mutates data (creates, edits, deletes, sign-ins, sign-outs, role changes, etc.) writes a row here. Searchable, filterable, exportable.
+                        Every page and API call writes one line, saying whether it worked, was refused or broke. Its action is <code>request.success</code>, <code>request.failure</code> or <code>request.error</code>, and the Entity column names the call. Changes, sign-ins, calls to other services (<code>outbound.…</code>) and command-line script runs (<code>cli.run</code>) have their own lines as well. Searchable, filterable, exportable.
+                    </p>
+                    <p>
+                        <strong>Counted lines:</strong> the automatic checks that repeat every few seconds during a service are one line per device per 10 minutes, marked &times;<em>number</em>; every failed check has its own line. This starts once the &ldquo;Counted activity-log lines&rdquo; card has been run on Database Setup. If the database cannot be reached, lines wait on the server and appear, with their real times, when it is back.
                     </p>
                     <h3 class="h6">Filters</h3>
                     <ul>
+                        <li><strong>Show</strong> &mdash; calls only, details only, or both. To count how often something was called, use calls only and add the &times; numbers.</li>
                         <li><strong>User</strong> &mdash; username or email substring.</li>
                         <li><strong>Action</strong> / <strong>Result</strong> / <strong>Entity type</strong> &mdash; pick from a list.</li>
                         <li><strong>Entity ID</strong> &mdash; the thing that was acted on.</li>
