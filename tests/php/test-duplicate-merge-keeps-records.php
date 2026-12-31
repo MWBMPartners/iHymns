@@ -95,9 +95,38 @@ $r = duplicateSongMergeExecute($db, 'DD-1', 'CC-1', false, 7001);
 chk('merged', $r['ok'], json_encode($r));
 $is('it takes the holder, and its name', [['Three', '3']], array_map(static fn($x) => array_map('strval', $x), $all("SELECT CopyrightHolder, CopyrightHolderId FROM tblSongs WHERE SongId = 'DD-1'")));
 
+echo "\nthe smaller records\n";
+$song('AA-3'); $song('BB-3');
+$db->query("INSERT INTO tblPresentationThemes (Id, Name) VALUES (1, 'one'), (2, 'two')");
+$db->query("INSERT INTO tblPresentationThemeAssignments (ThemeId, AssignmentScope, SongId, DisplayRole) VALUES (1, 'song', 'AA-3', 'main'), (2, 'song', 'BB-3', 'main'), (1, 'song', 'AA-3', 'stage')");
+$db->query("INSERT INTO tblSongScriptureRefs (SongId, Book, Chapter, VerseStart) VALUES ('AA-3', 'PSA', 23, 1), ('BB-3', 'PSA', 23, 1), ('AA-3', 'JHN', 3, 16)");
+$comp = (int)$all("SELECT Id FROM tblSongComponents WHERE SongId = 'AA-3'")[0][0];
+$db->query("INSERT INTO tblSongPresentationCues (SongId, ArrangementName, SortOrder, TriggerSeconds, ComponentId) VALUES ('AA-3', '', 0, 1, NULL), ('BB-3', '', 0, 9, NULL), ('AA-3', 'Sunday', 0, 2, {$comp})");
+$db->query("INSERT INTO tblSongIdentityMap (SongId, SpotifyTrackId) VALUES ('AA-3', 'sp1')");
+$db->query("INSERT INTO tblLyricsConflicts (GroupId, SongId, IncomingSource, ConflictType, DescriptionText, ExistingData, IncomingData) VALUES (1, 'AA-3', 'x', 'y', 'z', '{}', '{}')");
+$db->query("INSERT INTO tblIaImportCandidates (Identifier, SongbookAbbr, RunSha, SegmentIndex, SegmentFingerprint, Verdict, BestSongId) VALUES ('i', 'AA', 'r', 0, 'f', 'match', 'AA-3')");
+$db->query("INSERT INTO tblLiveFollowSessions (SessionCode, CurrentSongId, StateRevision, LastHeartbeatAt, HostUserId, StartedAt) VALUES ('ABCDEF', 'AA-3', 4, UTC_TIMESTAMP(), 7001, UTC_TIMESTAMP())");
+$db->query("INSERT INTO tblContentRestrictions (EntityType, EntityId, RestrictionType, Effect) VALUES ('song', 'AA-3', 'require_licence', 'allow'), ('song', 'AA-3', 'block_platform', 'deny'), ('song', 'AA-3', 'block_org', 'allow')");
+/* A second set of words only the removed song has, waiting for review. */
+$db->query("INSERT INTO tblLyrics (SongId, Source) VALUES ('AA-3', 'other')");
+$other = (int)$db->insert_id;
+$db->query("INSERT INTO tblLyricLines (LyricsId, LineText, SortOrder) VALUES ({$other}, 'word1', 0)");
+$db->query("INSERT INTO tblLyricsReviewQueue (LyricsId, SongId, Source) VALUES ({$other}, 'AA-3', 'other')");
+$r = duplicateSongMergeExecute($db, 'BB-3', 'AA-3', false, 7001, true, true);
+chk('merged', $r['ok'], json_encode($r));
+$is('theme choices: the kept one wins, the other moves', [['BB-3', '1', 'stage'], ['BB-3', '2', 'main']], array_map(static fn($x) => array_map('strval', $x), $all('SELECT SongId, ThemeId, DisplayRole FROM tblPresentationThemeAssignments ORDER BY ThemeId')));
+$is('Bible references move, without a repeat', [['BB-3', 'JHN'], ['BB-3', 'PSA']], $all('SELECT SongId, Book FROM tblSongScriptureRefs ORDER BY Book'));
+$is('slide timings: the kept timeline stays, a differently named one moves', [['BB-3', '', '9.0000'], ['BB-3', 'Sunday', '2.0000']], $all('SELECT SongId, ArrangementName, TriggerSeconds FROM tblSongPresentationCues ORDER BY ArrangementName'));
+foreach (['tblSongIdentityMap' => 'SongId', 'tblLyricsConflicts' => 'SongId', 'tblIaImportCandidates' => 'BestSongId', 'tblLyricsReviewQueue' => 'SongId'] as $t => $c) {
+    $is("{$t} moved", [['BB-3']], $all("SELECT {$c} FROM {$t}"));
+}
+$is('a live service shows the kept song, with a new revision', [['BB-3', '5']], array_map(static fn($x) => array_map('strval', $x), $all('SELECT CurrentSongId, StateRevision FROM tblLiveFollowSessions')));
+$is('rules that restrict follow; a rule that only lets people in does not', [['AA-3', 'block_org'], ['BB-3', 'block_platform'], ['BB-3', 'require_licence']], $all('SELECT EntityId, RestrictionType FROM tblContentRestrictions ORDER BY EntityId, RestrictionType'));
+
 echo "\nbefore the database cards are run\n";
 $db->query('SET FOREIGN_KEY_CHECKS = 0');
-foreach (['tblSongUsageEvents', 'tblSongCopyrightHolders', 'tblSongRoyaltyIds'] as $t) { $db->query("DROP TABLE {$t}"); }
+foreach (['tblSongUsageEvents', 'tblSongCopyrightHolders', 'tblSongRoyaltyIds', 'tblLyricsConflicts', 'tblSongIdentityMap', 'tblIaImportCandidates',
+    'tblLiveFollowSessions', 'tblSongScriptureRefs', 'tblPresentationThemeAssignments', 'tblSongPresentationCues', 'tblContentRestrictions', 'tblLyricsReviewQueue'] as $t) { $db->query("DROP TABLE {$t}"); }
 $db->query('SET FOREIGN_KEY_CHECKS = 1');
 $song('CC-2');
 $r = duplicateSongMergeExecute($db, 'DD-1', 'CC-2', false, 7001);

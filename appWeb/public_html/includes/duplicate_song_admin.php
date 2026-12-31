@@ -118,6 +118,60 @@ const DUPLICATE_SONG_MERGE_SOFT_REFS = [
 ];
 
 /**
+ * Everything else in schema.sql that names a song, as `table.column`.
+ * tests/php/test-duplicate-merge-song-keys.php derives that list from the
+ * schema and fails on one that is in none of these three places.
+ *
+ * Moved by other code than the lists above, with the file that does it.
+ */
+const DUPLICATE_SONG_MERGE_MOVED_ELSEWHERE = [
+    'tblSongComponents.SongId'              => 'duplicate_merge_words.php',   /* only with words that move */
+    'tblLyrics.SongId'                      => 'duplicate_merge_words.php',   /* asks before words are lost */
+    'tblSongArrangements.SongId'            => 'duplicate_merge_words.php',   /* only with words that move (#2508) */
+    'tblUserSongMarkup.SongId'              => 'duplicate_merge_words.php',
+    'tblLyricsReviewQueue.SongId'           => 'duplicate_merge_words.php',   /* follows its words */
+    'tblVocalPartSuggestions.SongId'        => 'duplicate_merge_words.php',   /* follows its words */
+    'tblSongExternalIds.SongId'             => 'duplicate_song_admin.php',
+    'tblImportItems.SongId'                 => 'duplicate_song_admin.php',
+    'tblImportItems.MatchSongId'            => 'duplicate_song_admin.php',
+    'tblSongDetailBatches.SourceSongId'     => 'duplicate_song_admin.php',
+    'tblSongDetailBatchItems.SongId'        => 'duplicate_song_admin.php',
+    'tblSongRedirects.NewSongId'            => 'song_redirects.php',
+    'tblSongUsageEvents.SongId'             => 'duplicate_merge_records.php',
+    'tblSongRequests.SongId'                => 'duplicate_merge_records.php',
+    'tblSongCopyrightHolders.SongId'        => 'duplicate_merge_records.php',
+    'tblSongRoyaltyIds.SongId'              => 'duplicate_merge_records.php',
+    'tblLyricsConflicts.SongId'             => 'duplicate_merge_records.php',
+    'tblSongIdentityMap.SongId'             => 'duplicate_merge_records.php',
+    'tblIaImportCandidates.BestSongId'      => 'duplicate_merge_records.php',
+    'tblLiveFollowSessions.CurrentSongId'   => 'duplicate_merge_records.php',
+    'tblSongScriptureRefs.SongId'           => 'duplicate_merge_records.php',
+    'tblPresentationThemeAssignments.SongId' => 'duplicate_merge_records.php',
+    'tblSongPresentationCues.SongId'        => 'duplicate_merge_records.php',
+    'tblContentRestrictions.EntityId'       => 'duplicate_merge_records.php', /* rules that restrict */
+];
+/** Not moved, and why that is right. */
+const DUPLICATE_SONG_MERGE_LEFT = [
+    'tblSongs.SongId'                       => 'the removed song itself',
+    'tblSongRedirects.OldSongId'            => 'the old address; the merge writes a forwarding note for it',
+    'tblSongQualityFindings.SongId'         => 'worked out from the removed copy; says nothing about the kept one',
+    'tblSongEmbeddings.SongId'              => 'worked out from the removed copy',
+    'tblSongMatchKeys.SongId'               => 'worked out from the removed copy',
+    'tblSongMatchState.SongId'              => 'worked out from the removed copy',
+    'tblSongDetailDifferences.SongId'       => 'accepted differences were about the removed copy\'s values',
+    'tblSongLinkAnswers.SongIdA'            => 'answers were about the removed copy\'s words',
+    'tblSongLinkAnswers.SongIdB'            => 'answers were about the removed copy\'s words',
+    'tblContentRestrictions.TargetId'       => 'names who a rule is for, never a song',
+    'tblActivityLog.EntityId'               => 'history: what happened at the time',
+    'tblWebhookEvents.EntityId'             => 'history: what happened at the time',
+    'tblBulkImportJobs.SkippedSongIdsJson'  => 'history of one import run',
+    'tblImportItemEvents.SongIdText'        => 'history, kept as text on purpose',
+    'tblUserSetlists.SongsJson'             => 'a person\'s own list; the old address leads to the kept song',
+    'tblUserSetlistVersions.SongsJson'      => 'a saved copy of a list; the old address leads to the kept song',
+    'tblUserSyncTombstones.ItemId'          => 'records a removal; re-pointed, it would remove the kept song on other devices',
+];
+
+/**
  * iHymns — merge $duplicate into $survivor: re-point every FK, migrate the
  * external-id store, forward permalinks, then delete the duplicate row.
  * Irreversible. Byte-identical extraction of manage/duplicate-songs.php's
@@ -266,7 +320,7 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
 
     try {
         duplicateMergeWordsApply($db, $survivor, $duplicate, $plan);
-        /* #2520 — licence use, copyright holders, royalty numbers and requests. */
+        /* #2520 — records that are not in the lists below. */
         $notKept = duplicateMergeRecordsApply($db, $survivor, $duplicate);
         /* Single-column FK tables. */
         foreach (DUPLICATE_SONG_MERGE_FK_TABLES_SINGLE as $t) {

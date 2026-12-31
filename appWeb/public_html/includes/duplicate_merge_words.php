@@ -198,6 +198,14 @@ function duplicateMergeWordsApply(\mysqli $db, string $survivor, string $duplica
         $st->bind_param('si', $survivor, $id);
         $st->execute();
         $st->close();
+        /* Waiting word reviews and part suggestions are about these words. */
+        foreach (['tblLyricsReviewQueue', 'tblVocalPartSuggestions'] as $table) {
+            if (!duplicateMergeTableExists($db, $table)) { continue; }
+            $st = $db->prepare("UPDATE `{$table}` SET SongId = ? WHERE LyricsId = ?");
+            $st->bind_param('si', $survivor, $id);
+            $st->execute();
+            $st->close();
+        }
     }
     /* People's private notes and highlights (#2507). All of them follow the kept song, whether
        or not any words move: left behind, they are deleted with the duplicate. The table has no
@@ -259,14 +267,6 @@ function duplicateMergeWordsApply(\mysqli $db, string $survivor, string $duplica
             $st->execute();
             $st->close();
         }
-    }
-
-    /* Rows that name both the song and one of the moved lines follow the words. */
-    if (duplicateMergeTableExists($db, 'tblVocalPartSuggestions')) {
-        $st = $db->prepare('UPDATE tblVocalPartSuggestions SET SongId = ? WHERE LyricsId = ?');
-        $st->bind_param('si', $survivor, $main);
-        $st->execute();
-        $st->close();
     }
 
     /* The search copy of the words. */

@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- fix(admin): merging duplicate songs now keeps the removed song's licence-usage records, copyright holders, royalty ids, song requests, theme choices, slide timings, Bible references, access restrictions and other records, by moving them to the kept song (#2520).
 - feat(api): linked song details, the backend for its screens (#2441 step 12a): a list of linked songs whose details differ, the words of two copies on request, and 401 for a signed-out caller.
 - fix(admin): merging duplicate songs no longer loses the record of details copied to or from the removed song. It moves to the kept song and is never undone onto it (#2441). The "Linked song details" card no longer says done while an old database key remains (#2488).
 - test(import): a new check keeps book import words on the one way in: songs, inbox tables, the book check, public-domain columns and staff-only reading (#1766 step 3i).

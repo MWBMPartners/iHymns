@@ -19005,6 +19005,18 @@ paths:
         different words; send `confirmDifferent: true` to merge them anyway
         (`force` does not do this). A `500` with `reason: words_unchecked`
         means the words could not be compared and nothing was changed.
+        Records that move to the survivor include: songbook entries, credits,
+        favourites, view history, tags, catalogue and work membership,
+        counterpart and translation links, media, external links and ids,
+        revisions, private notes, song requests, licence-usage records,
+        copyright holders, royalty ids, Bible references, theme choices, slide
+        timings, identity mappings, lyrics conflicts, import records, a live
+        service's current song, and access rules that restrict the duplicate
+        (a `block_` rule set to `allow` is not moved). Named running orders
+        move only when the words do. Where the survivor may hold only one such
+        row, its own stays; some of what differs is written to the activity
+        log (`song.merge_not_kept`). Results worked out from the duplicate
+        (quality findings, match keys) and answers about it are dropped.
         A survivor with no words takes the duplicate's words. If any words
         would be deleted, the answer is `409` with `reason: words_lost` and
         the lines in `lost` (a `words_differ` answer carries `lost` too);
