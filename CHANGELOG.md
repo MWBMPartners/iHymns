@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- fix(admin): the account deletion card says reminder emails also wait after a restore left its note (#2524).
 - test: three database tests now use the port of the test database, and say NOT RUN when they cannot connect (#2517).
 - fix(logging): old left-over files from a stopped request are removed, and the privacy page says what an email's log line holds and that the clean-up leaves its fingerprint (#2530).
 - fix(logging): a flood of refused requests stays one counted line even when the action name or browser text changes; the line keeps the first of each (#2528).
