@@ -60,3 +60,35 @@ function ihymnsRestoreMarkerClear(\mysqli $db, ?string $token): void
         error_log('[restore] the "restore in progress" note could not be removed: ' . $e->getMessage());
     }
 }
+
+/* =========================================================================
+ * PAUSING THE SITES WHILE THE DATABASE IS REPLACED (#2375, step 4)
+ *
+ * A file, not a setting: the settings table is one of the things being
+ * replaced. includes/maintenance.php reads it on each site and shows the
+ * maintenance page. It is ignored after two hours, so a restore that is killed
+ * cannot close the sites for good.
+ * ========================================================================= */
+
+/** The same name as MAINTENANCE_RESTORE_PAUSE_FILE in includes/maintenance.php (a test checks). */
+const IHYMNS_RESTORE_PAUSE_FILE = 'restore-in-progress.pause';
+
+/** Pause the sites, or start the two hours again. Returns this run's token; throws when it cannot. */
+function ihymnsRestorePauseSet(string $dataShare, ?string $token = null): string
+{
+    $token ??= bin2hex(random_bytes(16));
+    $path = $dataShare . '/' . IHYMNS_RESTORE_PAUSE_FILE;
+    if (@file_put_contents($path, $token) !== strlen($token)) {
+        throw new \RuntimeException('the file that pauses the sites could not be written (is data_share/ writable?).');
+    }
+    return $token;
+}
+
+/** Let the sites run again, unless a later restore has since paused them. */
+function ihymnsRestorePauseClear(string $dataShare, string $token): void
+{
+    $path = $dataShare . '/' . IHYMNS_RESTORE_PAUSE_FILE;
+    if (is_file($path) && file_get_contents($path) === $token && !@unlink($path)) {
+        error_log('[restore] the file that pauses the sites could not be removed: ' . $path);
+    }
+}

@@ -184,6 +184,9 @@ foreach ($columns['tblActivityLog'] as $name => $c) {
 }
 $zero['Id'] = 0;
 $insert('tblActivityLog', $zero);
+/* A restore recounts the songs, so the counts start right. */
+require_once $repo . '/appWeb/.sql/lib/songcount-triggers.php';
+ihymnsSongCountRecompute($db, static function (): void {});
 $db->close();
 
 echo "the database under test\n";
@@ -311,6 +314,9 @@ foreach (['an old file' => $oldName, "backup.php's file" => $newName] as $label 
     chk('every table and view is as it was (rows and definitions)', $got === $want, $differs($want, $got));
     chk('no row points at a missing row', !str_contains($out, 'point at a row that is not there'), $out);
     chk('the file restored is still there, with a snapshot', is_file("{$backups}/{$file}") && str_contains($out, 'pre-restore snapshot:'));
+    $triggers = $connect()->query('SHOW TRIGGERS')->num_rows;
+    chk('the song-count triggers are back', $triggers === 3, $triggers . ' ' . substr($out, -900));
+    chk('the sites are no longer paused', !file_exists("{$site}/appWeb/data_share/restore-in-progress.pause"));
 }
 
 /* A snapshot never pushes older backups out. */
@@ -463,6 +469,36 @@ chk('the restore reports failure', $code === 1 && str_contains($out, 'The restor
 chk('and the database is put back as it was', str_contains($out, 'put back') && $got === $now, $differs($now, $got) . ' ' . substr($out, -400));
 chk('the message names no stored values', !str_contains($out, "it's"), substr($out, -400));
 unlink("{$backups}/{$twice}");
+
+/* ---- the way back fails too: the sites stay paused ---- */
+echo "\nwhen the database cannot be put back\n";
+$unloadable = "-- iHymns Database Backup\nSET FOREIGN_KEY_CHECKS = 0;\nCREATE TABLE `zzOnce` (`id` int PRIMARY KEY);\nINSERT INTO `zzOnce` (`id`) VALUES (1), (1);\nSET FOREIGN_KEY_CHECKS = 1;\n";
+file_put_contents("{$backups}/ihymns-backup-21000101-000009.sql", $unloadable);
+file_put_contents("{$sqlDir}/backup.php", "<?php \$filepath = " . var_export("{$backups}/ihymns-backup-21000101-000009.sql", true) . "; \$backupOk = true;\n");
+[$code, $out] = $restore('ihymns-backup-21000101-000009.sql');
+$pauseFile = "{$site}/appWeb/data_share/restore-in-progress.pause";
+chk('says so, and leaves the sites paused', $code === 1 && str_contains($out, 'could not be put back') && str_contains($out, 'stay paused') && file_exists($pauseFile), $code . ' ' . substr($out, -600));
+copy("{$repo}/appWeb/.sql/backup.php", "{$sqlDir}/backup.php");
+unlink("{$backups}/ihymns-backup-21000101-000009.sql");
+file_put_contents("{$backups}/{$oldName}", gzencode($oldSql));
+[$code, $out] = $restore($oldName);
+chk('the next restore that succeeds lets the sites run again', $code === 0 && !file_exists($pauseFile) && $fingerprint(true) === $want, $code . ' ' . $differs($want, $fingerprint(true)) . substr($out, -600));
+
+/* ---- on the Setup page: the database cards still to run ---- */
+file_put_contents("{$site}/cards.php", "<?php define('IHYMNS_SETUP_DASHBOARD', true);\n"
+    . "\$migrationOrder = ['done-card', 'waiting-card', 'by-hand-card']; \$migrationManual = ['by-hand-card' => true];\n"
+    . "\$migrationProbes = ['done-card' => static fn(\$db) => false, 'waiting-card' => static fn(\$db) => true, 'by-hand-card' => static fn(\$db) => true];\n"
+    . "require " . var_export("{$sqlDir}/restore.php", true) . ";\n");
+$server = proc_open([PHP_BINARY, '-S', "127.0.0.1:{$port}", "{$site}/cards.php"], [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $unused);
+$page = false;
+for ($try = 0; $try < 50 && $page === false; $try++) {
+    usleep(100000);
+    $page = @file_get_contents("http://127.0.0.1:{$port}/?confirm=1&file={$oldName}");
+}
+proc_terminate($server);
+proc_close($server);
+chk('a restore on the page names only the cards still to run', is_string($page) && str_contains($page, 'still to run') && str_contains($page, 'waiting-card')
+    && !str_contains($page, 'done-card') && !str_contains($page, 'by-hand-card'), substr((string)$page, -900));
 
 /* ---- an ordinary database account ---- */
 echo "\nan ordinary database account\n";

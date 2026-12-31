@@ -18,7 +18,11 @@ declare(strict_types=1);
  *   3. remove every view and table, then load the file, with link checking off;
  *   4. check the row counts; report any row pointing at a missing row;
  *   5. if 3 or 4 failed, put the snapshot back the same way;
- *   6. after a successful restore, sign everyone out (D-201).
+ *   6. after a successful restore: move waiting account deletions back, put the
+ *      song-count triggers back and recount, sign everyone out (D-201), and list
+ *      the database cards still to run.
+ * The sites are paused (maintenance page) from just before step 3 until the end.
+ * They stay paused, for two hours at most, if the database could not be put back.
  * A refused or failed restore throws (the command line exits with 1), so the
  * Setup page shows an error and records one.
  * The reading and loading functions are in lib/db-dump.php.
@@ -260,6 +264,49 @@ $_restoreWhole = static function (?string $which) use ($_restoreConnect): void {
         error_log('[restore] the "restore in progress" note could not be removed: ' . $e->getMessage());
     }
 };
+/* Every site shows the maintenance page while the data is being replaced. */
+$dataShare = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'data_share';
+try {
+    $_pause = ihymnsRestorePauseSet($dataShare);
+} catch (\Throwable $e) {
+    $_restoreWhole($_marker);
+    $_restoreFail('The restore could not start: ' . $e->getMessage() . ' Nothing has been changed.');
+}
+
+/* Backups do not hold triggers, so they go with their tables. Install them again and
+   recount. A host that refuses triggers is a note; the site still counts for itself. */
+$_songCounts = static function () use ($_restoreConnect, $_shown): void {
+    try {
+        $connection = $_restoreConnect();
+        $columns = (int)$connection->query(
+            "SELECT COUNT(*) FROM `information_schema`.`COLUMNS` WHERE `TABLE_SCHEMA` = DATABASE()
+              AND ((`TABLE_NAME` = 'tblSongbooks' AND `COLUMN_NAME` = 'SongCount')
+                OR (`TABLE_NAME` = 'tblSongs' AND `COLUMN_NAME` = 'SongbookAbbr'))"
+        )->fetch_row()[0];
+        if ($columns === 2) {
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'lib' . DIRECTORY_SEPARATOR . 'songcount-triggers.php';
+            $say = static function (string $line) use ($_shown): void {
+                output('  ' . $_shown($line));
+            };
+            ihymnsSongCountTriggersInstall($connection, $say);
+            ihymnsSongCountRecompute($connection, $say);
+        }
+        $connection->close();
+    } catch (\Throwable $e) {
+        output('  [NOTE] the song-count triggers were not put back: ' . $_shown($e->getMessage())
+            . ' Run the "SongCount Triggers" card on /manage/setup-database.');
+    }
+};
+/* A failure that leaves the database incomplete keeps the sites paused. */
+$_keepPaused = static function () use ($dataShare, $_pause): string {
+    try {
+        ihymnsRestorePauseSet($dataShare, $_pause);
+    } catch (\Throwable $e) {
+        error_log('[restore] ' . $e->getMessage());
+    }
+    return ' The sites stay paused (maintenance page) for two hours, or until a restore succeeds.';
+};
+
 $_stuck = ' Until a restore succeeds, the first-install pages stay closed while there are no accounts; '
     . 'if you cannot sign in, remove the table tblRestoreInProgress in your database tool.';
 
@@ -269,6 +316,7 @@ try {
     $mysql = $_loadAndCount($source, $backup['tables']);
 } catch (IhymnsDumpUntouched $e) {
     $_restoreWhole($_marker);
+    ihymnsRestorePauseClear($dataShare, $_pause);
     $_restoreFail('The restore could not start: ' . $e->getMessage() . ' Nothing has been changed.');
 } catch (\Throwable $e) {
     $problem = $e->getMessage();
@@ -278,16 +326,18 @@ try {
 if ($problem !== null) {
     output('  [FAIL] ' . $_shown($problem));
     if ($snapshot === null) {
-        $_restoreFail('The restore failed (' . $problem . '). The database is now incomplete, and no snapshot was taken.' . $_stuck);
+        $_restoreFail('The restore failed (' . $problem . '). The database is now incomplete, and no snapshot was taken.' . $_keepPaused() . $_stuck);
     }
     output('  Putting the database back as it was…');
     try {
         $_loadAndCount($snapshot, $snapshotHolds['tables'])->close();
     } catch (\Throwable $e) {
         $_restoreFail('The restore failed (' . $problem . '), and the database could not be put back (' . $e->getMessage()
-            . '). The database is incomplete. Keep people off the site and restore ' . basename($snapshot) . '.' . $_stuck);
+            . '). The database is incomplete. Restore ' . basename($snapshot) . '.' . $_keepPaused() . $_stuck);
     }
     $_restoreWhole($_marker);
+    $_songCounts();
+    ihymnsRestorePauseClear($dataShare, $_pause);
     $_restoreFail('The restore failed (' . $problem . '). The database has been put back as it was just before (snapshot '
         . basename($snapshot) . ').');
 }
@@ -333,14 +383,46 @@ try {
     output('  [NOTE] waiting account deletions were not moved: ' . $_shown($e->getMessage()));
 }
 
+$_songCounts();
+
 /* #2375, D-201: the file holds the sign-ins of the day it was made, so a device signed out since then
    would work again. Everybody is signed out once. Not best effort: if it cannot be done, say so. */
+$_after = [];   /* what still went wrong once the data was back */
 try {
     ihymnsRestoreSignEveryoneOut($mysql, defined('IHYMNS_INCLUDES_DIR') ? IHYMNS_INCLUDES_DIR : dirname(__DIR__) . '/public_html/includes');
     output('  [OK] everyone has been signed out, including you: sign in again.');
 } catch (\Throwable $e) {
-    $_restoreFail('The database was restored, but not everybody could be signed out (' . $e->getMessage()
-        . '). Restore the same file again, or use "Sign out everywhere" for each account.');
+    $_after[] = 'not everybody could be signed out (' . $e->getMessage()
+        . '). Restore the same file again, or use "Sign out everywhere" for each account.';
+}
+
+/* An older backup can predate newer database changes. The Setup page knows which
+   cards are still to run; the command line does not load them. */
+if (isset($migrationOrder, $migrationProbes) && is_array($migrationOrder)) {
+    $pending = [];
+    foreach ($migrationOrder as $slug) {
+        if (!empty($migrationManual[$slug])) {
+            continue;
+        }
+        try {
+            $isPending = !isset($migrationProbes[$slug]) || $migrationProbes[$slug]($mysql) === true;
+        } catch (\Throwable $e) {
+            $isPending = true;
+        }
+        if ($isPending) {
+            $pending[] = $slug;
+        }
+    }
+    output($pending === []
+        ? '  [OK] no database cards are waiting to run'
+        : '  [NOTE] database cards still to run (press "Apply all pending"): ' . $_shown(implode(', ', $pending)));
+} else {
+    output('  [NOTE] Open /manage/setup-database and apply any pending database cards.');
+}
+
+ihymnsRestorePauseClear($dataShare, $_pause);
+if ($_after !== []) {
+    $_restoreFail('The database was restored, but ' . implode(' Also: ', $_after));
 }
 
 output('');
