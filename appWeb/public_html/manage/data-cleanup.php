@@ -121,13 +121,13 @@ $kinds = ['song' => 'Song', 'alt' => 'Other title', 'work' => 'Work'];
         <?php elseif ($list === []): ?>
             <div class="alert alert-info" role="status">No stored title needs changing.</div>
         <?php else: ?>
-            <table class="table table-sm admin-table-responsive">
+            <table class="table table-sm cp-sortable admin-table-responsive">
                 <caption class="visually-hidden">Titles that would change, by songbook and language</caption>
                 <thead><tr>
-                    <th scope="col" data-col-priority="primary">Songbook</th>
-                    <th scope="col" data-col-priority="secondary">Language</th>
-                    <th scope="col" data-col-priority="primary" class="text-end">Clear</th>
-                    <th scope="col" data-col-priority="primary" class="text-end">Doubtful</th>
+                    <th scope="col" data-col-priority="primary" data-sort-key="songbook" data-sort-type="text">Songbook</th>
+                    <th scope="col" data-col-priority="secondary" data-sort-key="language" data-sort-type="text">Language</th>
+                    <th scope="col" data-col-priority="primary" class="text-end" data-sort-key="clear" data-sort-type="number">Clear</th>
+                    <th scope="col" data-col-priority="primary" class="text-end" data-sort-key="doubtful" data-sort-type="number">Doubtful</th>
                 </tr></thead>
                 <tbody>
                 <?php foreach (titleCleanupCounts($list) as $c): ?>
@@ -150,13 +150,13 @@ $kinds = ['song' => 'Song', 'alt' => 'Other title', 'work' => 'Work'];
             <form data-unsaved="off" data-unsaved-reason="Ticks and a typed confirmation only: nothing written is lost by leaving" method="post" action="?songbook=<?= $h(rawurlencode($book)) ?>">
                 <input type="hidden" name="csrf_token" value="<?= $h($csrf) ?>">
                 <button type="button" class="btn btn-sm btn-outline-secondary mb-2" id="title-select-clear">Select all clear changes</button>
-                <table class="table table-sm admin-table-responsive">
+                <table class="table table-sm cp-sortable admin-table-responsive">
                     <caption class="visually-hidden">Old and new titles</caption>
                     <thead><tr>
                         <th scope="col" data-col-priority="primary">Pick</th>
-                        <th scope="col" data-col-priority="primary">Now</th>
-                        <th scope="col" data-col-priority="primary">Would be</th>
-                        <th scope="col" data-col-priority="secondary">What</th>
+                        <th scope="col" data-col-priority="primary" data-sort-key="now" data-sort-type="text">Now</th>
+                        <th scope="col" data-col-priority="primary" data-sort-key="next" data-sort-type="text">Would be</th>
+                        <th scope="col" data-col-priority="secondary" data-sort-key="what" data-sort-type="text">What</th>
                     </tr></thead>
                     <tbody>
                     <?php foreach ($rows as $i => $r): ?>
@@ -212,6 +212,11 @@ $kinds = ['song' => 'Song', 'alt' => 'Other title', 'work' => 'Work'];
             </ul>
         <?php endif; ?>
     </div>
+
+    <script type="module">
+        import { bootSortableTables } from '/js/modules/admin-table-sort.js?v=<?= filemtime(dirname(__DIR__) . '/js/modules/admin-table-sort.js') ?>';
+        bootSortableTables();
+    </script>
 
     <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-footer.php'; ?>
 </body>

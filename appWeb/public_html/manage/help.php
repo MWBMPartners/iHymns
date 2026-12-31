@@ -164,6 +164,12 @@ $sections = [
         'title' => 'Linked songs',
         'group' => 'Content',
     ],
+    [
+        'id'    => 'data-cleanup',
+        'icon'  => 'bi-type',
+        'title' => 'Data Clean-up',
+        'group' => 'Content',
+    ],
     /* #2073 commit 15 — the curator review queue for old plain-text voice
        markers ("WOMEN" / "MEN: You are holy," / "(echo)") a one-off scan
        found sitting in songs' lyric TEXT. Icon + Content placement mirror
@@ -1351,6 +1357,23 @@ foreach ($sections as $s) {
                     <p>
                         <strong>Empty copies of sections.</strong> A merge fault in June 2026 gave some songs a second verse or chorus heading with no words. The <em>Empty copies of sections</em> card on Database setup counts and lists them. Its button backs up the database first, then removes only an empty heading that repeats a section with words, in the same place, and holds nothing of its own. Others are listed as kept, to check in the song editor.
                     </p>
+                </section>
+
+                <section id="data-cleanup" class="help-section card-admin mb-4">
+                    <h2><i aria-hidden="true" class="bi bi-type me-2"></i>Data Clean-up</h2>
+                    <p class="role-badges">
+                        <span class="badge bg-warning text-dark">admin</span>
+                        <span class="badge bg-danger">Global Admin</span>
+                    </p>
+                    <p>
+                        <strong>Song titles in Title Case.</strong> New and edited titles are saved in Title Case. This page lists the older titles that would change, by songbook and language. Nothing changes until you pick it. It needs permission to bulk-edit songs, and the <em>Title Case song titles</em> card on Database setup.
+                    </p>
+                    <dl class="actions">
+                        <dt>Change the picked titles</dt><dd>One songbook at a time. Type its abbreviation to confirm. A title edited since the list was shown is left alone. Take a fresh backup first: the three sites share one database.</dd>
+                        <dt>Select all clear changes</dt><dd>Ticks everything except the doubtful ones (marked with why). Check those one by one.</dd>
+                        <dt>Keep the picked titles as they are</dt><dd>They are not listed again, and are never put into Title Case.</dd>
+                        <dt>Undo this batch</dt><dd>Puts the old titles back, except any edited since.</dd>
+                    </dl>
                 </section>
 
                 <section id="linked-songs" class="help-section card-admin mb-4">
