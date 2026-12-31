@@ -319,6 +319,35 @@ foreach (['an old file' => $oldName, "backup.php's file" => $newName] as $label 
     chk('the sites are no longer paused', !file_exists("{$site}/appWeb/data_share/restore-in-progress.pause"));
 }
 
+/* ---- the layout from before 11 August 2026: views written as tables, one row per
+   instruction (the writer as it was, git 4acac767~1) ---- */
+echo "\nrestoring a very old file\n";
+$c = $connect();
+$olderSql = "-- iHymns Database Backup\n-- Generated: " . date('c') . "\n-- Database: x\n\nSET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS = 0;\n\n";
+foreach ($c->query('SHOW TABLES')->fetch_all() as [$name]) {
+    $create = $c->query("SHOW CREATE TABLE `{$name}`")->fetch_assoc()['Create Table'] ?? '';
+    $olderSql .= "-- Table: {$name}\nDROP TABLE IF EXISTS `{$name}`;\n" . $create . ";\n\n";
+    foreach ($c->query("SELECT * FROM `{$name}`")->fetch_all(MYSQLI_ASSOC) as $row) {
+        $values = array_map(static fn($v) => $v === null ? 'NULL' : "'" . $c->real_escape_string((string)$v) . "'", $row);
+        $olderSql .= "INSERT INTO `{$name}` (" . implode(', ', array_map(static fn($k) => "`{$k}`", array_keys($row))) . ") VALUES (" . implode(', ', $values) . ");\n";
+    }
+}
+$olderSql .= "SET FOREIGN_KEY_CHECKS = 1;\n";
+$c->close();
+chk('the very old file has rows for a view', str_contains($olderSql, 'INSERT INTO `tblCreditPeople`') && !str_contains($olderSql, 'CREATE ALGORITHM'));
+$older = 'ihymns-backup-20190601-000001.sql';
+file_put_contents("{$backups}/{$older}", $olderSql);
+$damage();
+[$code, $out] = $restore($older);
+$got = $fingerprint(true);
+$tablesOnly = static fn(array $all): array => array_filter($all, static fn(array $o): bool => $o['type'] !== 'VIEW');
+chk('it restores, and lists the views it left out', $code === 0 && str_contains($out, 'as if they were tables') && str_contains($out, 'tblCreditPeople'), $code . ' ' . substr($out, -900));
+chk('every table is as it was, and the views are left for the database cards', $got === $tablesOnly($want), $differs($tablesOnly($want), $got));
+/* Put the views back for the checks that follow. */
+[$code, $out] = $restore($oldName);
+chk('a later restore brings the views back', $code === 0 && $fingerprint(true) === $want, $differs($want, $fingerprint(true)));
+unlink("{$backups}/{$older}");
+
 /* A snapshot never pushes older backups out. */
 for ($n = 10; $n < 19; $n++) { file_put_contents("{$backups}/ihymns-backup-20190101-0000{$n}.sql", 'x'); touch("{$backups}/ihymns-backup-20190101-0000{$n}.sql", 1_500_000_000); }
 $before = count(glob("{$backups}/*"));
