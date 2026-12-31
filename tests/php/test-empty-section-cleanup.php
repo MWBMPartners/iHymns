@@ -39,6 +39,7 @@ register_shutdown_function(static function () use ($admin): void {
 require_once $web . '/includes/db_mysql.php';
 require_once $web . '/includes/activity_log.php';
 require_once $web . '/includes/empty_section_cleanup.php';
+require_once $web . '/includes/lyric_lines_sync.php';
 
 $fail = 0; $pass = 0;
 function chk(string $label, bool $cond, string $detail = ''): void
@@ -144,7 +145,7 @@ $song('ZZ-6');
 $section('ZZ-6', 0, $words);
 $later = $section('ZZ-6', 0);
 ob_start();
-emptySectionsCardRender($db, 'form-code', null);
+emptySectionsCardRender($db, 'form-code', null, true);
 $html = (string)ob_get_clean();
 chk('the card counts and lists, with a button to back up and remove',
     str_contains($html, '<strong>1</strong> song(s)') && str_contains($html, 'ZZ-6') && str_contains($html, 'value="remove-empty-sections"') && $exists($later));
@@ -162,6 +163,106 @@ $answer = emptySectionsCardAction($db, emptySectionScan($db)['fingerprint'], $co
 $made = glob($copy . '/data_share/backups/ihymns-backup-*') ?: [];
 chk('a backup is made, then the listed section goes', $answer['ok'] && count($made) === 1 && !$exists($later)
     && str_contains($answer['message'], basename($made[0] ?? '?')), $answer['message']);
+
+/* The card only looks when asked: an ordinary visit to Database setup does not scan. */
+$song('ZZ-7');
+$section('ZZ-7', 0, $words);
+$later7 = $section('ZZ-7', 0);
+ob_start();
+emptySectionsCardRender($db, 'form-code', null);
+$html = (string)ob_get_clean();
+chk('without being asked the card lists nothing, and offers to check',
+    !str_contains($html, 'ZZ-7') && !str_contains($html, 'value="remove-empty-sections"') && str_contains($html, 'empty_sections=check'));
+
+/* A name or language that merely LOOKS like an empty list is still something of its own. */
+$song('ZZ-8');
+$section('ZZ-8', 0, $words);
+$odd = [$section('ZZ-8', 0, [], ['Label' => '[]']), $section('ZZ-8', 0, [], ['Label' => 'null']),
+    $section('ZZ-8', 0, [], ['Language' => '[]']), $section('ZZ-8', 0, [], ['Language' => 'null'])];
+$found = emptySectionScan($db, 'ZZ-8');
+chk('a name or language typed as [] or null is kept', $found['remove'] === [] && array_column($found['kept'], 'componentId') === $odd, json_encode($found));
+
+/* A column added later is compared too, so it cannot be lost. */
+$db->query("ALTER TABLE `tblSongComponents` ADD `LaterColumn` VARCHAR(20) NULL");
+$song('ZZ-9');
+$section('ZZ-9', 0, $words, ['LaterColumn' => 'same']);
+$later9 = $section('ZZ-9', 0, [], ['LaterColumn' => 'different']);
+$same9  = $section('ZZ-9', 0, [], ['LaterColumn' => 'same']);
+$found = emptySectionScan($db, 'ZZ-9');
+chk('a column nobody listed is compared as well', array_column($found['remove'], 'componentId') === [$same9]
+    && array_column($found['kept'], 'componentId') === [$later9], json_encode($found));
+
+/* More songs than one request may log: every one still has its line, and the summary is written. */
+for ($i = 1; $i <= 205; $i++) {
+    $song("ZZ-B{$i}");
+    $section("ZZ-B{$i}", 0, $words);
+    $section("ZZ-B{$i}", 0);
+}
+ob_start();
+emptySectionsCardRender($db, 'form-code', null, true);
+$html = (string)ob_get_clean();
+chk('the card lists every song, not only the first 200', str_contains($html, 'ZZ-B205') && !str_contains($html, ' more</li>'));
+
+/* While a restore holds its lock, nothing is removed. */
+$other = new mysqli($o['host'], $o['user'], $o['pass'], DB_NAME, (int)$o['port']);
+$other->query("SELECT GET_LOCK(CONCAT('ihymns_restore_', MD5(LOWER(DATABASE()))), 0)");
+$n = $count('tblSongComponents');
+$answer = emptySectionsCardAction($db, emptySectionScan($db)['fingerprint'], $copy . '/.sql');
+chk('while a restore runs the card refuses', !$answer['ok'] && str_contains($answer['message'], 'restore') && $count('tblSongComponents') === $n, $answer['message']);
+$other->query("SELECT RELEASE_LOCK(CONCAT('ihymns_restore_', MD5(LOWER(DATABASE()))))");
+
+/* A removal that cannot be logged is undone. */
+$db->query('RENAME TABLE `tblActivityLog` TO `tblActivityLogAway`');
+$threw = false;
+try { emptySectionRemove($db, emptySectionScan($db)['fingerprint']); } catch (\Throwable $e) { $threw = true; }
+$db->query('RENAME TABLE `tblActivityLogAway` TO `tblActivityLog`');
+chk('without its log line a song is not changed', $threw && $count('tblSongComponents') === $n);
+
+$answer = emptySectionsCardAction($db, emptySectionScan($db)['fingerprint'], $copy . '/.sql');
+$lines205 = (int)$db->query("SELECT COUNT(*) FROM `tblActivityLog` WHERE `Action` = 'setup.empty_sections.remove' AND `EntityId` LIKE 'ZZ-B%'")->fetch_row()[0];
+$summary = $db->query("SELECT `Details` FROM `tblActivityLog` WHERE `Action` = 'setup.empty_sections.run' ORDER BY `Id` DESC LIMIT 1")->fetch_row()[0] ?? '';
+chk('all 205 songs have their own log line', $answer['ok'] && $lines205 === 205, $lines205 . ' ' . $answer['message']);
+chk('the summary line is written and names the backup', str_contains($summary, '"backup"') && str_contains($summary, 'ihymns-backup-'), $summary);
+chk('the restore lock is let go afterwards', (int)$other->query("SELECT IS_FREE_LOCK(CONCAT('ihymns_restore_', MD5(LOWER(DATABASE()))))")->fetch_row()[0] === 1);
+
+/* An editor that read the song before the deletion, then saves words into the deleted section. */
+$other->query('SET SESSION innodb_lock_wait_timeout = 1');
+$song('ZZ-10');
+$full10  = $section('ZZ-10', 0, $words);
+$empty10 = $section('ZZ-10', 0);
+$db->query('SET SESSION innodb_snapshot_isolation = OFF');   /* as on MySQL */
+$db->begin_transaction();
+$db->query("SELECT `Id` FROM `tblSongComponents` WHERE `SongId` = 'ZZ-10'")->fetch_all();   /* the editor's read */
+$other->query("DELETE FROM `tblSongComponents` WHERE `Id` = {$empty10}");                   /* the clean-up */
+lyricLinesWriteComponents($db, 'ZZ-10', [
+    ['id' => $full10, 'type' => 'verse', 'number' => 1, 'lines' => $words],
+    ['id' => $empty10, 'type' => 'verse', 'number' => 1, 'lines' => ['Typed while it was being removed']],
+]);
+$db->commit();
+$stranded = (int)$db->query("SELECT COUNT(*) FROM `tblLyricLines` l LEFT JOIN `tblSongComponents` c ON c.`Id` = l.`ComponentId`
+    WHERE l.`ComponentId` IS NOT NULL AND c.`Id` IS NULL")->fetch_row()[0];
+$saved = (int)$db->query("SELECT COUNT(*) FROM `tblLyricLines` l JOIN `tblSongComponents` c ON c.`Id` = l.`ComponentId`
+    WHERE c.`SongId` = 'ZZ-10' AND l.`LineText` = 'Typed while it was being removed'")->fetch_row()[0];
+chk('words are never left on a deleted section', $stranded === 0, (string)$stranded);
+chk('and they are saved, in a section that exists', $saved === 1, (string)$saved);
+
+/* Once an editor has locked a song's sections, the clean-up waits for it. */
+$db->begin_transaction();
+lyricLinesLockSongSections($db, 'ZZ-10');
+$code = 0;
+try { $other->query("DELETE FROM `tblSongComponents` WHERE `Id` = {$full10}"); } catch (\mysqli_sql_exception $e) { $code = $e->getCode(); }
+$db->rollback();
+chk('the lock makes a second writer wait', $code === 1205, (string)$code);
+
+/* Every editor path that reads the sections and writes them back takes that lock first. */
+$api2 = (string)file_get_contents($web . '/manage/editor/api2.php');
+foreach (['component_upsert', 'component_delete', 'component_reorder'] as $action) {
+    $body = substr($api2, (int)strpos($api2, "case '{$action}':"));
+    $lock = strpos($body, 'lyricLinesLockSongSections($db, $songId)');
+    $read = strpos($body, 'ed2_currentComponents($db, $songId)');
+    chk("{$action} locks before it reads", $lock !== false && $read !== false && $lock < $read);
+}
+
 exec('rm -rf ' . escapeshellarg(IHYMNS_DATA_SHARE_DIR));
 
 echo "\n{$pass} passed, {$fail} failed\n";

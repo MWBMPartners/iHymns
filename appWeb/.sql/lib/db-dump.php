@@ -621,7 +621,7 @@ function ihymnsDumpGeneratedColumns(\mysqli $db, string $table): array
  *
  * @return array<string, int> rows the database accepted, by table
  */
-function ihymnsDumpLoad(\mysqli $db, string $path, ?IhymnsBackupKeys $keys = null): array
+function ihymnsDumpLoad(\mysqli $db, string $path, ?IhymnsBackupKeys $keys = null, ?callable $alive = null): array
 {
     /* Open the file and prove its start BEFORE anything is removed: it may have been deleted
        or replaced since it was checked. It stays open, so deleting it later does no harm. */
@@ -671,6 +671,9 @@ function ihymnsDumpLoad(\mysqli $db, string $path, ?IhymnsBackupKeys $keys = nul
     $db->autocommit(false);
     try {
         foreach (ihymnsDumpPieces($chunks) as [$type, $text]) {
+            if ($alive !== null) {
+                $alive();   /* called between instructions, for the restore's site pause */
+            }
             if ($type === 'empty') {
                 $oldViews->nothing();
             }

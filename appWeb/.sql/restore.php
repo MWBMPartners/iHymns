@@ -305,9 +305,10 @@ if ($skipSnapshot) {
 output('');
 
 /* ---- 3 + 4. Load, then count ---- */
-$_loadAndCount = static function (string $path, array $expected) use ($_restoreConnect, $_keys): \mysqli {
+$_alive = null;   /* set once the sites are paused */
+$_loadAndCount = static function (string $path, array $expected) use ($_restoreConnect, $_keys, &$_alive): \mysqli {
     $connection = $_restoreConnect();
-    $inserted = ihymnsDumpLoad($connection, $path, $_keys);
+    $inserted = ihymnsDumpLoad($connection, $path, $_keys, $_alive);
     foreach ($expected as $table => $rows) {
         if (($inserted[$table] ?? -1) !== $rows) {
             throw new \RuntimeException('table ' . $table . ': ' . number_format($inserted[$table] ?? 0)
@@ -341,6 +342,7 @@ $_restoreWhole = static function (?string $which) use ($_restoreConnect): bool {
 $dataShare = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'data_share';
 try {
     $_pause = ihymnsRestorePauseSet($dataShare);
+    $_alive = ihymnsRestorePauseKeepAlive($dataShare, $_pause);
 } catch (\Throwable $e) {
     $_restoreWhole($_marker);
     $_restoreFail('The restore could not start: ' . $e->getMessage() . ' Nothing has been changed.');

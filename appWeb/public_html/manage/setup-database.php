@@ -3488,12 +3488,12 @@ if ($hasCredentials && defined('DB_HOST')) {
                 </div>
             </div>
             <?php
-                /* #2506: counts on every visit; changes nothing until its button is pressed. */
+                /* #2506: searches only when asked; changes nothing until its button is pressed. */
                 $emptySectionsFile = __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'empty-sections-card.php';
                 if (!$isInitialSetup && $hasCredentials && is_file($emptySectionsFile)) {
                     require_once $emptySectionsFile;
                     try {
-                        emptySectionsCardRender(getDbMysqli(), csrfToken(), $emptySectionsResult);
+                        emptySectionsCardRender(getDbMysqli(), csrfToken(), $emptySectionsResult, ($_GET['empty_sections'] ?? '') === 'check');
                     } catch (\Throwable $_e) {
                         error_log('[empty-sections] card not shown: ' . $_e->getMessage());
                     }

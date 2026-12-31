@@ -649,6 +649,9 @@ function languageTagRemapLinePath(\mysqli $db, string $fromTag, string $toTag): 
     $touched = 0;
     foreach ($batch as $songId) {
         try {
+            /* One transaction per song, holding its sections from before they are read (#2506). */
+            $db->begin_transaction();
+            lyricLinesLockSongSections($db, $songId);
             $components = lyricLinesEditableComponents($db, $songId);
             $changed = false;
             foreach ($components as &$c) {
@@ -672,7 +675,9 @@ function languageTagRemapLinePath(\mysqli $db, string $fromTag, string $toTag): 
                 $touched++;
                 $linesUpdated++; // per-song count; exact line count isn't surfaced — the tag-level total from the audit scan already reports usage
             }
+            $db->commit();
         } catch (\Throwable $e) {
+            $db->rollback();
             error_log("[languageTagRemapLinePath:$songId] " . $e->getMessage());
         }
     }

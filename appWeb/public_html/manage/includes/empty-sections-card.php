@@ -7,9 +7,10 @@ declare(strict_types=1);
  *
  * Copyright (c) 2026 MWBM Partners Ltd. All rights reserved.
  *
- * ELI5: the card counts the songs with an empty copy of a verse or chorus and
- * lists them. Pressing the button backs the database up first, then removes
- * only what was listed. If the backup fails, nothing is removed.
+ * ELI5: when asked, the card counts the songs with an empty copy of a verse or
+ * chorus and lists them all. Pressing the button backs the database up first,
+ * then removes only what was listed. If the backup fails, or a restore is
+ * running, nothing is removed.
  *
  * @see appWeb/public_html/includes/empty_section_cleanup.php  decides what may be removed
  */
@@ -20,9 +21,6 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
 }
 
 require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'empty_section_cleanup.php';
-
-/** How many songs' rows the card lists; the rest are counted and still removed. */
-const EMPTY_SECTIONS_CARD_ROWS = 200;
 
 /**
  * Make a backup with the same script as "Run Backup". It removes no older
@@ -61,7 +59,15 @@ function emptySectionsCardAction(\mysqli $db, string $shownFingerprint, string $
 {
     @set_time_limit(0);
     @ignore_user_abort(true);
+    $backup = null;
+    $locked = false;
+    /* The restore's own lock, so the two never run at once (as the backup encryption card does). */
+    $lockName = "CONCAT('ihymns_restore_', MD5(LOWER(DATABASE())))";
     try {
+        $locked = (int)$db->query("SELECT GET_LOCK({$lockName}, 0)")->fetch_row()[0] === 1;
+        if (!$locked) {
+            return ['ok' => false, 'message' => 'A restore is running, so nothing was removed. Try again when it has finished.'];
+        }
         $scan = emptySectionScan($db);
         if ($scan['remove'] === []) {
             return ['ok' => true, 'message' => 'There is nothing to remove.'];
@@ -75,32 +81,45 @@ function emptySectionsCardAction(\mysqli $db, string $shownFingerprint, string $
             return ['ok' => false, 'message' => 'The backup did not complete, so nothing was removed: ' . $e->getMessage()];
         }
         $done = emptySectionRemove($db, $shownFingerprint);
+        logActivity('setup.empty_sections.run', 'database', '', $done + ['backup' => $backup]);
     } catch (\Throwable $e) {
         error_log('[empty-sections] ' . $e->getMessage());
-        logActivity('setup.empty_sections.run', 'database', '', ['error' => $e->getMessage()], 'error');
-        return ['ok' => false, 'message' => 'It stopped with an error. Songs already done stay done; check the list and run it again. ' . $e->getMessage()];
+        logActivity('setup.empty_sections.run', 'database', '', ['error' => $e->getMessage(), 'backup' => $backup], 'error');
+        return ['ok' => false, 'message' => 'It stopped with an error. Songs already done stay done; check the list and run it again. '
+            . ($backup === null ? '' : "Backup made first: {$backup}. ") . $e->getMessage()];
+    } finally {
+        if ($locked) {
+            try {
+                $db->query("SELECT RELEASE_LOCK({$lockName})");
+            } catch (\Throwable $e) {
+                error_log('[empty-sections] ' . $e->getMessage());   /* the lock goes with the connection */
+            }
+        }
     }
-    logActivity('setup.empty_sections.run', 'database', '', $done + ['backup' => $backup]);
     return ['ok' => true, 'message' => "Removed {$done['sections']} empty section(s) from {$done['songs']} song(s). Backup made first: {$backup}."];
 }
 
-/** Draw the card. Looking changes nothing. */
-function emptySectionsCardRender(\mysqli $db, string $csrf, ?array $result): void
+/**
+ * Draw the card. Looking changes nothing.
+ *
+ * The songs are only searched when asked ($check), or after the button was pressed:
+ * an ordinary visit to Database setup does not pay for it.
+ */
+function emptySectionsCardRender(\mysqli $db, string $csrf, ?array $result, bool $check = false): void
 {
     $e = static fn(string $text): string => htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    $asked = $check || $result !== null;
     try {
-        $scan = emptySectionScan($db);
+        $scan = $asked ? emptySectionScan($db) : null;
     } catch (\Throwable $error) {
         error_log('[empty-sections] could not count: ' . $error->getMessage());
         $scan = null;
     }
     $list = static function (array $rows) use ($e): void {
-        echo '<ul class="small mb-2">';
-        foreach (array_slice($rows, 0, EMPTY_SECTIONS_CARD_ROWS) as $row) {
+        /* Every row, in a box that scrolls: nothing is removed that could not be seen here. */
+        echo '<ul class="small mb-2 overflow-auto" style="max-height:20rem" tabindex="0" aria-label="Sections">';
+        foreach ($rows as $row) {
             echo '<li>' . $e($row['songId'] . ' · ' . $row['title']) . ': ' . $e(ucfirst($row['type']) . ' ' . $row['number']) . '</li>';
-        }
-        if (count($rows) > EMPTY_SECTIONS_CARD_ROWS) {
-            echo '<li>and ' . (count($rows) - EMPTY_SECTIONS_CARD_ROWS) . ' more</li>';
         }
         echo '</ul>';
     };
@@ -117,7 +136,9 @@ function emptySectionsCardRender(\mysqli $db, string $csrf, ?array $result): voi
                 <?php if ($result !== null): ?>
                     <div class="alert <?= $result['ok'] ? 'alert-success' : 'alert-danger' ?> small" role="status"><?= $e($result['message']) ?></div>
                 <?php endif; ?>
-                <?php if ($scan === null): ?>
+                <?php if (!$asked): ?>
+                    <a class="btn btn-outline-secondary btn-action" href="?empty_sections=check#empty-sections">Check for empty copies</a>
+                <?php elseif ($scan === null): ?>
                     <p class="small mb-0">The songs could not be checked. The reason is in the server's error log.</p>
                 <?php else: ?>
                     <p class="mb-2"><strong><?= (int)$scan['songs'] ?></strong> song(s) have an empty copy that can be removed

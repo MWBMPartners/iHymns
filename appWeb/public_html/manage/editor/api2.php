@@ -2442,6 +2442,7 @@ try {
 
         $db->begin_transaction();
         try {
+            lyricLinesLockSongSections($db, $songId);   /* #2506: before reading them */
             /* #1235 P4/C5 — read-modify-write the WHOLE component set through the shared
                drop-safe path (lines authoritative + JSON shadow), instead of a single-row
                LinesJson upsert. The new/updated component lands at its sortOrder; PF1/R1 —
@@ -2630,6 +2631,7 @@ try {
         if ($songId === '' || $compId <= 0) { ed2_respond(['ok' => false, 'error' => 'songId + componentId are required.'], 400); }
         $db->begin_transaction();
         try {
+            lyricLinesLockSongSections($db, $songId);   /* #2506: before reading them */
             /* #1235 P4/C5 — read-modify-write the whole set (drop-safe): drop the target
                component, persist the remainder through the shared write path (which also
                cascade-removes its lines from tblLyricLines + the JSON shadow). */
@@ -2658,6 +2660,7 @@ try {
         if ($songId === '' || !$order) { ed2_respond(['ok' => false, 'error' => 'songId + order[] are required.'], 400); }
         $db->begin_transaction();
         try {
+            lyricLinesLockSongSections($db, $songId);   /* #2506: before reading them */
             /* #1235 P4/C5 — read-modify-write the whole set in the requested order
                (drop-safe). Components named in order[] come first (in that order); any
                not named are appended in their current order. The shared write path then

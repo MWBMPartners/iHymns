@@ -31,6 +31,8 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
 }
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'lyric_lines_read.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'activity_log.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'lyric_lines_sync.php';
 
 /** Tables whose rows can point at one section. Removing the section would lose or orphan them. */
 const EMPTY_SECTION_REFERENCING_TABLES = [
@@ -66,18 +68,27 @@ function emptySectionRow(\mysqli $db, int $componentId): ?array
     return $row;
 }
 
-/** Does $empty hold nothing that $full does not also hold? */
+/**
+ * Does $empty hold nothing that $full does not also hold?
+ *
+ * EVERY column the table has is compared, so one added later cannot be lost.
+ * The only one left out is `Id`, which differs by definition. The stored lists
+ * (chords, notes, languages) may also be empty, and are compared by what they
+ * hold; the old copy of the words is compared with the words themselves; all
+ * other columns are plain text, so a name typed as "[]" or "null" is a name.
+ */
 function emptySectionAddsNothing(\mysqli $db, array $empty, array $full): bool
 {
-    foreach (['Language', 'Label', 'SourceWorkId', 'ChordsJson', 'NotesJson', 'LanguagesJson'] as $column) {
-        $own = $empty[$column] ?? null;
-        if (!emptySectionValueIsEmpty($own)
-            && json_decode((string)$own, true) !== json_decode((string)($full[$column] ?? ''), true)) {
-            return false;
+    foreach ($empty as $column => $own) {
+        if ($column === 'Id' || $column === 'LinesJson' || $own === null || $own === '') {
+            continue;
         }
-        /* Plain words (not JSON) decode to null on both sides, so compare them as text too. */
-        if (in_array($column, ['Language', 'Label', 'SourceWorkId'], true)
-            && !emptySectionValueIsEmpty($own) && (string)$own !== (string)($full[$column] ?? '')) {
+        $theirs = (string)($full[$column] ?? '');
+        if (in_array($column, ['ChordsJson', 'NotesJson', 'LanguagesJson'], true)) {
+            if (!emptySectionValueIsEmpty($own) && json_decode((string)$own, true) !== json_decode($theirs, true)) {
+                return false;
+            }
+        } elseif ((string)$own !== $theirs) {
             return false;
         }
     }
@@ -188,7 +199,8 @@ function emptySectionScan(\mysqli $db, ?string $onlySongId = null): array
  * Remove the sections that were shown. The caller makes the backup first.
  *
  * One transaction per song: each section is checked again inside it, so a song
- * edited since the list was shown loses nothing new.
+ * edited since the list was shown loses nothing new. Each song's log line is part
+ * of that transaction, so no section goes without one.
  *
  * @return array{songs:int,sections:int}
  * @throws \RuntimeException when the list is no longer the one that was shown
@@ -209,11 +221,7 @@ function emptySectionRemove(\mysqli $db, string $shownFingerprint): array
         $removed = [];
         $db->begin_transaction();
         try {
-            $lock = $db->prepare('SELECT `Id` FROM `tblSongComponents` WHERE `SongId` = ? FOR UPDATE');
-            $lock->bind_param('s', $songId);
-            $lock->execute();
-            $lock->get_result()->free();
-            $lock->close();
+            lyricLinesLockSongSections($db, $songId);
             foreach (emptySectionScan($db, $songId)['remove'] as $row) {
                 if (!in_array($row['componentId'], $shownIds, true)) {
                     continue;
@@ -231,6 +239,14 @@ function emptySectionRemove(\mysqli $db, string $shownFingerprint): array
                 $touch->bind_param('s', $songId);
                 $touch->execute();
                 $touch->close();
+                /* Written past the per-request limit (project-rules.md 13.3): a run can cover
+                   any number of songs, and each needs its line. */
+                $before = activityLogWriteCount();
+                logActivity('setup.empty_sections.remove', 'song', $songId, ['sections' => $removed], 'success', null, null, true);
+                /* logActivity() keeps its own failures to itself; a missing line undoes the song. */
+                if (activityLogWriteCount() === $before) {
+                    throw new \RuntimeException("no activity log line could be written for {$songId}");
+                }
             }
             $db->commit();
         } catch (\Throwable $e) {
@@ -238,7 +254,6 @@ function emptySectionRemove(\mysqli $db, string $shownFingerprint): array
             throw $e;
         }
         if ($removed !== []) {
-            logActivity('setup.empty_sections.remove', 'song', $songId, ['sections' => $removed]);
             $done['songs']++;
             $done['sections'] += count($removed);
         }

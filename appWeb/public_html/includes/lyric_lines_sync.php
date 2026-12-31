@@ -890,6 +890,22 @@ function lyricLinesShadowCellsToJson(array $cells): ?string
 }
 
 /**
+ * Hold one song's sections until the caller's transaction ends (#2506).
+ *
+ * Call it first, before reading the sections you are going to write back. Another
+ * writer (an editor, or the clean-up of empty copies) then waits, so neither works
+ * from a list the other is changing. Outside a transaction it holds nothing.
+ */
+function lyricLinesLockSongSections(\mysqli $db, string $songId): void
+{
+    $lock = $db->prepare('SELECT `Id` FROM `tblSongComponents` WHERE `SongId` = ? FOR UPDATE');
+    $lock->bind_param('s', $songId);
+    $lock->execute();
+    $lock->get_result()->free();
+    $lock->close();
+}
+
+/**
  * Id-stable upsert of a song's THIN tblSongComponents rows from the normalised
  * payload, shadow-writing whichever JSON columns still exist. A section keeps its
  * identity: when the payload knows ids (any entry carries `id`), a row is reused only by
@@ -992,7 +1008,10 @@ function lyricLinesUpsertComponents(\mysqli $db, string $songId, array $norm): a
        (gated, rule #19); $existingExtras carries each row's CURRENT stored value so
        the provided-else-preserve logic below can reclaim it. */
     $extraSelCols = ($extras['Label'] ? ', Label' : '') . ($extras['SourceWorkId'] ? ', SourceWorkId' : '');
-    $exStmt = $db->prepare("SELECT Id{$extraSelCols} FROM tblSongComponents WHERE SongId = ? ORDER BY SortOrder, Id");
+    /* FOR UPDATE (#2506): read the rows as they are NOW, not as this transaction first saw them.
+       A section deleted meanwhile is then not found, so its words go into a new section instead of
+       being attached to a row that no longer exists (ComponentId has no database link to stop that). */
+    $exStmt = $db->prepare("SELECT Id{$extraSelCols} FROM tblSongComponents WHERE SongId = ? ORDER BY SortOrder, Id FOR UPDATE");
     $exStmt->bind_param('s', $songId);
     $exStmt->execute();
     $existingRows = $exStmt->get_result()->fetch_all(MYSQLI_ASSOC);

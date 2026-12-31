@@ -1378,7 +1378,7 @@ foreach ($sections as $s) {
                         <strong>Gotcha:</strong> Link and Dismiss are reversible bookkeeping; Merge is not. Use Link when both copies should stay (e.g. the same hymn in two hymnals); reserve Merge for genuine accidental duplicates.
                     </div>
                     <p>
-                        <strong>Empty copies of sections.</strong> A merge fault in June 2026 gave some songs a second verse or chorus heading with no words. The <em>Empty copies of sections</em> card on Database setup counts and lists them. Its button backs up the database first, then removes only an empty heading that repeats a section with words, in the same place, and holds nothing of its own. Others are listed as kept, to check in the song editor.
+                        <strong>Empty copies of sections.</strong> A merge fault in June 2026 gave some songs a second verse or chorus heading with no words. The <em>Empty copies of sections</em> card on Database setup counts and lists them all when you press <em>Check for empty copies</em>. Its button backs up the database first (and refuses while a restore is running), then removes only an empty heading that repeats a section with words, in the same place, and holds nothing of its own. Others are listed as kept, to check in the song editor.
                     </p>
                 </section>
 

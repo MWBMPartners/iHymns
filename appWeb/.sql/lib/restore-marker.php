@@ -95,3 +95,23 @@ function ihymnsRestorePauseClear(string $dataShare, string $token): void
         error_log('[restore] the file that pauses the sites could not be removed: ' . $path);
     }
 }
+
+/**
+ * For a long load: start the two hours again, at most once a minute, so a restore
+ * that takes longer does not let admin pages reopen half way (#2524). Only while
+ * this run's own pause is there; a failure here never stops the restore.
+ */
+function ihymnsRestorePauseKeepAlive(string $dataShare, string $token): \Closure
+{
+    $next = 0;
+    return static function () use ($dataShare, $token, &$next): void {
+        if (time() < $next) {
+            return;
+        }
+        $next = time() + 60;
+        $path = $dataShare . '/' . IHYMNS_RESTORE_PAUSE_FILE;
+        if (is_file($path) && @file_get_contents($path) === $token && !@touch($path)) {
+            error_log('[restore] the file that pauses the sites could not be refreshed: ' . $path);
+        }
+    };
+}
