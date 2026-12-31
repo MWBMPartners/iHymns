@@ -548,6 +548,22 @@ if ($dbName !== null && $sock === null) {
                     . '(got OrgId=' . var_export($backRow['OrgId'] ?? null, true) . ')'
             );
 
+            /* ---- B6: a song deleted for good stays in its own church's report (#2523) ---- */
+            if (usageRecordsShapeReady($db)) {
+                usageRecordsKeepDetails($db, [$songId]);
+                $del = $db->prepare('DELETE FROM tblSongs WHERE SongId = ?');
+                $del->bind_param('s', $songId);
+                $del->execute();
+                $del->close();
+                $rowsA = ccliReportOrgRows($db, [$orgA], $from, $to, false);
+                $rowsB = ccliReportOrgRows($db, [$orgB], $from, $to, false);
+                cros($printedFor($rowsA, $songId) === 4 && $printedFor($rowsB, $songId) === 5,
+                    'B6 after the song is deleted, A still counts 4 (3 + the B5 print) and B still counts 5 (got '
+                        . var_export([$printedFor($rowsA, $songId), $printedFor($rowsB, $songId)], true) . ')');
+            } else {
+                cros(false, 'B6 this database has not had the usage-records card run');
+            }
+
             $behaviouralRan = true;
         } finally {
             $db->rollback();

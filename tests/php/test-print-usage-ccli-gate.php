@@ -385,6 +385,15 @@ if ($dbName !== null && $sock === null) {
                 $b4Result = printUsageLog($b4UserId, $bSongId, 5, ['surface' => 'pdf']);
                 puc($b4Result === true, 'B4.1 printUsageLog() for a user WITH a well-formed personal CCLI number returns true');
 
+                if (usageRecordsColumnsExist($db)) {
+                    /* #2523: the record takes a copy of the song's id at once. */
+                    $kept = $db->prepare('SELECT KeptSongId FROM tblSongUsageEvents WHERE UserId = ? ORDER BY Id DESC LIMIT 1');
+                    $kept->bind_param('i', $b4UserId);
+                    $kept->execute();
+                    puc((string)($kept->get_result()->fetch_assoc()['KeptSongId'] ?? '') === $bSongId, 'B4.1b the written row keeps a copy of the song details (#2523)');
+                    $kept->close();
+                }
+
                 $rowStmt = $db->prepare(
                     "SELECT Quantity, UsageContext FROM tblSongUsageEvents
                       WHERE UserId = ? AND SongId = ? ORDER BY Id DESC LIMIT 1"

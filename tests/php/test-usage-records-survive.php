@@ -225,6 +225,7 @@ $before = $snap();
 $n = $count();
 $db->query("UPDATE tblSongs SET Title = 'Used, edited' WHERE SongId = 'CP-10'");
 $before = $snap();
+chk('there is something to lose', array_sum(array_map('count', $before)) >= 8, json_encode($before));
 $r = $purge('CP-10');
 chk('a song is purged', ($r['ok'] ?? false) && !$exists('CP-10'), json_encode($r));
 chk('a book goes by the admin page', !($deletePage('PB')['status'] >= 400) && !$exists('PB-1'));

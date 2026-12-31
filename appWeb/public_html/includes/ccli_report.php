@@ -106,6 +106,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'db_mysql.php';
    getUserEffectiveLicences() transitively (includes/licences.php), which
    this file does not itself need. */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'print_usage.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'usage_records.php'; /* #2523: deleted songs keep their usage */
 /* ihymns_fputcsv() — the CSV formula-injection neutraliser every admin CSV
    export in this codebase goes through. */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'csv_safe.php';
@@ -147,6 +148,69 @@ function ccliReportWindow(array $get): array
 }
 
 /**
+ * Usage rows grouped by song, starting FROM the usage records (#2523, D-216).
+ *
+ * ELI5: "what was used", where a song that has since been deleted for good is
+ * named from the copy its records keep.
+ *
+ * While a song exists its live details are used; once it is gone, the Kept*
+ * copy. A deleted song is grouped apart from a live one with the same id, so a
+ * reused id never mixes. A record with no copy at all (written and deleted by
+ * an older version) is counted as "Title not recorded", never dropped. Before
+ * the database card has run there are no copies, and the join is as it was.
+ *
+ * @param string $scopeSql    Extra WHERE text built from literals and '?' only (rule #5).
+ * @param bool   $showAll     Include songs with no CCLI number.
+ * @param bool   $deletedOnly Only deleted songs (the whole-system report adds these).
+ * @return string SQL taking: the scope's own values, then from, then to.
+ */
+function _ccliReportUsageSql(\mysqli $db, string $scopeSql, bool $showAll, bool $deletedOnly): string
+{
+    if (usageRecordsColumnsExist($db)) {
+        $pick = static fn(string $live, string $gone): string => "CASE WHEN s.SongId IS NOT NULL THEN s.{$live} ELSE {$gone} END";
+        $columns = 'CASE WHEN s.SongId IS NULL THEN 1 ELSE 0 END AS song_deleted, '
+            . $pick('SongId', "COALESCE(u.KeptSongId, u.SongId, '')") . ' AS song_id, '
+            . $pick('Title', "COALESCE(u.KeptTitle, 'Title not recorded')") . ' AS title, '
+            . $pick('SongbookAbbr', "COALESCE(u.KeptSongbookAbbr, '')") . ' AS songbook, '
+            . $pick('Number', 'u.KeptNumber') . ' AS number, '
+            . $pick('Ccli', "COALESCE(u.KeptCcli, '')") . ' AS ccli, '
+            . $pick('Copyright', "COALESCE(u.KeptCopyright, '')") . ' AS copyright';
+        $join = 'LEFT JOIN';
+        $filter = $showAll ? '' : "AND CASE WHEN s.SongId IS NOT NULL THEN s.Ccli <> ''
+                                   ELSE u.KeptSongId IS NULL OR COALESCE(u.KeptCcli, '') <> '' END";
+        $filter .= $deletedOnly ? ' AND s.SongId IS NULL' : '';
+    } else {
+        $columns = '0 AS song_deleted, s.SongId AS song_id, s.Title AS title, s.SongbookAbbr AS songbook,
+                    s.Number AS number, s.Ccli AS ccli, s.Copyright AS copyright';
+        $join   = 'JOIN';
+        $filter = $showAll ? '' : "AND s.Ccli <> ''"; // hardcoded literal, not user input
+    }
+
+    /* @deleted-visible: COMPLIANCE reporting (#1694) — past usage was real
+       usage under the licence whether or not the song was later deleted;
+       hiding it would UNDER-report, the direction that violates the licence.
+       @disabled-visible: same reasoning (#1765) — a disabled songbook does not
+       retroactively un-print a copy. Never filter on songServableSql() /
+       songbookVisibleSql() here. */
+    /* #1897 — printed and PROJECTED (Service-Mode) uses in one scan, as
+       conditional SUMs, so a song only ever projected still appears. */
+    return "SELECT x.song_id, x.title, x.songbook, x.number, x.ccli, x.copyright, x.song_deleted,
+                   0 AS view_count,
+                   COALESCE(SUM(CASE WHEN x.ctx = 'printed'   THEN x.qty ELSE 0 END), 0) AS printed_copies,
+                   COALESCE(SUM(CASE WHEN x.ctx = 'projected' THEN x.qty ELSE 0 END), 0) AS projected_uses
+              FROM (SELECT {$columns}, u.UsageContext AS ctx, u.Quantity AS qty
+                      FROM tblSongUsageEvents u
+                      {$join} tblSongs s ON s.SongId = u.SongId
+                     WHERE u.UsageContext IN ('printed','projected')
+                       {$scopeSql}
+                       AND u.UsedAt >= ? AND u.UsedAt < DATE_ADD(?, INTERVAL 1 DAY)
+                       {$filter}) x
+             GROUP BY x.song_deleted, x.song_id, x.title, x.songbook, x.number, x.ccli, x.copyright
+             ORDER BY printed_copies DESC, x.title ASC
+             LIMIT 5000";
+}
+
+/**
  * SYSTEM-WIDE report rows — every song (or every CCLI-numbered song, unless
  * `$showAll`), its view count, and its printed-copy count, optionally
  * narrowed to one org or to the "Unattributed" (`OrgId IS NULL`) slice.
@@ -171,7 +235,7 @@ function ccliReportWindow(array $get): array
  * @param  bool       $showAll      Include songs with no CCLI number.
  * @param  int|null   $orgFilter    Narrow printed copies to one org (validated positive int by the caller).
  * @param  bool       $unattributed Narrow printed copies to `OrgId IS NULL` rows.
- * @return array<int, array{song_id:string,title:string,songbook:string,number:?int,ccli:string,copyright:string,view_count:int,printed_copies:int,projected_uses:int}>
+ * @return array<int, array{song_id:string,title:string,songbook:string,number:?int,ccli:string,copyright:string,view_count:int,printed_copies:int,projected_uses:int,song_deleted:int}>
  * @throws \InvalidArgumentException if both $orgFilter and $unattributed are given — a programmer error, never user input (the caller parses `?org=` into exactly one of the two, or neither).
  */
 function ccliReportSystemRows(
@@ -249,6 +313,7 @@ function ccliReportSystemRows(
                 s.Number         AS number,
                 s.Ccli           AS ccli,
                 s.Copyright      AS copyright,
+                0                AS song_deleted,
                 COALESCE(h.view_count, 0) AS view_count,
                 $printedSelect
            FROM tblSongs s
@@ -283,6 +348,27 @@ function ccliReportSystemRows(
     $stmt->execute();
     $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
     $stmt->close();
+
+    /* #2523: deleted songs that were used in the period. Read on their own, so
+       the catalogue's row limit can never push them out. Views are not licence
+       usage and went with the song, so theirs show 0. */
+    if ($hasUsageEvents && usageRecordsColumnsExist($db)) {
+        $scope = $orgFilter !== null ? 'AND u.OrgId = ?' : ($unattributed ? 'AND u.OrgId IS NULL' : '');
+        $stmt = $db->prepare(_ccliReportUsageSql($db, $scope, $showAll, true));
+        if ($orgFilter !== null) {
+            $stmt->bind_param('iss', $orgFilter, $from, $to);
+        } else {
+            $stmt->bind_param('ss', $from, $to);
+        }
+        $stmt->execute();
+        $deleted = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $stmt->close();
+        if ($deleted !== []) {
+            $rows = array_merge($rows, $deleted);
+            usort($rows, static fn(array $a, array $b): int
+                => [(int)$b['view_count'], mb_strtolower($a['title'])] <=> [(int)$a['view_count'], mb_strtolower($b['title'])]);
+        }
+    }
     return $rows;
 }
 
@@ -309,7 +395,7 @@ function ccliReportSystemRows(
  * @param  string  $from    Y-m-d, inclusive.
  * @param  string  $to      Y-m-d, inclusive.
  * @param  bool    $showAll Include songs with no CCLI number.
- * @return array<int, array{song_id:string,title:string,songbook:string,number:?int,ccli:string,copyright:string,view_count:int,printed_copies:int,projected_uses:int}>
+ * @return array<int, array{song_id:string,title:string,songbook:string,number:?int,ccli:string,copyright:string,view_count:int,printed_copies:int,projected_uses:int,song_deleted:int}>
  *         Same row shape as ccliReportSystemRows() so rendering + CSV are
  *         shared; `view_count` is always 0 (see this file's doc-block, O3).
  */
@@ -326,43 +412,9 @@ function ccliReportOrgRows(\mysqli $db, array $orgIds, string $from, string $to,
 
     /* Placeholders built from a COUNT, never from request data (rule #5). */
     $placeholders = implode(',', array_fill(0, count($orgIds), '?'));
-    $ccliFilter   = $showAll ? '' : "AND s.Ccli <> ''"; // hardcoded literal, not user input
 
-    /* @deleted-visible: COMPLIANCE reporting (#1694) — an org's past
-       printed-copy usage was real usage under its CCLI licence whether or not
-       the song was later soft-deleted; hiding it here would UNDER-report the
-       return, which is the direction that violates the licence
-       (print_usage.php's own doc-block states the same rule).
-       @disabled-visible: same reasoning, one predicate over (#1765) — a
-       disabled songbook doesn't retroactively un-print a copy. Same deliberate
-       decision as the system query (ccliReportSystemRows above) — this org
-       query is the same CCLI-compliance substrate, just membership-scoped, so
-       it must NOT filter on songServableSql()/songbookVisibleSql(). Both
-       markers kept separate so BOTH visibility guards see their own token. */
-    /* #1897 — widened from printed-only to ALSO carry PROJECTED (Service-Mode)
-       uses via conditional SUMs, in the SAME membership-scoped scan. Two
-       consequences, both intended: printed_copies keeps its exact old value
-       (the CASE folds to SUM(u.Quantity) over the 'printed' rows), and a song
-       an org ONLY projected (never printed) now appears with printed_copies=0
-       and projected_uses>0 — which is precisely the usage the org report exists
-       to surface. ORDER stays printed_copies DESC (cosmetic; a purely-projected
-       song sorts to the tail — acceptable). */
-    $stmt = $db->prepare(
-        "SELECT s.SongId AS song_id, s.Title AS title, s.SongbookAbbr AS songbook,
-                s.Number AS number, s.Ccli AS ccli, s.Copyright AS copyright,
-                0 AS view_count,
-                COALESCE(SUM(CASE WHEN u.UsageContext = 'printed'   THEN u.Quantity ELSE 0 END), 0) AS printed_copies,
-                COALESCE(SUM(CASE WHEN u.UsageContext = 'projected' THEN u.Quantity ELSE 0 END), 0) AS projected_uses
-           FROM tblSongUsageEvents u
-           JOIN tblSongs s ON s.SongId = u.SongId
-          WHERE u.UsageContext IN ('printed','projected')
-            AND u.OrgId IN ($placeholders)
-            AND u.UsedAt >= ? AND u.UsedAt < DATE_ADD(?, INTERVAL 1 DAY)
-            $ccliFilter
-          GROUP BY s.SongId, s.Title, s.SongbookAbbr, s.Number, s.Ccli, s.Copyright
-          ORDER BY printed_copies DESC, s.Title ASC
-          LIMIT 5000"
-    );
+    /* The query (and why it never filters on visibility) is in _ccliReportUsageSql(). */
+    $stmt = $db->prepare(_ccliReportUsageSql($db, "AND u.OrgId IN ($placeholders)", $showAll, false));
     $types  = str_repeat('i', count($orgIds)) . 'ss';
     $params = array_merge($orgIds, [$from, $to]);
     $stmt->bind_param($types, ...$params);
@@ -429,7 +481,7 @@ function ccliReportResolveOrgScope(?string $requestedOrg, array $allowedOrgIds):
  * function only emits, it never terminates the request itself (keeps it a
  * plain, testable function rather than a hidden control-flow surprise).
  *
- * @param  array<int, array{song_id:string,title:string,songbook:string,number:?int,ccli:string,copyright:string,view_count:int,printed_copies:int,projected_uses:int}> $rows
+ * @param  array<int, array{song_id:string,title:string,songbook:string,number:?int,ccli:string,copyright:string,view_count:int,printed_copies:int,projected_uses:int,song_deleted:int}> $rows
  * @param  string $filename Suggested download filename (caller builds it —
  *                           system vs. org reports use different patterns).
  */

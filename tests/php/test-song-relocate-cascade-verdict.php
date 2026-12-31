@@ -773,6 +773,12 @@ ok('songRelocateAssertCascades($db, $songId) — a per-song verdict needs the so
    . '"does this song have rows there?" about, and the check silently reverts to the '
    . 'schema-wide refusal #1690 replaced');
 
+/* #2523: the usage records' link keeps a rename following (ON UPDATE CASCADE) and
+   no longer deletes the record with its song. */
+$schemaSql = (string)file_get_contents(dirname(__DIR__, 2) . '/appWeb/.sql/schema.sql');
+ok('fk_Usage_Song follows a rename and empties on delete (#2523)',
+   preg_match('/CONSTRAINT fk_Usage_Song\s+FOREIGN KEY \(SongId\) REFERENCES tblSongs\(SongId\) ON DELETE SET NULL ON UPDATE CASCADE/', $schemaSql) === 1);
+
 if ($fail === 0) {
     echo "\nAll cascade-verdict assertions passed.\n";
     exit(0);

@@ -155,7 +155,12 @@ foreach ($rows as $r) {
                                 <?php if (!empty($r['number'])): ?>
                                     #<?= htmlspecialchars((string)$r['number']) ?>
                                 <?php endif; ?>
-                                &middot; <?= htmlspecialchars($r['song_id']) ?>
+                                <?php if (($r['song_id'] ?? '') !== ''): ?>
+                                    &middot; <?= htmlspecialchars($r['song_id']) ?>
+                                <?php endif; ?>
+                                <?php if (!empty($r['song_deleted'])): ?>
+                                    &middot; Song deleted
+                                <?php endif; ?>
                             </div>
                         </td>
                         <td class="text-end small text-nowrap">

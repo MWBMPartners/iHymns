@@ -910,6 +910,12 @@ ok('/manage/users distinguishes the three states in its list',
 ok('…and requires the username typed to confirm an erasure (#1218 §2)',
    strpos($usersSrc, 'confirm_username') !== false);
 
+/* #2523: the copies of a deleted song's details on a usage record say nothing
+   about a person, so erasing an account leaves them; only the person goes. */
+ok('erasure empties the person on a usage record and none of its Kept* copies (#2523)',
+   isset(accountEraseBehaviouralColumns()['tblsongusageevents.userid'])
+   && preg_grep('/tblsongusageevents\.kept/i', array_keys(accountEraseBehaviouralColumns())) === []);
+
 if ($fail === 0) {
     echo "\nAll account-lifecycle assertions passed.\n";
     exit(0);

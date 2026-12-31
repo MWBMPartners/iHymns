@@ -310,4 +310,11 @@ chk('the private reason of a screenshot exception is omitted from the export, wi
 chk('the message meant for the requester is NOT omitted',
     !isset($omit['tblsongrequests']['messagetorequester']));
 
+/* #2523: a person's usage records are exported whole, including the copies of the song's details. */
+$usageCols = array_keys($tables['tblSongUsageEvents']['cols']);
+$kept = array_values(preg_grep('/^Kept/', $usageCols));
+chk('the usage records and their copies of the song details are exported (#2523)',
+    in_array('tblsongusageevents.userid', $exportedKeys, true) && count($kept) === 6
+    && array_filter($kept, static fn(string $c): bool => !accountExportColumnAllowed($c)) === []);
+
 exit($fail === 0 ? 0 : 1);
