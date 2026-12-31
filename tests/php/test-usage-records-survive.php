@@ -130,9 +130,9 @@ $seed = lh_seed($ctx);
 echo "the database card\n";
 chk('a fresh install needs no card', isset($registry['usage-events-keep']) && !$probe());
 $keptAdds = [
+    "ALTER TABLE tblSongUsageEvents ADD COLUMN `KeptSongId` VARCHAR(20) NULL DEFAULT NULL COMMENT 'Copy of the song id, never a link: a deleted id can be given to a new song (#2523)' AFTER `MetaJson`",
     'ALTER TABLE tblSongUsageEvents DROP FOREIGN KEY fk_Usage_Song',
     "ALTER TABLE tblSongUsageEvents MODIFY `SongId` VARCHAR(20) NULL DEFAULT NULL COMMENT 'FK to tblSongs.SongId; empty once the song is deleted for good (#2523)'",
-    "ALTER TABLE tblSongUsageEvents ADD COLUMN `KeptSongId` VARCHAR(20) NULL DEFAULT NULL COMMENT 'Copy of the song id, never a link: a deleted id can be given to a new song (#2523)' AFTER `MetaJson`",
     'ALTER TABLE tblSongUsageEvents ADD CONSTRAINT fk_Usage_Song FOREIGN KEY (SongId) REFERENCES tblSongs(SongId) ON DELETE SET NULL ON UPDATE CASCADE',
 ];
 foreach ([0, 1, 2, 3, 4] as $steps) {
@@ -148,6 +148,11 @@ foreach ([0, 1, 2, 3, 4] as $steps) {
     chk("{$label}: the same table as a fresh install", $norm($show()) === $norm($fresh), implode(' | ', array_merge(array_diff($norm($show()), $norm($fresh)), array_diff($norm($fresh), $norm($show())))));
     $is("{$label}: the record is kept and filled", [['CP-1', 'CP-1', 'Song 1', '3']], array_map(static fn($r) => array_map('strval', $r), $all('SELECT SongId, KeptSongId, KeptTitle, Quantity FROM tblSongUsageEvents')));
 }
+$old();
+$out = $card('migrate-usage-events-keep.php');
+chk('the records are filled before the link is changed', ($copied = strpos($out, 'Copied details')) !== false && ($unlinked = strpos($out, 'Removed the old link')) !== false && $copied < $unlinked, $out);
+chk('the card is run by hand, not by Apply all', !empty($registry['usage-events-keep']['manual']) && ($registry['usage-events-keep']['manualNote'] ?? '') !== '');
+chk('and Set-up shows its own words for it', substr_count((string)file_get_contents($web . '/manage/setup-database.php'), 'manualNote') >= 2);
 $out = $card('migrate-usage-events-keep.php');
 chk('a second run changes nothing and finishes', str_contains($out, '=== Done.') && !$probe(), $out);
 $out = $card('migrate-usage-events.php');
@@ -196,10 +201,17 @@ foreach (['CP-10', 'PB-1', 'AB-1'] as $id) { $usage($id, 1, 2); }
 $count = static fn(): int => (int)$all('SELECT COUNT(*) FROM tblSongUsageEvents')[0][0];
 $r = $purge('CP-10');
 chk('a song with records is not purged (409)', ($r['ok'] ?? true) === false && ($r['status'] ?? 0) === 409 && $exists('CP-10'), json_encode($r));
+$is('with a reason word', 'usage_records_not_ready', $r['reason'] ?? null);
+$db->query("UPDATE tblSongs SET IsDeleted = 1 WHERE SongId = 'CP-10'");
+$a = lh_call($ctx, 'production', 'admin_song_purge', ['bearer' => $seed['token'], 'body' => ['song_id' => 'CP-10', 'confirm' => 'CP-10']]);
+chk('the API purge gives the same reason', $a['status'] === 409 && str_contains($a['raw'], '"reason":"usage_records_not_ready"'), $a['status'] . ' ' . $a['raw']);
+$db->query("UPDATE tblSongs SET IsDeleted = 0 WHERE SongId = 'CP-10'");
 $r = $deletePage('PB');
 chk('nor a book by the admin page', $r['status'] === 409 && $exists('PB-1') && str_contains($r['raw'], 'usage-records update'), (string)$r['status']);
 $r = $deleteApi('AB');
 chk('nor a book by the API', $r['status'] === 409 && $exists('AB-1'), $r['raw']);
+chk('with a reason word', str_contains($r['raw'], '"reason":"usage_records_not_ready"'), $r['raw']);
+chk('the API description names it', substr_count((string)file_get_contents($web . '/api-docs.yaml'), 'usage_records_not_ready') >= 2);
 $is('every record is still there', 3, $count());
 chk('a song with no records deletes as before', ($purge('CP-11')['ok'] ?? false) && !$exists('CP-11'));
 $is('the report works as before', 2, (int)(array_column(ccliReportOrgRows($db, [1], '2026-06-01', '2026-06-30', false), 'printed_copies', 'song_id')['CP-10'] ?? -1));
@@ -264,6 +276,21 @@ foreach (['church' => $org(), 'whole system' => $sys()] as $label => $rows) {
     $r = array_values(array_filter($rows, static fn($r) => $r['title'] === 'Title not recorded'));
     chk("{$label}: a record with no title is still counted", count($r) === 1 && (int)$r[0]['printed_copies'] === 11, json_encode($r));
 }
+
+/* A card stopped part-way: the id was copied, the title was not. */
+$db->query("INSERT INTO tblSongUsageEvents (SongId, KeptSongId, OrgId, UsedAt, UsageContext, Quantity) VALUES (NULL, 'CP-998', 1, '2026-06-11', 'printed', 13)");
+foreach (['church' => $org(), 'whole system' => $sys()] as $label => $rows) {
+    $r = array_values(array_filter($rows, static fn($r) => $r['song_id'] === 'CP-998'));
+    chk("{$label}: an id with no title is in the default report", count($r) === 1 && (int)$r[0]['printed_copies'] === 13 && $r[0]['title'] === 'Title not recorded', json_encode($r));
+}
+
+echo "\nmerging two songs\n";
+require_once $web . '/includes/duplicate_merge_records.php';
+$song('CP-40', 'Removed copy', '444', 'Old'); $song('CP-41', 'Kept copy', '555', 'New');
+$usage('CP-40', 1, 1);
+usageRecordsKeepDetails($db, ['CP-40']);
+duplicateMergeRecordsApply($db, 'CP-41', 'CP-40');
+$is('the moved record describes the kept song', [['CP-41', 'Kept copy', '555', '41', 'New']], array_map(static fn($r) => array_map('strval', $r), $all("SELECT KeptSongId, KeptTitle, KeptCcli, KeptNumber, KeptCopyright FROM tblSongUsageEvents WHERE SongId = 'CP-41'")));
 
 echo "\na record written and a failure\n";
 require_once $web . '/includes/print_usage.php';

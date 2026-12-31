@@ -311,7 +311,7 @@ function songSoftDeleteVerdict(string $op, string $songId, bool $ready, ?int $is
         return ['ok' => false, 'status' => 400, 'error' => 'A song id is required.'];
     }
     if (!$ready) {
-        return ['ok' => false, 'status' => 409, 'error' =>
+        return ['ok' => false, 'status' => 409, 'reason' => 'not_migrated', 'error' =>
             'Song soft delete is unavailable until the "Song soft delete (#1694)" migration has been '
             . 'applied at /manage/setup-database. Refusing rather than falling back to a permanent '
             . 'hard delete.'];
@@ -331,7 +331,7 @@ function songSoftDeleteVerdict(string $op, string $songId, bool $ready, ?int $is
         return ['ok' => false, 'status' => 409, 'error' => 'Song is not deleted — nothing to restore.'];
     }
     if ($op === 'purge' && $isDeleted === 0) {
-        return ['ok' => false, 'status' => 409, 'error' =>
+        return ['ok' => false, 'status' => 409, 'reason' => 'not_deleted', 'error' =>
             'A song must be soft-deleted before it can be purged (purge is reachable only from the '
             . 'deleted state — two-step by construction).'];
     }
@@ -766,7 +766,7 @@ function songPurge(\mysqli $db, string $songId, ?int $userId, ?string $redirectT
         ];
     } catch (UsageRecordsNotReady $e) {
         $db->rollback();
-        return ['ok' => false, 'status' => 409, 'error' => $e->getMessage()];
+        return ['ok' => false, 'status' => 409, 'reason' => 'usage_records_not_ready', 'error' => $e->getMessage()];
     } catch (\Throwable $e) {
         $db->rollback();
         throw $e;   /* a failed purge is FATAL to the caller, never a fake success */

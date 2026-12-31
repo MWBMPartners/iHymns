@@ -1047,6 +1047,7 @@ $migrationCards  = [];
 $migrationProbes = [];
 $migrationManual = [];   /* #1235 P4/C6 — slugs flagged 'manual' (destructive, gated): excluded
                             from "Apply all" + the pending counter; single-run needs confirm=1. */
+$migrationManualNote = []; /* a manual migration that is not destructive says why it is run by hand */
 $migrationDryRunnable = []; /* #1380 FIX 4 — slugs flagged 'dryRunnable': a manual migration that
                               ALSO supports a report-only run WITHOUT &confirm=1 (e.g. the canonical
                               SongId backfill). The card renders a distinct "Dry-run (report only)"
@@ -1056,6 +1057,7 @@ foreach ($MIGRATIONS as $_slug => $_entry) {
     $migrationCards[$_slug]  = $_entry['card'];
     $migrationProbes[$_slug] = $_entry['probe'];
     if (!empty($_entry['manual']))      { $migrationManual[$_slug] = true; }
+    if (!empty($_entry['manualNote']))  { $migrationManualNote[$_slug] = (string)$_entry['manualNote']; }
     if (!empty($_entry['dryRunnable'])) { $migrationDryRunnable[$_slug] = true; }
 }
 unset($_slug, $_entry);
@@ -1704,7 +1706,8 @@ if ($action !== '') {
                    below) is what keeps the irreversible drop OUT of routine bulk runs and stops
                    its perpetually-pending probe from hard-failing this no-JS loop. */
                 if (!empty($migrationManual[$migAction])) {
-                    echo "  ⏭ {$migAction} — manual/destructive (run by hand with confirm=1); skipped by Apply all.\n\n";
+                    $why = $migrationManualNote[$migAction] ?? 'manual/destructive (run by hand with confirm=1)';
+                    echo "  ⏭ {$migAction} — {$why}; skipped by Apply all.\n\n";
                     continue;
                 }
                 /* #862 — reset the execution-time alarm before EACH
@@ -2793,9 +2796,11 @@ if ($hasCredentials && defined('DB_HOST')) {
                                 <?php endif; ?>
                                 <?php if (!empty($migrationManual[$_pa])): ?>
                                     <span class="badge bg-danger ms-2"><?=
-                                        !empty($migrationDryRunnable[$_pa])
+                                        isset($migrationManualNote[$_pa])
+                                            ? htmlspecialchars('Manual: ' . $migrationManualNote[$_pa])
+                                            : (!empty($migrationDryRunnable[$_pa])
                                             ? 'manual data rewrite — run by hand, not by &ldquo;Apply all&rdquo;'
-                                            : 'manual &amp; destructive — run by hand, not by &ldquo;Apply all&rdquo;'
+                                            : 'manual &amp; destructive — run by hand, not by &ldquo;Apply all&rdquo;')
                                     ?></span>
                                 <?php endif; ?>
                             </span>
@@ -2817,11 +2822,13 @@ if ($hasCredentials && defined('DB_HOST')) {
                                 $_paHref    = '?action=' . htmlspecialchars($_pa) . ($_paManual ? '&amp;confirm=1' : '') . $_paCsrf;
                                 /* The shared phrase prompt (capture handler below) runs first; then this
                                    message is asked in the shared dialog (window.iHymnsConfirm). */
-                                $_paConfirmMsg = $_paManual
+                                $_paConfirmMsg = isset($migrationManualNote[$_pa])
+                                    ? 'Please ' . $migrationManualNote[$_pa] . '. Continue?'
+                                    : ($_paManual
                                     ? ($_paDryRun
                                         ? 'This APPLIES the data rewrite immediately (it mutates the database). Use the Dry-run link first to preview. Continue?'
                                         : 'This is a DESTRUCTIVE, irreversible migration. It only proceeds behind the pre-drop verification gate. Continue?')
-                                    : '';
+                                    : '');
                                 $_paOnclick = '';
                                 $_paType    = $_paManual
                                     ? ' data-type-to-confirm="' . htmlspecialchars($_pa, ENT_QUOTES) . '" data-confirm-after-phrase="' . htmlspecialchars($_paConfirmMsg, ENT_QUOTES) . '"'
@@ -2972,7 +2979,7 @@ if ($hasCredentials && defined('DB_HOST')) {
             <?php
                 /* Render helper — single card markup reused for both
                    the pending grid and the inside-expander grid. */
-                $_renderCard = static function (string $migAction, array $card, bool $hasCreds, bool $isManual = false, bool $isDryRunnable = false): void {
+                $_renderCard = static function (string $migAction, array $card, bool $hasCreds, bool $isManual = false, bool $isDryRunnable = false, ?string $manualNote = null): void {
                     /* #1235 P4/C6 — a manual/destructive migration's run link carries confirm=1
                        (the script REFUSES a web run without it) + a JS confirm() dialog, mirroring
                        the drop-legacy pattern; the button is danger-styled and the card flagged.
@@ -2999,11 +3006,13 @@ if ($hasCredentials && defined('DB_HOST')) {
                     $btnClass = $isManual ? 'btn-danger' : 'btn-info';
                     /* The message is asked in the shared dialog after the phrase prompt (see the
                        capture handler below), so it is carried on the anchor, not in onclick. */
-                    $confirmMsg = $isManual
+                    $confirmMsg = $manualNote !== null
+                        ? 'Please ' . $manualNote . '. Continue?'
+                        : ($isManual
                         ? ($isDryRunnable
                             ? 'This APPLIES the data rewrite immediately (it mutates the database). Run the Dry-run link first to preview. Continue?'
                             : 'This is a DESTRUCTIVE, irreversible migration. It only proceeds if the pre-drop verification gate is green and <24h old. Continue?')
-                        : '';
+                        : '');
                     $onclick = '';
                     /* The required phrase IS the migration slug — shown to the operator in the
                        prompt and matched case-sensitively. htmlspecialchars guards the attribute. */
@@ -3021,9 +3030,11 @@ if ($hasCredentials && defined('DB_HOST')) {
                                 <h5 class="card-title"><?= $card['title'] ?></h5>
                                 <?php if ($isManual): ?>
                                     <span class="badge bg-danger mb-2"><?=
-                                        $isDryRunnable
+                                        $manualNote !== null
+                                            ? htmlspecialchars('Manual: ' . $manualNote) . ' — NOT run by &ldquo;Apply all&rdquo;'
+                                            : ($isDryRunnable
                                             ? 'Manual data rewrite — NOT run by &ldquo;Apply all&rdquo;'
-                                            : 'Manual &amp; destructive — NOT run by &ldquo;Apply all&rdquo;'
+                                            : 'Manual &amp; destructive — NOT run by &ldquo;Apply all&rdquo;')
                                     ?></span>
                                 <?php endif; ?>
                                 <p class="card-text text-secondary small"><?= $card['body'] ?></p>
@@ -3051,7 +3062,7 @@ if ($hasCredentials && defined('DB_HOST')) {
                 <?php
                     $_card = $migrationCards[$_migAction] ?? null;
                     if (!$_card) continue;     /* slug in $migrationOrder but no card body */
-                    $_renderCard($_migAction, $_card, $hasCredentials, !empty($migrationManual[$_migAction]), !empty($migrationDryRunnable[$_migAction]));
+                    $_renderCard($_migAction, $_card, $hasCredentials, !empty($migrationManual[$_migAction]), !empty($migrationDryRunnable[$_migAction]), $migrationManualNote[$_migAction] ?? null);
                 ?>
             <?php endforeach; ?>
 
@@ -3082,7 +3093,7 @@ if ($hasCredentials && defined('DB_HOST')) {
                         <div class="card-body">
                             <div class="row g-3">
                                 <?php foreach ($_appliedRenderable as $_appliedAction): ?>
-                                    <?php $_renderCard($_appliedAction, $migrationCards[$_appliedAction], $hasCredentials, !empty($migrationManual[$_appliedAction]), !empty($migrationDryRunnable[$_appliedAction])); ?>
+                                    <?php $_renderCard($_appliedAction, $migrationCards[$_appliedAction], $hasCredentials, !empty($migrationManual[$_appliedAction]), !empty($migrationDryRunnable[$_appliedAction]), $migrationManualNote[$_appliedAction] ?? null); ?>
                                 <?php endforeach; ?>
                             </div>
                         </div>

@@ -143,6 +143,17 @@ export function keepChoices(choices, plan) {
     return { kept, dropped };
 }
 
+/** The copy-from song named in the address, or '' when it is not one of the set's songs any more. */
+export function knownSource(sourceId, members) {
+    const wanted = String(sourceId || '').toLowerCase();
+    return members.some((id) => id.toLowerCase() === wanted) ? sourceId : '';
+}
+
+/** A copy's songbook and number. A song with no number shows the songbook alone, never "0". */
+export function songName(song) {
+    return Number(song.number) > 0 ? `${song.songbook} ${song.number}` : song.songbook;
+}
+
 /** The songs to ask for when a set has too many copies: the song, the copy-from song, then the ticked ones. */
 export function chooserIds(songId, sourceId, chosen) {
     const ids = [...new Set([songId, sourceId, ...chosen].filter(Boolean))];

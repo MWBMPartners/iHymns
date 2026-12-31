@@ -5683,6 +5683,10 @@ return [
     /* #2523, D-216: usage records outlive a deleted song. Pending until the shape is right AND the rows are filled. */
     'usage-events-keep' => [
         'script' => 'migrate-usage-events-keep.php',
+        /* Held back from "Apply all pending": all three sites share one database, and an older
+           site's reports leave out deleted songs. manualNote replaces the "destructive" wording. */
+        'manual' => true,
+        'manualNote' => 'run it by hand once all three sites have the new version',
         'card' => [
             'title'  => 'Usage records kept (#2523)',
             'body'   => 'Keeps a song\'s licence-usage records when the song is deleted for good, so CCLI reports still'

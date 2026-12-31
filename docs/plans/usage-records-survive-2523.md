@@ -60,7 +60,8 @@ only empties the person on the record. The new columns hold nothing about a pers
 1. **Sonnet.** `migrate-usage-events-keep.php`, the `schema.sql` mirror (identical text, and correct the comment that describes
    the old delete rule) and one registry entry. The probe checks columns, empty-allowed, delete rule and a missing link. Drop the
    link and change the column first, add the new link after; every part skips itself when done. Backtick every name. Shared
-   includes through `IHYMNS_INCLUDES_DIR`. `migrate-usage-events.php` must create the old shape without undoing the new one.
+   includes through `IHYMNS_INCLUDES_DIR`. (Changed after review: the columns are added and
+   filled BEFORE the link is changed, and the card is `manual`, so "Apply all pending" leaves it alone.) `migrate-usage-events.php` must create the old shape without undoing the new one.
 2. **Sonnet.** `includes/usage_records.php`, the writer, and the three delete places, including the 409.
 3. **Sonnet.** The two report functions, the results partial, and CSV.
 4. **Haiku.** Delete-screen wording ("Usage records are kept"), `songPurge()` notes, `api-docs.yaml` (409), help, CHANGELOG, What's

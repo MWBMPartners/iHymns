@@ -17708,7 +17708,7 @@ if ($action !== null) {
                     $db->commit();
                 } catch (UsageRecordsNotReady $notReady) {
                     $db->rollback();
-                    sendJson(['error' => $notReady->getMessage()], 409);
+                    sendJson(['error' => $notReady->getMessage(), 'reason' => 'usage_records_not_ready'], 409);
                     break;
                 } catch (\Throwable $txErr) {
                     $db->rollback();
@@ -26941,7 +26941,8 @@ if ($action !== null) {
             try {
                 $verdict = songPurge($db, $songId, $userId, $redirectTo === '' ? null : $redirectTo);
                 if (!$verdict['ok']) {
-                    sendJson(['error' => $verdict['error']], $verdict['status']);
+                    sendJson(['error' => $verdict['error']]
+                        + (isset($verdict['reason']) ? ['reason' => $verdict['reason']] : []), $verdict['status']);
                     break;
                 }
                 logActivity('api.admin.song.purge', 'song', $songId, [

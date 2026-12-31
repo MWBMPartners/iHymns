@@ -177,7 +177,7 @@ function _ccliReportUsageSql(\mysqli $db, string $scopeSql, bool $showAll, bool 
             . $pick('Copyright', "COALESCE(u.KeptCopyright, '')") . ' AS copyright';
         $join = 'LEFT JOIN';
         $filter = $showAll ? '' : "AND CASE WHEN s.SongId IS NOT NULL THEN s.Ccli <> ''
-                                   ELSE u.KeptSongId IS NULL OR COALESCE(u.KeptCcli, '') <> '' END";
+                                   ELSE u.KeptTitle IS NULL OR COALESCE(u.KeptCcli, '') <> '' END";
         $filter .= $deletedOnly ? ' AND s.SongId IS NULL' : '';
     } else {
         $columns = '0 AS song_deleted, s.SongId AS song_id, s.Title AS title, s.SongbookAbbr AS songbook,

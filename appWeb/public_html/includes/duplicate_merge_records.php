@@ -109,6 +109,11 @@ function duplicateMergeRecordsApply(\mysqli $db, string $survivor, string $dupli
             duplicateMergeRun($db, $sql, 'ss', $survivor, $duplicate);
         }
     }
+    /* #2523: a moved usage record's kept copy must not still describe the removed song. */
+    if (duplicateMergeTableExists($db, 'tblSongUsageEvents')) {
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'usage_records.php';
+        usageRecordsRefreshCopy($db, $survivor);
+    }
 
     if (duplicateMergeColumnExists($db, 'tblSongRequests', 'SongId')) {
         duplicateMergeRun($db, 'UPDATE `tblSongRequests` SET `SongId` = ? WHERE `SongId` = ?', 'ss', $survivor, $duplicate);

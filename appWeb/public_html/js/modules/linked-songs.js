@@ -20,7 +20,7 @@ import { timeElement } from '../utils/datetime.js';
 import { bootSortableTables } from './admin-table-sort.js';
 import {
     MAX_OTHERS, readState, writeState, otherSongIds, setSummary, cardModel, answerButtons,
-    answerSentences, chooserIds, valueLines,
+    answerSentences, chooserIds, valueLines, knownSource, songName,
 } from './linked-songs-state.js';
 
 const root = document.getElementById('linked-songs');
@@ -61,7 +61,6 @@ const editorLink = (songId) => link('Open in editor', '/manage/editor/editor2?so
 /** Lines of a stored value, one per row. */
 const valueBlock = (key, song) => el('div', {}, ...valueLines(key, song.values[key], song).map((line) => el('div', {}, line)));
 
-const songName = (s) => `${s.songbook} ${s.number}`;
 const songTitle = (s) => `${s.title} — ${songName(s)}`;
 const labelOf = (key) => (state.data.fields.find((f) => f.key === key) || { label: key }).label;
 
@@ -400,6 +399,10 @@ function render() {
 
 function renderChooser(members) {
     quiet();
+    if (state.source && !knownSource(state.source, members)) {
+        state.source = '';
+        setUrl();
+    }
     const mine = state.song.toLowerCase();
     const others = members.filter((id) => id.toLowerCase() !== mine);
     const boxes = others.map((id, i) => {

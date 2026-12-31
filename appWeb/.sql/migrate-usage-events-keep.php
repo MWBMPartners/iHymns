@@ -86,7 +86,24 @@ try {
         _migUsageKeep_out('ERROR: tblSongUsageEvents is missing. Run the "Song usage-event log" card first.');
         return;
     }
-    /* 1. The old link goes first; SongId cannot become optional under ON DELETE SET NULL otherwise. */
+    foreach ($columns as $name => $sql) {
+        if ($column($name) !== null) {
+            _migUsageKeep_out("  [SKIP] {$name} already present.");
+            continue;
+        }
+        $mysql->query("ALTER TABLE `tblSongUsageEvents` {$sql}");
+        _migUsageKeep_out("  [OK]   Added {$name}.");
+    }
+    /* 1 (continued). Copy the details BEFORE the link changes: once it empties SongId, a song
+       deleted by older code leaves only what was copied. */
+    $fill = static function () use ($mysql): int {
+        $n = 0;
+        do { $n += ($batch = usageRecordsFillUnfilled($mysql)); } while ($batch === 200);
+        return $n;
+    };
+    $filled = $fill();
+    _migUsageKeep_out("  [OK]   Copied details onto the records of {$filled} song(s).");
+    /* 2. The old link goes; SongId cannot become optional under ON DELETE SET NULL otherwise. */
     $rule = $deleteRule();
     if ($rule !== null && $rule !== 'SET NULL') {
         $mysql->query('ALTER TABLE `tblSongUsageEvents` DROP FOREIGN KEY `fk_Usage_Song`');
@@ -96,15 +113,6 @@ try {
         $mysql->query("ALTER TABLE `tblSongUsageEvents` MODIFY `SongId` VARCHAR(20) NULL DEFAULT NULL COMMENT 'FK to tblSongs.SongId; empty once the song is deleted for good (#2523)'");
         _migUsageKeep_out('  [OK]   SongId may now be empty.');
     }
-    foreach ($columns as $name => $sql) {
-        if ($column($name) !== null) {
-            _migUsageKeep_out("  [SKIP] {$name} already present.");
-            continue;
-        }
-        $mysql->query("ALTER TABLE `tblSongUsageEvents` {$sql}");
-        _migUsageKeep_out("  [OK]   Added {$name}.");
-    }
-    /* 2. The new link. */
     if ($deleteRule() === null) {
         /* A song deleted while there was no link leaves a record naming nothing; keep the record. */
         $mysql->query('UPDATE `tblSongUsageEvents` u LEFT JOIN `tblSongs` s ON s.`SongId` = u.`SongId`
@@ -116,15 +124,8 @@ try {
     } else {
         _migUsageKeep_out('  [SKIP] The link already keeps records.');
     }
-    /* 3. Fill the rows already there, a batch of songs at a time. */
-    $filled = 0;
-    do {
-        $ids = array_column($mysql->query('SELECT DISTINCT `SongId` FROM `tblSongUsageEvents`
-                                            WHERE `SongId` IS NOT NULL AND `KeptSongId` IS NULL LIMIT 200')->fetch_all(MYSQLI_NUM), 0);
-        usageRecordsKeepDetails($mysql, $ids);
-        $filled += count($ids);
-    } while (count($ids) === 200);
-    _migUsageKeep_out("  [OK]   Copied details onto the records of {$filled} song(s).");
+    /* 3. Anything written while the link was being changed. */
+    $fill();
     _migUsageKeep_out('');
     _migUsageKeep_out('=== Done. Usage records are now kept when a song is deleted. ===');
 } catch (\Throwable $e) {

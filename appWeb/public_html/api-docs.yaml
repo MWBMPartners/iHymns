@@ -13583,7 +13583,7 @@ paths:
         "404":
           description: Songbook id not found
         "409":
-          description: The songs have licence-usage records and the usage-records database update has not been run yet; nothing was deleted
+          description: "`reason: usage_records_not_ready`. The songs have licence-usage records and the usage-records database update has not been run yet; nothing was deleted"
 
   /api.php?action=admin_songbooks_reorder:
     post:
@@ -19202,7 +19202,7 @@ paths:
                 type: object
                 properties:
                   ok:      { type: boolean, example: true }
-                  groups:  { type: array, items: { type: object }, description: "groupId, songId (give it to admin_linked_details), title, songs (songId, songbook, number, title), differs (detail keys) and tooMany." }
+                  groups:  { type: array, items: { type: object }, description: "groupId, songId (give it to admin_linked_details), title, songs (songId, songbook, number, title; number is null for a song with none), differs (detail keys) and tooMany." }
                   checked: { type: integer, description: Groups looked at in this call. }
                   next:    { type: integer, nullable: true, description: "Null when there are no more." }
                   fields:  { type: array, items: { type: object }, description: "key and label of each detail." }
@@ -20029,7 +20029,7 @@ paths:
         "404":
           description: Song not found / not currently deleted
         "409":
-          description: Soft-delete not migrated on this install, or the song has licence-usage records and the usage-records database update has not been run yet
+          description: "`reason: not_migrated` (soft delete is not set up on this install), `not_deleted` (the song is not soft-deleted) or `usage_records_not_ready` (the song has licence-usage records and the usage-records database update has not been run yet)"
 
   /api.php?action=admin_musician_duplicate_dismiss:
     post:

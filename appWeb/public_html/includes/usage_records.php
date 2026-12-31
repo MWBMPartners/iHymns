@@ -79,6 +79,41 @@ function _usageRecordsFillSql(string $where): string
 }
 
 /**
+ * Copy the details of up to 200 songs that have records but no copy yet. For the database card,
+ * which fills the rows before the link is changed (so usageRecordsKeepDetails() would refuse).
+ *
+ * @return int how many songs were filled; 200 means there may be more
+ */
+function usageRecordsFillUnfilled(\mysqli $db): int
+{
+    /* The join leaves out ids that name no song, which could never be filled. */
+    $ids = array_column($db->query(
+        'SELECT DISTINCT u.`SongId` FROM `tblSongUsageEvents` u JOIN `tblSongs` s ON s.`SongId` = u.`SongId`
+          WHERE u.`KeptSongId` IS NULL LIMIT 200'
+    )->fetch_all(MYSQLI_NUM), 0);
+    if ($ids !== []) {
+        $marks = implode(',', array_fill(0, count($ids), '?'));
+        $stmt  = $db->prepare(_usageRecordsFillSql("u.`SongId` IN ({$marks})"));
+        $stmt->bind_param(str_repeat('s', count($ids)), ...$ids);
+        $stmt->execute();
+        $stmt->close();
+    }
+    return count($ids);
+}
+
+/** After records move to another song (a merge), make their copy describe that song. */
+function usageRecordsRefreshCopy(\mysqli $db, string $songId): void
+{
+    if (!usageRecordsColumnsExist($db)) {
+        return;
+    }
+    $stmt = $db->prepare(_usageRecordsFillSql('u.`SongId` = ?'));
+    $stmt->bind_param('s', $songId);
+    $stmt->execute();
+    $stmt->close();
+}
+
+/**
  * Call just before deleting these songs for good, inside the same transaction,
  * with the song rows already locked. A failure must stop the delete.
  *

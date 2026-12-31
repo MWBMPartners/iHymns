@@ -882,7 +882,7 @@ function linkedDetailsLoad(\mysqli $db, array $songIds): array
         $holderText[$sid] = trim((string)$r['CopyrightHolder']);
         $holderId[$sid] = (int)$r['CopyrightHolderId'] > 0 ? (int)$r['CopyrightHolderId'] : null;
         $songs[$sid] = [
-            'songId' => $sid, 'songbook' => $m['songbook'], 'number' => (int)$r['Number'], 'title' => $m['title'],
+            'songId' => $sid, 'songbook' => $m['songbook'], 'number' => (int)$r['Number'] > 0 ? (int)$r['Number'] : null, 'title' => $m['title'],
             'language' => trim((string)$r['Language']), 'verified' => (bool)$r['Verified'],
             'groupId' => null, 'linkOrigin' => null, 'lines' => $m['lines'], 'tuneId' => $m['tuneId'],
             'values' => $values, 'unavailable' => $unavailable,
@@ -1171,7 +1171,7 @@ function linkedDetailsGroups(\mysqli $db, int $after = 0, bool $all = false, arr
         $st->bind_param(str_repeat('i', count($groupIds)), ...$groupIds);
         $st->execute();
         foreach ($st->get_result()->fetch_all(MYSQLI_NUM) as [$g, $sid, $book, $number, $title]) {
-            $members[(int)$g][] = ['songId' => (string)$sid, 'songbook' => (string)$book, 'number' => (int)$number, 'title' => (string)$title];
+            $members[(int)$g][] = ['songId' => (string)$sid, 'songbook' => (string)$book, 'number' => (int)$number > 0 ? (int)$number : null, 'title' => (string)$title];
         }
         $st->close();
     }

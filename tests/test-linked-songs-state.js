@@ -11,9 +11,10 @@
  *
  *   node tests/test-linked-songs-state.js
  */
+import { readFileSync } from 'node:fs';
 import {
     MAX_OTHERS, readState, writeState, setSummary, cardModel, answerButtons, answerSentences,
-    keepChoices, chooserIds, valueLines,
+    keepChoices, chooserIds, valueLines, knownSource, songName,
 } from '../appWeb/public_html/js/modules/linked-songs-state.js';
 
 let pass = 0, fail = 0;
@@ -102,6 +103,21 @@ const many = Array.from({ length: 60 }, (_, i) => 'S-' + i);
 eq('the song itself is always asked for, once', chooserIds('S-0', null, ['S-1', 'S-0', 'S-1']), ['S-0', 'S-1']);
 eq('the copy-from song is included', chooserIds('S-0', 'S-9', ['S-1']), ['S-0', 'S-9', 'S-1']);
 eq('never more than 51 songs', chooserIds('S-0', 'S-59', many).length, 51);
+
+/* A copy-from song left in the address that is no longer in the set is not asked for. */
+eq('a source in the set is kept', knownSource('s-9', ['S-0', 'S-9']), 's-9');
+eq('a stale source is left out', knownSource('S-gone', ['S-0', 'S-9']), '');
+eq('no source stays none', knownSource('', ['S-0']), '');
+const page = readFileSync(new URL('../appWeb/public_html/js/modules/linked-songs.js', import.meta.url), 'utf8');
+eq('the chooser drops a stale source before using it', /function renderChooser\(members\) \{[\s\S]{0,400}?knownSource\(state\.source, members\)/.test(page), true);
+
+/* ---- a song with no number ---- */
+eq('a numbered song', songName({ songbook: 'CC', number: 12 }), 'CC 12');
+eq('no number, no zero', songName({ songbook: 'CC', number: 0 }), 'CC');
+eq('null number', songName({ songbook: 'CC', number: null }), 'CC');
+eq('the page uses the one name', /const songName\b/.test(page), false);
+const server = readFileSync(new URL('../appWeb/public_html/includes/linked_details.php', import.meta.url), 'utf8');
+eq('the server sends no number as null', /'number' => \(int\)\$[\w'\[\]]+, 'title'/.test(server), false);
 
 /* ---- what a value looks like ---- */
 eq('blank list', valueLines('writers', [], {}), ['(blank)']);
