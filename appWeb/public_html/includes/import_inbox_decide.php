@@ -89,6 +89,8 @@ function _importOnItem(\mysqli $db, int $itemId, callable $work): array
         $s->execute();
         $item = $s->get_result()->fetch_assoc();
         $s->close();
+        /* The language new songs of this source are in, for an item nobody has edited. */
+        if ($item) { $item['SourceLanguage'] = $source['Language']; }
         return $item ? $work($item, $abbr) : $noItem;
     });
 }
@@ -134,7 +136,7 @@ function _importItemDraft(array $item): array
     return [
         'title'      => (string)$item['MachineTitle'],
         'number'     => $item['SongNumber'] === null ? null : (int)$item['SongNumber'],
-        'language'   => 'und',
+        'language'   => (string)($item['SourceLanguage'] ?? '') === '' ? 'und' : (string)$item['SourceLanguage'],
         'components' => $machine['sections'] ?? [],
     ];
 }

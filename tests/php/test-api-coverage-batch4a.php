@@ -406,8 +406,10 @@ ok("admin_songbook_update's response echoes is_disabled back (rule #35 — the s
     caseBodyContains($songbookUpdateBody, "'is_disabled'"));
 
 $songbookCreateBody = caseBodyFor($api, '$action', 'admin_songbook_create');
-ok('admin_songbook_create does NOT mention is_disabled (A12 named ONLY admin_songbook_update — create was not in scope)',
-    !caseBodyContains($songbookCreateBody, 'is_disabled') && !caseBodyContains($songbookCreateBody, 'IsDisabled'));
+/* #1766 step 4: an import makes its songbook hidden from the start. Create only
+   asks for that with an exact `true`, and never writes the column itself. */
+ok('admin_songbook_create hides a new songbook only when is_disabled is exactly true (#1766)',
+    caseBodyContains($songbookCreateBody, "(\$body['is_disabled'] ?? false) === true") && !caseBodyContains($songbookCreateBody, 'IsDisabled ='));
 
 ok('includes/songbook_visibility.php defines function songbookDisableReady(',
     (bool)preg_match(

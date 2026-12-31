@@ -77,7 +77,8 @@ function _importClaimRefusal(array $run, ?string $claimKey): ?array
 }
 
 /**
- * @param array{route?:string,engine?:string,splitter?:string,clientRef?:string,pageFrom?:?int,pageTo?:?int} $data
+ * @param array{route?:string,engine?:string,splitter?:string,clientRef?:string,pageFrom?:?int,pageTo?:?int,oneAtATime?:bool} $data
+ *   `oneAtATime` refuses (409 `already_reading`, with its `runId`) when another reading of this source is open.
  */
 function importRunStart(\mysqli $db, int $sourceId, array $data, int $userId): array
 {
@@ -93,8 +94,21 @@ function importRunStart(\mysqli $db, int $sourceId, array $data, int $userId): a
     $engine = mb_substr((string)($data['engine'] ?? ''), 0, 100);
     $splitter = mb_substr((string)($data['splitter'] ?? ''), 0, 40);
 
-    return importTransaction($db, static function () use ($db, $sourceId, $route, $engine, $splitter, $ref, $from, $to, $userId): array {
+    $alone = ($data['oneAtATime'] ?? false) === true;
+    return importTransaction($db, static function () use ($db, $sourceId, $route, $engine, $splitter, $ref, $from, $to, $userId, $alone): array {
         if (!importSourceIsOpen($db, $sourceId)) { return _importNotChecked(); }
+        if ($alone) {
+            /* The source row is held, so nobody else can start one while we look. */
+            $s = $db->prepare("SELECT `Id` FROM `tblImportRuns` WHERE `SourceId` = ? AND `ClientRef` <> ?
+                                  AND `Status` IN ('queued', 'running') ORDER BY `Id` LIMIT 1 FOR UPDATE");
+            $s->bind_param('is', $sourceId, $ref);
+            $s->execute();
+            $open = $s->get_result()->fetch_row();
+            $s->close();
+            if ($open !== null) {
+                return importRefusal(409, 'already_reading', 'This book is already being read.', ['runId' => (int)$open[0]]);
+            }
+        }
         $s = $db->prepare('INSERT INTO `tblImportRuns` (`SourceId`, `Route`, `Engine`, `Splitter`, `ClientRef`, `PageFrom`, `PageTo`, `StartedBy`)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `Id` = LAST_INSERT_ID(`Id`)');
         $s->bind_param('issssiii', $sourceId, $route, $engine, $splitter, $ref, $from, $to, $userId);
@@ -126,6 +140,51 @@ function importRunClaim(\mysqli $db, int $runId): array
         $s->execute();
         $s->close();
         return importAnswer(200, ['runId' => $runId, 'claimKey' => $key]);
+    });
+}
+
+/**
+ * ELI5: stop a reading that will not finish. Pages already stored stay.
+ *
+ * DETAILED: this does not ask whether the book is still checked: an abandoned
+ * reading stops the songbook being switched on, so it must be possible to end it
+ * after the check is taken back. It stores no words.
+ *
+ * @param string $status 'failed' or 'cancelled'
+ */
+function importRunEnd(\mysqli $db, int $runId, string $status, string $why, int $userId): array
+{
+    if (!importInboxReady($db)) { return importNotReady(); }
+    $noRun = importRefusal(404, 'no_run', 'That reading of the book does not exist.');
+    if (!in_array($status, ['failed', 'cancelled'], true)) {
+        return importRefusal(422, 'bad_run', 'A reading can only be ended as failed or cancelled.');
+    }
+    $why = mb_substr($why, 0, 500);
+    $s = $db->prepare('SELECT `SourceId` FROM `tblImportRuns` WHERE `Id` = ?');
+    $s->bind_param('i', $runId);
+    $s->execute();
+    $row = $s->get_result()->fetch_row();
+    $s->close();
+    if ($row === null) { return $noRun; }
+    $sourceId = (int)$row[0];
+
+    return importTransaction($db, static function () use ($db, $runId, $sourceId, $status, $why, $noRun): array {
+        if (importSourceLock($db, $sourceId) === null) { return $noRun; }
+        $s = $db->prepare('SELECT `Status` FROM `tblImportRuns` WHERE `Id` = ? FOR UPDATE');
+        $s->bind_param('i', $runId);
+        $s->execute();
+        $run = $s->get_result()->fetch_row();
+        $s->close();
+        if ($run === null) { return $noRun; }
+        if ($run[0] === 'finished') { return importRefusal(409, 'run_closed', 'That reading has already finished.'); }
+        if (in_array($run[0], ['queued', 'running'], true)) {
+            $s = $db->prepare('UPDATE `tblImportRuns` SET `Status` = ?, `ErrorText` = ?, `FinishedAt` = UTC_TIMESTAMP(),
+                    `ClaimKeyHash` = NULL, `ClaimedUntil` = NULL WHERE `Id` = ?');
+            $s->bind_param('ssi', $status, $why, $runId);
+            $s->execute();
+            $s->close();
+        }
+        return importAnswer(200, ['runId' => $runId]);
     });
 }
 
@@ -320,7 +379,7 @@ function _importPropose(\mysqli $db, int $sourceId, array $drafts): array
  * ELI5: store every song cut from one reading, all together or not at all.
  *
  * @param list<array> $pieces  the splitters' candidates, with `bodyLines`
- * @param array{claimKey?:?string,dropped?:?array} $options
+ * @param array{claimKey?:?string,dropped?:?array,splitter?:string} $options
  */
 function importItemsStore(\mysqli $db, int $runId, array $pieces, array $options = []): array
 {
@@ -535,9 +594,11 @@ function importItemsStore(\mysqli $db, int $runId, array $pieces, array $options
                 'overLimit' => (int)($d['overLimit'] ?? 0), 'pages' => array_values(array_map('intval', (array)($d['pages'] ?? [])))];
         }
         $metaJson = $meta === [] ? null : json_encode($meta, JSON_THROW_ON_ERROR);
+        /* Which splitter cut the songs is only known once the whole book is read. */
+        $splitter = mb_substr((string)($options['splitter'] ?? $run['Splitter']), 0, 40);
         $s = $db->prepare("UPDATE `tblImportRuns` SET `Status` = 'finished', `FinishedAt` = UTC_TIMESTAMP(), `ClaimKeyHash` = NULL,
-                `ClaimedUntil` = NULL, `MetaJson` = CONVERT(? USING utf8mb4) WHERE `Id` = ?");
-        $s->bind_param('si', $metaJson, $runId);
+                `ClaimedUntil` = NULL, `Splitter` = ?, `MetaJson` = CONVERT(? USING utf8mb4) WHERE `Id` = ?");
+        $s->bind_param('ssi', $splitter, $metaJson, $runId);
         $s->execute();
         $s->close();
 

@@ -295,7 +295,9 @@ $reconcileRequirers = requiringFiles($allPublicPhp, 'ia_reconcile.php', $reconci
    an uncontrolled sprawl. */
 /* #1766 step 3f: accepting a song from an Archive book asks the Archive again
    whether the book may still be saved (D-166). That one function and no other. */
-$allowedRel = ['manage/ia-reconcile.php', 'includes/ia_reconcile.php', 'api.php', 'includes/import_inbox_decide.php'];
+$allowedRel = ['manage/ia-reconcile.php', 'includes/ia_reconcile.php', 'api.php', 'includes/import_inbox_decide.php',
+    /* #1766 step 4: finds, checks and reads a book; refused books are turned away by the client itself. */
+    'includes/import_inbox_archive.php'];
 function relPath(string $repoRoot, string $abs): string
 {
     return ltrim(str_replace($repoRoot . '/appWeb/public_html/', '', $abs), '/');
@@ -306,7 +308,7 @@ foreach ($clientRequirers as $f) {
     $rel = relPath($repoRoot, $f);
     if (!in_array($rel, $allowedRel, true)) { $clientBad[] = $rel; }
 }
-check('ia_client.php is required ONLY from manage/ia-reconcile.php, includes/ia_reconcile.php and api.php within public_html', $clientBad === []);
+check('ia_client.php is required ONLY from manage/ia-reconcile.php, includes/ia_reconcile.php and the two inbox files within public_html', $clientBad === []);
 if ($clientBad) { echo "       unexpected requirer(s): " . implode(', ', $clientBad) . "\n"; }
 
 $decideSource = (string)file_get_contents($repoRoot . '/appWeb/public_html/includes/import_inbox_decide.php');
@@ -318,9 +320,9 @@ $reconcileBad = [];
 foreach ($reconcileRequirers as $f) {
     $rel = relPath($repoRoot, $f);
     /* #1766: the book import inbox's draft builder reuses the splitters' line tests. No fetch. */
-    if (!in_array($rel, ['manage/ia-reconcile.php', 'api.php', 'includes/import_draft.php'], true)) { $reconcileBad[] = $rel; }
+    if (!in_array($rel, ['manage/ia-reconcile.php', 'api.php', 'includes/import_draft.php', 'includes/import_inbox_archive.php'], true)) { $reconcileBad[] = $rel; }
 }
-check('ia_reconcile.php is required ONLY from manage/ia-reconcile.php, api.php and includes/import_draft.php within public_html', $reconcileBad === []);
+check('ia_reconcile.php is required ONLY from manage/ia-reconcile.php, api.php and the two inbox files within public_html', $reconcileBad === []);
 if ($reconcileBad) { echo "       unexpected requirer(s): " . implode(', ', $reconcileBad) . "\n"; }
 
 /* Also check the tests/ tree itself doesn't smuggle a requirer in from

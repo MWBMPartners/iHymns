@@ -29,6 +29,7 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_relocate.php'; /* songRelocateIsTransactionFatal() */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'import_draft.php';  /* brings the Archive rules: iaAccessRefusal() */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'media_language.php';
 
 /* The word lists. Each column that holds one is written only with these (rule #20: never ENUM). */
 const IMPORT_SOURCE_KINDS      = ['ia', 'pdf', 'images'];
@@ -147,6 +148,38 @@ function importSourceCreate(\mysqli $db, array $data, int $userId): array
     $id = (int)$db->insert_id;
     $s->close();
     return importAnswer(200, ['sourceId' => $id, 'created' => $created]);
+}
+
+/**
+ * ELI5: change the volume name or the language of new songs for one source.
+ * `$version` is the one the person was looking at.
+ *
+ * @param array{partLabel?:mixed,language?:mixed} $data  an empty language means "not known"
+ */
+function importSourceUpdate(\mysqli $db, int $sourceId, int $version, array $data, int $userId): array
+{
+    if (!importInboxReady($db)) { return importNotReady(); }
+    $part = is_string($data['partLabel'] ?? null) ? mb_substr(trim($data['partLabel']), 0, 100) : '';
+    $language = is_string($data['language'] ?? null) ? trim($data['language']) : '';
+    if ($language !== '') {
+        $language = mediaLanguageTagForStorage($language);
+        if ($language === false) {
+            return importRefusal(422, 'bad_language', 'That is not a language code this site knows.');
+        }
+    }
+    $language = $language === '' || $language === 'und' ? null : $language;
+    return importTransaction($db, static function () use ($db, $sourceId, $version, $part, $language): array {
+        $source = importSourceLock($db, $sourceId);
+        if ($source === null) { return importRefusal(404, 'no_source', 'That book is not in the inbox.'); }
+        if ((int)$source['Version'] !== $version) {
+            return importRefusal(409, 'changed_elsewhere', 'Someone else changed this book. Look at it again.', ['version' => (int)$source['Version']]);
+        }
+        $s = $db->prepare('UPDATE `tblImportSources` SET `PartLabel` = ?, `Language` = ?, `Version` = `Version` + 1 WHERE `Id` = ?');
+        $s->bind_param('ssi', $part, $language, $sourceId);
+        $s->execute();
+        $s->close();
+        return importAnswer(200, ['sourceId' => $sourceId, 'version' => $version + 1]);
+    });
 }
 
 /** ELI5: say which songbook (meaning the exact edition) a source's songs belong to. */

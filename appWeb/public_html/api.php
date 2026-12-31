@@ -17179,12 +17179,20 @@ if ($action !== null) {
                 $apiHasOpenLibraryCols   = placeColumnExists($db, 'tblSongbooks', 'OpenLibraryWorkId')
                                         && placeColumnExists($db, 'tblSongbooks', 'OpenLibraryEditionId');
 
+                /* #1766: a songbook made for an import starts hidden. Only an exact `true` asks for it. */
+                if (($body['is_disabled'] ?? false) === true) {
+                    $fields['isDisabled'] = true;
+                }
+
                 try {
                     $created = songbookAdminCreate($db, $fields, [
                         'hasPublishersSchema' => $apiHasPublishersSchema,
                         'hasPubDomainCol'     => $apiHasPubDomainCol,
                         'hasOpenLibraryCols'  => $apiHasOpenLibraryCols,
                     ]);
+                } catch (SongbookAdminHiddenUnavailableException $e) {
+                    sendJson(['error' => $e->getMessage(), 'reason' => 'hidden_unavailable'], 409);
+                    break;
                 } catch (SongbookAdminDuplicateAbbreviationException $e) {
                     sendJson(['error' => $e->getMessage(), 'field' => 'abbreviation'], 409);
                     break;
@@ -26815,6 +26823,56 @@ if ($action !== null) {
             } catch (\Throwable $e) {
                 error_log('[admin_pd_confirm] ' . $e->getMessage());
                 sendJson(['error' => 'Failed.'], 500);
+            }
+            break;
+        }
+
+        /* ================================================================
+         * ADMIN — BOOK IMPORT (#1766 step 4). The /manage pages use these
+         * same actions; each one calls the shared functions in
+         * includes/import_inbox_api.php. `import_scanned_books` (D-172).
+         * ================================================================ */
+        case 'admin_import_search':
+        case 'admin_import_look':
+        case 'admin_import_sources':
+        case 'admin_import_source':
+        case 'admin_import_source_add':
+        case 'admin_import_source_update':
+        case 'admin_import_source_book':
+        case 'admin_import_check':
+        case 'admin_import_read_start':
+        case 'admin_import_read_next':
+        case 'admin_import_read_stop': {
+            $biMethod = in_array($action, ['admin_import_search', 'admin_import_look', 'admin_import_sources', 'admin_import_source'], true) ? 'GET' : 'POST';
+            if ($_SERVER['REQUEST_METHOD'] !== $biMethod) {
+                sendJson(['error' => $biMethod . ' method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) {
+                sendJson(['error' => 'Sign in first.', 'reason' => 'signed_out'], 401);
+                break;
+            }
+            if (!userHasEntitlement('import_scanned_books', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The import_scanned_books entitlement is required.', 'reason' => 'forbidden'], 403);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'import_inbox_api.php';
+            /* A cookie alone must also pass the same-origin check; a bearer header cannot be sent by another site. */
+            if ($biMethod === 'POST' && apiTokenBearerHeaderValue() === null && !validateCsrfRequest(null)) {
+                sendJson(['error' => 'Cross-origin request rejected.', 'reason' => 'csrf'], 403);
+                break;
+            }
+            $biBody = $biMethod === 'POST' ? json_decode((string)file_get_contents('php://input'), true) : [];
+            if (!is_array($biBody)) { $biBody = []; }
+            try {
+                $bi = importApi(getDbMysqli(), $action, $_GET, $biBody, (int)($authUser['Id'] ?? 0));
+                sendJson($bi['body'], $bi['status']);
+            } catch (\Throwable $e) {
+                logActivityError('api.' . $action, 'import_source', '', $e);
+                error_log('[' . $action . '] ' . $e->getMessage());
+                sendJson(['error' => 'Failed.', 'reason' => 'server_error'], 500);
             }
             break;
         }

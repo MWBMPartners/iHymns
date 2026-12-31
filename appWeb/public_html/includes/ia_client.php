@@ -131,6 +131,19 @@ const IA_SLOW_DOWN_MAX_SECONDS     = 86400;
 const IA_METADATA_TTL_SECONDS = 86400;    /* 24 h */
 const IA_FULLTEXT_TTL_SECONDS = 2592000;  /* 30 days — a finished scan's OCR is effectively immutable */
 
+/* One part of a big file. The Archive's speed varies from 2 to 55 seconds for the
+   same size of file, so the book import fetches it piece by piece (#1766). */
+const IA_PART_BYTES   = 2097152;
+const IA_PART_TIMEOUT = 25;
+
+/* Book search (#1766): fields asked for, and how many rows a page holds. */
+const IA_SEARCH_ROWS      = 20;
+const IA_SEARCH_FIELDS    = ['identifier', 'title', 'creator', 'publisher', 'date', 'collection', 'imagecount'];
+const IA_MAX_SEARCH_BYTES = 1048576;
+/* A search result in one of these is most likely lent, not downloadable. A hint only:
+   the book's own live details decide (iaAccessRefusal()). */
+const IA_LENDING_HINT_COLLECTIONS = ['inlibrary', 'printdisabled', 'internetarchivebooks'];
+
 /* Design-for-later, NOT built in Phase 1 (no consumer, no schema impact):
    if authorized fetches are ever needed, add `ia_s3_access_key` +
    `ia_s3_secret_key` settings, register `ia_s3_secret_key` in
@@ -483,13 +496,13 @@ function _iaNoteSlowDown(?string $retryAfter): void
  *
  * @return array{status:int,bytes:string,retryAfter:?string}|null
  */
-function _iaHttpGet(string $url, int $timeoutSeconds, int $maxBytes): ?array
+function _iaHttpGet(string $url, int $timeoutSeconds, int $maxBytes, ?string $range = null): ?array
 {
     if (iaSlowDownSecondsLeft() > 0) {
         return null;
     }
     $transport = $GLOBALS['ia_test_transport'] ?? null;
-    $response  = $transport !== null ? $transport($url) : _iaCurlGet($url, $timeoutSeconds, $maxBytes);
+    $response  = $transport !== null ? $transport($url, $range) : _iaCurlGet($url, $timeoutSeconds, $maxBytes, $range);
     if ($response !== null && ($response['status'] === 429 || $response['status'] === 503)) {
         _iaNoteSlowDown($response['retryAfter']);
     }
@@ -510,7 +523,7 @@ function _iaHttpGet(string $url, int $timeoutSeconds, int $maxBytes): ?array
  *
  * @return array{status:int,bytes:string,retryAfter:?string}|null
  */
-function _iaCurlGet(string $url, int $timeoutSeconds, int $maxBytes): ?array
+function _iaCurlGet(string $url, int $timeoutSeconds, int $maxBytes, ?string $range = null): ?array
 {
     if (!function_exists('curl_init')) {
         return null;
@@ -554,6 +567,9 @@ function _iaCurlGet(string $url, int $timeoutSeconds, int $maxBytes): ?array
         CURLOPT_MAXFILESIZE    => $maxBytes, /* best-effort (Content-Length-aware); the write-callback is the real bound */
         CURLOPT_WRITEFUNCTION  => $writeFn,
     ]);
+    if ($range !== null) {
+        curl_setopt($ch, CURLOPT_RANGE, $range); /* "from-to", both included */
+    }
 
     $sentAt = microtime(true);
     curl_exec($ch);
@@ -690,36 +706,21 @@ function _iaPickFulltextFile(string $identifier, array $metadata): ?array
  */
 function _iaDownloadFile(string $identifier, array $picked, int $maxBytes): ?string
 {
-    $baseUrl       = _iaBaseUrl();
-    $allowLoopback = _iaAllowLoopback();
-    $baseParts     = parse_url($baseUrl);
-    $baseScheme    = is_array($baseParts) ? strtolower((string)($baseParts['scheme'] ?? '')) : '';
-    $baseHost      = is_array($baseParts) ? strtolower((string)($baseParts['host'] ?? '')) : '';
-    $baseIsLoopbackStub = $allowLoopback
-        && $baseScheme === 'http'
-        && in_array($baseHost, ['127.0.0.1', '::1', 'localhost'], true);
-
-    if ($baseIsLoopbackStub) {
-        $path = '/download/' . rawurlencode($identifier) . '/' . rawurlencode($picked['fileName']);
-        $resolved = _iaResolveUrl($baseUrl, $path, true);
-        if ($resolved === null) {
-            return null;
-        }
-        [$url] = $resolved;
-    } else {
-        $url = $picked['url']; /* already host-bound to .archive.org via _iaDatanodeUrl() */
+    $url = _iaDialUrl($identifier, $picked['fileName'], $picked['url']);
+    if ($url === null) {
+        return null;
     }
-
     $resp = _iaHttpGet($url, IA_CURL_TIMEOUT_FULLTEXT, $maxBytes);
     return $resp !== null && $resp['status'] === 200 ? $resp['bytes'] : null;
 }
 
 /**
- * ELI5: the word-position file (`_djvu.xml`): every word and the box it was
- * found in, used to split a book into hymns (#1766). Not cached: it is large.
- * The book is checked first, exactly as for the text.
+ * ELI5: which file holds the words and their places (`_djvu.xml`) for this item?
+ * Null when there is none we could take, including a locked book.
+ *
+ * @return array{fileName:string,size:int,md5:?string,urls:list<string>}|null
  */
-function iaFetchWordBoxes(string $identifier, array $metadata): ?string
+function iaPickWordBoxFile(string $identifier, array $metadata): ?array
 {
     if (!iaIdentifierValid($identifier) || iaAccessRefusal($metadata) !== null) {
         return null;
@@ -734,20 +735,122 @@ function iaFetchWordBoxes(string $identifier, array $metadata): ?string
         if (!is_array($file) || ($file['name'] ?? null) !== $want || (int)($file['size'] ?? 0) > IA_MAX_WORDBOX_BYTES) {
             continue;
         }
-        $tried = [];
+        $urls = [];
         foreach (['server', 'd1', 'd2'] as $hostKey) {
             $url = _iaDatanodeUrl((string)($metadata[$hostKey] ?? ''), $dir, $want);
-            if ($url === null || in_array($url, $tried, true)) {
-                continue;
+            if ($url !== null && !in_array($url, $urls, true)) {
+                $urls[] = $url;
             }
-            $tried[] = $url;
-            $bytes = _iaDownloadFile($identifier, ['fileName' => $want, 'url' => $url], IA_MAX_WORDBOX_BYTES);
-            if ($bytes !== null) {
-                return $bytes;
-            }
+        }
+        if ($urls !== []) {
+            $md5 = $file['md5'] ?? null;
+            return ['fileName' => $want, 'size' => (int)($file['size'] ?? 0),
+                'md5' => is_string($md5) && preg_match('/^[a-f0-9]{32}$/i', $md5) === 1 ? strtolower($md5) : null,
+                'urls' => $urls];
         }
     }
     return null;
+}
+
+/**
+ * ELI5: the word-position file (`_djvu.xml`): every word and the box it was
+ * found in, used to split a book into hymns (#1766). Not cached: it is large.
+ * The book is checked first, exactly as for the text.
+ */
+function iaFetchWordBoxes(string $identifier, array $metadata): ?string
+{
+    $picked = iaPickWordBoxFile($identifier, $metadata);
+    if ($picked === null) {
+        return null;
+    }
+    foreach ($picked['urls'] as $url) {
+        $bytes = _iaDownloadFile($identifier, ['fileName' => $picked['fileName'], 'url' => $url], IA_MAX_WORDBOX_BYTES);
+        if ($bytes !== null) {
+            return $bytes;
+        }
+    }
+    return null;
+}
+
+/**
+ * ELI5: one part of that file, so a slow Archive cannot lose the whole download.
+ * The answer must be exactly the bytes asked for: a "part" answer (206), or the
+ * whole file (200) only when the whole file was asked for.
+ *
+ * @param array{fileName:string,size:int,md5:?string,urls:list<string>} $picked from iaPickWordBoxFile()
+ */
+function iaFetchPart(string $identifier, array $metadata, array $picked, int $from, int $length): ?string
+{
+    if ($from < 0 || $length < 1 || iaAccessRefusal($metadata) !== null) {
+        return null;
+    }
+    $whole = $from === 0 && $length === $picked['size'];
+    foreach ($picked['urls'] as $url) {
+        $dial = _iaDialUrl($identifier, $picked['fileName'], $url);
+        if ($dial === null) {
+            continue;
+        }
+        $resp = _iaHttpGet($dial, IA_PART_TIMEOUT, $length, $from . '-' . ($from + $length - 1));
+        if ($resp !== null && strlen($resp['bytes']) === $length
+            && ($resp['status'] === 206 || ($whole && $resp['status'] === 200))) {
+            return $resp['bytes'];
+        }
+    }
+    return null;
+}
+
+/**
+ * ELI5: a title search for books. Null when the Archive did not answer.
+ *
+ * DETAILED: only letters and digits of what was typed reach the query, so it
+ * cannot change the query's meaning. Every field of a result may be missing, a
+ * single value or a list; the caller copes.
+ *
+ * @link https://archive.org/advancedsearch.php
+ * @return array{total:int,books:list<array<string,mixed>>}|null
+ */
+function iaSearchTexts(string $words, int $page): ?array
+{
+    $clean = trim((string)preg_replace('/[^\p{L}\p{N}]+/u', ' ', $words));
+    if ($clean === '') {
+        return ['total' => 0, 'books' => []];
+    }
+    $query = 'q=' . rawurlencode('title:(' . $clean . ') AND mediatype:texts')
+        . '&' . implode('&', array_map(static fn(string $f): string => 'fl%5B%5D=' . $f, IA_SEARCH_FIELDS))
+        . '&rows=' . IA_SEARCH_ROWS . '&page=' . max(1, min($page, 500)) . '&output=json';
+    $resolved = _iaResolveUrl(_iaBaseUrl(), '/advancedsearch.php?' . $query, _iaAllowLoopback());
+    if ($resolved === null) {
+        return null;
+    }
+    $resp = _iaHttpGet($resolved[0], IA_CURL_TIMEOUT_METADATA, IA_MAX_SEARCH_BYTES);
+    if ($resp === null || $resp['status'] !== 200) {
+        return null;
+    }
+    $found = json_decode($resp['bytes'], true);
+    if (!is_array($found) || !is_array($found['response']['docs'] ?? null)) {
+        return null;
+    }
+    return ['total' => (int)($found['response']['numFound'] ?? 0),
+        'books' => array_values(array_filter($found['response']['docs'], 'is_array'))];
+}
+
+/**
+ * ELI5: the address to really ask: the item's own server, or the local test stub.
+ */
+function _iaDialUrl(string $identifier, string $fileName, string $datanodeUrl): ?string
+{
+    $baseUrl       = _iaBaseUrl();
+    $baseParts     = parse_url($baseUrl);
+    $baseScheme    = is_array($baseParts) ? strtolower((string)($baseParts['scheme'] ?? '')) : '';
+    $baseHost      = is_array($baseParts) ? strtolower((string)($baseParts['host'] ?? '')) : '';
+    $baseIsLoopbackStub = _iaAllowLoopback()
+        && $baseScheme === 'http'
+        && in_array($baseHost, ['127.0.0.1', '::1', 'localhost'], true);
+    if (!$baseIsLoopbackStub) {
+        return $datanodeUrl; /* already host-bound to .archive.org via _iaDatanodeUrl() */
+    }
+    $resolved = _iaResolveUrl($baseUrl, '/download/' . rawurlencode($identifier) . '/' . rawurlencode($fileName), true);
+    return $resolved === null ? null : $resolved[0];
 }
 
 /**
@@ -891,7 +994,7 @@ function _iaCacheCommit(
  * page's "Force re-fetch" checkbox). Un-migrated install (table absent)
  * degrades straight through to `iaFetchMetadata()`, uncached — never throws.
  */
-function iaCachedMetadata(\mysqli $db, string $identifier, bool $forceRefresh = false): ?array
+function iaCachedMetadata(\mysqli $db, string $identifier, bool $forceRefresh = false, ?int $maxAge = null): ?array
 {
     if (!iaIdentifierValid($identifier)) {
         return null;
@@ -913,7 +1016,7 @@ function iaCachedMetadata(\mysqli $db, string $identifier, bool $forceRefresh = 
             $stmt->close();
             if ($row !== null && $row['Payload'] !== null && $row['FetchedAt'] !== null) {
                 $age = time() - (int)strtotime((string)$row['FetchedAt'] . ' UTC');
-                if ($age < IA_METADATA_TTL_SECONDS) {
+                if ($age < ($maxAge ?? IA_METADATA_TTL_SECONDS)) {
                     $decoded = json_decode((string)$row['Payload'], true);
                     if (is_array($decoded)) {
                         return $decoded;

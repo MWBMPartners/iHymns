@@ -332,6 +332,8 @@ servers:
     description: Legacy address (redirects to beta.ihymns.app)
 
 tags:
+  - name: Admin — Book import
+    description: Find an openly downloadable Internet Archive book, tick that it has been checked, and read it into the import inbox (#1766). Admins and Global Admins only.
   - name: Songs
     description: Search, retrieve, and browse songs and songbooks
   - name: Languages
@@ -13317,6 +13319,9 @@ paths:
         `includes/songbook_admin.php`, #1993, rule #22). Empty `colour`
         triggers the auto-pick palette (#677); the resolved colour is
         echoed back so the caller can render the badge immediately.
+        Send `is_disabled: true` to make a HIDDEN songbook (for a book import, #1766):
+        nobody outside staff sees it and partner systems are not told until it is
+        first switched on. 409 `hidden_unavailable` when the site cannot.
       security:
         - bearerAuth: []
       parameters:
@@ -19276,6 +19281,321 @@ paths:
           description: "Two of the songs are in the same songbook (`reason: same_songbook`)"
         "503":
           description: "`reason: busy`: other songs were being linked; ids linked before that point stay linked. Try again"
+
+  /api.php?action=admin_import_search:
+    get:
+      operationId: adminImportSearch
+      tags: [Admin — Book import]
+      summary: Search Internet Archive book titles
+      description: |
+        Only letters and digits of `q` are searched. `lendingOnly` is a hint that a book can only be borrowed.
+        Needs `import_scanned_books` (Admins and Global Admins). Borrow-only and locked books are refused (422 `borrow_only`).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: action, in: query, required: true, schema: { type: string, enum: [admin_import_search] } }
+        - { name: q, in: query, required: true, schema: { type: string }, description: "Part of the title." }
+        - { name: page, in: query, required: false, schema: { type: integer }, description: "20 books a page." }
+      responses:
+        "200": { description: "total, page, books (item, title, creator, publisher, date, pages, lendingOnly, sourceId when already in the inbox)." }
+        "401": { description: "`reason: signed_out`" }
+        "403": { description: "`reason: forbidden` (or `csrf` for a cookie without the same-origin header)" }
+        "405": { description: "GET required" }
+        "422": { description: "`reason: bad_request`" }
+        "429": { description: "`reason: slow_down`, with `retryAfter` in seconds" }
+        "500": { description: "`reason: server_error`" }
+        "502": { description: "`reason: archive_unreachable`" }
+  /api.php?action=admin_import_look:
+    get:
+      operationId: adminImportLook
+      tags: [Admin — Book import]
+      summary: Look at one Archive book
+      description: |
+        Asks the Archive live.
+        Needs `import_scanned_books` (Admins and Global Admins). Borrow-only and locked books are refused (422 `borrow_only`).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: action, in: query, required: true, schema: { type: string, enum: [admin_import_look] } }
+        - { name: item, in: query, required: true, schema: { type: string }, description: "An archive.org link or identifier." }
+      responses:
+        "200": { description: "item, title, creator, publisher, date, pages, copyright, licenseUrl, language, hasWordPositions, hasPictures, sourceId." }
+        "401": { description: "`reason: signed_out`" }
+        "403": { description: "`reason: forbidden` (or `csrf` for a cookie without the same-origin header)" }
+        "405": { description: "GET required" }
+        "422": { description: "`reason: not_an_archive_item` or `borrow_only`" }
+        "429": { description: "`reason: slow_down`, with `retryAfter` in seconds" }
+        "500": { description: "`reason: server_error`" }
+        "502": { description: "`reason: archive_unreachable`" }
+  /api.php?action=admin_import_sources:
+    get:
+      operationId: adminImportSources
+      tags: [Admin — Book import]
+      summary: List the books in the inbox
+      description: |
+        No words of any book are sent.
+        Needs `import_scanned_books` (Admins and Global Admins).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: action, in: query, required: true, schema: { type: string, enum: [admin_import_sources] } }
+      responses:
+        "200": { description: "sources (sourceId, title, partLabel, creator, songbook, checked, reading, counts by state, updatedAt), newest first, 200 at most." }
+        "401": { description: "`reason: signed_out`" }
+        "403": { description: "`reason: forbidden` (or `csrf` for a cookie without the same-origin header)" }
+        "405": { description: "GET required" }
+        "409": { description: "`reason: not_migrated`" }
+        "500": { description: "`reason: server_error`" }
+  /api.php?action=admin_import_source:
+    get:
+      operationId: adminImportSource
+      tags: [Admin — Book import]
+      summary: One book in the inbox
+      description: |
+        The newest check, the readings, counts by state and `wordsVisibleToEveryone`.
+        Needs `import_scanned_books` (Admins and Global Admins).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: action, in: query, required: true, schema: { type: string, enum: [admin_import_source] } }
+        - { name: id, in: query, required: true, schema: { type: integer }, description: "sourceId." }
+      responses:
+        "200": { description: "source, songbook, check, runs (with `dropped`: what was not turned into songs), counts, toCheck, version, wordsVisibleToEveryone." }
+        "401": { description: "`reason: signed_out`" }
+        "403": { description: "`reason: forbidden` (or `csrf` for a cookie without the same-origin header)" }
+        "404": { description: "`reason: no_source`" }
+        "405": { description: "GET required" }
+        "409": { description: "`reason: not_migrated`" }
+        "422": { description: "`reason: bad_request`" }
+        "500": { description: "`reason: server_error`" }
+  /api.php?action=admin_import_source_add:
+    post:
+      operationId: adminImportSourceAdd
+      tags: [Admin — Book import]
+      summary: Add an Archive book to the inbox
+      description: |
+        The same book gives back the same source.
+        Needs `import_scanned_books` (Admins and Global Admins). Borrow-only and locked books are refused (422 `borrow_only`).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: action, in: query, required: true, schema: { type: string, enum: [admin_import_source_add] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [item]
+              properties:
+                item: { type: string, description: "An archive.org link or identifier." }
+                partLabel: { type: string, description: "Volume or part." }
+      responses:
+        "200": { description: "sourceId, created." }
+        "401": { description: "`reason: signed_out`" }
+        "403": { description: "`reason: forbidden` (or `csrf` for a cookie without the same-origin header)" }
+        "405": { description: "POST required" }
+        "409": { description: "`reason: not_migrated`" }
+        "422": { description: "`reason: not_an_archive_item`, `borrow_only` or `bad_request`" }
+        "429": { description: "`reason: slow_down`, with `retryAfter` in seconds" }
+        "500": { description: "`reason: server_error`" }
+        "502": { description: "`reason: archive_unreachable`" }
+  /api.php?action=admin_import_source_update:
+    post:
+      operationId: adminImportSourceUpdate
+      tags: [Admin — Book import]
+      summary: Change the volume name or language
+      description: |
+        `version` is the one the person was looking at.
+        Needs `import_scanned_books` (Admins and Global Admins).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: action, in: query, required: true, schema: { type: string, enum: [admin_import_source_update] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sourceId, version]
+              properties:
+                sourceId: { type: integer, description: "" }
+                version: { type: integer, description: "" }
+                partLabel: { type: string, description: "Volume or part." }
+                language: { type: string, description: "BCP 47 tag for new songs; empty means not known." }
+      responses:
+        "200": { description: "sourceId, version." }
+        "401": { description: "`reason: signed_out`" }
+        "403": { description: "`reason: forbidden` (or `csrf` for a cookie without the same-origin header)" }
+        "404": { description: "`reason: no_source`" }
+        "405": { description: "POST required" }
+        "409": { description: "`reason: changed_elsewhere` or `not_migrated`" }
+        "422": { description: "`reason: bad_language` or `bad_request`" }
+        "500": { description: "`reason: server_error`" }
+  /api.php?action=admin_import_source_book:
+    post:
+      operationId: adminImportSourceBook
+      tags: [Admin — Book import]
+      summary: Choose the songbook for a book
+      description: |
+        To make a new hidden songbook first, use `admin_songbook_create` with `is_disabled: true`.
+        Needs `import_scanned_books` (Admins and Global Admins).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: action, in: query, required: true, schema: { type: string, enum: [admin_import_source_book] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sourceId, songbookId]
+              properties:
+                sourceId: { type: integer, description: "" }
+                songbookId: { type: integer, description: "tblSongbooks.Id." }
+      responses:
+        "200": { description: "sourceId, holdsBookHidden." }
+        "401": { description: "`reason: signed_out`" }
+        "403": { description: "`reason: forbidden` (or `csrf` for a cookie without the same-origin header)" }
+        "404": { description: "`reason: no_source` or `no_songbook`" }
+        "405": { description: "POST required" }
+        "409": { description: "`reason: book_in_use` or `not_migrated`" }
+        "422": { description: "`reason: bad_request`" }
+        "500": { description: "`reason: server_error`" }
+  /api.php?action=admin_import_check:
+    post:
+      operationId: adminImportCheck
+      tags: [Admin — Book import]
+      summary: Tick that a book has been checked, or take it back
+      description: |
+        The year and copyright words are fetched by the server and recorded with the tick.
+        Needs `import_scanned_books` (Admins and Global Admins). Borrow-only and locked books are refused (422 `borrow_only`).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: action, in: query, required: true, schema: { type: string, enum: [admin_import_check] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sourceId, kind]
+              properties:
+                sourceId: { type: integer, description: "" }
+                kind: { type: string, description: "checked or withdrawn" }
+                ticked: { type: boolean, description: "Must be true for checked." }
+                reason: { type: string, description: "Needed for withdrawn." }
+      responses:
+        "200": { description: "sourceId, checkId; after withdrawn also songsAlreadyTaken." }
+        "401": { description: "`reason: signed_out`" }
+        "403": { description: "`reason: forbidden` (or `csrf` for a cookie without the same-origin header)" }
+        "404": { description: "`reason: no_source`" }
+        "405": { description: "POST required" }
+        "409": { description: "`reason: not_migrated`" }
+        "422": { description: "`reason: tick_required`, `reason_required`, `bad_kind`, `bad_request` or `borrow_only`" }
+        "429": { description: "`reason: slow_down`, with `retryAfter` in seconds" }
+        "500": { description: "`reason: server_error`" }
+        "502": { description: "`reason: archive_unreachable`" }
+  /api.php?action=admin_import_read_start:
+    post:
+      operationId: adminImportReadStart
+      tags: [Admin — Book import]
+      summary: Start reading a checked book
+      description: |
+        Asking again with the same `clientRef` gives the same reading.
+        Needs `import_scanned_books` (Admins and Global Admins). Borrow-only and locked books are refused (422 `borrow_only`).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: action, in: query, required: true, schema: { type: string, enum: [admin_import_read_start] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sourceId, clientRef]
+              properties:
+                sourceId: { type: integer, description: "" }
+                clientRef: { type: string, description: "16 to 36 letters, digits or dashes chosen by the caller (a UUID)." }
+      responses:
+        "200": { description: "runId, created." }
+        "401": { description: "`reason: signed_out`" }
+        "403": { description: "`reason: forbidden` (or `csrf` for a cookie without the same-origin header)" }
+        "404": { description: "`reason: no_source`" }
+        "405": { description: "POST required" }
+        "409": { description: "`reason: not_checked`, `already_reading` (with `runId`) or `not_migrated`" }
+        "422": { description: "`reason: borrow_only`, `bad_source`, `bad_run` or `bad_request`" }
+        "429": { description: "`reason: slow_down`, with `retryAfter` in seconds" }
+        "500": { description: "`reason: server_error`" }
+        "502": { description: "`reason: archive_unreachable`" }
+  /api.php?action=admin_import_read_next:
+    post:
+      operationId: adminImportReadNext
+      tags: [Admin — Book import]
+      summary: Do the next piece of a reading
+      description: |
+        Call again until `stage` is `done`. Each call works for about 10 seconds; the last one splits and stores the songs and may take up to 300. On `busy` wait and ask again.
+        Needs `import_scanned_books` (Admins and Global Admins). Borrow-only and locked books are refused (422 `borrow_only`).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: action, in: query, required: true, schema: { type: string, enum: [admin_import_read_next] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [runId]
+              properties:
+                runId: { type: integer, description: "" }
+      responses:
+        "200": { description: "runId, stage (download | pages | songs | done), done, total; when done also items, replaced, notReadAgain." }
+        "401": { description: "`reason: signed_out`" }
+        "403": { description: "`reason: forbidden` (or `csrf` for a cookie without the same-origin header)" }
+        "404": { description: "`reason: no_run`" }
+        "405": { description: "POST required" }
+        "409": { description: "`reason: busy`, `run_closed`, `not_checked`, `claim_lost` or `not_migrated`" }
+        "413": { description: "`reason: too_large_here`" }
+        "422": { description: "`reason: borrow_only`, `no_text` or `bad_request`" }
+        "429": { description: "`reason: slow_down`, with `retryAfter` in seconds" }
+        "500": { description: "`reason: server_error`" }
+        "502": { description: "`reason: archive_unreachable`" }
+        "507": { description: "`reason: storage_full`" }
+  /api.php?action=admin_import_read_stop:
+    post:
+      operationId: adminImportReadStop
+      tags: [Admin — Book import]
+      summary: Stop a reading
+      description: |
+        Pages already stored stay. Works after a check is taken back.
+        Needs `import_scanned_books` (Admins and Global Admins).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: action, in: query, required: true, schema: { type: string, enum: [admin_import_read_stop] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [runId]
+              properties:
+                runId: { type: integer, description: "" }
+      responses:
+        "200": { description: "runId." }
+        "401": { description: "`reason: signed_out`" }
+        "403": { description: "`reason: forbidden` (or `csrf` for a cookie without the same-origin header)" }
+        "404": { description: "`reason: no_run`" }
+        "405": { description: "POST required" }
+        "409": { description: "`reason: run_closed` or `not_migrated`" }
+        "422": { description: "`reason: bad_request`" }
+        "500": { description: "`reason: server_error`" }
 
   /api.php?action=admin_linked_details:
     get:
@@ -29915,6 +30235,7 @@ components:
         un-touched-by-#1993 field-parsing block.
       required: [abbreviation, name]
       properties:
+        is_disabled: { type: boolean, description: "admin_songbook_create only: true makes a hidden songbook (#1766)." }
         abbreviation:
           type: string
           maxLength: 10

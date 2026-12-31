@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- feat(import): admins can search the Internet Archive, add a book to the import inbox, record the check that its words may be published and read the whole book into the inbox, through new `admin_import_*` API actions; books the Archive only lends are refused, and the book is read in short steps that can be stopped and carried on. `admin_songbook_create` accepts `is_disabled` to make a hidden songbook. No screen uses this yet (#1766 step 4).
 - feat(songs): song titles are saved in Title Case on every way of typing or importing them, with each language’s own small words (German, Turkish and Azerbaijani stay as typed) and a "keep my capitals" tick; stored titles are not changed by this (#2544, D-227, D-228).
 - chore(deps): glob (used only by the build tools) moved to 15, closing the three open Dependabot warnings (#38, #39, #43).
 - fix(logging): a log line is no longer set aside for later while a change that may be undone is in progress, confirmation lines no longer use up the per-request log limit, and a list sent among the song ids is ignored without a warning (#2441).

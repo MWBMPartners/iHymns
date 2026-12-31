@@ -70,7 +70,7 @@ function _iaLayoutBox(string $coords): array
 function iaLayoutSegment(string $xml, ?array &$dropped = null): array
 {
     $dropped = null;
-    [$rows, $vocab] = _iaLayoutReadRows($xml);
+    [$rows, $vocab, $sure] = _iaLayoutReadRows($xml);
     if (!$rows) {
         return [];
     }
@@ -91,7 +91,120 @@ function iaLayoutSegment(string $xml, ?array &$dropped = null): array
         $heads = _iaLayoutNumberTitles($rows, $titles, $lone);
     }
 
-    return _iaLayoutAssemble($rows, $heads, $vocab, $dropped);
+    $pieces = _iaLayoutAssemble($rows, $heads, $vocab, $dropped);
+    /* Older scanning programs give figures that are not a percentage: nearly every
+       word then falls below the mark, which would tell a person nothing. */
+    if (!iaLayoutSurenessUsable($sure[0], $sure[1])) {
+        foreach ($pieces as $i => $piece) {
+            $pieces[$i]['doubtful'] = null;
+        }
+    }
+    return $pieces;
+}
+
+/**
+ * ELI5: are this book's "how sure" figures worth anything? Not when more than
+ * half of the words that carry one fall below the doubt mark.
+ */
+function iaLayoutSurenessUsable(int $words, int $low): bool
+{
+    return $low * 2 <= $words;
+}
+
+/**
+ * ELI5: the book one page at a time, with where each word sits (#1766).
+ *
+ * DETAILED: `page` counts every OBJECT from 1, exactly as the splitter does, so
+ * a song's page number points here. `words` is [word, left, top, width, height,
+ * sureness or null], positions in ten-thousandths of the page. `name` is the
+ * page's own file name, which names its picture. A damaged file throws.
+ *
+ * @param string $path a file on disk
+ * @return \Generator<int,array{page:int,name:string,text:string,words:list<array>}>
+ * @link https://www.php.net/manual/en/class.xmlreader.php
+ */
+function iaLayoutPages(string $path): \Generator
+{
+    $reader = new \XMLReader();
+    $before = libxml_use_internal_errors(true);
+    libxml_clear_errors();
+    try {
+        /* No LIBXML_NOENT / DTDLOAD: an outside file must not be able to pull anything in. */
+        if (!is_file($path) || !$reader->open($path, null, LIBXML_NONET)) {
+            throw new \RuntimeException('The word-position file could not be opened.');
+        }
+        $page = 0;
+        $width = $height = 0;
+        $name = '';
+        $lines = [];
+        $line = [];
+        $words = [];
+        $box = null;
+        $text = '';
+        $sure = null;
+        $take = static function () use (&$page, &$name, &$lines, &$line, &$words): array {
+            if ($line !== []) {
+                $lines[] = implode(' ', $line);
+                $line = [];
+            }
+            return ['page' => $page, 'name' => $name, 'text' => implode("\n", $lines), 'words' => $words];
+        };
+        $place = static fn(int $at, int $size): int => $size > 0 ? max(0, min(10000, intdiv($at * 10000, $size))) : 0;
+        while ($reader->read()) {
+            $type = $reader->nodeType;
+            if ($type === \XMLReader::ELEMENT) {
+                if ($reader->name === 'OBJECT') {
+                    if ($page > 0) {
+                        yield $take();
+                    }
+                    $page++;
+                    $width = (int)$reader->getAttribute('width');
+                    $height = (int)$reader->getAttribute('height');
+                    $name = '';
+                    $lines = $line = $words = [];
+                } elseif ($reader->name === 'PARAM' && $reader->getAttribute('name') === 'PAGE') {
+                    $name = (string)$reader->getAttribute('value');
+                } elseif ($reader->name === 'LINE' && $line !== []) {
+                    $lines[] = implode(' ', $line);
+                    $line = [];
+                } elseif ($reader->name === 'WORD') {
+                    $box = $reader->isEmptyElement ? null : _iaLayoutBox((string)$reader->getAttribute('coords'));
+                    $text = '';
+                    $sure = $reader->getAttribute('x-confidence');
+                    $sure = is_numeric($sure) ? max(0, min(100, (int)round((float)$sure))) : null;
+                }
+            } elseif ($box !== null && ($type === \XMLReader::TEXT || $type === \XMLReader::CDATA)) {
+                if (strlen($text) <= IA_LAYOUT_MAX_LETTERS * 4) {
+                    $text .= $reader->value;
+                }
+            } elseif ($box !== null && $type === \XMLReader::END_ELEMENT && $reader->name === 'WORD') {
+                $text = trim($text);
+                if ($text !== '') {
+                    $text = mb_substr($text, 0, IA_LAYOUT_MAX_LETTERS, 'UTF-8');
+                    $line[] = $text;
+                    if (count($box) === 4) {
+                        /* coords are left, bottom, right, top */
+                        [$left, $bottom, $right, $top] = $box;
+                        $words[] = [$text, $place($left, $width), $place($top, $height),
+                            $place(abs($right - $left), $width), $place(abs($bottom - $top), $height), $sure];
+                    }
+                }
+                $box = null;
+            }
+        }
+        foreach (libxml_get_errors() as $error) {
+            if ($error->level >= LIBXML_ERR_ERROR) {
+                throw new \RuntimeException('The word-position file is damaged.');
+            }
+        }
+        if ($page > 0) {
+            yield $take();
+        }
+    } finally {
+        $reader->close();
+        libxml_clear_errors();
+        libxml_use_internal_errors($before);
+    }
 }
 
 /**
@@ -109,7 +222,7 @@ function _iaLayoutReadRows(string $xml): array
     /* No LIBXML_NOENT / DTDLOAD: an outside file must not be able to pull anything in. */
     if ($xml === '' || !$reader->XML($xml, null, LIBXML_NONET)) {
         libxml_use_internal_errors($before);
-        return [[], []];
+        return [[], [], [0, 0]];
     }
 
     $rows  = [];
@@ -117,6 +230,7 @@ function _iaLayoutReadRows(string $xml): array
     $words = [];
     $page  = 0;
     $pending = []; /* raw lines read before the first row of real words */
+    $figures = [0, 0]; /* words with a "how sure" figure, and how many of those are doubtful */
     $flush = static function () use (&$rows, &$words, &$page, &$vocab, &$pending): void {
         /* A piece beside a hyphen is a syllable, not a word of the book. */
         foreach ($words as $i => $w) {
@@ -173,6 +287,10 @@ function _iaLayoutReadRows(string $xml): array
                     ? ['x0' => $box[0], 'x1' => $box[2], 'y' => ($box[1] + $box[3]) / 2, 'h' => abs($box[1] - $box[3])]
                     : ['x0' => $last['x1'] ?? 0, 'x1' => $last['x1'] ?? 0, 'y' => $last['y'] ?? 0, 'h' => $last['h'] ?? 0])
                     + ['t' => $text, 'c' => $sure, 'skip' => $odd];
+                if ($sure !== null) {
+                    $figures[0]++;
+                    $figures[1] += $sure < IA_LAYOUT_DOUBT_BELOW ? 1 : 0;
+                }
             }
             $box = null;
         }
@@ -193,7 +311,7 @@ function _iaLayoutReadRows(string $xml): array
     libxml_clear_errors();
     libxml_use_internal_errors($before);
 
-    return [$rows, $vocab];
+    return [$rows, $vocab, $figures];
 }
 
 /** ELI5: is this one thing the scanner read a word, a number or a dash (not a speck)? */

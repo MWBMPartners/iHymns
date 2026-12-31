@@ -528,6 +528,17 @@ inbox yet.
   a correction). A new song is saved by `songCreateFromDraft()`; nothing is marked public domain.
 - `lyrics_review_queue.php`: corrections change nothing until approved (`review_lyrics_queue`, D-185).
 
+**Finding and reading a book (step 4, `import_inbox_archive.php`, `import_inbox_read.php`, `import_inbox_api.php`).**
+
+- Reading is a chain of short requests (`admin_import_read_next`) the browser repeats until `done`: download, pages, songs.
+  The word file is fetched in 2 MiB parts into `uploads/imports/reading/` and checked against the Archive's size and md5,
+  because the Archive's speed varies from 2 to 55 seconds for the same kind of file.
+- Fetching may rely on a "still open" answer up to 10 minutes old (`IMPORT_OPEN_CHECK_REUSE`). Storing the songs,
+  accepting and sending a correction always ask live (D-166).
+- "Unsure word" figures: in older scans they are not percentages (95% of words below 60), so when more than half are
+  below 60 the whole book gets no doubtful marks (`iaLayoutSurenessUsable()`).
+- Page picture names follow the word file's page names (`X_0050.djvu` is `X_jp2/X_0050.jp2`). Do not count pictures.
+
 `tests/php/test-import-inbox-guard.php` fails when a new song write, table writer, caller or public read appears, when
 a storing function skips the book check, or when an inbox file names a public-domain column. Add to its lists only
 after reading the new code.

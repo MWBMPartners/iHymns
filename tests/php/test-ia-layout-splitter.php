@@ -160,6 +160,34 @@ check('only the first few numbers beside a title are weighed',
 check('headings are capped',
     count(_iaLayoutRisingRun(array_map(static fn(int $i): array => [$i], range(1, IA_REC_MAX_CANDIDATES + 50)))) === IA_REC_MAX_CANDIDATES);
 
+echo "--- one page at a time, with positions (#1766 step 4) ---\n";
+$path = tempnam(sys_get_temp_dir(), 'djvu');
+file_put_contents($path, $music);
+$read = iterator_to_array(iaLayoutPages($path), false);
+check('every page is given, counted as the splitter counts them', array_column($read, 'page') === [1, 2, 3, 4, 5] && $out[0]['pageGuess'] === 1);
+/* coords 700,135,751,80 are left, bottom, right, top on a 2400 by 1800 page. */
+check('a word carries its place in ten-thousandths of the page', $read[0]['words'][1] === ['101', 2916, 444, 212, 305, null], json_encode($read[0]['words'][1] ?? null));
+check('the text keeps one line for each line', str_contains($read[0]['text'], "A. B. Writer.\n1. When eve - ning"));
+file_put_contents($path, $cut);
+$threw = false;
+try { iterator_to_array(iaLayoutPages($path), false); } catch (\RuntimeException $e) { $threw = true; }
+check('a damaged file throws', $threw);
+unlink($path);
+
+check('figures with most words below the mark are not a percentage', !iaLayoutSurenessUsable(100, 51) && iaLayoutSurenessUsable(100, 50) && iaLayoutSurenessUsable(0, 0));
+$graded = static function (string $sure) use ($music): array {
+    $n = 0;
+    /* Every fifth word, or nearly every word, is marked low. */
+    $xml = preg_replace_callback('/<WORD coords="([^"]*)">/', static function (array $m) use (&$n, $sure): string {
+        $n++;
+        return '<WORD coords="' . $m[1] . '" x-confidence="' . ($sure === 'some' ? ($n % 5 === 0 ? 20 : 90) : 20) . '">';
+    }, $music);
+    return array_merge([], ...array_map(static fn(array $p): array => (array)($p['doubtful'] ?? []), iaLayoutSegment($xml)));
+};
+check('a book with a few low words still says which', $graded('some') !== []);
+$allLow = iaLayoutSegment(preg_replace('/<WORD coords="([^"]*)">/', '<WORD coords="$1" x-confidence="20">', $music));
+check('a book where nearly all are low says "not given"', $graded('all') === [] && $allLow[0]['doubtful'] === null);
+
 echo "--- which splitter is used, and only for open books ---\n";
 $memory = &appSettingMemory();
 $memory['ia_base_url']              = 'http://127.0.0.1:1';
