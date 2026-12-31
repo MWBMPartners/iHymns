@@ -936,6 +936,7 @@ $MAPPING = [
         'backup-recovery-key'  => 'web_only:setup-database-console',
         'delete-backup'        => 'web_only:setup-database-console',
         'deploy-forensics'     => 'web_only:setup-database-console',
+        'remove-empty-sections' => 'web_only:setup-database-console',
         'download-backup'      => 'web_only:setup-database-console',
         'install'              => 'web_only:setup-database-console',
         'opcache-reset'        => 'web_only:setup-database-console',

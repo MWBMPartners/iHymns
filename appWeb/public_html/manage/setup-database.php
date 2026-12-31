@@ -549,6 +549,29 @@ if (!$isInitialSetup
     }
 }
 
+/* -------------------------------------------------------------------------
+ * EMPTY COPIES OF SECTIONS (#2506, D-224): the card's button. A backup first,
+ * then only what the card listed is removed.
+ * ------------------------------------------------------------------------- */
+$emptySectionsResult = null;
+if (!$isInitialSetup && $hasCredentials && $_SERVER['REQUEST_METHOD'] === 'POST'
+    && ($_POST['action'] ?? '') === 'remove-empty-sections') {
+    if (!validateCsrfRequest((string)($_POST['csrf_token'] ?? ''))) {
+        adminDenyCsrf();
+    }
+    foreach (['run_db_backup', 'run_db_migrate'] as $needed) {
+        if (!userHasEntitlement($needed, $currentUser['role'] ?? null)) {
+            adminDenyEntitlement($needed);
+        }
+    }
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'empty-sections-card.php';
+    $emptySectionsResult = emptySectionsCardAction(
+        getDbMysqli(),
+        (string)($_POST['shown'] ?? ''),
+        dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '.sql'
+    );
+}
+
 /* CSRF gate for every POST on this page — the credentials form AND
    the backup-upload form go through here. */
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -3464,6 +3487,18 @@ if ($hasCredentials && defined('DB_HOST')) {
                     </div>
                 </div>
             </div>
+            <?php
+                /* #2506: counts on every visit; changes nothing until its button is pressed. */
+                $emptySectionsFile = __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'empty-sections-card.php';
+                if (!$isInitialSetup && $hasCredentials && is_file($emptySectionsFile)) {
+                    require_once $emptySectionsFile;
+                    try {
+                        emptySectionsCardRender(getDbMysqli(), csrfToken(), $emptySectionsResult);
+                    } catch (\Throwable $_e) {
+                        error_log('[empty-sections] card not shown: ' . $_e->getMessage());
+                    }
+                }
+            ?>
             <?php
                 /* #2521 */
                 if (!$isInitialSetup && $hasCredentials && function_exists('backupEncryptionRender')

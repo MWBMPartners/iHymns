@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- feat(admin): Database setup has an "Empty copies of sections" card. It counts and lists songs an old merge left with a second, wordless verse or chorus, then backs up the database and removes only exact copies that hold nothing of their own (#2506, D-224).
 - fix(admin): while a database restore runs, the admin pages and the song editor (and its save API) pause with a short notice; Database setup and signing in stay open, and a pause left behind is ignored after two hours (#2524, D-225).
 - fix(a11y): High contrast mode also covers chorus labels, chords, the accent colour, grey and tinted text, pale boxes, highlighted lines, toasts, button icons and the help arrows; the contrast test computes each pair (#2529).
 - fix(admin): confirming songs as out of copyright saves the changes and their log lines together or not at all; a failure that is not a clear refusal is reported as unknown; a song removed or changed since it was shown is refused; Undo removes only its own confirmation and stays on offer if it fails; confirmed songs have "Take back"; copyright text is shown and ticks are kept. Also: the App Icon failure message clears, and the clean-up says "stopped early" only when lines were left (#2441, #2274, #2522).
