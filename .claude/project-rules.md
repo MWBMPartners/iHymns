@@ -544,6 +544,15 @@ went wrong. "I could not test this because there is no database on this machine"
 Silence that implies verification is not.
 
 
+## 23. Book import: scanned words go through the inbox only (#1766)
+
+Words read from a scanned book, PDF or picture reach the site only through the import inbox
+(`includes/import_inbox*.php`, `includes/lyrics_review_queue.php`). Every function that stores or accepts words asks
+`importSourceIsOpen()` in its own transaction; a new song is saved by `songCreateFromDraft()`; a song we already have
+changes only when a correction is approved; the import never marks anything public domain. A helper app or screen
+added later calls these functions and writes no inbox table or song of its own.
+Guard: `tests/php/test-import-inbox-guard.php`. Plan: `docs/plans/book-import-inbox-1766.md`.
+
 ## Swift package and native Apple editing policy — 22 October 2026
 
 This applies to Swift package work and to any present or future hybrid Swift

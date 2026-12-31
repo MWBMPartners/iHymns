@@ -506,6 +506,22 @@ vocabs, slug fold, `publisherFindOrCreateByName()`). `/manage/publishers` and th
 `intapps_client.php` / `cuercode_client.php`) — plus `includes/ia_reconcile.php`, a pure
 segmenter/scorer. Read-only for song content; CI-enforced by `tests/php/test-ia-reconcile-guards.php`.
 
+### Book import inbox (#1766 step 3) — the only way into the site for scanned words
+
+Plan: `docs/plans/book-import-inbox-1766.md`. Eight `tblImport*` tables (setup card `import-inbox`). Nothing on screen
+uses them yet.
+
+- `import_inbox.php`: word lists, the book check (`importSourceIsOpen()`), when a hidden book may be switched on.
+- `import_inbox_store.php` / `import_inbox_files.php`: putting in runs, page words, songs found and page pictures.
+  Machine words are never changed; a later reading adds, and never replaces what a person has edited or decided.
+- `import_inbox_decide.php` / `import_inbox_split.php`: the only way out (accept, edit, turn down, split, join, send
+  a correction). A new song is saved by `songCreateFromDraft()`; nothing is marked public domain.
+- `lyrics_review_queue.php`: corrections change nothing until approved (`review_lyrics_queue`, D-185).
+
+`tests/php/test-import-inbox-guard.php` fails when a new song write, table writer, caller or public read appears, when
+a storing function skips the book check, or when an inbox file names a public-domain column. Add to its lists only
+after reading the new code.
+
 ### Public list sort (#1786) & set-list share cores — reuse, not re-fork
 
 - **List sort** — `js/utils/sort-compare.js` (pure comparators, shared with

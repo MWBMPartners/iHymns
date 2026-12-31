@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- test(import): a new check keeps book import words on the one way in: songs, inbox tables, the book check, public-domain columns and staff-only reading (#1766 step 3i).
 - feat(logging): the request line now says failed when an answer or an admin page refuses something with a normal status, and records which action was asked for (#2497 step 3).
 - feat(logging): the pages that left no line now do (pictures, QR codes, robots.txt, the service worker, the error page, the scheduled jobs and the old forwarding pages), including the web server's own 410 for the removed editor address (#2497 step 2).
 - feat(logging): every request leaves one line in the activity log, written last, with the final status: an unhandled error or crash reads as an error, a change left unfinished is undone first, and the 200-line limit no longer drops it (#2497, D-203, steps 1 to 3 of the plan).
