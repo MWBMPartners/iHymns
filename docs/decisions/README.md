@@ -232,7 +232,7 @@ machine-detectable:
 | [D-186](186-book-import-accepts-any-book.md) | 2026-12-30 | Book import accepts any book with the "I have checked" tick | In force, being built (#1766) |
 | [D-187](187-find-duplicates-ticks-nothing.md) | 2026-12-30 | Find Duplicates ticks no song; the curator picks | In force |
 | [D-188](188-same-title-is-not-same-song.md) | 2026-12-30 | The same title does not mean the same song; compare the words and people too | In force, not yet built (#2441) |
-| [D-189](189-skip-existing-songs-compares-words-too.md) | 2026-12-30 | Skip songs already there compares the words as well | In force, not yet built (#2441) |
+| [D-189](189-skip-existing-songs-compares-words-too.md) | 2026-12-30 | Skip songs already there compares the words as well | In force (#2441) |
 | [D-190](190-sent-lyrics-never-attach-on-title-when-words-differ.md) | 2026-12-30 | Sent-in lyrics never attach on a title match when the words differ | In force (#2461) |
 | [D-191](191-separate-sent-in-song-is-public-marked-unverified.md) | 2026-12-30 | A separate song from sent-in lyrics is public, marked unverified | In force (#2461) |
 | [D-192](192-sent-lyrics-may-not-use-the-sites-own-source-label.md) | 2026-12-30 | Sent-in lyrics may not use the site's own source label | In force (#2461) |

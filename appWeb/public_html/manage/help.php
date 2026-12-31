@@ -830,7 +830,8 @@ foreach ($sections as $s) {
                         <dt>Credits</dt>
                         <dd>Writer, composer, arranger, adaptor, translator. Names autocomplete from the <a href="#musicians">Musicians</a> registry so you don't get duplicate spellings. (Copyright Holder lives on the <strong>Metadata</strong> tab, next to Copyright year(s) — see above.)</dd>
                         <dt>Links</dt>
-                        <dd>External-website links for this song (Hymnary.org, Internet Archive scans, Wikipedia, YouTube performances, Spotify, etc.). Paste a URL and the provider auto-detects; see <a href="#external-links">External Links</a> for how the shared editor works.</dd>
+                        <dd>External-website links for this song (Hymnary.org, Internet Archive scans, Wikipedia, YouTube performances, Spotify, etc.). Paste a URL and the provider auto-detects; see <a href="#external-links">External Links</a> for how the shared editor works.
+                            <p class="mt-2 mb-0"><strong>Cross-book counterparts</strong> &mdash; below the links, connect this song to the same hymn in another songbook. <em>Possible matches in other songbooks</em> says why each is offered, with Link and Dismiss. <em>Same title in other songbooks</em> lists songs that only share the title or cannot be judged: open or dismiss them, or link one yourself by searching for it once you have checked. Linking happens straight away, without Save.</p></dd>
                         <dt>Tags</dt>
                         <dd>Categorical tags (e.g. <em>Easter</em>, <em>Communion</em>) that drive Browse-by-Theme in the main app and can be used as targets for <a href="#restrictions">Content Restrictions</a>.</dd>
                         <dt>Media</dt>
@@ -891,7 +892,7 @@ foreach ($sections as $s) {
                         </li>
                     </ul>
                     <p>
-                        <strong>Dedupe on import</strong>: tick <em>"Skip existing (by title)"</em> next to the Import button to skip any incoming song whose title already exists in the same songbook (matched ignoring case, punctuation and accents) — catches duplicates that carry a different number. Imports are always INSERT-only; existing rows are never overwritten.
+                        <strong>Skip songs already there</strong>: tick <em>"Skip songs already there (same title and words)"</em> on the Import page. A song is left out when the same songbook already has one with that title (capitals, punctuation and accents ignored) whose words match, only partly match, or cannot be compared. A different hymn with the same title is imported. The report (and the preview) names every song left out for its title, and why. Imports only ever add; existing songs are never overwritten.
                     </p>
                     <p>
                         <strong>Rights &amp; identifiers carry over</strong>: whatever copyright line, CCLI number, ISWC and public-domain markings a source file supplies are now kept on import &mdash; for every format &mdash; instead of being silently dropped. Imported songs therefore show up correctly in the <a href="#ccli-report">CCLI Usage Report</a> and can match themselves to an existing <a href="#works">Work</a> by their identifier.
@@ -1150,7 +1151,7 @@ foreach ($sections as $s) {
                     </p>
                     <h3 class="h6">What the report shows</h3>
                     <dl class="actions">
-                        <dt>Exact / Strong</dt><dd>A hymn in the scan that clearly matches a song already in iHymns.</dd>
+                        <dt>Same title or first line / Strong</dt><dd>A hymn in the scan that matches a song already in iHymns by title, first line or a high score. Check the words before treating it as the same song.</dd>
                         <dt>Review</dt><dd>A plausible-but-uncertain match for a human to judge.</dd>
                         <dt>Gap</dt><dd>The whole point of the tool: a hymn that appears in the scan but seems to be <em>missing</em> from your songbook.</dd>
                         <dt>Unmatched in book</dt><dd>A song in the songbook that was never found in the scan — maybe bad scan quality, maybe missing pages.</dd>
@@ -1314,17 +1315,26 @@ foreach ($sections as $s) {
                         <span class="badge bg-danger">Global Admin</span>
                     </p>
                     <p>
-                        The unified review surface for songs that look like the same hymn appearing in more than one place. It folds together exact duplicates (same normalised title) and fuzzy counterparts scored across books. This page also absorbed the older, separate suggestions list, so it's the one place to review both.
+                        The one place to review songs that might be the same hymn. A shared title alone does not make two songs the same: the <strong>words</strong> are compared, and a shared writer or tune never outweigh different words.
+                    </p>
+                    <h3 class="h6">The three lists</h3>
+                    <dl class="actions">
+                        <dt>Words agree</dt><dd>Songs whose words are the same, or partly the same.</dd>
+                        <dt>Cannot tell</dt><dd>The words could not settle it: for example one copy has no words, too few to compare, or the songs share a code (ISWC, CCLI or ISRC) but their words differ. Songs whose words do agree sit together as one group on the card.</dd>
+                        <dt>Same title, different words</dt><dd>One group for each set of words. These are not counted as duplicates, so the only action is <strong>Dismiss</strong>.</dd>
+                    </dl>
+                    <p class="small">
+                        Each song has one line saying how it compares with the first song on its card. Each page shows 25 cards, and a card with more than 12 groups is shown a part at a time. Songs of the same songbook appear here too, but they cannot be linked: Merge them or Dismiss.
                     </p>
                     <h3 class="h6">How candidates are found</h3>
                     <p class="small">
-                        Scoring uses the same shared matching engine everywhere it's needed in iHymns — the editor's inline panel and this page's background scoring both use it, comparing titles for closeness after normalising them. A nightly background job scores likely pairs across the whole catalogue and adds them to this list automatically; exact-title clusters are detected live.
+                        The list is built from a stored index of opening phrases, first lines, titles and codes. Saving a song updates its own entry. <strong>Rebuild suggestions</strong> reads the whole catalogue again; press it after a bulk import, or when the page says the index has not been built or is from older matching rules. Nothing rebuilds it on a timer. The page says how many titles are shared by too many songs (more than 200) to compare by title.
                     </p>
                     <h3 class="h6">Per-action what-it-does</h3>
                     <dl class="actions">
                         <dt>Link <span class="badge bg-primary">editors and above</span></dt><dd>Records that two songs in <em>different</em> books are the same hymn so the public site can cross-reference them. Non-destructive.</dd>
-                        <dt>Dismiss <span class="badge bg-primary">editors and above</span></dt><dd>Hides a pair you've judged <em>not</em> a duplicate. A cluster only disappears once <em>all</em> its pairs are dismissed.</dd>
-                        <dt>Merge <span class="badge bg-warning text-dark">admins and above</span></dt><dd>The destructive one: collapses two song records into one. Merging two songs that share the <em>same official songbook</em> additionally requires typing the number of the song you are keeping, because that's the riskiest case. If the words of two songs are different, you are asked a second time, naming both songs; saying no leaves that song alone and carries on with any others you ticked. If the words cannot be compared, nothing is merged.</dd>
+                        <dt>Dismiss <span class="badge bg-primary">editors and above</span></dt><dd>Records songs you've judged <em>not</em> to match. On a card with several groups it separates the groups only, so songs whose words agree stay together; on a card with one group it dismisses every pair.</dd>
+                        <dt>Merge <span class="badge bg-warning text-dark">admins and above</span></dt><dd>The destructive one: collapses two song records into one. Merging two songs that share the <em>same official songbook</em> additionally requires typing the song ID of the one you are keeping, because that's the riskiest case. If the words of two songs are different, you are asked a second time, naming both songs; saying no leaves that song alone and carries on with any others you ticked. If the words cannot be compared, nothing is merged.</dd>
                         <dt>Auto-link by shared ID <span class="badge bg-warning text-dark">admins and above</span></dt><dd>First shows a list of songs in different books that share a code (ISWC, CCLI or ISRC), with their titles, books and whether their words match, and says what was left out and why. Nothing is linked yet and nothing is ticked. Tick the groups you want, then press <strong>Link ticked groups</strong>. A group holding songs with different words cannot be linked here. If the songs have changed since the list was shown, or two ticked groups share a song, nothing is linked.</dd>
                     </dl>
                     <div class="gotcha small">
@@ -2538,7 +2548,7 @@ foreach ($sections as $s) {
 
                     <h3 class="h6">&ldquo;Two songs / two people / two anything look like duplicates.&rdquo;</h3>
                     <p class="small">
-                        For people, use <a href="#musicians">Musicians &rarr; Merge</a>. For songs, use <a href="#duplicate-songs">Find Duplicates</a> &mdash; that page is the dedicated song-merge surface: it scores likely duplicates for you and lets you <strong>Link</strong> (keep both, cross-reference), <strong>Dismiss</strong> (not a duplicate), or <strong>Merge</strong> (collapse into one). For themes/tags, use <a href="#tags">Tags &amp; Themes &rarr; Merge</a>.
+                        For people, use <a href="#musicians">Musicians &rarr; Merge</a>. For songs, use <a href="#duplicate-songs">Find Duplicates</a> &mdash; that page is the dedicated song-merge surface: it lists likely duplicates, says whether their words match, and lets you <strong>Link</strong> (keep both, cross-reference), <strong>Dismiss</strong> (not a duplicate), or <strong>Merge</strong> (collapse into one). For themes/tags, use <a href="#tags">Tags &amp; Themes &rarr; Merge</a>.
                     </p>
 
                     <h3 class="h6">&ldquo;Activity Log shows an action I don't recognise. What is it?&rdquo;</h3>

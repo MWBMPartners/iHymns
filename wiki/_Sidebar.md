@@ -8,6 +8,7 @@
 - [[Getting Started]]
 - [[PWA Features]]
 - [[Setlists & Arrangements]]
+- [[Find Duplicates]] (curators)
 - [[Go Live & Church Services]]
 - [[User Accounts & Roles]]
 - [[Troubleshooting & FAQ]]

@@ -27347,7 +27347,14 @@ paths:
               required: [file]
               properties:
                 file: { type: string, format: binary, description: A .zip archive. }
-                dedupeMode: { type: string, enum: [off, skip-title], default: "off" }
+                dedupeMode:
+                  type: string
+                  enum: [off, skip-title]
+                  default: "off"
+                  description: |
+                    As for `import_file`: `skip-title` leaves a song out only when the
+                    book has one with that title whose words are not plainly different,
+                    and the job's warnings name each one left out (#2441).
                 dryRun:
                   type: string
                   enum: ["0", "1"]
