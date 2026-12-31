@@ -35,9 +35,13 @@ foreach ($cases as [$typed, $language, $saved]) {
 }
 ok('text that is not valid UTF-8 is left alone', songTitleCase("\xff\xfe abc", 'en') === "\xff\xfe abc");
 
-/* The small words are data, one list per language, so more languages are one entry each. */
-ok('English has a small-word list', in_array('the', songTitleCaseSmallWords('en') ?? [], true));
-ok('a language with no list is left as typed (owner question open)', songTitleCaseSmallWords('es') === null);
+/* The small words are data, one list per language (D-228). */
+foreach (['en' => 'the', 'es' => 'de', 'fr' => 'et', 'pt' => 'da', 'cy' => 'yn', 'sw' => 'na'] as $lang => $word) {
+    ok("{$lang} has its own small-word list", in_array($word, songTitleCaseSmallWords($lang) ?? [], true));
+}
+ok('German, Turkish and Azerbaijani are left as typed', songTitleCaseSmallWords('de') === null
+    && songTitleCaseSmallWords('tr') === null && songTitleCaseSmallWords('az') === null);
+ok('a language with no list capitalises every word', songTitleCaseSmallWords('it') === []);
 ok('"so", "up" and "yet" are not small words', array_intersect(['so', 'up', 'yet'], songTitleCaseSmallWords('en') ?? []) === []);
 
 echo "{$passed} passed, {$failed} failed\n";
