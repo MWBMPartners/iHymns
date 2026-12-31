@@ -63,19 +63,19 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 
  * migrate-*.php hasn't been applied for yet — typically the brief
  * window between a deploy landing and an admin running the migrations.
  *
- * Production: shows a generic "service starting" message.
- * Alpha / Beta: includes the exception text + the exact admin path
- *               to apply pending migrations.
+ * Every site shows a general message and a reference; the error goes to the log
+ * under that reference. Alpha / Beta also point admins at Setup database.
  *
  * Register before any DB-touching require (config.php pulls APP_CONFIG
  * but doesn't connect; SongData / channel_gate do).
  * ========================================================================= */
 set_exception_handler(function (\Throwable $e): void {
-    error_log('[index.php bootstrap] uncaught ' . get_class($e) . ': ' . $e->getMessage()
+    $rid = function_exists('activityLogRequestId') ? activityLogRequestId() : bin2hex(random_bytes(8));
+    error_log('[index.php bootstrap rid=' . $rid . '] uncaught ' . get_class($e) . ': ' . $e->getMessage()
             . ' at ' . basename($e->getFile()) . ':' . $e->getLine());
+    $GLOBALS['_ihymnsCrashAnswered'] = true;
 
-    /* Pre-prod surfaces the exception + a setup link; production stays
-       generic so a casual visitor isn't shown internals. */
+    /* Pre-prod adds a setup link. */
     $serverPath = (string)($_SERVER['SCRIPT_FILENAME'] ?? '');
     $isPreProd  = str_contains($serverPath, 'public_html_dev')
                || str_contains($serverPath, 'public_html_beta');
@@ -88,10 +88,11 @@ set_exception_handler(function (\Throwable $e): void {
         'actions'    => [['label' => 'Try again', 'href' => '/', 'primary' => true]],
     ];
     if ($isPreProd) {
-        $opts['detail']    = get_class($e) . ': ' . $e->getMessage();
         $opts['message']   = 'The service is initialising. Admins: open Setup database and apply any pending migrations.';
         $opts['actions'][] = ['label' => 'Setup database', 'href' => '/manage/setup-database'];
     }
+
+    $opts['message'] .= ' Reference: ' . $rid;
 
     if (function_exists('renderErrorPage')) {
         renderErrorPage(503, $opts);          /* themed, theme-aware (no dark flash) */
@@ -104,7 +105,7 @@ set_exception_handler(function (\Throwable $e): void {
             header('Cache-Control: no-store');
         }
         echo '<!DOCTYPE html><title>iHymns</title><p style="font-family:system-ui;padding:2rem">'
-           . 'iHymns is starting up. Please retry in a moment.</p>';
+           . 'iHymns is starting up. Please retry in a moment. Reference: ' . $rid . '</p>';
     }
 });
 

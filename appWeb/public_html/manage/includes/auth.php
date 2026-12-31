@@ -54,7 +54,8 @@ require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes'
    the response instead of producing a silent blank page. Every manage
    page requires this file first, so this hook covers the whole admin
    surface in one place. Honoured only on Alpha/Beta with both
-   `?_debug=1` and `?_dev=1` (or the cookie set by either). */
+   `?_debug=1` and `?_dev=1` (or the cookie set by either), and only
+   for a signed-in administrator. */
 require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes'
           . DIRECTORY_SEPARATOR . 'debug_mode.php';
 enableDebugModeIfRequested();
@@ -532,7 +533,7 @@ function requireAuth(): void
  * ROLE HIERARCHY
  *
  * Levels (highest to lowest):
- *   global_admin — Auto-assigned to first registered user; full powers
+ *   global_admin — Full powers. The first one is made by /manage/setup only
  *   admin        — Can manage users (assign roles up to 'admin')
  *   editor       — Curator/editor: can edit songs via /manage/editor/
  *   user         — Public user: can sync setlists across devices
@@ -907,23 +908,87 @@ function logout(bool $logEvent = true): void
 }
 
 /**
- * Check whether the system needs initial setup (no users exist yet).
+ * Is this a first install, with no administrator yet?
  *
- * @return bool True if no users exist and setup is required
+ * ELI5: the setup pages work without signing in, so they open only when we are
+ * sure nobody has an account here. "I could not find out" is not "nobody".
+ *
+ * Yes means one of:
+ *   - no database has been configured yet (there is no credentials file), or
+ *   - the database answers and the users table is missing or empty, and no
+ *     restore is part way through (restore.php empties that table for a while).
+ * Anything else that goes wrong ends the request with a 503 and a general
+ * message, so callers only ever get a definite answer.
+ *
+ * @see appWeb/.sql/lib/restore-marker.php  marks a restore that is not finished
  */
 function needsSetup(): bool
 {
-    try {
-        $db = getDbMysqli();
-        $stmt = $db->prepare('SELECT COUNT(*) FROM tblUsers');
-        $stmt->execute();
-        $row = $stmt->get_result()->fetch_row();
-        $stmt->close();
-        return (int)($row[0] ?? 0) === 0;
-    } catch (\Throwable $e) {
-        /* Table might not exist yet — needs setup */
+    $credentials = dirname(__DIR__, 3) . DIRECTORY_SEPARATOR . '.auth' . DIRECTORY_SEPARATOR . 'db_credentials.php';
+    if (!defined('DB_HOST') && !file_exists($credentials)) {
         return true;
     }
+
+    try {
+        $db = getDbMysqli();
+        if (_setupTableHasRows($db, 'tblUsers') === true) {
+            return false;
+        }
+        $restoring = _setupTableHasRows($db, 'tblRestoreInProgress') === true;
+        /* Read again: a restore may have finished between the two reads above. */
+        if (_setupTableHasRows($db, 'tblUsers') === true) {
+            return false;
+        }
+        if (!$restoring) {
+            return true;
+        }
+        error_log('[setup] no users, and a database restore has not finished (table tblRestoreInProgress)');
+    } catch (\Throwable $e) {
+        error_log('[setup] could not tell whether this is a first install: ' . $e->getMessage());
+    }
+    _answerSetupUnavailable();
+}
+
+/**
+ * True if the table has a row, false if it is empty, null if there is no such
+ * table. Any other problem is thrown. It asks the table itself, because the
+ * database's list of tables also hides a table this login may not read.
+ */
+function _setupTableHasRows(\mysqli $db, string $table): ?bool
+{
+    try {
+        $result = $db->query('SELECT 1 FROM `' . $table . '` LIMIT 1');
+    } catch (\mysqli_sql_exception $e) {
+        if ($e->getCode() === 1146) {   /* ER_NO_SUCH_TABLE */
+            return null;
+        }
+        throw $e;
+    }
+    $found = $result->fetch_row() !== null;
+    $result->free();
+    return $found;
+}
+
+/** End the request: 503, a general message, nothing about the error. */
+function _answerSetupUnavailable(): never
+{
+    $message = 'The service is temporarily unavailable. Please try again shortly.';
+    if (!headers_sent()) {
+        http_response_code(503);
+        header('Retry-After: 30');
+        header('Cache-Control: no-store');
+    }
+    /* The Setup page's step-by-step runner reads this shape. */
+    if (($_GET['format'] ?? '') === 'text') {
+        if (!headers_sent()) {
+            header('Content-Type: text/plain; charset=UTF-8');
+        }
+        echo "STATUS: error\nERROR: {$message}\n";
+        exit;
+    }
+    require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'error_page.php';
+    renderErrorPage(503, ['title' => 'Temporarily unavailable', 'message' => $message, 'retryAfter' => 30]);
+    exit;
 }
 
 /**
@@ -2317,6 +2382,11 @@ class EmailLoginAddressMoved extends \RuntimeException
 {
 }
 
+/** There are no accounts yet, and signing in must not create the first one. */
+class EmailLoginNoAccountsYet extends \RuntimeException
+{
+}
+
 /**
  * Inner body of completeEmailLogin(), executed inside the transaction
  * opened by the wrapper above. Returns { token, user } on success or
@@ -2360,27 +2430,19 @@ function _completeEmailLoginTxn(\mysqli $db, string $email, ?int $userId, ?strin
         }
         $countStmt->close();
 
-        /* First user gets global_admin, others get user.
-
-           FOR UPDATE (#1388). This runs inside the #1011 transaction, but a
-           plain COUNT takes no locks — under REPEATABLE READ two concurrent
-           genesis logins can BOTH read 0 and both insert a global_admin. The
-           window is small and only exists on a virgin install, but the payoff
-           is the highest privilege in the system, and a fresh deploy where two
-           people click their magic links together is exactly when it opens.
-
-           ELI5: "nobody's here yet, so I'm the boss" — asked by two people at
-           once, both hear yes. FOR UPDATE makes the second one wait.
-
-           FOR UPDATE takes a lock the concurrent transaction must wait for, so
-           the loser re-reads 1 and gets 'user'. On an empty table InnoDB takes
-           a gap lock, which is what makes the zero-row case serialise at all.
+        /* Signing in never makes the first account: only /manage/setup does.
+           With no accounts yet, throw so the whole sign-in rolls back.
+           Creating a plain user instead would close the setup page with no
+           administrator. FOR UPDATE keeps the count true until the commit.
            https://dev.mysql.com/doc/refman/8.0/en/innodb-locking-reads.html */
         $stmt = $db->prepare('SELECT COUNT(*) FROM tblUsers FOR UPDATE');
         $stmt->execute();
         $row = $stmt->get_result()->fetch_row();
         $stmt->close();
-        $role = ((int)($row[0] ?? 0) === 0) ? 'global_admin' : 'user';
+        if ((int)($row[0] ?? 0) === 0) {
+            throw new EmailLoginNoAccountsYet('no accounts yet');
+        }
+        $role = 'user';
 
         $displayName = ucfirst($baseUsername);
         $emptyPwHash = '';

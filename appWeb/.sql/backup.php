@@ -136,6 +136,9 @@ try {
     $tables = [];   /* [name => isView] */
     $tblRes = $mysql->query("SHOW FULL TABLES");
     while ($row = $tblRes->fetch_array(MYSQLI_NUM)) {
+        if (strcasecmp((string)$row[0], 'tblRestoreInProgress') === 0) {
+            continue;   /* restore-marker.php: the note is never part of a backup */
+        }
         $tables[$row[0]] = (strtoupper((string)($row[1] ?? '')) === 'VIEW');
     }
     $tblRes->free();
