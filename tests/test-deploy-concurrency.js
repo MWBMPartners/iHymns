@@ -51,6 +51,11 @@ function unhidden(text) {
         const lines = step.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
         const names = lines.map((l) => (l.match(/^(\w+_PATH)=\$\(dirname /) || [])[1]).filter(Boolean);
         if (step.includes('secrets.SFTP_PRIVATE_PATH')) names.push('REMOTE_PATH');
+        /* The web upload steps take the path from an earlier step. */
+        if (step.includes('REMOTE_PATH: ${{ steps.target.outputs.remote_path }}') && step.includes('lftp')
+            && !lines.includes('echo "::add-mask::${REMOTE_PATH%/}"')) {
+            found.push(`${lines[0]}: web upload`);
+        }
         for (const name of names) {
             const first = lines.indexOf(`echo "::add-mask::$${name}"`);
             const second = lines.indexOf(`echo "::add-mask::\${${name}%/}"`);
@@ -66,6 +71,6 @@ function unhidden(text) {
 
 assert.deepStrictEqual(unhidden(yml), [], 'deploy.yml can print a server folder path in the build log');
 assert.ok(unhidden(yml.replace(/^.*::add-mask::\$SQL_PATH.*\n/m, '')).length > 0, 'a missing mask must be refused');
-assert.ok(unhidden(yml.replace(/^.*::add-mask::\$\{REMOTE_PATH%\/\}.*\n/m, '')).length > 0, 'a missing private mask must be refused');
+assert.ok(unhidden(yml.replace(/^.*::add-mask::\$\{REMOTE_PATH%\/\}.*\n/gm, '')).length > 0, 'a missing trailing-slash mask must be refused');
 
 console.log('PASS: deploys that share server folders take turns and none is dropped; server paths are hidden');
