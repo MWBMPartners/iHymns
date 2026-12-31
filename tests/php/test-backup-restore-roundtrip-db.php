@@ -463,10 +463,18 @@ sort($prune);
 chk('the 7 newest and the newest of each of the last 7 days', $prune === ['day1', 'day2', 'day3', 'day4', 'today0'], json_encode($prune));
 /* The date in the name counts, not when the file was last touched (a copy or an upload changes that). */
 $named = [];
-for ($d = 1; $d <= 9; $d++) { $named["/x/ihymns-backup-2025020{$d}-120000.sql.gz"] = 2_000_000_000 - $d; }
+for ($d = 1; $d <= 9; $d++) { $named["/x/ihymns-backup-2025020{$d}-120000.sql.gz"] = 1_000_000_000 - $d; }
 $prune = array_map('basename', ihymnsBackupsToPrune($named));
 sort($prune);
 chk('the date in the file name decides what is kept', $prune === ['ihymns-backup-20250201-120000.sql.gz', 'ihymns-backup-20250202-120000.sql.gz'], json_encode($prune));
+
+/* A file only just uploaded or copied here is never removed, however old its name: it may be about
+   to be restored, and may be the only copy. */
+$named['/x/ihymns-backup-20240101-120000.sql.gz'] = time() - 6 * 86400;
+$named['/x/ihymns-backup-20240102-120000.sql.gz'] = time() - 8 * 86400;
+$prune = array_map('basename', ihymnsBackupsToPrune($named));
+chk('a file changed in the last 7 days is never removed', !in_array('ihymns-backup-20240101-120000.sql.gz', $prune, true), json_encode($prune));
+chk('an old-named file changed longer ago still is', in_array('ihymns-backup-20240102-120000.sql.gz', $prune, true), json_encode($prune));
 
 /* ---- on the Setup page the words are HTML ---- */
 echo "\nnames and dates shown on the page\n";
@@ -585,10 +593,9 @@ $broken = static function (array $inject) use ($sqlDir): string {
     return 'restore-broken.php';
 };
 /* $GLOBALS['_t_fail'] connections fail, counted from the first one made after the load. */
-$connectionsFail = static function (int $times) use ($sqlDir): string {
+$connectionsFail = static function (int $times, string $after = '/* A clean connection again') use ($sqlDir): string {
     $src = (string)file_get_contents("{$sqlDir}/restore.php");
     $head = '$_restoreConnect = static function (): \mysqli {';
-    $after = '/* A clean connection again';
     if (substr_count($src, $head) !== 1 || substr_count($src, $after) !== 1) { chk('the test can still break a connection', false); }
     $src = str_replace($head, $head . " if ((\$GLOBALS['_t_fail'] ?? 0) > 0) { \$GLOBALS['_t_fail']--; throw new \\mysqli_sql_exception('test: cannot connect'); }", $src);
     $src = str_replace($after, "\$GLOBALS['_t_fail'] = {$times};\n" . $after, $src);
@@ -617,13 +624,57 @@ $counts = accountDeletionRunBatch($c);
 chk('the daily run does nothing while held', !empty($counts['notReady']) && ($counts['erased'] ?? 0) === 0, json_encode($counts));
 $holder = $connect();
 $holder->query("SELECT GET_LOCK(CONCAT('ihymns_restore_', MD5(LOWER(DATABASE()))), 0)");
-accountDeletionReleaseRestoreHold($c);
+accountDeletionPushBackByHand($c);
 chk('the hold is not lifted while a restore is running', $holdTable());
 $holder->query('DO RELEASE_ALL_LOCKS()');
 $holder->close();
-accountDeletionReleaseRestoreHold($c);
+accountDeletionPushBackByHand($c);
 chk('moving the dates by hand lifts it', !$holdTable());
 $c->close();
+
+echo "\nthe check for the deletion columns fails\n";
+$lost = <<<'PHP'
+$mysql = new class(DB_HOST, DB_USER, DB_PASS, DB_NAME, (int)DB_PORT) extends \mysqli {
+    public function prepare(string $query): \mysqli_stmt|false {
+        if (str_contains($query, 'INFORMATION_SCHEMA.COLUMNS') && str_contains($query, 'DeletionDueAt')) { throw new \mysqli_sql_exception('test: connection lost'); }
+        return parent::prepare($query);
+    }
+};
+PHP;
+[$code, $out] = $run($broken(['/* #2300 W10:' => $lost]), ["--file={$oldName}", '--confirm']);
+chk('is a failure to move them, not "no columns"', $code === 1 && str_contains($out, 'could not be moved back') && str_contains($out, 'test: connection lost') && $holdTable(), $code . ' ' . substr($out, -900));
+
+echo "\nthe note cannot be removed after a good restore\n";
+[$code, $out] = $run($connectionsFail(1, 'if ($_deletionsMoved'), ["--file={$oldName}", '--confirm']);
+chk('the result says so, with the remedy', $code === 1 && $holdTable() && str_contains($out, 'note could not be removed') && str_contains($out, 'tblRestoreInProgress'), $code . ' ' . substr($out, -900));
+$c = $connect();
+chk('the card is told the daily run is held', accountDeletionRestoreHeld($c));
+$holder = $connect();
+$holder->query("SELECT GET_LOCK(CONCAT('ihymns_restore_', MD5(LOWER(DATABASE()))), 0)");
+chk('but not while a restore is running', !accountDeletionRestoreHeld($c));
+$done = accountDeletionPushBackByHand($c);
+chk('moving back during a restore says the hold was not lifted', $holdTable() && !$done['lifted'] && str_contains($done['message'], 'still held'), json_encode($done));
+$holder->close();
+$noDrop = 'ih2375n_' . getmypid();
+$admin->query("CREATE USER '{$noDrop}'@'%' IDENTIFIED BY 'pw-2375-test'");
+$admin->query("GRANT SELECT, INSERT, UPDATE ON `{$dbName}`.* TO '{$noDrop}'@'%'");
+$limited = new mysqli($o['host'], $noDrop, 'pw-2375-test', $dbName, (int)$o['port']);
+$done = accountDeletionPushBackByHand($limited);
+chk('nor when the note cannot be removed', $holdTable() && !$done['lifted'] && str_contains($done['message'], 'still held') && str_contains($done['message'], 'tblRestoreInProgress'), json_encode($done));
+$limited->close();
+$admin->query("DROP USER '{$noDrop}'@'%'");
+$done = accountDeletionPushBackByHand($c);
+chk('and otherwise lifts it', !$holdTable() && $done['lifted'] && !str_contains($done['message'], 'still held') && !accountDeletionRestoreHeld($c), json_encode($done));
+$c->close();
+$conf = (string)file_get_contents($repo . '/appWeb/public_html/manage/configuration.php');
+chk('the Configuration card uses both', str_contains($conf, 'accountDeletionRestoreHeld(') && str_contains($conf, 'accountDeletionPushBackByHand(') && str_contains($conf, 'if ($accountDeletionHeld)'));
+
+echo "\nthe one-restore lock is lost before loading\n";
+foreach (['released' => "\$_lock->query('DO RELEASE_ALL_LOCKS()');", 'its connection gone' => '$_lock->close();'] as $how => $code5) {
+    $now = $fingerprint();
+    [$code, $out] = $run($broken(['/* The lock goes if the server' => $code5]), ["--file={$oldName}", '--confirm']);
+    chk("stops with nothing changed ({$how})", $code === 1 && str_contains($out, 'Nothing has been changed') && $fingerprint() === $now && !file_exists($pauseFile) && !$holdTable(), $code . ' ' . substr($out, -600));
+}
 
 echo "\ntwo restores at once\n";
 $holder = $connect();
@@ -644,6 +695,7 @@ preg_match("/INSERT INTO `tblSongs` .*?;\n\n/s", $oldSql, $m);
 file_put_contents("{$backups}/{$twice}", str_replace($m[0], $m[0] . $m[0], $oldSql));
 [$code, $out] = $restore($twice);
 chk('an erased account the snapshot brings back is erased again', $code === 1 && str_contains($out, 'put back') && $who(60) === ['deleted#60', ''], $code . ' ' . json_encode($who(60)) . substr($out, -900));
+chk('and says since when', str_contains($out, 'since the copy taken before this restore') && !str_contains($out, 'since this backup was made'), substr($out, -900));
 chk('unreadable lines in the record are counted', str_contains($out, '2 line(s)') && str_contains($out, 'erased-accounts.txt'), substr($out, -900));
 unlink("{$backups}/{$twice}");
 unlink($record);

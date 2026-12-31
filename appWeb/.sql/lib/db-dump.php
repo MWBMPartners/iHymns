@@ -972,12 +972,15 @@ function ihymnsDumpMakeFile(\mysqli $db, string $databaseName, string $directory
  * from each of the last 7 days that have one (so a burst of backups on one day
  * does not push out the earlier days). The date in the file's name counts,
  * since copying or uploading a file changes when it was last changed.
+ * Whatever its name says, a file changed in the last 7 days is never removed:
+ * it may have just been put there to be restored, and may be the only copy.
  *
- * @param array<string, int> $files path => when it was last changed, used only when the name has no date
+ * @param array<string, int> $files path => when it was last changed
  * @return list<string>
  */
 function ihymnsBackupsToPrune(array $files): array
 {
+    $recent = array_filter($files, static fn(int $changed): bool => $changed > time() - 7 * 86400);
     foreach ($files as $path => $changed) {
         if (preg_match('/^ihymns-backup-(\d{8})-(\d{6})(?:-(\d{1,4}))?\.sql/', basename((string)$path), $m) === 1
             && ($named = strtotime($m[1] . 'T' . $m[2])) !== false) {
@@ -996,7 +999,7 @@ function ihymnsBackupsToPrune(array $files): array
             $days[$day] = true;
             $keep = $keep || count($days) <= 7;
         }
-        if (!$keep) {
+        if (!$keep && !isset($recent[$path])) {
             $prune[] = (string)$path;
         }
     }
