@@ -19874,6 +19874,177 @@ paths:
         "409": { description: "`reason: already_decided`, `changed_elsewhere` (with `version`) or `not_migrated`" }
         "422": { description: "`reason: bad_request`" }
         "500": { description: "`reason: server_error`" }
+  /api.php?action=admin_import_item_split:
+    post:
+      operationId: adminImportItemSplit
+      tags: [Admin — Book import]
+      summary: Split one song into two
+      description: |
+        Needs `import_scanned_books` (Admins and Global Admins).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: action, in: query, required: true, schema: { type: string, enum: [admin_import_item_split] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [itemId, version, section, line]
+              properties:
+                itemId: { type: integer }
+                version: { type: integer, description: "The version that was loaded." }
+                section: { type: integer, description: "Counting from 0." }
+                line: { type: integer, description: "The line the second song starts at, counting from 0." }
+      responses:
+        "200": { description: "itemId (now replaced) and newItemIds, both waiting." }
+        "401": { description: "`reason: signed_out`" }
+        "403": { description: "`reason: forbidden` (or `csrf` for a cookie without the same-origin header)" }
+        "404": { description: "`reason: no_item`" }
+        "405": { description: "POST required" }
+        "409": { description: "`reason: already_decided`, `changed_elsewhere`, `not_checked` or `not_migrated`" }
+        "422": { description: "`reason: bad_request` or `bad_split`" }
+        "500": { description: "`reason: server_error`" }
+  /api.php?action=admin_import_item_join:
+    post:
+      operationId: adminImportItemJoin
+      tags: [Admin — Book import]
+      summary: Join two songs next to each other
+      description: |
+        The second title is kept as left out.
+        Needs `import_scanned_books` (Admins and Global Admins).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: action, in: query, required: true, schema: { type: string, enum: [admin_import_item_join] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [itemId, version, otherId, otherVersion]
+              properties:
+                itemId: { type: integer }
+                version: { type: integer, description: "The version that was loaded." }
+                otherId: { type: integer }
+                otherVersion: { type: integer }
+      responses:
+        "200": { description: "itemId (the new song) and joinedFrom." }
+        "401": { description: "`reason: signed_out`" }
+        "403": { description: "`reason: forbidden` (or `csrf` for a cookie without the same-origin header)" }
+        "404": { description: "`reason: no_item`" }
+        "405": { description: "POST required" }
+        "409": { description: "`reason: already_decided`, `changed_elsewhere`, `not_checked` or `not_migrated`" }
+        "422": { description: "`reason: bad_request`, `not_neighbours` or `too_big`" }
+        "500": { description: "`reason: server_error`" }
+  /api.php?action=admin_import_item_correct:
+    post:
+      operationId: adminImportItemCorrect
+      tags: [Admin — Book import]
+      summary: Send a song as a correction to one we have
+      description: |
+        The song changes only when the correction is approved. A section with the `id` of a section of that song replaces it; a section without one is new.
+        Needs `import_scanned_books` (Admins and Global Admins).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: action, in: query, required: true, schema: { type: string, enum: [admin_import_item_correct] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [itemId, version, songId]
+              properties:
+                itemId: { type: integer }
+                version: { type: integer, description: "The version that was loaded." }
+                songId: { type: string, description: "A song of the chosen songbook." }
+      responses:
+        "200": { description: "itemId, songId, version, alreadySent." }
+        "401": { description: "`reason: signed_out`" }
+        "403": { description: "`reason: forbidden` (or `csrf` for a cookie without the same-origin header)" }
+        "404": { description: "`reason: no_item`" }
+        "405": { description: "POST required" }
+        "409": { description: "`reason: already_decided`, `changed_elsewhere`, `not_checked`, `no_songbook`, `source_closed`, `not_migrated`, or `no_change` (with `existingSongId`)" }
+        "422": { description: "`reason: bad_request`, `no_title`, `no_words`, `no_song`, `bad_draft`, `unknown_section` or `repeated_section` (with `section`)" }
+        "500": { description: "`reason: server_error`" }
+  /api.php?action=admin_lyrics_queue:
+    get:
+      operationId: adminLyricsQueue
+      tags: [Admin — Book import]
+      summary: Proposed corrections waiting
+      description: |
+        Needs `review_lyrics_queue` (Admins and Global Admins).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: action, in: query, required: true, schema: { type: string, enum: [admin_lyrics_queue] } }
+      responses:
+        "200": { description: "entries: queueId, songId, songTitle, sentBy, sentAt, decision, note, mayApprove, reason, otherApprovers." }
+        "401": { description: "`reason: signed_out`" }
+        "403": { description: "`reason: forbidden` or `not_allowed`" }
+        "405": { description: "GET required" }
+        "409": { description: "`reason: not_migrated`" }
+        "422": { description: "`reason: bad_request`" }
+        "500": { description: "`reason: server_error`" }
+  /api.php?action=admin_lyrics_queue_entry:
+    get:
+      operationId: adminLyricsQueueEntry
+      tags: [Admin — Book import]
+      summary: One proposed correction
+      description: |
+        Needs `review_lyrics_queue` (Admins and Global Admins).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: action, in: query, required: true, schema: { type: string, enum: [admin_lyrics_queue_entry] } }
+        - { name: id, in: query, required: true, schema: { type: integer }, description: "queueId." }
+      responses:
+        "200": { description: "The entry, current and proposed sections, proposalSha, songChanged, sourceClosed, pdConfirmed." }
+        "401": { description: "`reason: signed_out`" }
+        "403": { description: "`reason: forbidden` or `not_allowed`" }
+        "404": { description: "`reason: no_entry`" }
+        "405": { description: "GET required" }
+        "409": { description: "`reason: not_migrated`" }
+        "422": { description: "`reason: bad_request`" }
+        "500": { description: "`reason: server_error`" }
+  /api.php?action=admin_lyrics_queue_decide:
+    post:
+      operationId: adminLyricsQueueDecide
+      tags: [Admin — Book import]
+      summary: Answer a proposed correction
+      description: |
+        `approved` changes the song. Send `confirmDrop: true` only after a person has agreed to the list in `would_drop_details`.
+        Needs `review_lyrics_queue` (Admins and Global Admins).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: action, in: query, required: true, schema: { type: string, enum: [admin_lyrics_queue_decide] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [queueId, decision, proposalSha]
+              properties:
+                queueId: { type: integer }
+                decision: { type: string, description: "approved, rejected, needs_edits or deferred." }
+                note: { type: string, description: "Needed for rejected and needs_edits." }
+                proposalSha: { type: string, description: "From the entry." }
+                confirmDrop: { type: boolean }
+      responses:
+        "200": { description: "queueId, songId, decision, alreadyDecided; after approving also pdConfirmed and newSectionsNotInRunningOrder." }
+        "401": { description: "`reason: signed_out`" }
+        "403": { description: "`reason: forbidden`, `not_allowed`, `own_correction`, `sender_unknown` or `csrf`" }
+        "404": { description: "`reason: no_entry`" }
+        "405": { description: "POST required" }
+        "409": { description: "`reason: already_decided`, `changed_elsewhere`, `song_changed`, `song_gone`, `nothing_to_apply`, `source_closed`, `not_checked`, `not_migrated`, or `would_drop_details` (with `wouldDrop`)" }
+        "422": { description: "`reason: bad_request`, `bad_decision` or `note_required`" }
+        "500": { description: "`reason: server_error`" }
 
   /api.php?action=admin_linked_details:
     get:

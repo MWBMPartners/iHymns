@@ -23,7 +23,7 @@ import { bootIetfLanguagePicker } from './ietf-language-picker.js';
 import { writeDraft, readDraft, removeDraft } from './local-draft.js';
 import {
     flagSentence, STATE_LABELS, LIST_SHOWS, SECTION_TYPES, canDecide, canReopen, linesOf, hasPerLine,
-    nameRows, buildDraft, pageLabel, afterAnswer, reviewMessage,
+    nameRows, buildDraft, pageLabel, afterAnswer, reviewMessage, sectionName, suggestPairs,
 } from './book-review-state.js';
 
 const root = document.getElementById('book-import');
@@ -358,6 +358,8 @@ async function save() {
     forgetDeviceDraft();
     state.view.item.draft = draft;
     state.baseline = JSON.stringify(draftNow());
+    /* The split buttons count the saved lines, so they are made again. */
+    byId('br-reshape')?.replaceWith(joinAndSplit(draft));
     changed();
     say('Saved.');
     return true;
@@ -369,6 +371,8 @@ function refused(r) {
     box.replaceChildren();
     say(reviewMessage(r));
     const existing = r.data?.existingSongId;
+    const row = state.sections[r.data?.section];
+    if (row) row.box.classList.add('br-refused');
     if (r.data?.reason === 'changed_elsewhere') {
         keepDeviceDraft();
         box.append(button('Load the newer version', 'btn-outline-primary', () => once(loadItem)));
@@ -438,6 +442,89 @@ function actions(item, match) {
             }))) : null);
 }
 
+/* ------------------------------------------------------------------ joining, splitting, correcting */
+
+/** Joining and splitting work on the saved song, so typed changes are saved first. */
+function savedFirst() {
+    if (!isDirty()) return true;
+    say('Save your changes first.');
+    byId('br-save')?.focus();
+    return false;
+}
+
+async function reshape(action, extra, said) {
+    if (!savedFirst()) return;
+    const r = await post(action, { itemId: state.item, version: state.version, ...extra });
+    if (r.status !== 200) { refused(r); return; }
+    forgetDeviceDraft();
+    state.baseline = JSON.stringify(draftNow());
+    say(said);
+    const made = r.data.newItemIds?.[0] || r.data.itemId;
+    window.location.assign(itemAddress(made));
+}
+
+function joinAndSplit(draft) {
+    const { before, after } = state.view;
+    const join = (other, label) => (other ? button(`${label}: ${other.title || 'no title'}`, 'btn-outline-secondary me-2 mb-1',
+        () => once(async () => {
+            if (!savedFirst()) return;
+            const yes = await confirmDialog({ title: 'Join the two songs?', body: 'The second title will be kept as left out.', confirmLabel: 'Join them' });
+            if (yes) await reshape('admin_import_item_join', { otherId: other.itemId, otherVersion: other.version }, 'Joined.');
+        })) : null);
+    const lines = [];
+    (draft.components || []).forEach((c, section) => (c.lines || []).forEach((words, line) => {
+        if (section === 0 && line === 0) return;
+        lines.push(el('li', { className: 'mb-1' },
+            button('A new song starts here', 'btn-outline-secondary me-2 br-split', () => once(() => reshape('admin_import_item_split', { section, line }, 'Split into two songs.'))),
+            el('span', {}, words)));
+    }));
+    return el('details', { className: 'mb-2', id: 'br-reshape' }, el('summary', {}, 'Join or split'),
+        el('div', { className: 'mb-2' }, join(before, 'Join with the one before'), join(after, 'Join with the one after')),
+        el('p', { className: 'small mb-1' }, 'To split this song, press the line where the second one starts.'),
+        el('ul', { className: 'list-unstyled' }, ...lines));
+}
+
+/** Say which section of the song we have each section replaces, then send it for approval. */
+function correctionPanel(match) {
+    if (!match || match.sections.length === 0) return null;
+    const list = el('div', {});
+    let picks = [];
+    const fill = () => {
+        const suggested = suggestPairs(state.sections.map((s) => ({ type: s.type.value, number: s.number.value })), match.sections);
+        const was = new Map(picks.map((p) => [p.row, p.select.value]));
+        picks = state.sections.map((row, i) => {
+            const select = el('select', { className: 'form-select form-select-sm br-pair', id: `br-pair-${i + 1}` },
+                el('option', { value: '' }, 'A new section'),
+                ...match.sections.map((s) => el('option', { value: String(s.id) }, `${sectionName(s)}: ${s.lines[0] || ''}`)));
+            select.value = was.has(row) ? was.get(row) : suggested[i];
+            return { row, select };
+        });
+        list.replaceChildren(...picks.map((p, i) => el('div', { className: 'mb-1' },
+            el('label', { className: 'form-label small mb-0', for: `br-pair-${i + 1}` },
+                `Section ${i + 1} (${p.row.type.value} ${p.row.number.value}) replaces`), p.select)));
+    };
+    const send = () => once(async () => {
+        /* The answer is stored in the draft, by the section's own object, never by its place. */
+        for (const { row, select } of picks) {
+            const source = { ...(row.source || {}) };
+            if (select.value === '') delete source.id;
+            else source.id = Number(select.value);
+            row.source = Object.keys(source).length > 0 || row.source ? source : null;
+        }
+        if (isDirty() && !(await save())) return;
+        const r = await post('admin_import_item_correct', { itemId: state.item, version: state.version, songId: match.songId });
+        if (r.status !== 200) { refused(r); return; }
+        say('Sent for approval.');
+        moveOn();
+    });
+    const details = el('details', { className: 'mb-2', id: 'br-correct' }, el('summary', {}, 'Send as a correction'),
+        el('p', { className: 'small mb-1' }, 'The song we have changes only when the correction is approved.'),
+        list, button('Send the correction', 'btn-outline-primary mt-1', send));
+    details.addEventListener('toggle', () => { if (details.open) fill(); });
+    fill();
+    return details;
+}
+
 /** Put the page together from what was loaded. `draft` is what the boxes start with. */
 function render(draft) {
     const { item, match, songbook, source, switchedOnEarly, previous, next } = state.view;
@@ -480,6 +567,8 @@ function render(draft) {
         leftOutPanel(item.leftOut, !deciding),
         (draft.altTitles || []).length > 0 ? el('p', { className: 'small' }, 'Other titles: ' + draft.altTitles.join('; ')) : null,
         actions(item, match),
+        deciding ? joinAndSplit(draft) : null,
+        deciding ? correctionPanel(match) : null,
         el('nav', { 'aria-label': 'Other songs', className: 'd-flex gap-3' },
             previous ? el('a', { href: itemAddress(previous) }, 'Previous song') : null,
             next ? el('a', { href: itemAddress(next) }, 'Next song') : null),

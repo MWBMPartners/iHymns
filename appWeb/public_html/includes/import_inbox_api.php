@@ -20,6 +20,8 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'import_inbox_archive.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'import_inbox_read.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'import_inbox_split.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'lyrics_review_queue.php';
 
 /**
  * @param array<string,mixed> $query the address's own values
@@ -69,6 +71,18 @@ function importApi(\mysqli $db, string $action, array $query, array $body, int $
                 ? importItemAlreadyThere($db, $itemId, $version, $text($body, 'songId'), $userId) : $bad;
         case 'admin_import_item_reopen':
             return importItemReopen($db, $itemId, $version, $userId);
+        case 'admin_import_item_split':
+            /* Both count from 0, so a missing one must not be read as the first. */
+            if (!is_int($body['section'] ?? null) || !is_int($body['line'] ?? null)) {
+                return $bad;
+            }
+            return importItemSplit($db, $itemId, $version, $body['section'], $body['line'], $userId);
+        case 'admin_import_item_join':
+            return $number($body, 'otherId') > 0 && $number($body, 'otherVersion') > 0
+                ? importItemJoin($db, $itemId, $version, $number($body, 'otherId'), $number($body, 'otherVersion'), $userId) : $bad;
+        case 'admin_import_item_correct':
+            return $text($body, 'songId') !== ''
+                ? importItemSendCorrection($db, $itemId, $version, $text($body, 'songId'), $userId) : $bad;
         case 'admin_import_search':
             return importArchiveSearch($db, $text($query, 'q'), max(1, $number($query, 'page')));
         case 'admin_import_look':
@@ -108,6 +122,43 @@ function importApi(\mysqli $db, string $action, array $query, array $body, int $
             return $number($body, 'runId') > 0 ? importReadNext($db, $number($body, 'runId'), $userId) : $bad;
         case 'admin_import_read_stop':
             return $number($body, 'runId') > 0 ? importReadStop($db, $number($body, 'runId'), $userId) : $bad;
+    }
+    return importRefusal(404, 'unknown_action', 'There is no such action.');
+}
+
+/**
+ * ELI5: the proposed-corrections list and the answers to it. api.php has checked
+ * `review_lyrics_queue`, and each shared function checks the person again.
+ *
+ * @param array<string,mixed> $query the address's own values
+ * @param array<string,mixed> $body  the decoded JSON body of a POST
+ * @return array{status:int, body:array<string,mixed>}
+ */
+function importQueueApi(\mysqli $db, string $action, array $query, array $body, int $userId): array
+{
+    $bad = importRefusal(422, 'bad_request', 'Something needed was not sent.');
+    $number = static function (mixed $value): int {
+        if (is_int($value)) {
+            return $value;
+        }
+        return is_string($value) && ctype_digit($value) ? (int)$value : 0;
+    };
+    switch ($action) {
+        case 'admin_lyrics_queue':
+            return lyricsQueueList($db, $userId);
+        case 'admin_lyrics_queue_entry':
+            $id = $number($query['id'] ?? null);
+            return $id > 0 ? lyricsQueueGet($db, $id, $userId) : $bad;
+        case 'admin_lyrics_queue_decide':
+            $id = $number($body['queueId'] ?? null);
+            if ($id < 1) {
+                return $bad;
+            }
+            return lyricsQueueDecide($db, $id, is_string($body['decision'] ?? null) ? $body['decision'] : '',
+                is_string($body['note'] ?? null) ? $body['note'] : null, $userId, [
+                    'proposalSha' => is_string($body['proposalSha'] ?? null) ? $body['proposalSha'] : '',
+                    'confirmDrop' => ($body['confirmDrop'] ?? false) === true,
+                ]);
     }
     return importRefusal(404, 'unknown_action', 'There is no such action.');
 }

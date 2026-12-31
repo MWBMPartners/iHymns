@@ -26855,7 +26855,10 @@ if ($action !== null) {
         case 'admin_import_item_reject':
         case 'admin_import_item_set_aside':
         case 'admin_import_item_already_there':
-        case 'admin_import_item_reopen': {
+        case 'admin_import_item_reopen':
+        case 'admin_import_item_split':
+        case 'admin_import_item_join':
+        case 'admin_import_item_correct': {
             $biMethod = in_array($action, ['admin_import_search', 'admin_import_look', 'admin_import_sources', 'admin_import_source',
                 'admin_import_items', 'admin_import_item'], true) ? 'GET' : 'POST';
             if ($_SERVER['REQUEST_METHOD'] !== $biMethod) {
@@ -26885,6 +26888,44 @@ if ($action !== null) {
                 sendJson($bi['body'], $bi['status']);
             } catch (\Throwable $e) {
                 logActivityError('api.' . $action, 'import_source', '', $e);
+                error_log('[' . $action . '] ' . $e->getMessage());
+                sendJson(['error' => 'Failed.', 'reason' => 'server_error'], 500);
+            }
+            break;
+        }
+
+        /* Proposed corrections to songs we already have (#1766 step 5b). `review_lyrics_queue` (D-172, D-185). */
+        case 'admin_lyrics_queue':
+        case 'admin_lyrics_queue_entry':
+        case 'admin_lyrics_queue_decide': {
+            $lqMethod = $action === 'admin_lyrics_queue_decide' ? 'POST' : 'GET';
+            if ($_SERVER['REQUEST_METHOD'] !== $lqMethod) {
+                sendJson(['error' => $lqMethod . ' method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser) {
+                sendJson(['error' => 'Sign in first.', 'reason' => 'signed_out'], 401);
+                break;
+            }
+            if (!userHasEntitlement('review_lyrics_queue', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The review_lyrics_queue entitlement is required.', 'reason' => 'forbidden'], 403);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'import_inbox_api.php';
+            /* A cookie alone must also pass the same-origin check; a bearer header cannot be sent by another site. */
+            if ($lqMethod === 'POST' && apiTokenBearerHeaderValue() === null && !validateCsrfRequest(null)) {
+                sendJson(['error' => 'Cross-origin request rejected.', 'reason' => 'csrf'], 403);
+                break;
+            }
+            $lqBody = $lqMethod === 'POST' ? json_decode((string)file_get_contents('php://input'), true) : [];
+            if (!is_array($lqBody)) { $lqBody = []; }
+            try {
+                $lq = importQueueApi(getDbMysqli(), $action, $_GET, $lqBody, (int)($authUser['Id'] ?? 0));
+                sendJson($lq['body'], $lq['status']);
+            } catch (\Throwable $e) {
+                logActivityError('api.' . $action, 'song', '', $e);
                 error_log('[' . $action . '] ' . $e->getMessage());
                 sendJson(['error' => 'Failed.', 'reason' => 'server_error'], 500);
             }

@@ -1357,3 +1357,4 @@ body:has(.navbar-admin) .modal-content.bg-dark {
 .br-pre { white-space: pre-wrap; }
 .br-words { font-family: inherit; }
 @media (min-width: 992px) { .br-pages { position: sticky; top: 4.5rem; } }
+.br-refused { outline: 3px solid #b91c1c; outline-offset: 2px; }

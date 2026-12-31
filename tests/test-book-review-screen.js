@@ -163,6 +163,42 @@ eq('an accepted song cannot be edited or decided', [$(doc, '#br-title').disabled
     [true, true, null, null, true]);
 eq('a book switched on early is warned about', /switched on before the import was finished/.test($(doc, '#br-head').textContent), true);
 
+/* ------------------------------------------------------------------ joining, splitting, correcting */
+itemView = freshItem();
+itemView.item.draft.title = 'Plain';
+itemView.item.draft.components = [{ type: 'verse', number: 1, lines: ['one', 'two'] }, { type: 'chorus', number: 0, lines: ['three'] }];
+itemView.after = { itemId: 6, version: 4, title: 'Next one' };
+itemView.match = { songId: 'INV-0001', title: 'Old', number: 1, sections: [{ id: 31, type: 'chorus', number: 0, lines: ['x'] }, { id: 30, type: 'verse', number: 1, lines: ['y'] }] };
+doc = await open({ item: 5 });
+window.confirm = () => true;
+sent = [];
+answers.admin_import_item_split = [reply(200, { newItemIds: [8, 9] })];
+type(doc, '#br-title', 'Changed');
+await press(doc.querySelector('.br-split'));
+eq('splitting waits for the save', [writes().length, status(doc)], [0, 'Save your changes first.']);
+type(doc, '#br-title', 'Plain');
+await press(doc.querySelectorAll('.br-split')[1]);
+eq('a split names the section and line', writes().map((c) => [c.action, c.body.section, c.body.line]), [['admin_import_item_split', 1, 0]]);
+eq('and opens the first half', went, ['/manage/book-import?source=7&item=8']);
+
+doc = await open({ item: 5 });
+window.confirm = () => true;
+sent = [];
+answers.admin_import_item_join = [reply(200, { itemId: 12 })];
+await press([...doc.querySelectorAll('button')].find((b) => b.textContent.startsWith('Join with the one after')));
+eq('joining names both songs and their versions', writes().map((c) => c.body), [{ itemId: 5, version: 2, otherId: 6, otherVersion: 4 }]);
+
+doc = await open({ item: 5 });
+sent = [];
+eq('sections are suggested by kind and number', [...doc.querySelectorAll('.br-pair')].map((n) => n.value), ['30', '31']);
+$(doc, '#br-pair-2').value = '';
+answers.admin_import_item_correct = [reply(422, { reason: 'repeated_section', section: 1 })];
+await press(button(doc, 'Send the correction'));
+eq('the pairs are saved before sending', writes().map((c) => c.action), ['admin_import_item_edit', 'admin_import_item_correct']);
+eq('each section carries the one it replaces, or none', writes()[0].body.draft.components.map((c) => c.id), [30, undefined]);
+eq('it goes against the matching song', writes()[1].body.songId, 'INV-0001');
+eq('a refusal points at its section', doc.querySelectorAll('.br-section')[1].classList.contains('br-refused'), true);
+
 doc = await open({ show: 'waiting' });
 eq('the list shows the titles as text', [$(doc, '#br-items a').textContent, doc.querySelectorAll('img').length], ['12. ' + EVIL, 0]);
 eq('each song links to itself', $(doc, '#br-items a').getAttribute('href'), '/manage/book-import?source=7&item=5');

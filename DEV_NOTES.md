@@ -528,6 +528,7 @@ segmenter/scorer. Read-only for song content; CI-enforced by `tests/php/test-ia-
 Plan: `docs/plans/book-import-inbox-1766.md`. Eight `tblImport*` tables (setup card `import-inbox`). The screen is
 `/manage/book-import` (step 4b: `js/modules/book-import.js`, decisions in `book-import-state.js`); the songs found are
 reviewed on the same page (step 5a: `js/modules/book-review.js`, decisions in `book-review-state.js`).
+Proposed corrections are answered on `/manage/lyrics-review` (step 5b: `admin_lyrics_queue*`, `review_lyrics_queue`).
 
 **Page pictures** are asked for one page at a time (`admin_import_page_picture`), from the Archive's picture address for one JP2 file inside the book's zip (`scale=2`), kept under `uploads/imports/` and read only through `/manage/import-file?id=`. Borrow-only and locked books are never asked for.
 

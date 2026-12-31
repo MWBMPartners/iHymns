@@ -113,6 +113,8 @@ $_adminLinks = [
     ['print-templates',      '/manage/print-templates',      'bi-printer',           'Print Templates',          'manage_songbooks',            'Song Library'        ],
     /* #1766 — read an openly downloadable Internet Archive book into the import inbox. */
     ['book-import',          '/manage/book-import',          'bi-journal-arrow-down','Import a book',            'import_scanned_books',        'Song Library'        ],
+    /* #1766 — corrections proposed to songs we already have, waiting for an administrator (D-185). */
+    ['lyrics-review',        '/manage/lyrics-review',        'bi-chat-square-text',  'Proposed corrections',     'review_lyrics_queue',         'Song Library'        ],
     /* Compare a scan (#1766, was "Scan Import") — read-only archive.org OCR audit, a per-songbook
        tool. Gate MUST equal manage/ia-reconcile.php's own check (rule #1587;
        test-admin-gate-parity.php derives this pairing from the tree). */

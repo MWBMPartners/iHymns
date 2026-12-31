@@ -114,6 +114,22 @@ export function buildDraft(original, form) {
     return draft;
 }
 
+export const sectionName = (s) => `${s.type} ${s.number || ''}`.trim();
+
+/**
+ * For each edited section, which section of the song we have it looks like: the same kind and
+ * number, each used once. Only a suggestion for the person to check. '' means a new section.
+ */
+export function suggestPairs(sections, existing) {
+    const used = new Set();
+    return sections.map((s) => {
+        const hit = existing.find((e) => !used.has(e.id) && e.type === s.type && Number(e.number) === Number(s.number));
+        if (!hit) return '';
+        used.add(hit.id);
+        return String(hit.id);
+    });
+}
+
 export function pageLabel(page, start, end) {
     return end && end > start ? `Page ${page} of ${start} to ${end}` : `Page ${page}`;
 }
@@ -132,6 +148,10 @@ const SENTENCES = {
     no_picture: 'There is no picture of that page.',
     storage_full: 'The site could not save the picture. It may be out of disk space.',
     not_checked: 'The book needs the check ticked before anything can be saved.',
+    repeated_section: 'Two sections are matched to the same section of the song. Change one of them.',
+    unknown_section: 'The song no longer has one of the sections chosen. Load it again.',
+    no_change: 'The song already has these words. Mark it as already there instead.',
+    not_neighbours: 'Only two songs next to each other in the same book can be joined.',
 };
 
 export function reviewMessage(reply) {

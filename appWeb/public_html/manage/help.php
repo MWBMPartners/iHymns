@@ -113,6 +113,12 @@ $sections = [
         'group' => 'Content',
     ],
     [
+        'id'    => 'lyrics-review',
+        'icon'  => 'bi-chat-square-text',
+        'title' => 'Proposed corrections',
+        'group' => 'Content',
+    ],
+    [
         'id'    => 'ia-reconcile',
         'icon'  => 'bi-archive',
         'title' => 'Compare a scan',
@@ -1180,11 +1186,31 @@ foreach ($sections as $s) {
                         <li><strong>Checked:</strong> tick that you have checked we may publish the words in this book on this website. A church's song licence does not necessarily cover that. You can take the check back; songs already accepted stay.</li>
                         <li><strong>Read the book:</strong> it is read a piece at a time. You can close the page and press <strong>Carry on</strong> later, or <strong>Stop</strong>. Short or very long pieces that were not turned into songs are counted, with their pages, so you can check them.</li>
                         <li><strong>Review the songs:</strong> press <strong>Review the songs</strong>, or open the book and follow the link. The picture of the page is beside the words; press a word the scan was unsure of to find it. Change what was read wrongly and press <strong>Save</strong>.</li>
+                        <li><strong>Join or split:</strong> if two songs were read as one, or one as two, save first, then use <strong>Join or split</strong>.</li>
+                        <li><strong>A better copy of a song we have:</strong> use <strong>Send as a correction</strong>. Say which section each one replaces. It waits under Proposed corrections.</li>
                         <li><strong>Decide, one song at a time:</strong> <strong>Accept as a new song</strong> adds it to the songbook. Or <strong>Set aside</strong> (decide later), <strong>Already there</strong>, or <strong>Turn down</strong> with a reason. There is no button that accepts them all.</li>
                     </ol>
                     <p>
                         Writers and tune names read from the page are saved only if you tick <strong>This name is right</strong>. Lines that have chords or notes are changed in the song editor after accepting. If someone switches the songbook on before the import is finished, songs cannot be accepted until it is switched off again.
                     </p>
+                </section>
+
+                <section id="lyrics-review" class="help-section card-admin mb-4">
+                    <h2><i aria-hidden="true" class="bi bi-chat-square-text me-2"></i>Proposed corrections</h2>
+                    <p class="role-badges">
+                        <span class="badge bg-warning text-dark">admin</span>
+                        <span class="badge bg-danger">Global Admin</span>
+                    </p>
+                    <p>
+                        When a book has better words for a song we already have, the person reviewing it can send them here. The song does not change until a correction is approved.
+                    </p>
+                    <ul>
+                        <li>The words now and the proposed words are shown side by side, with changed lines marked.</li>
+                        <li><strong>Approve</strong> changes the song. If chords, notes or other details would be lost, they are listed and you are asked first.</li>
+                        <li><strong>Turn down</strong> or <strong>Needs changes</strong> ask for a note and send the song back to be reviewed. <strong>Leave for later</strong> keeps it here.</li>
+                        <li>Your site may require a second administrator to approve a correction you sent. The list says when.</li>
+                        <li>A song confirmed out of copyright stays confirmed after an approval: check that it is still true.</li>
+                    </ul>
                 </section>
 
                 <section id="ia-reconcile" class="help-section card-admin mb-4">

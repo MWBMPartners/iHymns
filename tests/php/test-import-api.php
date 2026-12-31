@@ -235,8 +235,59 @@ $is('it is edited', [200, 2], [$r['status'], $r['data']['version'] ?? null]);
 $is('set aside', 200, $post('admin_import_item_set_aside', ['itemId' => $itemId, 'version' => 2])['status']);
 $is('opened again', 200, $post('admin_import_item_reopen', ['itemId' => $itemId, 'version' => 3])['status']);
 $is('turning down needs a reason', 422, $post('admin_import_item_reject', ['itemId' => $itemId, 'version' => 4])['status']);
-$r = $post('admin_import_item_accept', ['itemId' => $itemId, 'version' => 4]);
-chk('accepted', $r['status'] === 200 && ($r['data']['songId'] ?? '') !== '', $r['raw']);
+$r = $post('admin_import_item_split', ['itemId' => $itemId, 'version' => 4]);
+$is('a split must say where', [422, 'bad_request'], $answer($r));
+$r = $post('admin_import_item_split', ['itemId' => $itemId, 'version' => 4, 'section' => 0, 'line' => 2]);
+$halves = $r['data']['newItemIds'] ?? [];
+chk('split into two', $r['status'] === 200 && count($halves) === 2, $r['raw']);
+$r = $post('admin_import_item_join', ['itemId' => $halves[0], 'version' => 1, 'otherId' => $halves[1], 'otherVersion' => 1]);
+$joined = (int)($r['data']['itemId'] ?? 0);
+chk('joined again', $r['status'] === 200 && $joined > 0, $r['raw']);
+$r = $post('admin_import_item_split', ['itemId' => $joined, 'version' => 1, 'section' => 1, 'line' => 0]);
+$halves = $r['data']['newItemIds'] ?? [];
+if (count($halves) !== 2) {
+    $r = $post('admin_import_item_split', ['itemId' => $joined, 'version' => 1, 'section' => 0, 'line' => 2]);
+    $halves = $r['data']['newItemIds'] ?? [];
+}
+chk('split again', count($halves) === 2, $r['raw']);
+
+$titled = static function (int $id, string $title) use ($get, $post): int {
+    $view = $get('admin_import_item', "&id={$id}")['data']['item'];
+    $draft = $view['draft'];
+    $draft['title'] = $title;
+    return (int)($post('admin_import_item_edit', ['itemId' => $id, 'version' => $view['version'], 'draft' => $draft])['data']['version'] ?? 0);
+};
+$r = $post('admin_import_item_accept', ['itemId' => $halves[0], 'version' => $titled((int)$halves[0], 'Paper Boats')]);
+$songId = (string)($r['data']['songId'] ?? '');
+chk('accepted', $r['status'] === 200 && $songId !== '', $r['raw']);
+
+echo "\nproposed corrections over the API\n";
+$version = $titled((int)$halves[1], 'Paper Boats');
+$r = $post('admin_import_item_correct', ['itemId' => $halves[1], 'version' => $version, 'songId' => $songId]);
+$is('the other half is sent as a correction', [200, $songId], [$r['status'], $r['data']['songId'] ?? $r['raw']]);
+preg_match_all("/case '(admin_lyrics_queue\w*)':/", (string)file_get_contents("$repo/appWeb/public_html/api.php"), $m);
+$is('the three list actions are in api.php', 3, count($m[1]));
+foreach ($m[1] as $action) {
+    $isRead = $action !== 'admin_lyrics_queue_decide';
+    $call = static fn(?string $role): array => $isRead ? $get($action, '', $role) : $post($action, [], $role);
+    $is("{$action}: nobody is told to sign in", [401, 'signed_out'], $answer($call(null)));
+    $is("{$action}: an editor is refused", [403, 'forbidden'], $answer($call('editor')));
+    $is("{$action}: the other method is refused", 405, ($isRead ? $post($action, []) : $get($action))['status']);
+}
+$is('a browser from another site cannot answer', [403, 'csrf'], $answer($cookie('admin_lyrics_queue_decide', [], 'https://elsewhere.test')));
+$r = $get('admin_lyrics_queue');
+$queueId = (int)($r['data']['entries'][0]['queueId'] ?? 0);
+chk('the entry is listed', $r['status'] === 200 && $queueId > 0, $r['raw']);
+$r = $get('admin_lyrics_queue_entry', "&id={$queueId}");
+chk('one entry has both sets of words', $r['status'] === 200 && ($r['data']['current'] ?? []) !== [] && ($r['data']['proposed'] ?? []) !== [], $r['raw']);
+$sha = (string)($r['data']['proposalSha'] ?? '');
+$is('an answer needs the words that were shown', [409, 'changed_elsewhere'],
+    $answer($post('admin_lyrics_queue_decide', ['queueId' => $queueId, 'decision' => 'approved'])));
+$r = $post('admin_lyrics_queue_decide', ['queueId' => $queueId, 'decision' => 'approved', 'proposalSha' => $sha]);
+if ($r['status'] === 409 && ($r['data']['reason'] ?? '') === 'would_drop_details') {
+    $r = $post('admin_lyrics_queue_decide', ['queueId' => $queueId, 'decision' => 'approved', 'proposalSha' => $sha, 'confirmDrop' => true]);
+}
+$is('approved', [200, 'approved'], [$r['status'], $r['data']['decision'] ?? $r['raw']]);
 
 echo "\n{$pass} passed, {$fail} failed\n";
 exit($fail ? 1 : 0);

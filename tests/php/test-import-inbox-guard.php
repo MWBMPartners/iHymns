@@ -292,7 +292,7 @@ check('no other file reads an inbox table', $readers === [], implode("\n", $read
 /* Outside the inbox, its functions are called from exactly these places. */
 $mayCall = [
     /* #1766 step 4: the signed-in, permission-checked book import actions. */
-    'public_html/api.php'                          => ['importApi'],
+    'public_html/api.php'                          => ['importApi', 'importQueueApi'],
     /* Switching a book on (staff only); the answer and transaction helpers are shared. */
     'public_html/includes/songbook_visibility.php' => ['importAnswer', 'importInboxBookMayOpen', 'importInboxBookReleaseHold',
         'importRefusal', 'importTransaction'],

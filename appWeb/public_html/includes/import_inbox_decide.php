@@ -507,19 +507,19 @@ function _importCells(mixed $cells, int $lines): ?array
  */
 function _importProposal(array $current, array $sections): array
 {
-    $bad = static fn(string $reason, string $sentence): array => ['refusal' => importRefusal(422, $reason, $sentence)];
+    $bad = static fn(string $reason, string $sentence, array $more = []): array => ['refusal' => importRefusal(422, $reason, $sentence, $more)];
     $byId = array_column($current, null, 'id');
     $used = [];
     $out = [];
-    foreach ($sections as $section) {
+    foreach ($sections as $index => $section) {
         $lines = array_values(array_map('strval', (array)($section['lines'] ?? [])));
         $row = ['type' => mb_substr(trim((string)($section['type'] ?? '')), 0, 20) ?: 'verse',
             'number' => max(0, (int)($section['number'] ?? 0)), 'lines' => $lines];
         $was = null;
         if (($section['id'] ?? null) !== null) {
             $id = $section['id'];
-            if (!is_int($id) || !isset($byId[$id])) { return $bad('unknown_section', 'The edited song names a section this song does not have.'); }
-            if (isset($used[$id])) { return $bad('repeated_section', 'Two sections say they are the same section of the song.'); }
+            if (!is_int($id) || !isset($byId[$id])) { return $bad('unknown_section', 'The edited song names a section this song does not have.', ['section' => $index]); }
+            if (isset($used[$id])) { return $bad('repeated_section', 'Two sections say they are the same section of the song.', ['section' => $index]); }
             $used[$id] = true;
             $was = $byId[$id];
             /* Kept in the stored proposal, so approving can move a running order with its sections. */
