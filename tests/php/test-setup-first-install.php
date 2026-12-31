@@ -408,6 +408,82 @@ chk('Preview is posted and changes nothing', str_contains($r['body'], 'DRY RUN')
 $r = $get($page, $post + ['confirm_word' => 'RESTORE']);
 chk('a posted restore with the word restores', !$untouched() && str_contains($r['body'], "'Complete'"), $r['status'] . ' ' . substr(strip_tags($r['body']), -500));
 
+/* #2521 — the "Backup encryption" card: the recovery key, the switch, and encrypting older files. */
+echo "\nbackup encryption on the Setup page\n";
+require_once $repo . '/appWeb/.sql/lib/db-dump.php';
+$masterHex = hash('sha256', 'ihymns first install test key');
+file_put_contents("$site/.auth/secrets_master_key.php", "<?php\nreturn " . var_export(['active' => 'k1', 'keys' => ['k1' => $masterHex]], true) . ";\n");
+$key = ihymnsBackupKeyFromMaster($masterHex);
+$shownKey = ihymnsBackupRecoveryText($key);
+$jar = [];
+preg_match('/name="csrf_token" value="([^"]+)"/', $get('/manage/login.php')['body'], $m);
+$get('/manage/login.php', ['csrf_token' => $m[1] ?? '', 'username' => 'firstadmin', 'password' => 'password123']);
+$r = $get($page);
+preg_match('/name="csrf_token" value="([^"]+)"/', $r['body'], $m);
+$csrf = $m[1] ?? '';
+$dir = "$site/data_share/backups";
+$mark = ihymnsBackupSwitchPath($dir);
+$act = static function (string $action, array $fields = []) use ($get, $page, &$csrf): array {
+    clearstatcache();
+    $r = $get($page, ['action' => $action, 'csrf_token' => $csrf] + $fields);
+    clearstatcache();
+    return $r;
+};
+$says = static fn(array $r, string $words): bool => str_contains(html_entity_decode($r['body'], ENT_QUOTES), $words);
+$tail = static fn(array $r): string => $r['status'] . ' ' . substr(strip_tags($r['body']), -600);
+chk('the card starts as not encrypted, and shows no key', $says($r, 'Backup encryption') && $says($r, 'Not encrypted') && !str_contains($r['body'], $shownKey) && !is_file($mark), $tail($r));
+chk('the restore form has a box for a recovery key', str_contains($r['body'], 'name="recovery_key"'));
+$r = $act('backup-recovery-key', ['password' => 'wrong-password']);
+chk('a wrong password shows no key', $says($r, 'That password is not right') && !str_contains($r['body'], $shownKey) && !str_contains($r['body'], substr($shownKey, 0, 8)), $tail($r));
+$r = $act('backup-recovery-key', ['password' => 'password123']);
+chk('the right password shows the recovery key, not to be kept by the browser', str_contains($r['body'], $shownKey) && preg_match('/^Cache-Control:.*no-store/mi', $r['head']) === 1, $tail($r));
+$r = $get($page);
+chk('and it is not shown again', !str_contains($r['body'], $shownKey));
+$r = $get($page, ['action' => 'backup-encryption-on', 'csrf_token' => 'wrong', 'key_end' => substr(bin2hex($key), -8)]);
+clearstatcache();
+chk('a bad token turns nothing on', $r['status'] === 403 && !is_file($mark), (string)$r['status']);
+$r = $act('backup-encryption-on', ['key_end' => '00000000']);
+chk('the wrong last characters turn nothing on', $says($r, 'nothing has been changed') && !is_file($mark), $tail($r));
+$plainBefore = ihymnsBackupPlainFiles($dir);
+$r = $act('backup-encryption-on', ['key_end' => strtoupper(substr(bin2hex($key), -8))]);
+$encrypted = glob("$dir/*.sql.gz.enc") ?: [];
+chk('the right ones turn it on, after an encrypted backup is made and read back', is_file($mark) && count($encrypted) === 1 && $says($r, 'Backup encryption is on'), $tail($r));
+chk('turning it on leaves the older files as they are', $plainBefore !== [] && ihymnsBackupPlainFiles($dir) === $plainBefore);
+$all = true;
+foreach ($plainBefore as $n) { $all = $all && $says($r, $n); }
+chk('every unencrypted file is listed before anything is deleted', $all && $says($r, 'unencrypted backup(s)'), $tail($r));
+$r = $act('backup-encrypt-old', ['files' => $plainBefore, 'confirm_word' => 'encrypt']);
+chk('without the word ENCRYPT nothing changes', ihymnsBackupPlainFiles($dir) === $plainBefore && $says($r, 'was not typed'), $tail($r));
+$holder = new mysqli($o['host'], $o['user'], $o['pass'], $name, (int)$o['port']);
+$holder->query("SELECT GET_LOCK(CONCAT('ihymns_restore_', MD5(LOWER(DATABASE()))), 0)");
+$r = $act('backup-encrypt-old', ['files' => $plainBefore, 'confirm_word' => 'ENCRYPT']);
+chk('nothing is encrypted or deleted while a restore holds the database', ihymnsBackupPlainFiles($dir) === $plainBefore && $says($r, 'A restore is running'), $tail($r));
+$holder->close();
+$one = $plainBefore[0];
+$holds = static fn(string $file): string => implode('', iterator_to_array(ihymnsDumpChunks("$dir/$file", 65536, new IhymnsBackupKeys([], $key)), false));
+$was = $holds($one);
+$r = $act('backup-encrypt-old', ['files' => [$one, '../../.auth/db_credentials.php'], 'confirm_word' => 'ENCRYPT']);
+$copy = ihymnsBackupEncryptedName($one);
+chk('only the listed file is encrypted, holds the same, and its plain copy goes', !is_file("$dir/$one") && is_file("$dir/$copy") && $holds($copy) === $was
+    && ihymnsBackupPlainFiles($dir) === array_values(array_diff($plainBefore, [$one])) && is_file("$site/.auth/db_credentials.php"), $tail($r));
+$r = $act('backup-encryption-off', ['password' => 'wrong-password']);
+chk('a wrong password leaves it on', is_file($mark), $tail($r));
+$r = $act('backup-encryption-off', ['password' => 'password123']);
+chk('the right password turns it off', !is_file($mark) && $says($r, 'Backup encryption is off'), $tail($r));
+for ($i = 0; $i < 3; $i++) { $act('backup-recovery-key', ['password' => 'wrong-password']); }
+$r = $act('backup-recovery-key', ['password' => 'password123']);
+chk('five wrong passwords lock it for a while', $says($r, 'Too many wrong passwords') && !str_contains($r['body'], $shownKey), $tail($r));
+$kept = (string)@file_get_contents($root . '/server.log') . (string)@file_get_contents($root . '/server.out');
+foreach ($db->query('SHOW TABLES')->fetch_all() as [$table]) {
+    if (in_array($table, ['tblActivityLog', 'tblAppSettings', 'tblLoginAttempts'], true)) {
+        $kept .= json_encode($db->query("SELECT * FROM `{$table}`")->fetch_all(), JSON_PARTIAL_OUTPUT_ON_ERROR);
+    }
+}
+foreach (glob("$site/data_share/*.{txt,log,json}", GLOB_BRACE) ?: [] as $f) { $kept .= (string)file_get_contents($f); }
+chk('no key is in the server log, the database or the shared folder', str_contains($kept, 'backup.recovery_key_shown')
+    && !str_contains($kept, $shownKey) && !str_contains($kept, bin2hex($key)) && !str_contains($kept, $masterHex)
+    && !str_contains($kept, 'wrong-password'));
+
 echo "\n{$pass} passed, {$fail} failed\n";
 if ($fail) {
     echo substr((string)@file_get_contents($root . '/server.log'), -2000);

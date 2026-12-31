@@ -71,6 +71,10 @@ if (is_file($backupLibFile)) {
     require_once $backupLibFile;
 }
 $backupLibReady = function_exists('ihymnsBackupList');
+$backupCardFile = __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'backup-encryption-card.php';
+if ($backupLibReady && is_file($backupCardFile)) {
+    require_once $backupCardFile;
+}
 
 /* =========================================================================
  * LOAD DATABASE CREDENTIALS
@@ -627,6 +631,39 @@ if (!$isInitialSetup
     header('Cache-Control: no-store');
     readfile($real);
     exit;
+}
+
+/* -------------------------------------------------------------------------
+ * BACKUP ENCRYPTION (#2521) — the card's actions. The token was checked just
+ * above; a global administrator only; the recovery key and the switch-off also
+ * ask for the password again (inside). The answer is drawn by the card.
+ * ------------------------------------------------------------------------- */
+$backupCardResult = null;
+if (!$isInitialSetup && $_SERVER['REQUEST_METHOD'] === 'POST'
+    && function_exists('backupEncryptionAction')
+    && in_array($_POST['action'] ?? '', ['backup-recovery-key', 'backup-encryption-on', 'backup-encryption-off', 'backup-encrypt-old'], true)) {
+    if (($currentUser['role'] ?? null) !== 'global_admin') {
+        http_response_code(403);
+        echo 'Global Admin access required.';
+        exit;
+    }
+    header('Cache-Control: no-store');   /* the answer may show the recovery key */
+    $backupCardResult = backupEncryptionAction(
+        (string)$_POST['action'],
+        $_POST,
+        (int)($currentUser['id'] ?? 0),
+        (string)($currentUser['username'] ?? 'unknown'),
+        dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'data_share' . DIRECTORY_SEPARATOR . 'backups',
+        $backupMasterKeyFile,
+        defined('DB_NAME') ? (string)DB_NAME : '',
+        static function (): \mysqli {
+            $connection = new \mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME, (int)DB_PORT);
+            $connection->set_charset('utf8mb4');
+            return $connection;
+        },
+        (string)($_SERVER['REMOTE_ADDR'] ?? '')
+    );
+    unset($_POST['password']);
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save-credentials') {
@@ -3188,7 +3225,8 @@ if ($hasCredentials && defined('DB_HOST')) {
                     <div class="card-body">
                         <h5 class="card-title">4. Backup Database</h5>
                         <p class="card-text text-secondary small">
-                            Save all tables and data to a compressed backup file, checked before it is kept.
+                            Save all tables and data to a compressed backup file, checked before it is kept
+                            (encrypted when "Backup encryption" below is on).
                             Keeps the 7 newest backups and the last one of each of the last 7 days that
                             had one. Only the database is saved: uploaded files and the site's settings
                             files are not included.
@@ -3352,6 +3390,9 @@ if ($hasCredentials && defined('DB_HOST')) {
                                         <option value="<?= htmlspecialchars($f) ?>"><?= htmlspecialchars($f) ?></option>
                                     <?php endforeach; ?>
                                 </select>
+                                <input type="password" name="recovery_key" autocomplete="off" spellcheck="false" class="form-control form-control-sm"
+                                       aria-label="Recovery key for this file, only if it was encrypted with another server's key"
+                                       placeholder="Recovery key for this file (only if made with another key)">
                                 <button type="submit" class="btn btn-sm btn-outline-warning <?= $hasCredentials ? '' : 'disabled' ?>">Preview</button>
                                 <button type="submit" name="preflight" value="1"
                                         class="btn btn-sm btn-outline-info <?= $hasCredentials ? '' : 'disabled' ?>"
@@ -3422,6 +3463,13 @@ if ($hasCredentials && defined('DB_HOST')) {
                     </div>
                 </div>
             </div>
+            <?php
+                /* #2521 */
+                if (!$isInitialSetup && $hasCredentials && function_exists('backupEncryptionRender')
+                    && ($currentUser['role'] ?? null) === 'global_admin') {
+                    backupEncryptionRender($backupDir, $backupMasterKeyFile, csrfToken(), $backupCardResult);
+                }
+            ?>
             <div class="col-md-6">
                 <div class="card bg-body-tertiary border-danger h-100">
                     <div class="card-body">

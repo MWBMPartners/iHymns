@@ -273,8 +273,10 @@ $mutatedBrokenTrace = str_replace(
 ok('MUTATION setup sanity (c2): the $_paCsrf assignment rename actually matched real source',
     $mutatedBrokenTrace !== $src);
 $missingAfterTraceBreak = sdcActionLinksMissingCsrf(sdcStripComments($mutatedBrokenTrace));
+/* Where those links are is read from the page, not typed here: lines move when the page grows. */
+$paLine = substr_count(substr($src, 0, (int)strpos($src, '$_paCsrf    = ')), "\n") + 1;
 ok('MUTATION PROOF (c2): breaking the $_paCsrf symbolic trace is detected (the pending-migration links use it)',
-    array_filter($missingAfterTraceBreak, static fn(array $x): bool => $x['line'] >= 2820 && $x['line'] <= 2850) !== []);
+    array_filter($missingAfterTraceBreak, static fn(array $x): bool => $x['line'] >= $paLine && $x['line'] <= $paLine + 40) !== []);
 
 /* =========================================================================
  * (d) Restore is a POSTed form with a token, there is no GET form, and a GET
