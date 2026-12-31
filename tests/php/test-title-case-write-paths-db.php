@@ -65,13 +65,13 @@ function tickOf(\mysqli $db, string $id): ?string { return one($db, "SELECT Titl
 echo "New song\n";
 $r = api2($ctx, $token, 'create_song', ['songbook' => 'CP', 'title' => 'AMAZING GRACE (HOW SWEET THE SOUND)']);
 $a = (string)($r['data']['songId'] ?? '');
-chk('create_song converts', $a !== '' && titleOf($db, $a) === 'Amazing Grace (How Sweet the Sound)', [$r['status'], $r['raw']]);
+chk('create_song converts', $a !== '' && titleOf($db, $a) === 'Amazing Grace (How Sweet The Sound)', [$r['status'], $r['raw']]);
 $r = api2($ctx, $token, 'create_song', ['songbook' => 'CP', 'title' => 'i AM the bread OF life', 'titleAsTyped' => true]);
 $t = (string)($r['data']['songId'] ?? '');
 chk('create_song keeps a ticked title and stores the tick', titleOf($db, $t) === 'i AM the bread OF life' && tickOf($db, $t) === '1', $r['raw']);
 
 echo "First Save of a draft\n";
-$r = api2($ctx, $token, 'create_song_from_draft', ['songbook' => 'CP', 'title' => 'the lord of the dance', 'snapshot' => ['metadata' => ['Title' => 'the lord of the dance', 'Language' => 'en']]]);
+$r = api2($ctx, $token, 'create_song_from_draft', ['songbook' => 'CP', 'title' => 'the lord of the dance', 'snapshot' => ['song' => ['Language' => 'en']]]);
 $dr = (string)($r['data']['songId'] ?? '');
 chk('the draft title is converted, and the snapshot does not undo it', $dr !== '' && titleOf($db, $dr) === 'The Lord of the Dance', [$r['status'], $r['raw']]);
 $r = api2($ctx, $token, 'create_song_from_draft', ['songbook' => 'CP', 'title' => 'DIOS DE AMOR', 'snapshot' => ['song' => ['Language' => 'es']]]);
@@ -113,11 +113,11 @@ chk('restore puts back exactly what was stored', titleOf($db, 'CP-2') === 'kept 
 
 echo "Alternative titles\n";
 $r = api2($ctx, $token, 'song_alt_title_add', ['songId' => $a, 'title' => 'the other name of it']);
-chk('an alternative title converts', one($db, "SELECT Title FROM tblSongAlternativeTitles WHERE SongId = '{$a}'") === 'The Other Name of It', $r['raw']);
+chk('an alternative title converts', one($db, "SELECT Title FROM tblSongAlternativeTitles WHERE SongId = '{$a}'") === 'The Other Name Of It', $r['raw']);
 
 echo "Works\n";
 $r = lh_call($ctx, 'alpha', 'admin_work_create', ['bearer' => $token, 'body' => ['title' => 'the song of songs', 'slug' => 'song-of-songs']]);
-chk('a work added by the API converts', one($db, "SELECT Title FROM tblWorks WHERE Slug = 'song-of-songs'") === 'The Song of Songs', [$r['status'], $r['raw']]);
+chk('a work added by the API converts', one($db, "SELECT Title FROM tblWorks WHERE Slug = 'song-of-songs'") === 'The Song Of Songs', [$r['status'], $r['raw']]);
 $wid = (int)one($db, "SELECT Id FROM tblWorks WHERE Slug = 'song-of-songs'");
 /* TuneName '' : the API update of a work whose tune name is NULL fails today, before any title is saved (not part of #2544). */
 $db->query("UPDATE tblWorks SET TuneName = '' WHERE Id = {$wid}");
@@ -192,9 +192,9 @@ chk('a new song is still converted', titleOf($db, $n) === 'Still Converted Here'
 $r = api2($ctx, $token, 'create_song', ['songbook' => 'CP', 'title' => 'x y', 'titleAsTyped' => true]);
 chk('asking to keep capitals answers 409', $r['status'] === 409, [$r['status'], $r['raw']]);
 $r = api2($ctx, $token, 'metadata_field_update', ['songId' => $n, 'field' => 'title', 'value' => 'again and again']);
-chk('a title edit still works', titleOf($db, $n) === 'Again and Again', [$r['status'], $r['raw']]);
+chk('a title edit still works', titleOf($db, $n) === 'Again And Again', [$r['status'], $r['raw']]);
 $r = api2($ctx, $token, 'create_song_from_draft', ['songbook' => 'CP', 'title' => 'a draft without the card']);
-chk('a draft still saves', titleOf($db, (string)($r['data']['songId'] ?? '')) === 'A Draft Without the Card', [$r['status'], $r['raw']]);
+chk('a draft still saves', titleOf($db, (string)($r['data']['songId'] ?? '')) === 'A Draft Without The Card', [$r['status'], $r['raw']]);
 $r = api2($ctx, $token, 'ihymns_export', null, '&abbr=IMP');
 chk('export still works', $r['status'] === 200 && isset($r['data']['document']['songs']), [$r['status'], substr($r['raw'], 0, 300)]);
 

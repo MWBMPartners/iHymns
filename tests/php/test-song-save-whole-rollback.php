@@ -311,6 +311,9 @@ try {
     $look = new mysqli($host, $user, $pass, $name, $port);
     $look->set_charset('utf8mb4');
     if ($isMaria) {
+        /* The server's default differs between builds (#2550), so ask for it on
+           the save's own session; nothing server-wide changes. */
+        $conn->query('SET SESSION innodb_snapshot_isolation = ON');
         $check('MariaDB: snapshot isolation is ON (the setting that makes 1020 happen for real)',
             (string)$conn->query('SELECT @@innodb_snapshot_isolation')->fetch_row()[0] === '1');
     }

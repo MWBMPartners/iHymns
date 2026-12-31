@@ -1,5 +1,5 @@
 {
-  "note": "Shared cases for the Title Case rule (#2544, D-226, D-227). [typed, language, saved].",
+  "note": "Shared cases for the Title Case rule (#2544, D-226, D-227, D-231). [typed, language, saved].",
   "cases": [
     ["The LORD is my shepherd", "en", "The LORD Is My Shepherd"],
     ["Psalm XXIII", "en", "Psalm XXIII"],
@@ -81,6 +81,12 @@
     ["hoe groot 's nachts", "nl", "Hoe Groot 's Nachts"],
     ["rock 'n' roll", "en", "Rock 'n' Roll"],
     ["ROCK ’N’ ROLL", "en", "Rock ’n’ Roll"],
-    ["'t is so sweet", "en", "'T Is So Sweet"]
+    ["'t is so sweet", "en", "'T Is So Sweet"],
+    ["grace and mercy", "und", "Grace And Mercy"],
+    ["the song of songs", "", "The Song Of Songs"],
+    ["Praise Of The Lord", "und", "Praise Of The Lord"],
+    ["THE BALLAD OF O'BRIEN", "und", "The Ballad Of O'Brien"],
+    ["O'ER THE HILLS", "", "O'er The Hills"],
+    ["praise of the lord", "zxx", "Praise Of The Lord"]
   ]
 }

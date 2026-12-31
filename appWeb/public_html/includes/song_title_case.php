@@ -23,9 +23,9 @@ declare(strict_types=1);
  *
  * LANGUAGES (D-228)
  * -----------------
- * Every language is converted with its own small words. "Not known" (`und`) and
- * an empty language count as English. A language with no list gets a capital on
- * every word. German, Turkish and Azerbaijani titles are saved exactly as
+ * Every language is converted with its own small words. A language with no list
+ * gets a capital on every word, and so does a title with no language set
+ * ("not known", `und`, or empty): no language is assumed (D-231). German, Turkish and Azerbaijani titles are saved exactly as
  * typed, because capitals (or the letter "i") work differently there. Adding a
  * list is one entry in SONG_TITLE_CASE_SMALL_WORDS. The Spanish, French,
  * Portuguese, Welsh and Swahili lists still need a native reader's check.
@@ -47,9 +47,7 @@ const SONG_TITLE_CASE_ENGLISH_WORDS = ['a', 'an', 'and', 'as', 'at', 'but', 'by'
 /** Words that stay small in the middle of a title, per language (primary subtag). */
 const SONG_TITLE_CASE_SMALL_WORDS = [
     'en' => SONG_TITLE_CASE_ENGLISH_WORDS,
-    /* "Not known" (plan rule 9): most new songs have no language set yet. The
-       song stays `und`; only its title is capitalised with these words. */
-    IHYMNS_LANGUAGE_UNKNOWN => SONG_TITLE_CASE_ENGLISH_WORDS,
+    /* No `und` entry on purpose (D-231): with no language set, every word gets a capital. */
     'es' => ['a', 'al', 'con', 'de', 'del', 'e', 'el', 'en', 'la', 'las', 'lo', 'los', 'ni', 'o', 'para', 'por',
              'que', 'sin', 'u', 'un', 'una', 'y'],
     'fr' => ['à', 'au', 'aux', 'avec', 'dans', 'de', 'des', 'du', 'en', 'et', 'la', 'le', 'les', 'ni', 'ou',
@@ -120,7 +118,11 @@ function songTitleCaseLanguage(string $language): ?string
     return $group;
 }
 
-/** Do the English rules apply? For English, and for a title whose language is not known. */
+/**
+ * English, or not known. Used for spellings of names only (the "O'Brien" rule in
+ * a title typed all in capitals, and the clean-up page's "Not in English"), never
+ * for small words: with no language set there are none (D-231).
+ */
 function songTitleCaseUsesEnglish(?string $group): bool
 {
     return in_array($group, ['en', IHYMNS_LANGUAGE_UNKNOWN], true);

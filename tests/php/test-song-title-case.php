@@ -42,6 +42,7 @@ foreach (['en' => 'the', 'es' => 'de', 'fr' => 'et', 'pt' => 'da', 'cy' => 'yn',
 ok('German, Turkish and Azerbaijani are left as typed', songTitleCaseSmallWords('de') === null
     && songTitleCaseSmallWords('tr') === null && songTitleCaseSmallWords('az') === null);
 ok('a language with no list capitalises every word', songTitleCaseSmallWords('it') === []);
+ok('no language set capitalises every word (D-231)', songTitleCaseSmallWords('') === [] && songTitleCaseSmallWords('und') === []);
 ok('"so", "up" and "yet" are not small words', array_intersect(['so', 'up', 'yet'], songTitleCaseSmallWords('en') ?? []) === []);
 
 echo "{$passed} passed, {$failed} failed\n";

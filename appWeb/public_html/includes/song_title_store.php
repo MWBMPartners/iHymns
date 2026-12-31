@@ -125,7 +125,8 @@ function songTitleAsTypedSongIds(\mysqli $db, array $songIds): array
  * we know about share one language, that one. Otherwise we are not sure.
  *
  * @param list<string> $languages the songs' language codes
- * @return array{language:string,sure:bool} `language` is '' when we are not sure
+ * @return array{language:string,sure:bool} `language` is '' when we are not sure,
+ *   so every word of the title is capitalised (D-231)
  */
 function songWorkLanguageFrom(array $languages): array
 {
@@ -174,7 +175,7 @@ function songWorkSongLanguages(\mysqli $db, ?int $workId, ?array $songIds = null
 
 /**
  * What to save for a work's title (#2544). Its language comes from its songs
- * (songWorkLanguageFrom()); not known or mixed counts as English. Renaming
+ * (songWorkLanguageFrom()); not known or mixed means every word gets a capital (D-231). Renaming
  * converts; saving a work whose title did not change never alters it.
  *
  * @param int|null         $workId  null when the work is new
