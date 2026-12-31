@@ -52,6 +52,7 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_soft_delete.php';   /* #1694 */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_external_ids.php';   /* #1749 — merge must MOVE store rows, not let the FK cascade eat them (#1755) */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'duplicate_merge_words.php';   /* #2441 */
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'duplicate_merge_records.php';   /* #2520 */
 
 /* @disabled-visible: admin surface (#1765) — this ENTIRE page (detection,
    link/unlink, dismiss, rebuild, merge) is gated edit_songs / manage_duplicate_songs
@@ -209,6 +210,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         }
         try {
             duplicateMergeWordsApply($db, $survivor, $duplicate, $plan);
+            /* #2520 — licence use, copyright holders, royalty numbers and requests. */
+            $notKept = duplicateMergeRecordsApply($db, $survivor, $duplicate);
             /* Single-column FK tables. */
             foreach (MERGE_FK_TABLES_SINGLE as $t) {
                 $u = $db->prepare("UPDATE IGNORE `{$t}` SET SongId = ? WHERE SongId = ?");
@@ -346,6 +349,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             $del->close();
 
             $db->commit();
+            duplicateMergeRecordsLog($survivor, $duplicate, $notKept, $mergeBy);
 
             if (function_exists('logActivity')) {
                 try {

@@ -323,7 +323,7 @@ return [
            INSERT...SELECT when copying a song's alt titles, so it is no longer
            reader-with-no-writer. Removing the entry keeps the count exact. */
         /* 'tblSongArrangements' entry RETIRED #2489: includes/running_orders.php now updates it. */
-        'tblSongRoyaltyIds'        => '#1066 one-pass dormant — ?include=royaltyIds read side shipped, write side is future feature work',
+        /* 'tblSongRoyaltyIds' entry RETIRED #2520: includes/duplicate_merge_records.php now updates it. */
         'tblSongScriptureRefs'     => '#1066 one-pass dormant — ?include=scriptureRefs read side shipped, write side is future feature work',
         'tblVocalParts'            => '#1066 one-pass dormant — ?include=vocalParts read side shipped, write side is future feature work',
         'tblContentLicences'       => '#1668 licence-store consolidation — catalogue rows ship only in .sql/.fulldata/ihymns-full.sql, so a schema-only install reads an empty catalogue',
