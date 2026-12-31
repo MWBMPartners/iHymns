@@ -158,6 +158,12 @@ $sections = [
         'title' => 'Find Duplicates',
         'group' => 'Content',
     ],
+    [
+        'id'    => 'linked-songs',
+        'icon'  => 'bi-link',
+        'title' => 'Linked songs',
+        'group' => 'Content',
+    ],
     /* #2073 commit 15 — the curator review queue for old plain-text voice
        markers ("WOMEN" / "MEN: You are holy," / "(echo)") a one-off scan
        found sitting in songs' lyric TEXT. Icon + Content placement mirror
@@ -1342,6 +1348,26 @@ foreach ($sections as $s) {
                     <div class="gotcha small">
                         <strong>Gotcha:</strong> Link and Dismiss are reversible bookkeeping; Merge is not. Use Link when both copies should stay (e.g. the same hymn in two hymnals); reserve Merge for genuine accidental duplicates.
                     </div>
+                </section>
+
+                <section id="linked-songs" class="help-section card-admin mb-4">
+                    <h2><i aria-hidden="true" class="bi bi-link me-2"></i>Linked songs</h2>
+                    <p class="role-badges">
+                        <span class="badge bg-primary">editor</span>
+                        <span class="badge bg-warning text-dark">admin</span>
+                        <span class="badge bg-danger">Global Admin</span>
+                    </p>
+                    <p>
+                        The same hymn can be in several songbooks. Once the copies are linked (in <a href="#duplicate-songs">Find Duplicates</a> or the editor), each still keeps its own details. This page shows one set of linked copies and where their details differ.
+                    </p>
+                    <dl class="actions">
+                        <dt>Copy from</dt><dd>The copy the others are compared with. One is suggested: the one with the most details filled in.</dd>
+                        <dt>This difference is correct</dt><dd>For a difference that is meant to be there. It moves to &ldquo;Marked as correct&rdquo;, with who marked it and when, and can be taken back. It returns to the open list by itself if either copy&rsquo;s value changes.</dd>
+                        <dt>Are the words the same? Is the music the same?</dt><dd>Your answer about two copies. <strong>Not sure</strong> takes an earlier answer away. An answer stops counting when the words (or the tune) change. <strong>Look at the words</strong> shows both side by side.</dd>
+                    </dl>
+                    <p class="small">
+                        A set of more than 51 songs asks you to choose up to 50 copies to compare at once. Copying details from one copy to another is not on this page yet.
+                    </p>
                 </section>
 
                 <section id="vocal-parts-review" class="help-section card-admin mb-4">

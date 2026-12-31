@@ -69,6 +69,8 @@ $_adminLinks = [
        in-page (manage_duplicate_songs). Icon fixed #1822 — bi-git-compare is a
        GitHub Octicon, not a Bootstrap Icon, so it rendered as a blank box. */
     ['duplicate-songs',      '/manage/duplicate-songs',      'bi-files',             'Find Duplicates',          'edit_songs',                  'Songs'               ],
+    /* Linked songs (#2441) — copies of one hymn whose details differ. The same gate as the page. */
+    ['linked-songs',         '/manage/linked-songs',         'bi-link',              'Linked songs',             'edit_songs',                  'Songs'               ],
     /* Voice-part suggestions (#2073 commit 15) — the review queue for the
        "WOMEN" / "MEN: You are holy," / "(echo)" style markers the #2073
        commit-14 backfill batch finds sitting in old lyric TEXT. A curator

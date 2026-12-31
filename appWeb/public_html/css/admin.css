@@ -1308,3 +1308,40 @@ body:has(.navbar-admin) .modal-content.bg-dark {
 .v2-voice-legend-row .form-control {
     background-color: var(--surface-card);
 }
+
+/* ----------------------------------------------------------------------------
+   LINKED SONGS (/manage/linked-songs, #2441)
+   44px targets, a message that stays in view while working down a long set, and
+   words and values that wrap at 320px.
+---------------------------------------------------------------------------- */
+.linked-songs .btn,
+.linked-songs .form-select,
+.linked-songs summary,
+.linked-songs .admin-sort-btn,
+.linked-songs .ls-pick {
+    min-height: 44px;
+}
+.linked-songs summary { padding-block: 0.6rem; }
+/* Under the fixed top bar, as the sidebar is. */
+.linked-songs .ls-status { position: sticky; top: calc(var(--admin-navbar-height) + 0.5rem + env(safe-area-inset-top, 0px)); z-index: 1020; }
+/* The outline grey is too faint on a dark card; the link-style buttons need no line under them. */
+.linked-songs .btn-outline-secondary { color: var(--bs-body-color); }
+.linked-songs .btn-outline-secondary:hover { color: #fff; }
+.linked-songs a.btn-link { border-color: transparent; }
+.linked-songs .ls-status[hidden] { display: none; }
+.linked-songs .ls-status .btn { margin-inline-start: 0.5rem; }
+.linked-songs .ls-table,
+.linked-songs dd,
+.linked-songs h2,
+.linked-songs h3 { overflow-wrap: anywhere; }
+.linked-songs .ls-words { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* On a phone each difference is a block: detail, then this copy, then the other, each labelled. */
+@media (max-width: 575.98px) {
+    .linked-songs .ls-table thead { display: none; }
+    .linked-songs .ls-table,
+    .linked-songs .ls-table tbody,
+    .linked-songs .ls-table tr,
+    .linked-songs .ls-table th,
+    .linked-songs .ls-table td { display: block; width: 100%; }
+    .linked-songs .ls-table td::before { content: attr(data-label); display: block; font-weight: 600; font-size: 0.8em; opacity: 0.8; }
+}

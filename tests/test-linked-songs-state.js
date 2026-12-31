@@ -1,0 +1,119 @@
+/**
+ * tests/test-linked-songs-state.js — the pure decisions of the Linked songs page (#2441 step 12b)
+ *
+ * ELI5: the page asks the server questions and gets back a number (the HTTP status) and a short
+ * word (the reason). This checks each pair leads to the right thing on screen, that a set is
+ * summed up correctly (same / all marked / differs), which details go where on a copy's card,
+ * and which choices survive a reload.
+ *
+ * Mutation-proven: swap two reasons in readState(); treat every 409 as "changed"; count marked
+ * differences as open (each makes a case below fail).
+ *
+ *   node tests/test-linked-songs-state.js
+ */
+import {
+    MAX_OTHERS, readState, writeState, setSummary, cardModel, answerButtons, answerSentences,
+    keepChoices, chooserIds, valueLines,
+} from '../appWeb/public_html/js/modules/linked-songs-state.js';
+
+let pass = 0, fail = 0;
+const eq = (label, got, want) => {
+    const ok = JSON.stringify(got) === JSON.stringify(want);
+    if (ok) { pass++; console.log('PASS: ' + label); }
+    else { fail++; console.error(`FAIL: ${label}\n  got  ${JSON.stringify(got)}\n  want ${JSON.stringify(want)}`); }
+};
+
+/* ---- reading a set ---- */
+const kind = (status, reason, extra = {}) => readState(status, status === 200 ? { ok: true } : { ok: false, reason, ...extra }).kind;
+eq('200 is ok', kind(200), 'ok');
+eq('401 is signed out', kind(401, 'signed_out'), 'signed_out');
+eq('403 forbidden', kind(403, 'forbidden'), 'forbidden');
+eq('403 csrf', kind(403, 'csrf'), 'csrf');
+eq('404 not found', kind(404, 'not_found'), 'not_found');
+eq('409 not linked', kind(409, 'not_linked'), 'not_linked');
+eq('409 database not ready', kind(409, 'not_ready'), 'not_ready');
+eq('422 too many copies', kind(422, 'too_many', { members: ['A', 'B'] }), 'too_many');
+eq('422 too many keeps the members', readState(422, { ok: false, reason: 'too_many', members: ['A', 'B'] }).members, ['A', 'B']);
+eq('422 bad request (copy-from song not in the set)', kind(422, 'bad_request'), 'bad_request');
+eq('500 server error', kind(500, 'server_error'), 'server_error');
+eq('no connection', readState(0, null).kind, 'network');
+eq('200 that is not JSON', readState(200, null).kind, 'server_error');
+eq('the server sentence is never read', readState(409, { reason: 'not_ready', error: 'This song is not linked to any other.' }).kind, 'not_ready');
+
+/* ---- writing an answer or a mark ---- */
+const w = (status, reason) => writeState(status, status === 200 ? { ok: true } : { ok: false, reason });
+eq('saved, and loads again', w(200), { kind: 'saved', reload: true });
+eq('409 changed since you looked', w(409, 'changed_since_preview'), { kind: 'changed', reload: true });
+eq('409 unlinked meanwhile', w(409, 'not_linked'), { kind: 'changed', reload: true });
+eq('404 removed meanwhile', w(404, 'not_found'), { kind: 'changed', reload: true });
+eq('422 refused', w(422, 'no_difference'), { kind: 'changed', reload: true });
+eq('409 database not ready', w(409, 'not_ready'), { kind: 'not_ready', reload: false });
+eq('401 stays on the page', w(401, 'signed_out'), { kind: 'signed_out', reload: false });
+eq('403 forbidden', w(403, 'forbidden'), { kind: 'forbidden', reload: false });
+eq('403 csrf', w(403, 'csrf'), { kind: 'csrf', reload: false });
+eq('500 nothing saved', w(500, 'server_error'), { kind: 'failed', reload: false });
+eq('connection lost: outcome unknown, so load and look', writeState(0, null), { kind: 'unknown', reload: true });
+eq('200 that is not JSON: outcome unknown', writeState(200, null), { kind: 'unknown', reload: true });
+
+/* ---- a set ---- */
+const data = {
+    sourceId: 'AA-1',
+    songs: { 'AA-1': {}, 'BB-1': { unavailable: {} }, 'CC-1': { unavailable: { ccli: 'x' } } },
+    fields: [{ key: 'writers', label: 'Writers' }, { key: 'tune', label: 'Tune' }, { key: 'ccli', label: 'CCLI number' }],
+    differences: { 'BB-1': ['writers', 'tune'], 'CC-1': ['tune'] },
+    offerable: { 'BB-1': ['writers'], 'CC-1': [] },
+    accepted: { 'BB-1': {}, 'CC-1': {} },
+    outOfStep: { 'BB-1': ['writers', 'tune'], 'CC-1': ['tune'] },
+};
+eq('a set that differs', setSummary(data), 'differs');
+eq('nothing differs', setSummary({ ...data, differences: { 'BB-1': [], 'CC-1': [] }, outOfStep: { 'BB-1': [], 'CC-1': [] } }), 'same');
+eq('every difference marked correct', setSummary({ ...data, outOfStep: { 'BB-1': [], 'CC-1': [] } }), 'all_marked');
+
+const bb = cardModel({ ...data, accepted: { 'BB-1': { tune: { by: 'Jo', at: '2026-12-31 10:00:00' } }, 'CC-1': {} }, outOfStep: { 'BB-1': ['writers'], 'CC-1': ['tune'] } }, 'BB-1');
+eq('open differences leave out marked ones', bb.open, ['writers']);
+eq('marked differences are listed apart', bb.marked, ['tune']);
+eq('matching details are the rest', bb.matching, [{ key: 'ccli', unavailable: false }]);
+eq('something can be copied', bb.nothingToAdd, false);
+const cc = cardModel(data, 'CC-1');
+eq('differs but nothing can be copied this way', cc.nothingToAdd, true);
+eq('a detail this site cannot read is flagged', cc.matching, [{ key: 'writers', unavailable: false }, { key: 'ccli', unavailable: true }]);
+eq('nothing to add is not said when nothing differs', cardModel({ ...data, differences: { 'CC-1': [] }, outOfStep: { 'CC-1': [] } }, 'CC-1').nothingToAdd, false);
+
+/* ---- answers ---- */
+const pressed = (list) => list.filter((b) => b.pressed).map((b) => b.value);
+eq('words: four answers', answerButtons('words', { answer: 'unknown', from: 'none' }).map((b) => b.value), ['same', 'altered', 'different', 'unknown']);
+eq('music: three answers', answerButtons('music', { answer: 'same', from: 'tune' }).map((b) => b.value), ['same', 'different', 'unknown']);
+eq('a person\'s answer is shown pressed', pressed(answerButtons('words', { answer: 'altered', from: 'person' })), ['altered']);
+eq('a fact is not a person\'s answer, so nothing is pressed', pressed(answerButtons('words', { answer: 'same', from: 'identical' })), []);
+eq('a translation is not asked about', answerButtons('words', { answer: 'translation', from: 'translation' }), []);
+eq('a lapsed answer says so', answerSentences('words', { answer: 'unknown', from: 'none', lapsed: true })[1], 'The words have changed since this was answered. Please look again.');
+eq('a lapsed tune answer speaks of the tune', answerSentences('music', { answer: 'unknown', from: 'none', lapsed: true })[1], 'The tune has changed since this was answered. Please look again.');
+
+/* ---- choices kept across a reload ---- */
+const plan = { 'BB-1': { writers: { offers: { add: [], replace: [] } }, tune: { offers: {} } } };
+eq('choices still offered are kept and the rest listed',
+    keepChoices({ 'BB-1': { writers: 'add', tune: 'replace' }, 'CC-1': { writers: 'fill' } }, plan),
+    { kept: { 'BB-1': { writers: 'add' } }, dropped: [{ songId: 'BB-1', field: 'tune' }, { songId: 'CC-1', field: 'writers' }] });
+eq('a choice whose action is gone is dropped', keepChoices({ 'BB-1': { writers: 'fill' } }, plan).dropped, [{ songId: 'BB-1', field: 'writers' }]);
+
+/* ---- over 51 copies ---- */
+eq('50 others at most', MAX_OTHERS, 50);
+const many = Array.from({ length: 60 }, (_, i) => 'S-' + i);
+eq('the song itself is always asked for, once', chooserIds('S-0', null, ['S-1', 'S-0', 'S-1']), ['S-0', 'S-1']);
+eq('the copy-from song is included', chooserIds('S-0', 'S-9', ['S-1']), ['S-0', 'S-9', 'S-1']);
+eq('never more than 51 songs', chooserIds('S-0', 'S-59', many).length, 51);
+
+/* ---- what a value looks like ---- */
+eq('blank list', valueLines('writers', [], {}), ['(blank)']);
+eq('people', valueLines('composers', ['A', 'B'], {}), ['A', 'B']);
+eq('tune with a record', valueLines('tune', { name: 'AMAZING', id: 4 }, {}), ['AMAZING (tune record)']);
+eq('tune typed only', valueLines('tune', { name: 'AMAZING', id: 0 }, {}), ['AMAZING']);
+eq('copyright parts', valueLines('copyright', { statement: 'S', years: '1999', holders: [{ name: 'N', role: 'holder' }] }, {}), ['S', 'Years: 1999', 'N (holder)']);
+eq('themes by name', valueLines('themes', [{ id: 1, name: 'Praise' }], {}), ['Praise']);
+eq('alternative titles come with the copy\'s own title',
+    valueLines('altTitles', [{ title: 'Other', language: 'fr' }], { title: 'Main' }), ['Title: Main', 'Other (fr)']);
+eq('origin city', valueLines('originCity', { name: 'Leeds', cityId: 3 }, {}), ['Leeds (matched to a place)']);
+eq('year and number', [valueLines('firstPublishedYear', 1779, {}), valueLines('ccli', '', {})], [['1779'], ['(blank)']]);
+
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail === 0 ? 0 : 1);
