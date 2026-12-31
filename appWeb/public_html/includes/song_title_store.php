@@ -149,6 +149,30 @@ function songTitleForSave(string $title, string $language, bool $asTyped = false
     return $asTyped ? trim($title) : songTitleCase($title, $language);
 }
 
+/** Write one title (and, for a song, its search copy) and give the song a new "last updated" time. */
+function titleCleanupWrite(\mysqli $db, string $kind, string $id, string $title): void
+{
+    if ($kind === 'song') {
+        $fold = ihymns_normalize_title($title);
+        $st = $db->prepare('UPDATE `tblSongs` SET `Title` = ?, `NormalizedTitle` = ?, `UpdatedAt` = CURRENT_TIMESTAMP WHERE `SongId` = ?');
+        $st->bind_param('sss', $title, $fold, $id);
+    } elseif ($kind === 'alt') {
+        $st = $db->prepare('UPDATE `tblSongAlternativeTitles` SET `Title` = ? WHERE `Id` = ?');
+        $st->bind_param('ss', $title, $id);
+    } else {
+        $st = $db->prepare('UPDATE `tblWorks` SET `Title` = ? WHERE `Id` = ?');
+        $st->bind_param('ss', $title, $id);
+    }
+    $st->execute();
+    $st->close();
+    if ($kind === 'alt') {
+        $st = $db->prepare('UPDATE `tblSongs` s JOIN `tblSongAlternativeTitles` a ON a.SongId = s.SongId SET s.`UpdatedAt` = CURRENT_TIMESTAMP WHERE a.`Id` = ?');
+        $st->bind_param('s', $id);
+        $st->execute();
+        $st->close();
+    }
+}
+
 /**
  * The stored title, language, tick and typed wording of one song, or null when there is none.
  *

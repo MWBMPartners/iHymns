@@ -78,7 +78,9 @@ $expected = [
         'create_song and the Title field convert; duplicate_song copies stored titles (row and alternative titles)'],
     P . 'manage/editor/save_song_core.php' => [2, ['songTitleToSave' => 1], 'whole-song save, only when the title changed'],
     P . 'includes/song_editor_core.php'  => [1, [], 'revision restore puts back exactly what was stored'],
-    P . 'includes/title_case_cleanup.php'  => [3, ['songTitleCase' => 2], 'the clean-up writes the rule\'s own answer (songs, other titles, works) and puts it back on undo'],
+    P . 'includes/title_case_cleanup.php'  => [0, ['songTitleCase' => 2, 'titleCleanupWrite' => 2], 'the clean-up writes the rule\'s own answer and puts it back on undo'],
+    P . 'includes/song_title_store.php'    => [3, [], 'titleCleanupWrite(): writes an answer of the rule already worked out (clean-up, or a language set later)'],
+    P . 'includes/song_title_language.php' => [0, ['titleCleanupWrite' => 1, 'songTitleCase' => 1], 'a language set later (D-232)'],
     P . 'includes/duplicate_merge_words.php' => [1, [], 'merge copies the search text columns, never a title'],
     'appWeb/.sql/backfill-works-from-iswc.php' => [1, [], 'copies a stored song title into a work'],
 ];
