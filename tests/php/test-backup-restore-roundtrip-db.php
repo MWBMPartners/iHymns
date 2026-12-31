@@ -477,6 +477,11 @@ $prune = array_map('basename', ihymnsBackupsToPrune($named));
 chk('a file changed in the last 7 days is never removed', !in_array('ihymns-backup-20240101-120000.sql.gz', $prune, true), json_encode($prune));
 chk('an old-named file changed longer ago still is', in_array('ihymns-backup-20240102-120000.sql.gz', $prune, true), json_encode($prune));
 
+/** As the Setup page's Restore form does (#2260). */
+$post = static fn(int $port, array $fields): string|false => @file_get_contents("http://127.0.0.1:{$port}/", false,
+    stream_context_create(['http' => ['method' => 'POST', 'header' => 'Content-Type: application/x-www-form-urlencoded',
+        'content' => http_build_query($fields), 'timeout' => 600]]));
+
 /* ---- on the Setup page the words are HTML ---- */
 echo "\nnames and dates shown on the page\n";
 $c = $connect();
@@ -490,7 +495,7 @@ $server = proc_open([PHP_BINARY, '-S', "127.0.0.1:{$port}", "{$site}/page.php"],
 $page = false;
 for ($try = 0; $try < 50 && $page === false; $try++) {
     usleep(100000);
-    $page = @file_get_contents("http://127.0.0.1:{$port}/?preflight=1&file={$marked}");
+    $page = $post($port, ['preflight' => '1', 'file' => $marked]);
 }
 proc_terminate($server);
 proc_close($server);
@@ -537,7 +542,7 @@ $server = proc_open([PHP_BINARY, '-S', "127.0.0.1:{$port}", "{$site}/cards.php"]
 $page = false;
 for ($try = 0; $try < 50 && $page === false; $try++) {
     usleep(100000);
-    $page = @file_get_contents("http://127.0.0.1:{$port}/?confirm=1&file={$oldName}");
+    $page = $post($port, ['confirm' => '1', 'file' => $oldName, 'confirm_word' => 'RESTORE']);
 }
 proc_terminate($server);
 proc_close($server);

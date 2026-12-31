@@ -95,7 +95,7 @@ Commit and push after each, marked "not yet reviewed". Write the failing test fi
 | 6 | Page text ("Keeps the last 7…", what is not included), wiki Database page, `api-docs.yaml` if touched, changelog, #2370 plan step 1 marked done | Haiku |
 | 7 | Opus review, Codex review (three rounds at most, serious faults only) | Opus, Codex |
 
-Steps 1 and 2 make a restore work again and can ship alone. #2260 (typed file name checked by the server, sent as a POST) edits the same form: do it straight after step 4.
+Steps 1 and 2 make a restore work again and can ship alone. #2260 (typed file name checked by the server, sent as a POST) edits the same form: do it straight after step 4. **Built:** restore is a posted form; the server checks the typed word (`RESTORE`, or `DELETE` for a delete), not the file name.
 
 ## 6. Tests
 **`tests/php/test-backup-restore-roundtrip-db.php`** (real database through `IHYMNS_TEST_DSN`; prints NOT RUN without one, and must run in the CI job that has MariaDB). It runs the **real** scripts from a temporary folder shaped like the site, with its own credentials file and database, and removes both afterwards.

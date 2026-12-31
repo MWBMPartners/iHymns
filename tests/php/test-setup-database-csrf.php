@@ -114,29 +114,26 @@ function sdcActionLinksMissingCsrf(string $strippedSrc): array
 }
 
 /**
- * Every `<form … method="get" …>…</form>` span whose OWN body has no
- * `name="csrf_token"` hidden field — the one shape sdcActionLinksMissingCsrf()
- * cannot see (a GET form's action comes from a hidden `name="action"`
- * field, not a literal `?action=` in its own opening tag).
+ * Every `<form … method="get" …>` on this page. There must be none: a GET form
+ * sends its token in the address, and nothing here may restore by a link (#2260).
  *
- * @return int[] 1-based line numbers of every GET form missing the field.
+ * @return int[] 1-based line numbers.
  */
-function sdcGetFormsMissingCsrf(string $strippedSrc): array
+function sdcGetForms(string $strippedSrc): array
 {
-    $issues = [];
-    if (preg_match_all('/<form\s[^>]*\bmethod="get"[^>]*>/', $strippedSrc, $m, PREG_OFFSET_CAPTURE) === 0) {
-        return $issues;
+    $lines = [];
+    preg_match_all('/<form\s[^>]*\bmethod="get"[^>]*>/i', $strippedSrc, $m, PREG_OFFSET_CAPTURE);
+    foreach ($m[0] as [, $offset]) {
+        $lines[] = substr_count(substr($strippedSrc, 0, $offset), "\n") + 1;
     }
-    foreach ($m[0] as [$tag, $offset]) {
-        $close = strpos($strippedSrc, '</form>', $offset);
-        $span = $close !== false
-            ? substr($strippedSrc, $offset, $close - $offset)
-            : substr($strippedSrc, $offset, 2000);
-        if (!preg_match('/name="csrf_token"/', $span)) {
-            $issues[] = substr_count(substr($strippedSrc, 0, $offset), "\n") + 1;
-        }
-    }
-    return $issues;
+    return $lines;
+}
+
+/** Is the Restore form a POST with the hidden csrf_token? */
+function sdcRestoreFormOk(string $strippedSrc): bool
+{
+    return preg_match('/<form\s[^\n]*method="post"[^\n]*>\s*<input type="hidden" name="action" value="restore">\s*'
+        . '<input type="hidden" name="csrf_token"/', $strippedSrc) === 1;
 }
 
 /** Write $mutatedSrc to a fresh temp .php file, run $fn($tmpPath), delete
@@ -280,27 +277,23 @@ ok('MUTATION PROOF (c2): breaking the $_paCsrf symbolic trace is detected (the p
     array_filter($missingAfterTraceBreak, static fn(array $x): bool => $x['line'] >= 2820 && $x['line'] <= 2850) !== []);
 
 /* =========================================================================
- * (d) The one GET <form> on this page (Restore's Preview/Pre-flight/Restore
- * buttons) carries a hidden csrf_token field.
+ * (d) Restore is a POSTed form with a token, there is no GET form, and a GET
+ * ?action=restore is refused (#2260).
  * ========================================================================= */
-$missingForms = sdcGetFormsMissingCsrf($stripped);
-ok('the page\'s GET <form> (Restore) carries a hidden csrf_token field (missing at line: '
-    . ($missingForms === [] ? 'none' : implode(', ', $missingForms)) . ')',
-    $missingForms === []);
+ok('the page has no GET <form> (at line: ' . implode(', ', sdcGetForms($stripped)) . ')', sdcGetForms($stripped) === []);
+ok('the Restore form is a POST carrying a csrf_token', sdcRestoreFormOk($stripped));
+$refusal = "if (\$action === 'restore' && (\$_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {";
+$refusalPos = strpos($stripped, $refusal);
+ok('a GET ?action=restore is refused before the dispatch entry',
+    $refusalPos !== false && $dispatchEntryPos !== false && $refusalPos < $dispatchEntryPos);
 
-/* MUTATION: strip the hidden csrf_token field from the Restore form in a
- * mutated copy -> the census must catch it. */
-$mutatedNoFormToken = str_replace(
-    '<input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrfToken(), ENT_QUOTES, \'UTF-8\') ?>">' . "\n"
-        . '                                <select name="file" id="backup-restore-file"',
-    '<select name="file" id="backup-restore-file"',
-    $src
-);
-ok('MUTATION setup sanity (d): the Restore-form token removal actually matched real source',
-    $mutatedNoFormToken !== $src);
-$missingFormsAfterMutation = sdcGetFormsMissingCsrf(sdcStripComments($mutatedNoFormToken));
-ok('MUTATION PROOF (d): stripping the Restore form\'s hidden csrf_token field is detected',
-    $missingFormsAfterMutation !== []);
+$mutatedGetForm = str_replace('method="post" class="d-flex gap-2 flex-wrap mb-2">' . "\n"
+    . '                                <input type="hidden" name="action" value="restore">',
+    'method="get" class="d-flex gap-2 flex-wrap mb-2">' . "\n"
+    . '                                <input type="hidden" name="action" value="restore">', $src);
+ok('MUTATION setup sanity (d): the Restore form was found', $mutatedGetForm !== $src);
+ok('MUTATION PROOF (d): a GET Restore form is detected',
+    sdcGetForms(sdcStripComments($mutatedGetForm)) !== [] && !sdcRestoreFormOk(sdcStripComments($mutatedGetForm)));
 
 /* =========================================================================
  * REPORT

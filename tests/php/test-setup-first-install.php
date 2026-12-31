@@ -314,6 +314,53 @@ chk('a failed restore that cannot be undone leaves the note and says so', $code 
 [$code, $out] = $cli('restore.php', "--file=$good", '--confirm', '--skip-snapshot');
 chk('the next good restore removes every note', $code === 0 && !$has(), $code . ' ' . ($has() ? 'note there ' : '') . substr($out, -350));
 
+/* #2260 — on the page, a restore or a delete needs a POST, the page's token and the typed word,
+   all checked by the server. */
+echo "\nrestore and delete on the Setup page\n";
+$jar = [];
+preg_match('/name="csrf_token" value="([^"]+)"/', $get('/manage/login.php')['body'], $m);
+$r = $get('/manage/login.php', ['csrf_token' => $m[1] ?? '', 'username' => 'firstadmin', 'password' => 'password123']);
+chk('the administrator signs in', $r['status'] === 302, $r['status'] . ' ' . substr(strip_tags($r['body']), 0, 300));
+$r = $get('/manage/setup-database.php');
+preg_match('/name="csrf_token" value="([^"]+)"/', $r['body'], $m);
+$csrf = $m[1] ?? '';
+chk('the restore form is sent as a POST', preg_match('/<form[^>]*method="post"[^>]*>\s*<input type="hidden" name="action" value="restore">/', $r['body']) === 1
+    && preg_match('/method="get"/', $r['body']) !== 1);
+/* A row the backups do not hold: it goes only if a restore really ran. */
+$db->query("INSERT INTO tblAppSettings (SettingKey, SettingValue) VALUES ('test_since_backup', '1')");
+$untouched = static function () use (&$db): bool {
+    return $db->query("SELECT COUNT(*) FROM tblAppSettings WHERE SettingKey = 'test_since_backup'")->fetch_row()[0] == 1;
+};
+$page = '/manage/setup-database.php';
+foreach (['', '&format=text'] as $format) {
+    $r = $get("$page?action=restore&file=$good&confirm=1&confirm_word=RESTORE&csrf_token=" . rawurlencode($csrf) . $format);
+    chk("a link cannot restore ($page$format)", $r['status'] === 405 && $untouched(), $r['status'] . ' ' . substr(strip_tags($r['body']), -300));
+}
+$post = ['action' => 'restore', 'file' => $good, 'confirm' => '1', 'csrf_token' => $csrf];
+foreach (['no word' => [], 'a wrong word' => ['confirm_word' => 'restore'], 'a list for a word' => ['confirm_word' => ['RESTORE']]] as $what => $word) {
+    $r = $get($page, $post + $word);
+    chk("a posted restore with $what changes nothing", $untouched() && str_contains($r['body'], 'RESTORE was not typed'), $r['status'] . ' ' . substr(strip_tags($r['body']), -300));
+}
+$r = $get($page, ['csrf_token' => 'wrong'] + $post + ['confirm_word' => 'RESTORE']);
+chk('a posted restore with a bad token changes nothing', $r['status'] === 403 && $untouched(), (string)$r['status']);
+
+$spare = 'ihymns-backup-20200101-000003.sql.gz';
+copy("$site/data_share/backups/$good", "$site/data_share/backups/$spare");
+$delete = ['action' => 'delete-backup', 'file' => $spare, 'confirm' => '1', 'csrf_token' => $csrf];
+foreach (['no word' => [], 'a wrong word' => ['confirm_word' => 'delete']] as $what => $word) {
+    $r = $get($page, $delete + $word);
+    clearstatcache();
+    chk("a posted delete with $what removes nothing", is_file("$site/data_share/backups/$spare") && str_contains($r['body'], 'DELETE was not typed'), (string)$r['status']);
+}
+$r = $get($page, $delete + ['confirm_word' => 'DELETE']);
+clearstatcache();
+chk('a posted delete with the word removes the file', $r['status'] === 302 && !is_file("$site/data_share/backups/$spare"), $r['status'] . ' ' . substr(strip_tags($r['body']), -300));
+
+$r = $get($page, ['action' => 'restore', 'file' => $good, 'csrf_token' => $csrf]);
+chk('Preview is posted and changes nothing', str_contains($r['body'], 'DRY RUN') && $untouched(), substr(strip_tags($r['body']), -300));
+$r = $get($page, $post + ['confirm_word' => 'RESTORE']);
+chk('a posted restore with the word restores', !$untouched() && str_contains($r['body'], "'Complete'"), $r['status'] . ' ' . substr(strip_tags($r['body']), -500));
+
 echo "\n{$pass} passed, {$fail} failed\n";
 if ($fail) {
     echo substr((string)@file_get_contents($root . '/server.log'), -2000);

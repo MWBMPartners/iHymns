@@ -35,7 +35,8 @@ if (PHP_SAPI === 'cli' && is_file($cliRunLog = __DIR__ . '/cli-run-log.php')) { 
  *
  * USAGE:
  *   CLI:   php appWeb/.sql/restore.php --file=ihymns-backup-20260418-102030.sql.gz --confirm
- *   Web:   /manage/setup-database.php?action=restore&file=<name>&confirm=1
+ *   Web:   the Restore form on /manage/setup-database.php. A POST only (#2260): a restore
+ *          also needs the word RESTORE typed, compared here before anything is changed.
  *
  * @requires PHP 8.1+, mysqli, zlib
  */
@@ -88,7 +89,7 @@ if ($isCli) {
         if (str_starts_with($arg, '--file=')) $requestedFile = substr($arg, 7);
     }
 } else {
-    $requestedFile = (string)($_GET['file'] ?? '');
+    $requestedFile = (string)($_POST['file'] ?? '');
 }
 
 /* Strip any path component — filename only; keep restore scoped to the
@@ -118,8 +119,13 @@ if ($isCli) {
         if ($arg === '--skip-snapshot') $skipSnapshot = true;
     }
 } else {
-    $confirmed = (($_GET['confirm']   ?? '') === '1');
-    $preflight = (($_GET['preflight'] ?? '') === '1');
+    $confirmed = (($_POST['confirm']   ?? '') === '1');
+    $preflight = (($_POST['preflight'] ?? '') === '1');
+    /* #2260: the typed word, checked on the server. The Setup page has checked the token. */
+    if ($confirmed && !$preflight
+        && (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || ($_POST['confirm_word'] ?? null) !== 'RESTORE')) {
+        $_restoreFail('The word RESTORE was not typed, so nothing has been changed.');
+    }
 }
 
 output('Source: ' . $requestedFile . ' (' . number_format((int)filesize($source)) . ' bytes)');
@@ -201,7 +207,7 @@ if ($preflight) {
 
 if (!$confirmed) {
     output('DRY RUN — nothing has been restored.');
-    output('Re-run with --confirm (CLI) or ?confirm=1 (web) to proceed.');
+    output('Press Restore (or re-run with --confirm on the command line) to proceed.');
     return;
 }
 

@@ -2176,7 +2176,7 @@ foreach ($sections as $s) {
                     <h3 class="h6">Backups</h3>
                     <ul>
                         <li><strong>Backup</strong> downloads a SQL dump of the entire database. Keep at least one before running unfamiliar migrations.</li>
-                        <li><strong>Restore</strong> uploads a previously downloaded dump and replays it &mdash; <em>completely overwrites</em> the current database. Read the warning before you click.</li>
+                        <li><strong>Restore</strong> uploads a previously downloaded dump and replays it &mdash; <em>completely overwrites</em> the current database. Read the warning before you click. Restore and Delete ask you to type the word <code>RESTORE</code> or <code>DELETE</code>; without it nothing changes.</li>
                     </ul>
                     <h3 class="h6">Cleanup</h3>
                     <p class="small">Deletes expired API tokens, old login attempts (&gt;30 days), expired email-login codes, etc. Safe to run any time.</p>

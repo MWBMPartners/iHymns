@@ -473,12 +473,11 @@ if (!$isInitialSetup
         exit;
     }
 
-    /* Server-side confirm flag — same convention as restore's `confirm=1`
-       / drop-legacy's `confirm=1`. The form's typed "DELETE" JS prompt
-       (see the Restore-from-Backup card markup) is a client-side speed
-       bump only; this is the real gate. */
+    /* #2260: the typed word is compared here; the browser prompt only collects it. */
     if (($_POST['confirm'] ?? '') !== '1') {
         $deleteBackupError = 'Delete was not confirmed.';
+    } elseif (($_POST['confirm_word'] ?? null) !== 'DELETE') {
+        $deleteBackupError = 'The word DELETE was not typed, so nothing has been deleted.';
     } else {
         $backupDir = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'data_share' . DIRECTORY_SEPARATOR . 'backups';
         $reqName   = basename((string)($_POST['file'] ?? ''));
@@ -715,7 +714,8 @@ if (isset($_GET['saved'])) {
  * ACTION HANDLING
  * ========================================================================= */
 
-$action = $_GET['action'] ?? '';
+/* A restore is only ever a posted form (#2260): a GET ?action=restore is refused below. */
+$action = ($_POST['action'] ?? '') === 'restore' ? 'restore' : ($_GET['action'] ?? '');
 $actionOutput = '';
 $actionSuccess = false;
 
@@ -1228,8 +1228,7 @@ register_shutdown_function(function () use (&$pageRenderedCleanly): void {
  * "Apply all", the six top-level action-card links (Install/Users/Cleanup/
  * Backup/Opcache-reset/Drop-legacy incl. its confirm=1 variant), the
  * per-migration card's run + dry-run links, the five lyrics-cutover-gate
- * phase links, and the Restore form's GET submit (a hidden `csrf_token`
- * field, since a GET `<form>` cannot carry a query string literal).
+ * phase links. (The Restore form is a POST with a hidden token, #2260.)
  * `?action=deploy-forensics` is the ONE action that is genuinely read-only
  * ("writes nothing — no reset, no DB mutation", per its own card copy) and
  * is exempt — a bookmark to it needs no token.
@@ -1273,6 +1272,17 @@ if ($action !== '' && $action !== 'deploy-forensics') {
         $pageRenderedCleanly = true;   /* suppress the shutdown chrome-closer */
         exit;
     }
+}
+
+/* #2260: nothing restores by a plain link. restore.php checks the typed word. */
+if ($action === 'restore' && ($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+    http_response_code(405);
+    header('Allow: POST');
+    header('Content-Type: text/plain; charset=UTF-8');
+    header('X-Content-Type-Options: nosniff');
+    echo "A restore cannot be started from a link. Use the Restore form on Database setup. Nothing has been changed.\n";
+    $pageRenderedCleanly = true;
+    exit;
 }
 
 /* =========================================================================
@@ -3322,13 +3332,14 @@ if ($hasCredentials && defined('DB_HOST')) {
                             <label class="form-label small text-secondary mb-1" for="backup-restore-file">
                                 <i aria-hidden="true" class="bi bi-arrow-counterclockwise me-1"></i>Restore the database from a backup:
                             </label>
-                            <?php /* L-1 security-audit finding — the ONE GET <form> on this page
-                                     that triggers a state-changing action: a hidden field is how a
-                                     GET form carries a token in its query string (there's no href to
-                                     append one to). */ ?>
-                            <form action="" method="get" class="d-flex gap-2 flex-wrap mb-2">
+                            <?php /* A POST (#2260): the token and the typed word stay out of the address,
+                                     and a link cannot restore. restore.php compares the word. */ ?>
+                            <form data-unsaved="off" data-unsaved-reason="File download or restore action: no record fields to lose" action="" method="post" class="d-flex gap-2 flex-wrap mb-2">
                                 <input type="hidden" name="action" value="restore">
                                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrfToken(), ENT_QUOTES, 'UTF-8') ?>">
+                                <input type="hidden" name="confirm_word" value="">
+                                <noscript><input type="text" name="confirm_word" class="form-control form-control-sm" autocomplete="off"
+                                                 aria-label="To restore, type RESTORE" placeholder="To restore, type RESTORE"></noscript>
                                 <select name="file" id="backup-restore-file" class="form-select form-select-sm" style="flex:1 1 200px">
                                     <?php foreach ($backupFiles as $f): ?>
                                         <option value="<?= htmlspecialchars($f) ?>"><?= htmlspecialchars($f) ?></option>
@@ -3342,7 +3353,7 @@ if ($hasCredentials && defined('DB_HOST')) {
                                 </button>
                                 <button type="submit" name="confirm" value="1"
                                         class="btn btn-sm btn-danger <?= $hasCredentials ? '' : 'disabled' ?>"
-                                        onclick="return prompt('Type RESTORE (all caps) to confirm replacing every table with the selected backup. A snapshot of current state is saved automatically before the restore runs.') === 'RESTORE'">
+                                        onclick="if (this.form.confirm_word.type === 'hidden') { this.form.confirm_word.value = prompt('Type RESTORE (all caps) to confirm replacing every table with the selected backup. A snapshot of current state is saved automatically before the restore runs.') || ''; return this.form.confirm_word.value !== ''; }">
                                     Restore
                                 </button>
                             </form>
@@ -3370,13 +3381,16 @@ if ($hasCredentials && defined('DB_HOST')) {
                                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrfToken()) ?>">
                                 <input type="hidden" name="action" value="delete-backup">
                                 <input type="hidden" name="confirm" value="1">
+                                <input type="hidden" name="confirm_word" value="">
+                                <noscript><input type="text" name="confirm_word" class="form-control form-control-sm" autocomplete="off"
+                                                 aria-label="To delete, type DELETE" placeholder="To delete, type DELETE"></noscript>
                                 <select name="file" id="backup-delete-file" class="form-select form-select-sm" style="flex:1 1 200px">
                                     <?php foreach ($backupFiles as $f): ?>
                                         <option value="<?= htmlspecialchars($f) ?>"><?= htmlspecialchars($f) ?></option>
                                     <?php endforeach; ?>
                                 </select>
                                 <button type="submit" class="btn btn-sm btn-outline-danger"
-                                        onclick="return prompt('Type DELETE (all caps) to permanently remove the selected backup file. This CANNOT be undone.') === 'DELETE'">
+                                        onclick="if (this.form.confirm_word.type === 'hidden') { this.form.confirm_word.value = prompt('Type DELETE (all caps) to permanently remove the selected backup file. This CANNOT be undone.') || ''; return this.form.confirm_word.value !== ''; }">
                                     <i aria-hidden="true" class="bi bi-trash me-1"></i>Delete
                                 </button>
                             </form>
