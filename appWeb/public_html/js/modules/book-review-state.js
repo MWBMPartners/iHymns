@@ -39,6 +39,7 @@ export const FLAG_SENTENCES = {
     match_is_partial: 'Only part of this matches a song the songbook already has.',
     same_title_different_words: 'The songbook has a song with this title but different words.',
     match_has_no_words: 'The songbook lists this song without words.',
+    match_title_differs: 'The song the songbook already has goes by a different title.',
 };
 
 export const flagSentence = (flag) => (Object.hasOwn(FLAG_SENTENCES, flag) ? FLAG_SENTENCES[flag] : 'Marked to look at.');

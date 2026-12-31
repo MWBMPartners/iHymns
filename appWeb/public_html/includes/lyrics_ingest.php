@@ -1252,19 +1252,18 @@ function lyricsIngest_resolveSong(\mysqli $db, array $payload, string $lyricsTex
         while ($r = $res->fetch_assoc()) { $candidates[] = $r; }
         $st->close();
         /* Broader scan, bounded by a LIKE on the first normalized word so the
-           cost stays small even as the catalogue grows. */
-        if (empty($candidates)) {
-            $firstWord = preg_split('/\s+/', $norm)[0] ?? '';
-            if ($firstWord !== '' && mb_strlen($firstWord) >= 2) {
-                $like = '%' . $firstWord . '%';
-                /* @deleted-visible: identity resolver — see the marker at step 1. */
-                $st = $db->prepare('SELECT SongId, Title FROM tblSongs WHERE Title LIKE ? LIMIT 300');
-                $st->bind_param('s', $like);
-                $st->execute();
-                $res = $st->get_result();
-                while ($r = $res->fetch_assoc()) { $candidates[] = $r; }
-                $st->close();
-            }
+           cost stays small even as the catalogue grows. Run even after an exact hit:
+           another song's title may differ only in capitals or punctuation (#2518). */
+        $firstWord = preg_split('/\s+/', $norm)[0] ?? '';
+        if ($firstWord !== '' && mb_strlen($firstWord) >= 2) {
+            $like = '%' . $firstWord . '%';
+            /* @deleted-visible: identity resolver — see the marker at step 1. */
+            $st = $db->prepare('SELECT SongId, Title FROM tblSongs WHERE Title LIKE ? LIMIT 300');
+            $st->bind_param('s', $like);
+            $st->execute();
+            $res = $st->get_result();
+            while ($r = $res->fetch_assoc()) { $candidates[] = $r; }
+            $st->close();
         }
         $matches = [];
         foreach ($candidates as $c) {

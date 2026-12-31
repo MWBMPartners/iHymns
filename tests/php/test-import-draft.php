@@ -96,6 +96,7 @@ $cases = [
     'match_is_partial'    => $run([], [], ['songId' => 'TST-1', 'flags' => ['match_is_partial']]),
     'same_title_different_words' => $run([], [], ['songId' => 'TST-1', 'flags' => ['same_title_different_words']]),
     'match_has_no_words'  => $run([], [], ['songId' => 'TST-1', 'flags' => ['match_has_no_words']]),
+    'match_title_differs' => $run([], [], ['songId' => 'TST-1', 'flags' => ['match_title_differs']]),
 ];
 $same = $run([], ['others' => [['number' => 1, 'textKey' => importDraftTextKey($good), 'titleKey' => 'invented']]]);
 chk('the same words are a repeat, not only a repeated title', $same['flags'] === ['looks_repeated'], json_encode($same));
@@ -156,7 +157,7 @@ $table = [
     'identical text is already there, whatever its title' => [$piece('Another Name', $morning), ['TST-1' => $stored('Morning Light', $morning)], ['already_there', 'TST-1', []]],
     'the same words are a correction' => [$piece('Morning Light', array_merge($morning, [$morning[0]])), ['TST-1' => $stored('Morning Light', $morning)], ['correction', 'TST-1', []]],
     'altered words with the same title are a correction' => [$piece('Morning Light', $misread), ['TST-1' => $stored('Morning Light', $morning)], ['correction', 'TST-1', []]],
-    'altered words with the same number are a correction' => [$piece('Dawn', $misread, 4), ['TST-1' => $stored('Morning Light', $morning, 4)], ['correction', 'TST-1', []]],
+    'altered words with the same number are a correction' => [$piece('Dawn', $misread, 4), ['TST-1' => $stored('Morning Light', $morning, 4)], ['correction', 'TST-1', ['match_title_differs']]],
     'altered words with neither is not decided here' => [$piece('Dawn', $misread, 4), ['TST-1' => $stored('Morning Light', $morning, 5)], [null, null, []]],
     'part of a song is never a correction' => [$piece('Morning Light', array_slice($morning, 0, 6)), ['TST-1' => $stored('Morning Light', array_merge($morning, $verseOf('noon', 16)))], ['unsure', 'TST-1', ['match_is_partial']]],
     'the same title with different words' => [$piece('Morning Light', $verseOf('dusk', 8)), ['TST-1' => $stored('Morning Light', $morning)], ['unsure', 'TST-1', ['same_title_different_words']]],

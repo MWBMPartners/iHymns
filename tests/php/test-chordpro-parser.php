@@ -138,5 +138,16 @@ assertEq(_bulkImport_chordProSectionFromLabel('Verse 2'), ['type' => 'verse', 'n
 assertEq(_bulkImport_chordProSectionFromLabel('Chorus'),  ['type' => 'chorus', 'number' => 0], 'label "Chorus"');
 assertEq(_bulkImport_chordProSectionFromLabel('Bridge'),  ['type' => 'bridge', 'number' => 0], 'label "Bridge"');
 
+echo "A file in another text encoding (#2518):\n";
+$latin1 = "{title: No\xEBl}\n[G]Joyeux No\xEBl\n";
+try {
+    [$song, $err] = _bulkImport_parseChordPro($latin1, 'TEST', 'Test Book', 1);
+} catch (\Throwable $e) {
+    [$song, $err] = [null, 'stopped: ' . get_class($e)];
+}
+assertEq([$song, $err], [null, 'file is not UTF-8 (or UTF-16) text — re-save it as UTF-8'], 'not UTF-8 is refused with a clear message');
+[$song, $err] = _bulkImport_parseChordPro("\xFF\xFE" . mb_convert_encoding("{title: Noël}\nJoyeux Noël\n", 'UTF-16LE', 'UTF-8'), 'TEST', 'Test Book', 2);
+assertEq([$song['title'] ?? null, $err], ['Noël', null], 'UTF-16 is read');
+
 echo "\n" . ($failed === 0 ? "ALL PASS" : "FAILURES") . ": {$passed} passed, {$failed} failed\n";
 exit($failed === 0 ? 0 : 1);

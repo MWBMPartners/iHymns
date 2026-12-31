@@ -184,6 +184,12 @@ chk('the artist picks between the two with these words', ($r['songId'] ?? '') ==
 [$code, $r] = ingest(['title' => 'Twice Over', 'ttml' => ttml(['Same words'])]);
 chk('no way to choose: separate song', ($r['created'] ?? null) === true && ($r['notAttachedReason'] ?? '') === 'several_songs');
 
+echo "\n6b. one title exact, another differing only in punctuation\n";
+seed('Seed-0210', 'Hill Song', ['Unrelated words here']);
+seed('Seed-0211', 'Hill song!', ['Climbing to the top']);
+[$code, $r] = ingest(['title' => 'Hill Song', 'ttml' => ttml(['Climbing to the top'])]);
+chk('the song with these words is found', ($r['songId'] ?? '') === 'Seed-0211' && ($r['matched'] ?? null) === true);
+
 echo "\n7. words that cannot be read\n";
 $bare = $name . '_bare';
 $db->query("CREATE DATABASE `{$bare}`");

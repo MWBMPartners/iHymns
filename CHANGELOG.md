@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- fix(import): a ChordPro file in another text encoding is refused with a clear message, sent-in lyrics also look at titles that differ only in capitals or punctuation, and book import says when a suggested correction has a different title (#2518).
 - fix(songs): merging two songs no longer leaves the kept song listed as a translation of itself, keeps a public-domain confirmation for words that nobody confirmed, or counts a rejected extra copy as keeping the words (#2508).
 - fix(web): the private notes panel on a song lists every note about the whole song, and shows highlights whose line has gone, with a button to remove them (#2512).
 - fix(backup): deleting a backup waits for no restore to be running and always leaves a usable one; empty, damaged and left-over files are listed on the encryption card and empty ones no longer count as backups; a refused card action is logged as a failure; a replaced master key gets a clearer message; the site no longer prints a key file that lost its opening line (#2540).

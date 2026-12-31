@@ -39,9 +39,9 @@ const IMPORT_CHECK_ODD_RE         = '/[\x{FFFD}|~^\\\\{}<>=*#@_]/u';
 const IMPORT_CHECK_FLAGS = ['no_title', 'no_words', 'very_short', 'very_long', 'number_missing', 'number_not_whole',
     'number_repeated', 'number_out_of_order', 'verse_gap', 'odd_characters', 'many_doubtful_words', 'sections_unsure',
     'repeated_line', 'left_out', 'not_read_again', 'number_differs', 'looks_repeated', 'title_repeated', 'matches_existing',
-    'match_is_partial', 'same_title_different_words', 'match_has_no_words'];
+    'match_is_partial', 'same_title_different_words', 'match_has_no_words', 'match_title_differs'];
 /* Flags that come from comparing with the book's songs; an edit keeps them. */
-const IMPORT_MATCH_FLAGS = ['match_is_partial', 'same_title_different_words', 'match_has_no_words'];
+const IMPORT_MATCH_FLAGS = ['match_is_partial', 'same_title_different_words', 'match_has_no_words', 'match_title_differs'];
 /* Flags raised while reading or storing, which the check passes on. */
 const IMPORT_CHECK_CARRIED_FLAGS = ['sections_unsure', 'repeated_line', 'left_out', 'not_read_again', 'number_differs'];
 
@@ -470,7 +470,7 @@ function importMatchOutcome(array $draft, array $existingSongs): array
     }
     [$action, $flags] = match ($best['rank']) {
         0 => ['already_there', []],
-        1, 2 => ['correction', []],
+        1, 2 => ['correction', $best['cmp']['sameTitle'] ? [] : ['match_title_differs']],
         3 => ['unsure', ['match_is_partial']],
         4 => ['unsure', ['match_has_no_words']],
         5 => ['unsure', []],

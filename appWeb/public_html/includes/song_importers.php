@@ -3657,7 +3657,13 @@ function _bulkImport_chordProSectionFromLabel(string $label): array
  */
 function _bulkImport_parseChordPro(string $body, string $abbrev, string $songbook, int $number): array
 {
-    $body  = str_replace(["\r\n", "\r"], "\n", $body);
+    /* #2518 — the same encoding check as the plain text importer; anything else stops the parser. */
+    require_once __DIR__ . '/text_encoding.php';
+    $converted = ihymnsTextToUtf8($body);
+    if ($converted === null) {
+        return [null, 'file is not UTF-8 (or UTF-16) text — re-save it as UTF-8'];
+    }
+    $body  = str_replace(["\r\n", "\r"], "\n", $converted);
     $lines = explode("\n", $body);
 
     $title      = '';
