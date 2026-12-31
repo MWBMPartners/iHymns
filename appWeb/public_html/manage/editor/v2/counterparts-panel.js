@@ -171,6 +171,15 @@ export function mountCounterpartsPanel(container, opts) {
             row.append(badge, info, removeBtn);
             listEl.appendChild(row);
         });
+
+        /* #2441 step 14 — compare this song's details with the linked ones. */
+        const compare = document.createElement('a');
+        compare.className = 'btn btn-sm btn-outline-secondary mt-1';
+        compare.href = '/manage/linked-songs?song=' + encodeURIComponent(songId) + '&source=' + encodeURIComponent(songId);
+        compare.target = '_blank';
+        compare.rel = 'noopener';
+        compare.textContent = 'Compare details';
+        listEl.appendChild(compare);
     }
 
     /* One row of either list. `canLink` comes from which list it is and from

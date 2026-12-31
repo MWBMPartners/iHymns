@@ -321,6 +321,8 @@ $pdSuggestForJs = [
                     <button id="v2-save-btn" type="button" class="btn btn-sm btn-outline-success" disabled><i class="bi bi-check2-all me-1" aria-hidden="true"></i>Save</button>
                     <?php /* #2287 — "Unsaved changes" / "Saving…" / "Saved 14:05 UTC" (js/modules/unsaved-changes.js renderSaveStatus). */ ?>
                     <span id="v2-save-state" class="small text-body-secondary align-self-center" role="status"></span>
+                    <?php /* #2441 step 14 — a quiet line after a save: the same hymn in other songbooks. */ ?>
+                    <span id="v2-linked-line" class="small text-body-secondary align-self-center" hidden></span>
                     <button id="v2-new-btn" type="button" class="btn btn-sm btn-primary"><i aria-hidden="true" class="bi bi-plus-lg me-1"></i>New</button>
                     <!-- #1997 — guided alternative to the plain New-song modal above,
                          built on the shared stepper (js/modules/admin-wizard.js,
@@ -738,6 +740,8 @@ $pdSuggestForJs = [
         import { mountTranslationsPanel } from './v2/translations-panel.js';
         import { mountTagsTab }      from './v2/tags-tab.js';
         import { pressMark }         from './v2/pending-writes.js';
+        import { createLinkedLine }  from './v2/linked-line.js';   // #2441 step 14
+        import { apiFetch }          from '/js/utils/api-client.js';
         import { setPendingHost }    from './v2/pending-host.js';   // #2287 P8: lets the panels inside the Metadata tab join the Save list
         import { mountMediaTab }     from './v2/media-tab.js';
         import { mountPreviewTab }   from './v2/preview-tab.js';
@@ -792,6 +796,28 @@ $pdSuggestForJs = [
                 status(msg, type);
             }
         };
+
+        /* #2441 step 14 — the line beside the save state. It only reads, and says nothing when in doubt. */
+        const linkedSongs = createLinkedLine({
+            load: async (id) => {
+                const song = encodeURIComponent(id);
+                const r = await apiFetch('/api?action=admin_linked_details&song=' + song + '&source=' + song, { credentials: 'same-origin' });
+                return { status: r.status, data: await r.json().catch(() => null) };
+            },
+            show: (text, id) => {
+                const box = byId('v2-linked-line');
+                box.hidden = !text;
+                box.textContent = text ? text + ' ' : '';
+                if (!text) { return; }
+                const a = document.createElement('a');
+                a.href = '/manage/linked-songs?song=' + encodeURIComponent(id) + '&source=' + encodeURIComponent(id);
+                a.target = '_blank';
+                a.rel = 'noopener';
+                a.textContent = 'Compare';
+                box.appendChild(a);
+            },
+            current: () => currentSongId,
+        });
 
         /* One store for the whole shell; slices are replaced on each song switch.
            lineTranslations / lineAnnotations (#1627 item 3) hold api2.php
@@ -937,6 +963,7 @@ $pdSuggestForJs = [
                     status('All changes saved.', 'success');
                     /* #1601 — reminders only: the save has already happened. */
                     for (const note of saveNotes(store.get('song'), store.get('components'), store.get('songbookIsOfficial'))) { toast(note, 'warning'); }
+                    linkedSongs.saved(forSong);
                 }
                 refreshSaveState();
                 return failed === 0;
@@ -949,10 +976,13 @@ $pdSuggestForJs = [
         /** Auto-save (only when an admin switched it on): sends the 'content' queues, never the registry or identity ones. */
         function autoSave() {
             const run = async () => {
+                const forSong = currentSongId;
+                const sending = pendings.some((q) => q.phase === 'content' && q.size() > 0);
                 for (const pw of pendings.filter((q) => q.phase === 'content')) {
                     lastFailed += await pw.flush({ auto: true });   // never a change held for the person to decide
                 }
                 if (!pendings.some((q) => q.phase === 'content' && q.size() > 0)) { lastFailed = 0; }
+                if (sending && !lastFailed) { linkedSongs.saved(forSong); }
                 /* #2287 P7 — registry and identity changes never go out from a timer. Say what is waiting. */
                 const waiting = [];
                 if (pendings.some((q) => q.phase === 'registry' && q.size() > 0)) { waiting.push('tune, holder, work'); }
@@ -1115,6 +1145,7 @@ $pdSuggestForJs = [
         function teardownTabs() {
             teardowns.forEach((fn) => { try { if (typeof fn === 'function') { fn(); } } catch (_e) {} });
             teardowns = [];
+            linkedSongs.clear();   // #2441 — the line belongs to the song being left
             flushers = [];   // #1846 — same reset-on-remount lifecycle as teardowns above
             pendings = [];   // #2287 — same lifecycle
             setPendingHost(null);   // #2287 P8
