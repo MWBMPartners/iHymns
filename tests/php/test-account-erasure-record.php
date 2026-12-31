@@ -56,6 +56,7 @@ mkdir($dir, 0700);
 chk('no record yet is an empty record', accountErasureRecorded($dir) === []);
 file_put_contents($dir . '/erased-accounts.txt', "7 100\n7 200\nnot a line\n8 300\n");
 chk('reads each number with its creation times', accountErasureRecorded($dir) === [7 => [100 => true, 200 => true], 8 => [300 => true]]);
+chk('and counts the lines it cannot read', accountErasureUnreadableLines($dir) === 1);
 unlink($dir . '/erased-accounts.txt');
 rmdir($dir);
 

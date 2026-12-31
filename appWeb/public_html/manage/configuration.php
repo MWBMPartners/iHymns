@@ -1489,6 +1489,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     $saveSuccess = 'A new key was made. Copy it now: it is shown only once.';
                 } elseif ($adDo === 'push_back') {
                     $adMoved = accountDeletionPushAllBack($db);
+                    accountDeletionReleaseRestoreHold($db);   /* a restore may have held the daily run (#2375) */
                     if (function_exists('logActivity')) {
                         logActivity('account.deletion_push_back', 'app_setting', ACCOUNT_DELETION_SETTING_KEY, ['count' => $adMoved], 'success');
                     }

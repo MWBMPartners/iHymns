@@ -736,6 +736,28 @@ function accountDeletionPushAllBack(\mysqli $db): int
 }
 
 /**
+ * Is a restore's "in progress" note still in the database (appWeb/.sql/lib/restore-marker.php)?
+ * While it is, the daily run does nothing.
+ */
+function accountDeletionRestoreUnfinished(\mysqli $db): bool
+{
+    return (int)$db->query("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblRestoreInProgress'")->fetch_row()[0] > 0;
+}
+
+/**
+ * An administrator has just moved the waiting dates by hand, so the note has done its job.
+ * Left alone while a restore is running (it holds the lock of this name).
+ */
+function accountDeletionReleaseRestoreHold(\mysqli $db): void
+{
+    $free = (int)($db->query("SELECT IS_FREE_LOCK(CONCAT('ihymns_restore_', MD5(LOWER(DATABASE()))))")->fetch_row()[0] ?? 0) === 1;
+    if ($free) {
+        $db->query('DROP TABLE IF EXISTS `tblRestoreInProgress`');
+    }
+}
+
+/**
  * Re-check everything about one account under its row lock, then erase it, or cancel, or hold.
  *
  * ELI5: the daily run found this account due. Before touching it, lock it, look again at everything,
@@ -866,6 +888,11 @@ function accountDeletionRunBatch(\mysqli $db, int $limit = ACCOUNT_DELETION_BATC
 {
     $out = ['busy' => false, 'notReady' => false, 'reminded' => 0, 'erased' => 0, 'cancelled' => 0, 'held' => 0, 'failed' => 0, 'gap' => 0];
     if (!accountDeletionColumnsReady($db)) {
+        $out['notReady'] = true;
+        return $out;
+    }
+    /* A restore that has not finished, or could not move the waiting dates back: the dates may be old. */
+    if (accountDeletionRestoreUnfinished($db)) {
         $out['notReady'] = true;
         return $out;
     }

@@ -462,6 +462,12 @@ for ($n = 0; $n < 8; $n++) { $files["today{$n}"] = strtotime('2025-01-20 09:00:0
 $prune = ihymnsBackupsToPrune($files);
 sort($prune);
 chk('the 7 newest and the newest of each of the last 7 days', $prune === ['day1', 'day2', 'day3', 'day4', 'today0'], json_encode($prune));
+/* The date in the name counts, not when the file was last touched (a copy or an upload changes that). */
+$named = [];
+for ($d = 1; $d <= 9; $d++) { $named["/x/ihymns-backup-2025020{$d}-120000.sql.gz"] = 2_000_000_000 - $d; }
+$prune = array_map('basename', ihymnsBackupsToPrune($named));
+sort($prune);
+chk('the date in the file name decides what is kept', $prune === ['ihymns-backup-20250201-120000.sql.gz', 'ihymns-backup-20250202-120000.sql.gz'], json_encode($prune));
 
 /* ---- on the Setup page the words are HTML ---- */
 echo "\nnames and dates shown on the page\n";
@@ -566,6 +572,98 @@ $now = $fingerprint();
 chmod($record, 0600);
 chk('when the record cannot be written, nothing is changed', $code === 1 && str_contains($out, 'Nothing has been changed') && $fingerprint() === $now, $code . ' ' . substr($out, -600));
 unlink($record);
+$restore($oldName);
+
+/* ---- problems after, or around, a load ---- */
+/** A copy of restore.php with code put in: before the line starting each marker. */
+$broken = static function (array $inject) use ($sqlDir): string {
+    $src = (string)file_get_contents("{$sqlDir}/restore.php");
+    foreach ($inject as $marker => $code) {
+        if (substr_count($src, $marker) !== 1) { chk("the test can still find: {$marker}", false); }
+        $src = str_replace($marker, $code . "\n" . $marker, $src);
+    }
+    file_put_contents("{$sqlDir}/restore-broken.php", $src);
+    return 'restore-broken.php';
+};
+/* $GLOBALS['_t_fail'] connections fail, counted from the first one made after the load. */
+$connectionsFail = static function (int $times) use ($sqlDir): string {
+    $src = (string)file_get_contents("{$sqlDir}/restore.php");
+    $head = '$_restoreConnect = static function (): \mysqli {';
+    $after = '/* A clean connection again';
+    if (substr_count($src, $head) !== 1 || substr_count($src, $after) !== 1) { chk('the test can still break a connection', false); }
+    $src = str_replace($head, $head . " if ((\$GLOBALS['_t_fail'] ?? 0) > 0) { \$GLOBALS['_t_fail']--; throw new \\mysqli_sql_exception('test: cannot connect'); }", $src);
+    $src = str_replace($after, "\$GLOBALS['_t_fail'] = {$times};\n" . $after, $src);
+    file_put_contents("{$sqlDir}/restore-broken.php", $src);
+    return 'restore-broken.php';
+};
+$holdTable = static fn(): bool => $connect()->query("SHOW TABLES LIKE 'tblRestoreInProgress'")->num_rows === 1;
+file_put_contents("{$backups}/{$oldName}", gzencode($oldSql));
+
+echo "\nthe database cannot be reached after the load\n";
+[$code, $out] = $run($connectionsFail(1), ["--file={$oldName}", '--confirm']);
+chk('one failed connection is tried again', $code === 0 && $fingerprint(true) === $want && !file_exists($pauseFile), $code . ' ' . substr($out, -600));
+[$code, $out] = $run($connectionsFail(50), ["--file={$oldName}", '--confirm']);
+chk('when it stays unreachable, it says what was not done', $code === 1 && str_contains($out, 'ERROR: The data was restored') && str_contains($out, 'signed out') && str_contains($out, 'erased again'), $code . ' ' . substr($out, -900));
+chk('and the sites stay paused and the daily deletion run is held', file_exists($pauseFile) && $holdTable());
+[$code, $out] = $restore($oldName);
+chk('a later good restore ends both', $code === 0 && !file_exists($pauseFile) && !$holdTable(), $code . ' ' . substr($out, -600));
+
+echo "\nwaiting deletions that cannot be moved\n";
+[$code, $out] = $run($broken(['/* #2300 W10:' => "function accountDeletionPushAllBack(\\mysqli \$db): int { throw new \\RuntimeException('test: cannot move'); }"]), ["--file={$oldName}", '--confirm']);
+chk('is not reported as success', $code === 1 && str_contains($out, 'could not be moved back') && str_contains($out, 'test: cannot move'), $code . ' ' . substr($out, -900));
+chk('the daily deletion run is held, the sites are not', $holdTable() && !file_exists($pauseFile));
+require_once $repo . '/appWeb/public_html/includes/account_deletion.php';
+$c = $connect();
+$counts = accountDeletionRunBatch($c);
+chk('the daily run does nothing while held', !empty($counts['notReady']) && ($counts['erased'] ?? 0) === 0, json_encode($counts));
+$holder = $connect();
+$holder->query("SELECT GET_LOCK(CONCAT('ihymns_restore_', MD5(LOWER(DATABASE()))), 0)");
+accountDeletionReleaseRestoreHold($c);
+chk('the hold is not lifted while a restore is running', $holdTable());
+$holder->query('DO RELEASE_ALL_LOCKS()');
+$holder->close();
+accountDeletionReleaseRestoreHold($c);
+chk('moving the dates by hand lifts it', !$holdTable());
+$c->close();
+
+echo "\ntwo restores at once\n";
+$holder = $connect();
+$holder->query("SELECT GET_LOCK(CONCAT('ihymns_restore_', MD5(LOWER(DATABASE()))), 0)");
+$now = $fingerprint();
+$count = count(glob("{$backups}/*"));
+[$code, $out] = $restore($oldName);
+chk('the second is refused, with nothing changed and no snapshot', $code === 1 && str_contains($out, 'Another restore is running') && $fingerprint() === $now && count(glob("{$backups}/*")) === $count, $code . ' ' . substr($out, -600));
+$holder->close();
+
+echo "\nerased accounts and the put-back\n";
+$c = $connect();
+$c->query("INSERT INTO `tblUsers` (`Id`, `Username`, `Email`, `CreatedAt`) VALUES (60, 'gone', 'gone@example.test', '2025-04-01 10:00:00')");
+$made60 = (int)$c->query('SELECT UNIX_TIMESTAMP(`CreatedAt`) FROM `tblUsers` WHERE `Id` = 60')->fetch_row()[0];
+$c->close();
+file_put_contents($record, "60 {$made60}\nrubbish\n61 \n");
+preg_match("/INSERT INTO `tblSongs` .*?;\n\n/s", $oldSql, $m);
+file_put_contents("{$backups}/{$twice}", str_replace($m[0], $m[0] . $m[0], $oldSql));
+[$code, $out] = $restore($twice);
+chk('an erased account the snapshot brings back is erased again', $code === 1 && str_contains($out, 'put back') && $who(60) === ['deleted#60', ''], $code . ' ' . json_encode($who(60)) . substr($out, -900));
+chk('unreadable lines in the record are counted', str_contains($out, '2 line(s)') && str_contains($out, 'erased-accounts.txt'), substr($out, -900));
+unlink("{$backups}/{$twice}");
+unlink($record);
+
+echo "\nerasing again on a backup from before account status\n";
+$c = $connect();
+$c->query("INSERT INTO `tblUsers` (`Id`, `Username`, `Email`, `CreatedAt`) VALUES (62, 'early', 'early@example.test', '2025-04-01 10:00:00')");
+$made62 = (int)$c->query('SELECT UNIX_TIMESTAMP(`CreatedAt`) FROM `tblUsers` WHERE `Id` = 62')->fetch_row()[0];
+$c->query('ALTER TABLE `tblUsers` DROP COLUMN `Status`');
+$c->close();
+$had = glob("{$backups}/*");
+[$code, $out] = $run('backup.php');
+$early = basename((array_values(array_diff(glob("{$backups}/*"), $had)))[0] ?? 'none');
+file_put_contents($record, "62 {$made62}\n");
+[$code, $out] = $restore($early);
+chk('it says to apply the database cards before deleting by hand', $code === 1 && str_contains($out, 'number(s) 62')
+    && ($a = strpos($out, 'Apply all pending', (int)strpos($out, 'number(s) 62'))) !== false && $a < strpos($out, '/manage/users', (int)strpos($out, 'number(s) 62')), $code . ' ' . substr($out, -900));
+unlink($record);
+file_put_contents("{$backups}/{$oldName}", gzencode($oldSql));
 $restore($oldName);
 
 /* ---- an ordinary database account ---- */

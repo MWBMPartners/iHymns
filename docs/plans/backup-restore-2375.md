@@ -131,3 +131,11 @@ Someone with server access loads the file with the database's own program, into 
 
 ## 10. Needs its own issue
 **An account erased after the backup comes back with a restore.** Privacy law expects it to stay erased. Built (#2491, 77f28ef0): `data_share/erased-accounts.txt` holds each erased account's number and creation time, and a restore erases them again (`includes/account_erasure_record.php`). Until that is released, whoever restores must do it by hand.
+
+## 11. Found by the independent check, 2026-12-31 (built)
+- One restore at a time (a named lock in the database).
+- After a load, the database is tried three times; if it stays unreachable the restore fails, says what was not done and keeps the sites paused.
+- If waiting deletions cannot be moved back, the restore reports failure and leaves the `tblRestoreInProgress` note. The daily deletion run does nothing while the note is there; "Move all waiting deletions back by 30 days" or a later restore removes it. The note was chosen over a longer pause because the pause ends by itself after two hours (section 3).
+- Putting the snapshot back also erases again the accounts erased since it. Unreadable lines in `erased-accounts.txt` are counted and reported.
+- Which backups are kept is decided by the date in the file name.
+
