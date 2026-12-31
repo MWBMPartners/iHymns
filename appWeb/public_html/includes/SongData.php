@@ -4131,9 +4131,13 @@ class SongData
         }
 
         $useFolded = ($foldedExpr !== '' && $foldedCols !== '');
+        /* Each score is capped before it is read or added. When MySQL's stored row count for tblSongs is 0 (it can
+           lag behind), a match scores as infinity, and adding two fails with "DOUBLE value is out of range". Real
+           scores are far below the cap, so ordering is unchanged. WHERE keeps the bare MATCH(), which uses the index. */
+        $score = static fn(string $cols): string => "LEAST(MATCH({$cols}) AGAINST(? IN BOOLEAN MODE), 1e100)";
         $relevanceExpr = $useFolded
-            ? "(MATCH({$matchCols}) AGAINST(? IN BOOLEAN MODE) + MATCH({$foldedCols}) AGAINST(? IN BOOLEAN MODE))"
-            : "MATCH({$matchCols}) AGAINST(? IN BOOLEAN MODE)";
+            ? '(' . $score($matchCols) . ' + ' . $score($foldedCols) . ')'
+            : $score($matchCols);
         $whereMatch = $useFolded
             ? "(MATCH({$matchCols}) AGAINST(? IN BOOLEAN MODE) OR MATCH({$foldedCols}) AGAINST(? IN BOOLEAN MODE))"
             : "MATCH({$matchCols}) AGAINST(? IN BOOLEAN MODE)";
@@ -4216,7 +4220,7 @@ class SongData
                         SELECT s.SongId, {$relevanceExpr} AS relevance FROM tblSongs s
                          WHERE {$readSql} AND {$whereMatch} AND {$filterSql}
                         UNION ALL
-                        SELECT s.SongId, (" . implode(' + ', $titleMatch) . ") AS relevance FROM tblSongs s
+                        SELECT s.SongId, (" . implode(' + ', array_map($score, array_keys($titles))) . ") AS relevance FROM tblSongs s
                          WHERE NOT {$readSql} AND (" . implode(' OR ', $titleMatch) . ") AND {$filterSql}
                     ) m
                     JOIN tblSongs s ON s.SongId = m.SongId

@@ -19567,7 +19567,7 @@ paths:
         "422": { description: "`reason: borrow_only`, `no_text` or `bad_request`" }
         "429": { description: "`reason: slow_down`, with `retryAfter` in seconds" }
         "500": { description: "`reason: server_error`" }
-        "502": { description: "`reason: archive_unreachable`" }
+        "502": { description: "`reason: archive_unreachable`, or `damaged_download` (the file arrived damaged twice; the reading has ended)" }
         "507": { description: "`reason: storage_full`" }
   /api.php?action=admin_import_read_stop:
     post:

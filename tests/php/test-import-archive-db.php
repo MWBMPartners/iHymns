@@ -203,10 +203,22 @@ $state['md5'] = str_repeat('0', 32);
 $forget();
 $run = $start(3);
 $seen = $toEnd($run, ['partBytes' => 100000]);
-chk('a damaged download starts again once, then says so', $seen[0]['body']['done'] === 0 && $last($seen)['body']['reason'] === 'archive_unreachable', json_encode($stages($seen)));
-chk('and can be stopped', importReadStop($db, $run, $uid, $opt)['status'] === 200 && $count('tblImportRuns', "Id = {$run} AND Status = 'cancelled'") === 1);
-chk('a stopped reading cannot be carried on', $next($run)['body']['reason'] === 'run_closed');
+chk('a damaged download starts again once, then says so', $seen[0]['body']['done'] === 0 && $last($seen)['body']['reason'] === 'damaged_download', json_encode($stages($seen)));
+chk('and ends the reading, so it is not fetched for ever', $count('tblImportRuns', "Id = {$run} AND Status = 'failed'") === 1
+    && (glob($root . '/reading/' . $run . '.*') ?: []) === []);
+$fetched = count($state['asked']);
+chk('asked again, nothing more is fetched', $next($run)['body']['reason'] === 'run_closed' && count($state['asked']) === $fetched);
 $state['md5'] = null;
+$forget();
+
+$run = $start(9);
+$next($run, ['partBytes' => 100000]); /* the word file has arrived */
+$state['collection'] = ['inlibrary']; /* the saved "it is open" answer is left in place on purpose */
+$a = $next($run);
+chk('a book lent before the pages are kept: no words are stored', ($a['body']['reason'] ?? '') === 'borrow_only'
+    && $count('tblImportPageTexts', "RunId = {$run}") === 0 && $count('tblImportRuns', "Id = {$run} AND Status = 'failed'") === 1
+    && (glob($root . '/reading/' . $run . '.*') ?: []) === [], json_encode($a['body']));
+$state['collection'] = ['americana'];
 $forget();
 
 $run = $start(4);

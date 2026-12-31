@@ -34,6 +34,8 @@ const state = {
     view: null,
     busy: false,
     reading: false,     // the chain of read requests is running
+    chain: 0,           // which chain of read requests is the current one
+    shownSongbook: '',  // what the songbook list was last set to by the page
     clientRef: null,    // kept until the start is answered, so one press starts one reading
     picker: null,
     tracked: false,
@@ -214,18 +216,24 @@ function showSongbook() {
     byId('bi-songbook-now').textContent = songbook
         ? `Now: ${songbook.name} (${songbook.abbr})${songbook.hidden ? ', hidden' : ''}.`
         : 'No songbook chosen yet.';
-    byId('bi-songbook').replaceChildren(
+    const list = byId('bi-songbook');
+    /* A book picked but not yet used stays picked when the page reloads itself. */
+    const picked = list.value !== state.shownSongbook ? list.value : '';
+    list.replaceChildren(
         el('option', { value: '' }, 'Choose a songbook'),
         ...(songbooks || []).map((b) => el('option', { value: String(b.id) }, `${b.name} (${b.abbr})${b.hidden ? ', hidden' : ''}`)));
-    byId('bi-songbook').value = songbook ? String(songbook.id) : '';
+    state.shownSongbook = songbook ? String(songbook.id) : '';
+    list.value = picked || state.shownSongbook;
+    if (list.value !== picked) list.value = state.shownSongbook;   /* the picked book has gone */
 }
 
 async function useSongbook(songbookId) {
     const r = await post('admin_import_source_book', { sourceId: state.source, songbookId });
-    if (r.status !== 200) { say(message(r)); return false; }
+    if (r.status !== 200) { say(message(r)); return r; }
+    state.shownSongbook = byId('bi-songbook').value;   /* used, so no longer only picked */
     await load();
     say('Songbook chosen.');
-    return true;
+    return r;
 }
 
 async function makeSongbook() {
@@ -236,13 +244,19 @@ async function makeSongbook() {
         name, abbreviation, is_official: byId('bi-new-official').checked, is_disabled: true,
     });
     if (!r.data?.id) { say(message(r)); return; }
-    await useSongbook(Number(r.data.id));
+    const chosen = await useSongbook(Number(r.data.id));
+    if (chosen.status === 200) return;
+    /* It exists all the same: list it and pick it, so "Use this songbook" tries again. */
+    await load();
+    byId('bi-songbook').value = String(r.data.id);
+    say('The songbook was made but not chosen. ' + message(chosen));
 }
 
 async function recordCheck(kind, ticked, reason) {
     const r = await post('admin_import_check', { sourceId: state.source, kind, ticked, reason });
     if (r.status !== 200) { say(message(r)); return; }
     const already = acceptedCount(state.view.counts);
+    if (kind === 'withdrawn') halt();   /* or the next step's refusal would replace what is said here */
     await load();
     if (kind === 'checked') { say('Check recorded.'); return; }
     say(already === 0
@@ -253,8 +267,9 @@ async function recordCheck(kind, ticked, reason) {
 function showCheck() {
     const { check, wordsVisibleToEveryone } = state.view;
     const box = byId('bi-check');
+    const typed = byId('bi-withdraw-reason')?.value || '';   /* kept across a reload */
     if (check && check.kind === 'checked') {
-        const reason = el('input', { type: 'text', className: 'form-control form-control-sm', id: 'bi-withdraw-reason', maxLength: 500 });
+        const reason = el('input', { type: 'text', className: 'form-control form-control-sm', id: 'bi-withdraw-reason', maxLength: 500, value: typed });
         box.replaceChildren(
             el('p', {}, `Checked by ${check.madeBy || 'someone who has since left'}, `, timeElement(check.madeAt), '.'),
             el('p', { className: 'small' }, check.evidenceText || 'The Archive gives no year or copyright information.'),
@@ -319,27 +334,38 @@ function progress(stage, done, total) {
 
 const sleep = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
+/** Stop asking. A request already on its way is ignored when it returns. */
+function halt() {
+    state.reading = false;
+    state.chain += 1;
+}
+
 async function readOn(runId) {
     if (state.reading) return;
     state.reading = true;
+    const chain = ++state.chain;
     say('');
     showReading();
     let failures = 0;
     let ending = '';
-    while (state.reading) {
+    let trouble = false;   /* the reading's own refusal is on screen */
+    for (;;) {
         const r = await post('admin_import_read_next', { runId });
-        if (!state.reading) break;
+        if (chain !== state.chain) return;   /* stopped, perhaps with a new reading since */
         const next = nextRead(r, failures);
         failures = next.failures;
         if (r.status === 200) {
             progress(r.data.stage, r.data.done, r.data.total);
-            say('');
+            if (trouble) say('');   /* leaves what other buttons said */
+            trouble = false;
         } else {
             say(message(r));
+            trouble = true;
         }
         if (next.action === 'done') { ending = 'The book has been read.'; break; }
         if (next.action === 'stop') { ending = message(r); break; }
         if (next.waitMs > 0) await sleep(next.waitMs);
+        if (chain !== state.chain) return;
     }
     state.reading = false;
     await load();
@@ -351,13 +377,14 @@ async function start() {
     const r = await post('admin_import_read_start', { sourceId: state.source, clientRef: state.clientRef });
     if (r.status !== 0) state.clientRef = null;
     const runId = r.data?.runId;
-    if (runId && (r.status === 200 || r.data.reason === 'already_reading')) { await readOn(runId); return; }
+    /* Not awaited: a reading takes minutes, and the other buttons must work meanwhile. */
+    if (runId && (r.status === 200 || r.data.reason === 'already_reading')) { readOn(runId); return; }
     say(message(r));
 }
 
 async function stop() {
     const open = openRun(state.view.runs);
-    state.reading = false;
+    halt();
     if (!open) await load();
     const runId = openRun(state.view.runs)?.runId;
     if (!runId) return;

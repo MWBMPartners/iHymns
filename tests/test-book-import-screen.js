@@ -36,6 +36,7 @@ let sent = [];
 let view;
 let steps = [];
 let lookReply;
+let bookReply = { status: 200, data: {} };
 const freshView = () => ({
     source: { sourceId: 7, kind: 'ia', item: 'mybook', title: '<img src=x onerror=alert(1)>', partLabel: '', creator: 'A', publisher: null,
         published: '1890', url: 'https://archive.org/details/mybook', pages: 3, language: null },
@@ -59,8 +60,15 @@ const fakeFetch = async (input, init = {}) => {
         case 'admin_import_read_start':
             view.runs = [{ runId: 11, status: 'running', pagesDone: 0, errorText: null, dropped: null }];
             return reply(200, { runId: 11, created: true });
+        case 'admin_import_source_book':
+            if (bookReply.status === 200) view.songbook = view.songbooks.find((b) => b.id === body.songbookId);
+            return reply(bookReply.status, bookReply.data);
+        case 'admin_songbook_create':
+            view.songbooks.push({ id: 9, abbr: body.abbreviation, name: body.name, hidden: true });
+            return reply(200, { id: 9 });
         case 'admin_import_read_next': {
             const next = steps.shift();
+            if (next.gate) await next.gate;
             if (next.data.stage === 'done') {
                 view.runs = [{ runId: 11, status: 'finished', pagesDone: 0, errorText: null, dropped: { short: 2, long: 0, overLimit: 0, pages: [97] } }];
                 view.counts = { waiting: 3 };
@@ -171,6 +179,69 @@ $(doc, '#bi-withdraw-reason').value = 'Wrong edition';
 await press(button(doc, 'Take back this check'));
 eq('it is sent with the reason', calls('admin_import_check')[0].body, { sourceId: 7, kind: 'withdrawn', ticked: false, reason: 'Wrong edition' });
 eq('and says how many were already accepted', status(doc).includes('2 songs from this book had already been accepted'), true);
+
+/* ------------------------------------------------------------------ while a book is being read */
+const gated = (status, data) => {
+    let open_;
+    const gate = new Promise((r) => { open_ = r; });
+    return { status, data, gate, answer: async () => { open_(); await settle(); } };
+};
+const checkedView = () => Object.assign(freshView(), {
+    check: { kind: 'checked', madeBy: 'Curator', madeAt: '2026-12-31 10:00:00', evidenceText: '' },
+    songbooks: [{ id: 2, abbr: 'INV', name: 'Invented', hidden: true }, { id: 3, abbr: 'OTH', name: 'Other', hidden: false }],
+});
+const doneStep = { stage: 'done', done: 3, total: 3 };
+
+view = checkedView();
+doc = await open('7');
+let slow = gated(200, { stage: 'download', done: 1, total: 2 });
+const rest = gated(200, doneStep);
+steps = [slow, rest];
+await press($(doc, '#bi-read'));
+$(doc, '#bi-songbook').value = '2';
+await press($(doc, '#bi-songbook-use'));
+eq('a songbook can be chosen during a reading', calls('admin_import_source_book').map((c) => c.body.songbookId), [2]);
+await slow.answer();
+eq('and the reading does not wipe what was said', status(doc), 'Songbook chosen.');
+$(doc, '#bi-songbook').value = '3';   /* picked, not yet used */
+await rest.answer();
+eq('the end of the reading keeps the songbook picked', $(doc, '#bi-songbook').value, '3');
+
+view = checkedView();
+doc = await open('7');
+slow = gated(200, { stage: 'download', done: 1, total: 2 });
+steps = [slow];
+await press($(doc, '#bi-read'));
+$(doc, '#bi-withdraw-reason').value = 'Wrong edition';
+await press(button(doc, 'Take back this check'));
+eq('a check can be taken back during a reading', calls('admin_import_check').map((c) => c.body.kind), ['withdrawn']);
+const said = status(doc);
+await slow.answer();
+eq('which ends the asking and keeps what was said', [calls('admin_import_read_next').length, status(doc)], [1, said]);
+
+/* ------------------------------------------------------------------ Stop, then Read, before the old request returns */
+view = checkedView();
+doc = await open('7');
+slow = gated(409, { reason: 'run_closed', error: 'That reading has already ended.' });
+const fresh = gated(200, { stage: 'download', done: 1, total: 2 });
+steps = [slow, fresh, { status: 200, data: doneStep }];
+await press($(doc, '#bi-read'));
+await press($(doc, '#bi-stop'));
+await press($(doc, '#bi-read'));
+await slow.answer();
+await fresh.answer();
+eq('the old asking does not end the new reading', [calls('admin_import_read_next').length, status(doc)], [3, 'The book has been read.']);
+
+/* ------------------------------------------------------------------ made, but not chosen */
+view = checkedView();
+doc = await open('7');
+bookReply = { status: 409, data: { reason: 'changed_elsewhere', error: 'Someone else changed this book.' } };
+$(doc, '#bi-new-name').value = 'Fresh Songs';
+$(doc, '#bi-new-abbr').value = 'FS';
+await press($(doc, '#bi-new-make'));
+eq('a songbook that was made but not chosen is in the list and picked',
+    [$(doc, '#bi-songbook').value, status(doc)], ['9', 'The songbook was made but not chosen. Someone else changed this book.']);
+bookReply = { status: 200, data: {} };
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

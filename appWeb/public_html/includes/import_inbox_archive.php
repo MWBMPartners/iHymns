@@ -14,7 +14,7 @@ declare(strict_types=1);
  * DETAILED: a book the Archive only lends, or has locked, is refused at every
  * step (D-166): when looked at, added, ticked, and before anything more is
  * fetched or stored. Fetching may use an answer about the book up to 10 minutes
- * old; ticking, starting and storing the songs always ask live. Nothing here
+ * old; ticking, starting and storing (pages or songs) always ask live. Nothing here
  * writes a song or a public-domain mark. Permissions are the caller's job
  * (`import_scanned_books`, D-172).
  *
@@ -38,6 +38,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'media_language.php';
 const IMPORT_OPEN_CHECK_REUSE = 600;   /* seconds an "it is still open" answer may be reused while fetching */
 const IMPORT_STEP_SECONDS     = 10;    /* how long one step works before answering */
 const IMPORT_WORK_FILE_HOURS  = 24;    /* a half-read book's file is removed after this */
+const IMPORT_DAMAGED_LIMIT    = 2;     /* damaged downloads of one file before the reading ends */
 
 /** A value from the Archive: one thing, or a list of things, as one line of text. */
 function _importArchiveText(mixed $value): string
@@ -407,7 +408,7 @@ function _importReadStep(\mysqli $db, int $runId, int $userId, array $options): 
     if ($picked !== null && !is_file($base . '.bad')) {
         $xml = $base . '.xml';
         if (!is_file($xml)) {
-            return _importReadDownload($item, $metadata, $picked, $base, $runId, $seconds, (int)($options['partBytes'] ?? IA_PART_BYTES));
+            return _importReadDownload($db, $item, $metadata, $picked, $base, $runId, $userId, $seconds, (int)($options['partBytes'] ?? IA_PART_BYTES));
         }
     }
 
@@ -457,7 +458,12 @@ function _importReadStep(\mysqli $db, int $runId, int $userId, array $options): 
     $s->close();
 
     if (count($stored) < $total) {
-        return _importReadPages($db, $runId, $metadata, $xml, $text, $stored, $total, $low * 2 <= $figures, $seconds);
+        /* Words are about to be kept: ask live, as the songs step does. */
+        $asked = _importArchiveAsk($db, $item);
+        if ($asked['refusal'] !== null) {
+            return _importReadRefused($db, $runId, $dir, $asked['refusal'], $userId);
+        }
+        return _importReadPages($db, $runId, $asked['metadata'], $xml, $text, $stored, $total, $low * 2 <= $figures, $seconds);
     }
     return _importReadSongs($db, $runId, $sourceId, $item, $xml, $text, $dir, $userId);
 }
@@ -473,7 +479,8 @@ function _importReadRefused(\mysqli $db, int $runId, string $dir, array $refusal
 }
 
 /** ELI5: fetch more of the word-position file. */
-function _importReadDownload(string $item, array $metadata, array $picked, string $base, int $runId, int $seconds, int $partBytes): array
+function _importReadDownload(\mysqli $db, string $item, array $metadata, array $picked, string $base, int $runId, int $userId,
+    int $seconds, int $partBytes): array
 {
     $part = $base . '.part';
     $size = $picked['size'];
@@ -509,11 +516,14 @@ function _importReadDownload(string $item, array $metadata, array $picked, strin
     if ($have === $size) {
         if ($picked['md5'] !== null && md5_file($part) !== $picked['md5']) {
             @unlink($part);
-            if (is_file($base . '.retry')) {
-                @unlink($base . '.retry');
-                return importRefusal(502, 'archive_unreachable', 'The file from the Internet Archive arrived damaged twice. Try again later.');
+            $damaged = (int)@file_get_contents($base . '.retry') + 1;
+            /* The reading ends: left open, the page would fetch the whole file again and again. */
+            if ($damaged >= IMPORT_DAMAGED_LIMIT || @file_put_contents($base . '.retry', (string)$damaged) === false) {
+                $why = 'The file from the Internet Archive arrived damaged twice. Try reading the book again later.';
+                importRunEnd($db, $runId, 'failed', $why, $userId);
+                _importDropWork(dirname($base), $runId);
+                return importRefusal(502, 'damaged_download', $why);
             }
-            touch($base . '.retry');
             return _importProgress($runId, 'download', 0, $size);
         }
         rename($part, $base . '.xml');

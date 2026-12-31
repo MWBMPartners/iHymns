@@ -377,7 +377,7 @@ ok('_runFulltextSearch OR-s a second folded MATCH() arm into the WHERE',
    /* generous window: a MATCH(...) AGAINST(... BOOLEAN ...) OR MATCH( ... */
    preg_match('/AGAINST\(\?\s*IN\s*BOOLEAN\s*MODE\)\s*OR\s*MATCH\(/', $songDataSrc) === 1);
 ok('_runFulltextSearch SUMS the folded relevance score',
-   preg_match('/AGAINST\(\?\s*IN\s*BOOLEAN\s*MODE\)\s*\+\s*MATCH\(/', $songDataSrc) === 1);
+   strpos($songDataSrc, "\$score(\$matchCols) . ' + ' . \$score(\$foldedCols)") !== false);
 ok('the folded MATCH() names the folded columns (NormalizedTitle / LyricsTextFolded)',
    strpos($songDataSrc, 's.NormalizedTitle, s.LyricsTextFolded') !== false
    && strpos($songDataSrc, "'ft_NormTitleLyricsFolded'") !== false);
