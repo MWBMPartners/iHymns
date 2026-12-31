@@ -2030,6 +2030,16 @@ foreach ($sections as $s) {
                     <p>
                         <strong>Counted lines:</strong> the automatic checks that repeat every few seconds during a service are one line per device per 10 minutes, marked &times;<em>number</em>; every failed check has its own line. This starts once the &ldquo;Counted activity-log lines&rdquo; card has been run on Database Setup. If the database cannot be reached, lines wait on the server and appear, with their real times, when it is back.
                     </p>
+                    <h3 class="h6">How long lines are kept</h3>
+                    <p>
+                        A Global Admin chooses this in <a href="/manage/configuration?topic=security#activity-log-keep">Configuration &rarr; Security</a>: for ever, 90 days, 6 months, 1 year, 2 years, 7 years, or their own number of days (30 to 3650). <strong>Until someone chooses, nothing is deleted.</strong> The top of the Activity Log says what is in force.
+                    </p>
+                    <ul>
+                        <li>Removing starts 24 hours after a period is chosen, or made shorter, so it can be undone first. A shorter period asks you to confirm and shows how many lines would go.</li>
+                        <li>The site removes old lines itself, a little at a time after ordinary visits; no scheduled job is needed.</li>
+                        <li>A few lines are the only copy of information about a song. They are kept, with the account, network address and browser details removed.</li>
+                        <li>After a backup is restored, removing waits another 24 hours. Licence-usage records are not affected, and backups still hold older lines.</li>
+                    </ul>
                     <h3 class="h6">Filters</h3>
                     <ul>
                         <li><strong>Show</strong> &mdash; calls only, details only, or both. To count how often something was called, use calls only and add the &times; numbers.</li>

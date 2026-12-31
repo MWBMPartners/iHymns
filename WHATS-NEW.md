@@ -43,7 +43,7 @@ with none of the behind-the-scenes technical detail.
 - **Church services run as long as they need** — Add 30 minutes, see a warning before the end, and a sleeping phone or poor signal no longer ends things for everyone.
 - **More help for churches** — Church admins can manage their own venues and service times, and can let a volunteer lead services as a **Service leader**.
 - **Content locking** — A site can switch on content locking. Search, shared links, printed set lists and song pages all follow it.
-- **Clear privacy choices** — Statistics services are off until you accept them (with Do Not Track on, limited statistics may load unless you decline). They do not receive your search words or favourites, and activity records do not include search words.
+- **Clear privacy choices** — Statistics services are off until you accept them (with Do Not Track on, limited statistics may load unless you decline). They do not receive your search words or favourites, and activity records do not include search words. The privacy page now says how long the log of visits and actions is kept.
 - **Feels better on phones** — Buttons respond to a press, double taps no longer zoom, and menus, pop-ups and buttons stay clear of the screen edges and browser bars.
 - **Smaller improvements** — Added translations show under lyrics, live sessions show the first song straight away, downloaded songbook files are named after the book, and song requests can be in any language.
 - **A kinder songbook list and copyright reminder** — Songbooks with nothing to show are hidden, and songs still under copyright carry a gentle reminder not to share them without permission.

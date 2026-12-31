@@ -216,7 +216,7 @@ The serving gate (`includes/song_media_visibility.php`) is the ONE place that de
 
 | Table | Purpose |
 |---|---|
-| `tblActivityLog` | Audit trail for admin actions (edits, logins, imports) |
+| `tblActivityLog` | One line for every request, plus changes and sign-ins. Kept until a global admin chooses a period on `/manage/configuration` (#2522); then older lines are removed a little at a time after ordinary requests. |
 | `tblAppSettings` | Key-value runtime configuration store |
 | `tblIntAppsSync` | MWBM-IntAppsAPI gateway local snapshot + refresh bookkeeping (Epic #1725) — one dormant table, keyed `(Scope, Channel, AppSlug)`; empty/unread until an admin enables the integration on `/manage/configuration`. See [[Architecture]] § External integrations. |
 | `tblQrCache` | Server-side cache of CueRCode-generated QR images (#1920), keyed by a sha256 of the canonical payload+options JSON. Additive, dormant until the CueRCode key is configured; a 90-day TTL + 20,000-row belt bound growth (`appWeb/.sql/cleanup.php`). Read/written only via `includes/qr_cache.php`, composed behind `cuercodeGenerateCached()` in the ONE CueRCode client. See [[Architecture]] § QR. |

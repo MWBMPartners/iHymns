@@ -1,5 +1,10 @@
 # How long the activity log is kept (#2522, decision D-215)
 
+**Built (31 December 2026):** steps 1 to 5; not yet independently reviewed. Readings made while building: nothing at all is deleted
+during the 24-hour wait; the stored setting also keeps the previous choice, for Undo; only a shorter period asks for confirmation;
+kept only-copy lines also lose account numbers held inside their details; `cleanup.php` does not wait for the hourly turn and works
+for up to a minute; a restore done by hand, outside `restore.php`, is not noticed; the privacy page gives the period in days.
+
 **Goal.** A global administrator chooses how long activity-log lines are kept. Until someone chooses, nothing is deleted. After
 that, the site removes older lines by itself, with no scheduled job on the server.
 
@@ -85,5 +90,5 @@ lines until those backups are removed.
 The 24-hour wait and the confirmation (never lose the only copy); the 30-day minimum (the log is needed to look into problems);
 ignoring a leftover value (nothing is deleted until chosen).
 
-**NOT RUN:** nothing here has been built or tested. Whether the live server already runs `cleanup.php` on a schedule, or already
+**NOT RUN:** (written before the build.) Whether the live server already runs `cleanup.php` on a schedule, or already
 holds a leftover value, has not been checked; check both before release.
