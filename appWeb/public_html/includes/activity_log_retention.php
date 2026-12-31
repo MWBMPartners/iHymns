@@ -228,6 +228,16 @@ function activityLogRetentionRecordReady(\mysqli $db): bool
     }
 }
 
+/**
+ * The counted-line mark is made from the account, address and browser (#2497), so it goes when
+ * any of them is shortened or blanked. Returns the extra SET text, or '' before the migration.
+ */
+function _activityLogRetentionUnmarkSql(\mysqli $db): string
+{
+    $r = $db->query("SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblActivityLog' AND COLUMN_NAME = 'RollupKey' LIMIT 1");
+    return $r->fetch_row() !== null ? ', `RollupKey` = NULL' : '';
+}
+
 /** Quote a list of names as a SQL list of JSON paths: `'$.a', '$.b'`. A name with a dot is a nested path. */
 function _activityLogRetentionJsonPaths(array $names): string
 {
@@ -666,6 +676,7 @@ function _activityLogRetentionAccountPass(\mysqli $db, bool $apply, int $days, a
             continue;
         }
         if ($apply) {
+            $unmark = _activityLogRetentionUnmarkSql($db);
             $db->begin_transaction();
             try {
                 foreach ($groups as $flags => $ids) {
@@ -678,7 +689,7 @@ function _activityLogRetentionAccountPass(\mysqli $db, bool $apply, int $days, a
                                                SET `Details` = {$detailsSet},
                                                    `UserAgent` = CASE WHEN `UserId` IS NOT NULL THEN '' ELSE `UserAgent` END,
                                                    `EntityId` = {$entitySet},
-                                                   `UserId` = NULL
+                                                   `UserId` = NULL{$unmark}
                                              WHERE `Id` IN ({$marks})");
                         $up->bind_param(str_repeat('i', count($chunk)), ...$chunk);
                         $up->execute();
@@ -984,6 +995,7 @@ function _activityLogRetentionSteps(\mysqli $db, bool $apply, int $batch, array 
         }
         if ($apply && $byNew !== []) {
             /* All the changes of this step and their record lines are saved together, or not at all. */
+            $unmark = _activityLogRetentionUnmarkSql($db);
             $db->begin_transaction();
             try {
                 foreach ($byNew as $new => $items) {
@@ -991,7 +1003,7 @@ function _activityLogRetentionSteps(\mysqli $db, bool $apply, int $batch, array 
                     $summary['maxBatch'] = max($summary['maxBatch'], count($ids));
                     $marks = implode(',', array_fill(0, count($ids), '?'));
                     $up = $db->prepare("UPDATE `tblActivityLog` FORCE INDEX (PRIMARY) SET `IpAddress` = ?, `IpProxyChain` = NULL,
-                                               `ProxyVpnDetail` = IF(`ProxyVpnDetail` IS NULL, NULL, JSON_REMOVE(`ProxyVpnDetail`, {$rawHeaders}))
+                                               `ProxyVpnDetail` = IF(`ProxyVpnDetail` IS NULL, NULL, JSON_REMOVE(`ProxyVpnDetail`, {$rawHeaders})){$unmark}
                                          WHERE `Id` IN ({$marks})");
                     $up->bind_param('s' . str_repeat('i', count($ids)), $new, ...$ids);
                     $up->execute();

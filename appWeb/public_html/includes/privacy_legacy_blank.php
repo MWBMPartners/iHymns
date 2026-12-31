@@ -61,6 +61,7 @@ const PRIVACY_LEGACY_AUDIT_BLANKS = [
     'Country'      => 'NULL',
     'IpProxyChain' => 'NULL',   /* holds forwarded client addresses */
     'ProxyVpnDetail' => 'NULL', /* provider/score detail derived from the address */
+    'RollupKey'    => 'NULL',   /* a mark made from the account, address and browser (#2497) */
 ];
 
 /**

@@ -57,6 +57,8 @@ $hasObsCols = activityLogObsColumnsExist($db);
 /* SELECT tail for the observability columns — empty on a pre-migration deploy
    so the query still compiles. Reused by the CSV export + the main SELECT. */
 $obsColsSql = $hasObsCols ? ', a.Environment, a.RequestPath, a.Referrer, a.Country' : '';
+/* #2497 — how many calls a counted line stands for; empty before that migration. */
+$countColsSql = activityLogCountsRepeats() ? ', a.HitCount, UNIX_TIMESTAMP(a.LastAt) AS LastAtTs' : '';
 
 /* Proxy/VPN columns (migrate-activity-log-proxy-vpn.php) — probed ONCE here so
    the CSV export, the paginated SELECT, AND the #1302 infinite-scroll fragment
@@ -128,6 +130,8 @@ $filterRequestId  = trim((string)($_GET['request_id']  ?? ''));
 $filterDays       = (int)($_GET['days'] ?? 1);
 if (!in_array($filterDays, [1, 7, 30, 90, 365], true)) { $filterDays = 1; }
 $filterSearch     = trim((string)($_GET['q'] ?? ''));
+/* #2497 — "calls" are the one line per request; "details" are the lines the code wrote about them. */
+$filterKind       = trim((string)($_GET['kind'] ?? ''));
 /* #1315 — default the Env filter to the CURRENT environment on a BARE load (no
    ?env= param) so each env's log shows its OWN rows instead of the cross-env
    firehose that masked the real origin of errors (the prod/beta s.SongbookName
@@ -168,6 +172,11 @@ if ($filterUser !== '') {
 if (in_array($filterResult, ['success', 'failure', 'error'], true)) {
     $where[]  = 'a.Result = ?';
     $params[] = $filterResult;
+    $types   .= 's';
+}
+if (in_array($filterKind, ['calls', 'details'], true)) {
+    $where[]  = ($filterKind === 'calls') ? 'a.Action LIKE ?' : 'a.Action NOT LIKE ?';
+    $params[] = 'request.%';
     $types   .= 's';
 }
 if ($filterEntityType !== '') {
@@ -237,6 +246,7 @@ $buildQuery = function (array $overrides = []) use ($filterEnv) {
         'action'      => $_GET['action']      ?? '',
         'user'        => $_GET['user']        ?? '',
         'result'      => $_GET['result']      ?? '',
+        'kind'        => $_GET['kind']        ?? '',
         'entity_type' => $_GET['entity_type'] ?? '',
         'entity_id'   => $_GET['entity_id']   ?? '',
         'request_id'  => $_GET['request_id']  ?? '',
@@ -262,12 +272,12 @@ $buildQuery = function (array $overrides = []) use ($filterEnv) {
    instead of this. This OFFSET path is retained ONLY as the no-JS fallback,
    where each ?page= load is a fresh independent snapshot and a one-row seam
    overlap is immaterial. */
-$fetchActivityPage = function (int $pageNum) use ($db, $whereSql, $params, $types, $pageSize, $proxyColsSql, $obsColsSql): array {
+$fetchActivityPage = function (int $pageNum) use ($db, $whereSql, $params, $types, $pageSize, $proxyColsSql, $obsColsSql, $countColsSql): array {
     $pageNum = max(1, $pageNum);
     $offsetN = ($pageNum - 1) * $pageSize;
 
     $countStmt = $db->prepare(
-        'SELECT COUNT(*)
+        'SELECT COUNT(*), ' . ($countColsSql !== '' ? 'COALESCE(SUM(a.HitCount), 0)' : 'COUNT(*)') . '
            FROM tblActivityLog a
            LEFT JOIN tblUsers u ON u.Id = a.UserId ' . $whereSql
     );
@@ -275,6 +285,7 @@ $fetchActivityPage = function (int $pageNum) use ($db, $whereSql, $params, $type
     $countStmt->execute();
     $cRow = $countStmt->get_result()->fetch_row();
     $totalN = (int)($cRow[0] ?? 0);
+    $callsN = (int)($cRow[1] ?? 0);
     $countStmt->close();
 
     /* #805 — UNIX_TIMESTAMP(a.CreatedAt) feeds the unambiguous-UTC cell + the
@@ -283,7 +294,7 @@ $fetchActivityPage = function (int $pageNum) use ($db, $whereSql, $params, $type
     $stmt = $db->prepare(
         'SELECT a.Id, a.CreatedAt, UNIX_TIMESTAMP(a.CreatedAt) AS CreatedAtTs,
                 a.Action, a.EntityType, a.EntityId, a.Result,
-                a.Details, a.IpAddress' . $proxyColsSql . $obsColsSql . ', a.UserAgent, a.RequestId, a.Method,
+                a.Details, a.IpAddress' . $proxyColsSql . $obsColsSql . $countColsSql . ', a.UserAgent, a.RequestId, a.Method,
                 a.DurationMs, u.Username
            FROM tblActivityLog a
            LEFT JOIN tblUsers u ON u.Id = a.UserId
@@ -296,7 +307,7 @@ $fetchActivityPage = function (int $pageNum) use ($db, $whereSql, $params, $type
     $pageRows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
     $stmt->close();
 
-    return [$pageRows, $totalN];
+    return [$pageRows, $totalN, $callsN];
 };
 
 /* #1302 — fetch ONE page of activity rows by KEYSET (SEEK) for the JS
@@ -317,7 +328,7 @@ $fetchActivityPage = function (int $pageNum) use ($db, $whereSql, $params, $type
    predicate), so an initial fragment fetch with no cursor still works. Returns
    just $rows — there is no $total for a keyset page; end-of-data is "fewer rows
    than $pageSize came back" (handled by the caller). */
-$fetchActivityKeyset = function (string $cursorTs, int $cursorId) use ($db, $whereSql, $params, $types, $pageSize, $proxyColsSql, $obsColsSql): array {
+$fetchActivityKeyset = function (string $cursorTs, int $cursorId) use ($db, $whereSql, $params, $types, $pageSize, $proxyColsSql, $obsColsSql, $countColsSql): array {
     /* Copy the shared filter binds, then append the seek binds so the canonical
        $params/$types (reused by COUNT, OFFSET SELECT, CSV) are never mutated. */
     $kParams = $params;
@@ -334,7 +345,7 @@ $fetchActivityKeyset = function (string $cursorTs, int $cursorId) use ($db, $whe
     $stmt = $db->prepare(
         'SELECT a.Id, a.CreatedAt, UNIX_TIMESTAMP(a.CreatedAt) AS CreatedAtTs,
                 a.Action, a.EntityType, a.EntityId, a.Result,
-                a.Details, a.IpAddress' . $proxyColsSql . $obsColsSql . ', a.UserAgent, a.RequestId, a.Method,
+                a.Details, a.IpAddress' . $proxyColsSql . $obsColsSql . $countColsSql . ', a.UserAgent, a.RequestId, a.Method,
                 a.DurationMs, u.Username
            FROM tblActivityLog a
            LEFT JOIN tblUsers u ON u.Id = a.UserId
@@ -420,6 +431,10 @@ $renderActivityRows = function (array $rowsToRender) use ($hasObsCols, $resultBa
             </td>
             <td class="activity-action">
                 <?= htmlspecialchars((string)$r['Action'], ENT_QUOTES, 'UTF-8') ?>
+                <?php if ((int)($r['HitCount'] ?? 1) > 1): ?>
+                    <span class="badge bg-secondary" title="One line standing for this many calls">×<?= number_format((int)$r['HitCount']) ?></span>
+                    <span class="d-block text-muted small">last <?= ihymnsTimeHtmlEpoch((int)($r['LastAtTs'] ?? 0), 'seconds') ?></span>
+                <?php endif; ?>
             </td>
             <td class="small">
                 <?php if ($r['EntityType'] !== '' || $r['EntityId'] !== ''): ?>
@@ -588,11 +603,15 @@ if (($_GET['export'] ?? '') === 'csv') {
         $headerRow[] = 'Referrer';
         $headerRow[] = 'Country';
     }
+    if ($countColsSql !== '') {
+        $headerRow[] = 'HitCount';
+        $headerRow[] = 'LastAtUtc';
+    }
     ihymns_fputcsv($out, $headerRow);
     $stmt = $db->prepare(
         'SELECT a.Id, a.CreatedAt, UNIX_TIMESTAMP(a.CreatedAt) AS CreatedAtTs,
                 u.Username, a.Action, a.EntityType, a.EntityId,
-                a.Result, a.IpAddress' . $proxyColsSql . $obsColsSql . ', a.UserAgent, a.RequestId, a.Method,
+                a.Result, a.IpAddress' . $proxyColsSql . $obsColsSql . $countColsSql . ', a.UserAgent, a.RequestId, a.Method,
                 a.DurationMs, a.Details
            FROM tblActivityLog a
            LEFT JOIN tblUsers u ON u.Id = a.UserId
@@ -633,6 +652,10 @@ if (($_GET['export'] ?? '') === 'csv') {
             $csvRow[] = $row['Referrer']    ?? '';
             $csvRow[] = $row['Country']     ?? '';
         }
+        if ($countColsSql !== '') {
+            $csvRow[] = $row['HitCount'];
+            $csvRow[] = $row['LastAtTs'] !== null ? gmdate('Y-m-d\TH:i:s\Z', (int)$row['LastAtTs']) : '';
+        }
         ihymns_fputcsv($out, $csvRow);
     }
     $stmt->close();
@@ -645,9 +668,10 @@ if (($_GET['export'] ?? '') === 'csv') {
    bound query. */
 $page  = max(1, (int)($_GET['page'] ?? 1));
 $total = 0;
+$totalCalls = 0;
 $rows  = [];
 try {
-    [$rows, $total] = $fetchActivityPage($page);
+    [$rows, $total, $totalCalls] = $fetchActivityPage($page);
 } catch (\Throwable $e) {
     error_log('[manage/activity-log.php] ' . $e->getMessage());
     /* If the Activity Log viewer itself can't load, recording an
@@ -787,6 +811,14 @@ try {
                        placeholder="username or email">
             </div>
             <div class="col-md-2">
+                <label class="form-label mb-1" for="filter-kind">Show</label>
+                <select class="form-select form-select-sm" id="filter-kind" name="kind">
+                    <option value="">Calls and details</option>
+                    <option value="calls"   <?= $filterKind === 'calls'   ? 'selected' : '' ?>>Calls only</option>
+                    <option value="details" <?= $filterKind === 'details' ? 'selected' : '' ?>>Details only</option>
+                </select>
+            </div>
+            <div class="col-6 col-md-2">
                 <label class="form-label mb-1" for="filter-result">Result</label>
                 <select class="form-select form-select-sm" id="filter-result" name="result">
                     <option value="">— any —</option>
@@ -854,7 +886,7 @@ try {
 
         <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
             <p class="text-secondary small mb-0">
-                <?= number_format($total) ?> entr<?= $total === 1 ? 'y' : 'ies' ?> match —
+                <?= number_format($total) ?> entr<?= $total === 1 ? 'y' : 'ies' ?> match<?php if ($totalCalls > $total): ?> (<?= number_format($totalCalls) ?> including counted repeats)<?php endif; ?> —
                 <span data-activity-pagelabel>page <?= $page ?> of <?= $totalPages ?></span>.
             </p>
             <?php /* #1302 — infinite-scroll opt-in. Hidden for no-JS users (the

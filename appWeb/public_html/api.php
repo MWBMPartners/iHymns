@@ -11476,6 +11476,9 @@ if ($action !== null) {
             }
 
             $whereClause = !empty($where) ? 'WHERE ' . implode(' AND ', $where) : '';
+            /* #2497 — a counted line says how many calls it stands for. */
+            require_once __DIR__ . '/includes/activity_log.php';
+            $countSql = activityLogCountsRepeats() ? 'a.HitCount AS hitCount, a.LastAt AS lastAt,' : '1 AS hitCount, NULL AS lastAt,';
             $params[] = $logLimit;
             $params[] = $logOffset;
             $types   .= 'ii';
@@ -11486,6 +11489,7 @@ if ($action !== null) {
                         a.IpAddress AS ipAddress, a.UserAgent AS userAgent,
                         a.RequestId AS requestId, a.Method AS method,
                         a.DurationMs AS durationMs, a.CreatedAt AS createdAt,
+                        {$countSql}
                         u.Username AS username
                  FROM tblActivityLog a
                  LEFT JOIN tblUsers u ON u.Id = a.UserId
@@ -11501,6 +11505,7 @@ if ($action !== null) {
             foreach ($entries as &$e) {
                 $e['id'] = (int)$e['id'];
                 $e['durationMs'] = $e['durationMs'] !== null ? (int)$e['durationMs'] : null;
+                $e['hitCount'] = (int)$e['hitCount'];
                 if ($e['details'] !== null) {
                     $e['details'] = json_decode($e['details'], true);
                 }

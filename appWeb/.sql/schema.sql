@@ -2037,6 +2037,9 @@ CREATE TABLE IF NOT EXISTS tblActivityLog (
     Referrer        VARCHAR(2048)   NULL DEFAULT NULL COMMENT 'HTTP Referer header — where the request came from (#1207)',
     Country         CHAR(2)         NULL DEFAULT NULL COMMENT 'ISO-3166-1 alpha-2 country resolved from IpAddress AT log time (snapshot; geo resolver #1208 populates it)',
     CreatedAt       TIMESTAMP(6)    NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT 'Microsecond precision (#1287) — logActivity writes NOW(6); the Id PK is the tiebreaker for same-instant rows (#1285)',
+    HitCount        INT UNSIGNED    NOT NULL DEFAULT 1 COMMENT 'How many calls this line stands for (#2497, D-204)',
+    LastAt          TIMESTAMP(6)    NULL DEFAULT NULL COMMENT 'When the last counted call happened (NULL while there is only one)',
+    RollupKey       CHAR(32)        NULL DEFAULT NULL COMMENT 'One-way mark that lets a repeat check find its line (NULL on ordinary lines)',
 
     /* (EntityType, EntityId) is polymorphic and un-FK'd on purpose — and here
        that is a FEATURE, not the compromise it is on tblContentRestrictions.
@@ -2066,6 +2069,7 @@ CREATE TABLE IF NOT EXISTS tblActivityLog (
     INDEX idx_Environment       (Environment),
     INDEX idx_RequestPath       (RequestPath(191)),
     INDEX idx_Country           (Country),
+    UNIQUE INDEX uq_RollupKey   (RollupKey),
 
     CONSTRAINT fk_Log_User
         FOREIGN KEY (UserId) REFERENCES tblUsers(Id)

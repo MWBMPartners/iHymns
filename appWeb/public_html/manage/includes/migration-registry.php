@@ -5664,4 +5664,20 @@ return [
             return !_migProbe_columnExists($db, 'tblOrganisations', 'ExportDefaultsJson');
         },
     ],
+    'activity-log-counted-lines' => [
+        'script' => 'migrate-activity-log-counted-lines.php',
+        'card' => [
+            'title'  => 'Counted activity-log lines (#2497)',
+            'body'   => 'Adds three columns so that the checks a phone makes every few seconds during a service are kept'
+                      . ' as one line with a count. <strong>Nothing already stored is changed.</strong> It may take a'
+                      . ' while on a large log. Safe to re-run.',
+            'button' => 'Run Counted Log Lines Migration',
+        ],
+        'probe' => static function (\mysqli $db): bool {
+            return !_migProbe_columnExists($db, 'tblActivityLog', 'HitCount')
+                || !_migProbe_columnExists($db, 'tblActivityLog', 'LastAt')
+                || !_migProbe_columnExists($db, 'tblActivityLog', 'RollupKey')
+                || !_migProbe_indexExists($db, 'tblActivityLog', 'uq_RollupKey');
+        },
+    ],
 ];

@@ -86,6 +86,19 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
     exit('Access denied.');
 }
 
+/**
+ * Checks that repeat on their own every few seconds (#2497, D-204): a successful
+ * one adds to a counted line instead of writing a new line. The names are the
+ * request line's EntityId. A failed one always gets its own line.
+ */
+const IHYMNS_COUNTED_CHECKS = [
+    'service_poll', 'live_follow_poll', 'live_follow_heartbeat', 'notifications_list',
+    'service_code_current', 'service_code_rotate', 'api2:import_zip_status',
+];
+
+/** One counted line covers this many seconds (D-204: 10 minutes). */
+const IHYMNS_COUNTED_SLOT_SECONDS = 600;
+
 /** Cap on activity-log writes per HTTP request — guards against runaway loops. */
 const IHYMNS_LOG_PER_REQUEST_CAP = 200;
 
@@ -221,6 +234,9 @@ function activityLogResolveUserId(?int $userId): ?int
  * @param int|null $durationMs Wall-clock duration of the logged op.
  * @param bool    $exemptFromCap TRUE for the request line only: it is written
  *                              even after the per-request limit (#2497).
+ * @param string|null $countedBy When set, repeats within 10 minutes by the same
+ *                              caller add to one line. The text is what tells
+ *                              two counted things apart; it is only hashed.
  *
  * @return void Best-effort. It throws only when a transaction was open on
  *              the shared connection as the call began AND the write met an
@@ -238,7 +254,8 @@ function logActivity(
     string $result     = 'success',
     ?int   $userId     = null,
     ?int   $durationMs = null,
-    bool   $exemptFromCap = false
+    bool   $exemptFromCap = false,
+    ?string $countedBy = null
 ): void {
     /* A detailed line that failed inside a request that worked: the request line says so. */
     if ($result !== 'success' && !$exemptFromCap && ($GLOBALS['_ihymnsInnerFailure'] ?? '') !== 'error') {
@@ -248,7 +265,7 @@ function logActivity(
     /* Per-request flood cap. A logging-induced infinite loop would
        otherwise drown the table; one warning is enough. */
     $count = activityLogWriteCount();
-    if ($count >= IHYMNS_LOG_PER_REQUEST_CAP && !$exemptFromCap) {
+    if ($count >= IHYMNS_LOG_PER_REQUEST_CAP && !$exemptFromCap && !($countedBy !== null && activityLogCountsRepeats())) {
         if ($count === IHYMNS_LOG_PER_REQUEST_CAP) {
             error_log('[activity_log] per-request cap reached (' . IHYMNS_LOG_PER_REQUEST_CAP
                 . '); further log calls in this request are dropped.');
@@ -423,12 +440,25 @@ function logActivity(
         $types .= 'sssi';
         array_push($values, $ua, $rid, $methodTrim, $duration);
 
+        /* #2497 — a counted line: the same caller's repeat in the same 10 minutes
+           finds the line by this mark and adds one to it. */
+        $onRepeat = '';
+        if ($countedBy !== null && activityLogCountsRepeats()) {
+            $cols[] = '`RollupKey`';
+            $types .= 's';
+            $values[] = substr(hash('sha256', implode("\n", [
+                $environment, $actionTrim, $entityTrim, $entityIdTrim, $result, (string)$resolvedUserId, $ip, $ua,
+                $countedBy, (string)intdiv(time(), IHYMNS_COUNTED_SLOT_SECONDS),
+            ])), 0, 32);
+            $onRepeat = ' ON DUPLICATE KEY UPDATE `HitCount` = `HitCount` + 1, `LastAt` = NOW(6)';
+        }
+
         $placeholders = implode(', ', array_fill(0, count($cols), '?'));
         $stmt = $db->prepare(
             /* NOW(6) captures microsecond precision (#1287) when CreatedAt is
                TIMESTAMP(6); on a pre-migration second-granularity column MySQL
                just truncates the fraction, so this is safe before the migration. */
-            'INSERT INTO tblActivityLog (' . implode(', ', $cols) . ', CreatedAt) VALUES (' . $placeholders . ', NOW(6))'
+            'INSERT INTO tblActivityLog (' . implode(', ', $cols) . ', CreatedAt) VALUES (' . $placeholders . ', NOW(6))' . $onRepeat
         );
         /* #926 — bindParamSafe throws a context-named error if types/args ever
            drift; here they're built together so they can't, but keep the guard. */
@@ -461,6 +491,26 @@ function logActivity(
            One error_log so admins can spot a sustained outage. */
         error_log('[activity_log] write failed for "' . $action . '": ' . $e->getMessage());
     }
+}
+
+/** Has the counted-lines migration run? Asked once per process (#2497). */
+function activityLogCountsRepeats(): bool
+{
+    static $ready = null;
+    if ($ready === null) {
+        try {
+            $probe = getDbMysqli()->query(
+                "SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS
+                  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblActivityLog' AND INDEX_NAME = 'uq_RollupKey'"
+            );
+            $ready = (int)$probe->fetch_row()[0] > 0;
+        } catch (\Throwable $_e) {
+            /* @lock-check-ignore: the activity log only. */
+            if (songRelocateIsTransactionFatal($_e)) { throw $_e; }
+            return false;
+        }
+    }
+    return $ready;
 }
 
 /**
@@ -1040,10 +1090,24 @@ function activityLogWriteRequestLine(
             $extra['inner'] = $GLOBALS['_ihymnsInnerFailure'];
         }
 
+        $asked = activityLogRequestAction($source);
+        /* D-204: a successful repeat check is counted; a failed one has its own
+           line. Other refused-for-too-often calls are counted too, so a flood of
+           them cannot fill the table. */
+        $countedBy = null;
+        $isCheck = in_array($asked, IHYMNS_COUNTED_CHECKS, true);
+        if (($isCheck && $result === 'success' && !isset($extra['inner'])) || (!$isCheck && $statusInt === 429)) {
+            $who = [(string)$statusInt];
+            foreach (['presenceToken', 'token', 'code', 'sessionId', 'job_id'] as $name) {
+                $who[] = is_string($_GET[$name] ?? null) ? $_GET[$name] : '';
+            }
+            $countedBy = implode("\n", $who);
+        }
+
         logActivity(
             $action,
             $source,
-            activityLogRequestAction($source),
+            $asked,
             [
                 'status'      => $statusInt,
                 'path'        => mb_strcut(activityLogScrubPath($path), 0, 255, 'UTF-8'),
@@ -1058,7 +1122,8 @@ function activityLogWriteRequestLine(
             $result,
             $userId,
             $duration,
-            true
+            true,
+            $countedBy
         );
     } catch (\Throwable $_e) {
         /* Per-request logger must never compound an existing

@@ -9274,6 +9274,10 @@ paths:
       description: |
         Retrieve the system activity log with optional filtering by action
         type or user. Requires admin or global_admin role.
+        Every page and API call has one line whose action is `request.success`,
+        `request.failure` or `request.error`; its `entityId` names the call.
+        Other lines are details the code wrote about a call. To count calls, use
+        the `request.` lines and add up `hitCount`.
       security:
         - bearerAuth: []
       parameters:
@@ -30614,6 +30618,22 @@ components:
           type: string
           nullable: true
           description: Username of the actor
+        result:
+          type: string
+          enum: [success, failure, error]
+        requestId:
+          type: string
+          description: Groups every line written for one request
+        durationMs:
+          type: integer
+          nullable: true
+        hitCount:
+          type: integer
+          description: How many calls the line stands for. 1, except for repeat checks and refused-too-often calls, which are counted per caller per 10 minutes.
+        lastAt:
+          type: string
+          nullable: true
+          description: When the last counted call happened (null while there is only one)
 
     # -------------------------------------------------------------------------
     # Admin write-input shapes (#719 PR 2b)
