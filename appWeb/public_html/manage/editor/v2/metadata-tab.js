@@ -308,8 +308,9 @@ export function mountMetadataTab(container, opts) {
            #1851 — resolves TRUE on success, FALSE on failure (never
            rejects); flushPending() sums the FALSEs into a failure count for
            the shell's Save-button outcome report. */
-        /* #2544 — a title goes with the "keep my capitals" tick, so the server applies it to these words. */
-        const keep = field === 'title' && titleBox ? titleBox.asTyped() : undefined;
+        /* #2544 — a title goes with the "keep my capitals" tick, so the server applies it to these words.
+           So does a language: it is sent before the tick's own change, and the title follows it. */
+        const keep = (field === 'title' || field === 'language') && titleBox ? titleBox.asTyped() : undefined;
         return api.updateMetadata(liveSongId, field, value, keep === undefined ? undefined : { titleAsTyped: keep }).then((res) => {
             if (field === 'title' && titleBox) {
                 const s = store.get('song');

@@ -737,6 +737,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST'
             : "SongbookAbbr = ? AND (Language IS NULL OR Language IN ('', 'und'))";
         require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_title_language.php';
         $batch = bin2hex(random_bytes(16));
+        @set_time_limit(300);   // every filled song's title is looked at
 
         /* One transaction: the languages and the titles change together or not at all. */
         $db->begin_transaction();

@@ -1167,7 +1167,8 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 statusEl.textContent = `Done — ${JSON.stringify(d.per_source)}`;
                 /* #2544, D-232 — let the counts be read before the page reloads. */
                 if (d.titles_adjusted || d.titles_to_check) {
-                    statusEl.textContent = `Done. ${d.titles_adjusted} titles adjusted, ${d.titles_to_check} to check. `;
+                    const notes = Object.entries(d.per_source || {}).filter(([, v]) => v.note).map(([k, v]) => `${k}: ${v.note}`).join(' ');
+                    statusEl.textContent = `Done. ${d.titles_adjusted} titles adjusted, ${d.titles_to_check} to check. ${notes} `;
                     const again = document.createElement('button');
                     again.type = 'button';
                     again.className = 'btn btn-link btn-sm p-0 align-baseline';

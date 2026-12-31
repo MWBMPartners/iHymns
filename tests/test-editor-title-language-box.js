@@ -103,6 +103,7 @@ check('an answer with nothing about the title says nothing', () => {
 console.log('The wiring');
 const tab = readFileSync(new URL('../appWeb/public_html/manage/editor/v2/metadata-tab.js', import.meta.url), 'utf8');
 check('the metadata tab hands the language answer to the box', () => assert.match(tab, /titleBox\.languageSaved\(res\)/));
+check('a language save carries the tick', () => assert.match(tab, /field === 'title' \|\| field === 'language'\) && titleBox \? titleBox\.asTyped\(\)/));
 check('the old offer is gone', () => assert.doesNotMatch(tab, /titleSuggestion/));
 const books = readFileSync(new URL('../appWeb/public_html/manage/songbooks.php', import.meta.url), 'utf8');
 check('"apply to all songs" says titles will be adjusted, and reports the counts', () => {

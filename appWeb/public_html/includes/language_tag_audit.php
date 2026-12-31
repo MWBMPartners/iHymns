@@ -102,11 +102,15 @@ function languageTagSources(\mysqli $db): array
     $rows = [];
     try {
         $res = $db->query(
-            "SELECT TABLE_NAME, COLUMN_NAME
-               FROM INFORMATION_SCHEMA.COLUMNS
-              WHERE TABLE_SCHEMA = DATABASE()
-                AND COLUMN_NAME IN ('Language', 'LanguageCode', 'TargetLanguage')
-              ORDER BY TABLE_NAME, COLUMN_NAME"
+            /* Tables only. A view such as v_ChristianSongs writes through to its
+               table, past that table's own remap step (#2544). */
+            "SELECT c.TABLE_NAME, c.COLUMN_NAME
+               FROM INFORMATION_SCHEMA.COLUMNS c
+               JOIN INFORMATION_SCHEMA.TABLES t ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME
+              WHERE c.TABLE_SCHEMA = DATABASE()
+                AND t.TABLE_TYPE = 'BASE TABLE'
+                AND c.COLUMN_NAME IN ('Language', 'LanguageCode', 'TargetLanguage')
+              ORDER BY c.TABLE_NAME, c.COLUMN_NAME"
         );
         if ($res) {
             while ($r = $res->fetch_assoc()) {
@@ -509,6 +513,7 @@ function languageTagRemap(\mysqli $db, string $fromTag, string $toTag, ?int $use
     /* #2544, D-232: titles follow the renamed language, listed under one batch. */
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_title_language.php';
     $batch = bin2hex(random_bytes(16));
+    @set_time_limit(300);   // every renamed song's title is looked at
     $titles = ['changed' => [], 'check' => [], 'clashes' => []];
 
     foreach ($sources as $src) {

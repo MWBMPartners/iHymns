@@ -34,6 +34,7 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_title_store.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'title_case_cleanup.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_soft_delete.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'transaction_fatal.php';
 
 /**
  * What one title becomes for a new language. Pure.
@@ -114,6 +115,7 @@ function songTitlesFollowLanguage(\mysqli $db, array $songsBefore, array $altsBe
         try {
             titleCleanupWrite($db, $kind, $id, $next['title']);
         } catch (\mysqli_sql_exception $e) {
+            if (songRelocateIsTransactionFatal($e)) { throw $e; }
             /* 1062 = this song already has that title. Only this statement is undone. */
             if ($e->getCode() !== 1062) { throw $e; }
             $out['clashes'][] = ['songId' => $songId, 'title' => $old, 'new' => $next['title']];

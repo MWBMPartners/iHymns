@@ -1944,7 +1944,9 @@ try {
            (the editor's "Keep what I typed"). Sent on its own, the field `titleAsTyped`
            only sets the tick. */
         require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_title_store.php';
-        $titleTick = $field === 'title' && array_key_exists('titleAsTyped', $body) ? !empty($body['titleAsTyped']) : null;
+        /* Sent with a language too, so the tick is stored BEFORE the title follows
+           that language (D-227: a ticked title is never changed). */
+        $titleTick = ($field === 'title' || $field === 'language') && array_key_exists('titleAsTyped', $body) ? !empty($body['titleAsTyped']) : null;
         if (($titleTick === true || $column === 'TitleAsTyped') && !songTitleAsTypedReady($db)) {
             ed2_respond(['ok' => false, 'reason' => 'not_migrated', 'error' => 'This site has not run the "Title Case song titles" card yet, so capitals cannot be kept as typed.'], 409);
         }

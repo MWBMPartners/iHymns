@@ -675,6 +675,16 @@ function editorSaveSongCore(): array
             /* 1 = this transaction inserted the row (an update of an existing one gives 2 or 0). */
             $rowInserted = $upsert->affected_rows === 1;
             $upsert->close();
+            /* #1860 go-live — mint this song's permanent IL-id (ILS…) right
+               after the row is safely committed-to. Called UNCONDITIONALLY
+               on both create AND edit — ilidStampNewRow()'s own idempotency
+               (a non-NULL IlId is returned as-is, no allocation) is what
+               makes that safe, and it self-heals a pre-#1860 row's missing
+               IlId the next time a curator saves it. Fail-safe: swallows
+               everything except a transaction-fatal deadlock/lock-timeout,
+               which it re-throws so this save's own catch below rolls back
+               honestly instead of committing a partially-written row. */
+            ilidStampNewRow($db, 'song', $songId, 'SongId');
             /* #2506: the song was here when this save read it, yet the write made a
                new row: someone else deleted, merged or moved it meanwhile. Keeping
                the row would bring the old number back without its words, so undo
@@ -690,6 +700,7 @@ function editorSaveSongCore(): array
             $songInserted = $prevRow === null && $rowInserted;
             if ($titleTick !== null) { songTitleSetAsTyped($db, 'tblSongs', $songId, $titleTick); }
             if ($titleSave !== null) { songTitleSetTyped($db, 'tblSongs', $songId, $titleSave['typed']); }
+
             /* #2544, D-232: a new language means other capitals, for this title when it
                was not typed now, and for the alternative titles and works that follow. */
             $followed = null;
@@ -704,17 +715,6 @@ function editorSaveSongCore(): array
                     $keptTyped = $now['typed'];
                 }
             }
-
-            /* #1860 go-live — mint this song's permanent IL-id (ILS…) right
-               after the row is safely committed-to. Called UNCONDITIONALLY
-               on both create AND edit — ilidStampNewRow()'s own idempotency
-               (a non-NULL IlId is returned as-is, no allocation) is what
-               makes that safe, and it self-heals a pre-#1860 row's missing
-               IlId the next time a curator saves it. Fail-safe: swallows
-               everything except a transaction-fatal deadlock/lock-timeout,
-               which it re-throws so this save's own catch below rolls back
-               honestly instead of committing a partially-written row. */
-            ilidStampNewRow($db, 'song', $songId, 'SongId');
 
             /* #2280 — reconcile who/when the public-domain flags were confirmed ($pdPrev was
                taken just above the INSERT). The tick itself is the confirmation (rule #44): 0->1

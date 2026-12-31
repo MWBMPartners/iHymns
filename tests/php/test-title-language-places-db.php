@@ -89,6 +89,11 @@ $x = $song('CP', 'Grosser Gott', null, 'und');
 $r = api2($ctx, $token, 'metadata_field_update', ['songId' => $x, 'field' => 'language', 'value' => 'de']);
 chk('a title a person should look at is flagged', ($r['data']['titleCheck'] ?? null) === true && !isset($r['data']['previousTitle']), $r['raw']);
 
+$k = $song('CP', 'Grace And Mercy', 'grace and mercy', 'und');
+$r = api2($ctx, $token, 'metadata_field_update', ['songId' => $k, 'field' => 'language', 'value' => 'en', 'titleAsTyped' => true]);
+chk('a tick sent with the language keeps the title as it is', $both($k)[0] === 'Grace And Mercy'
+    && (int)$db->query("SELECT TitleAsTyped FROM tblSongs WHERE SongId = '{$k}'")->fetch_row()[0] === 1, [$both($k), $r['raw']]);
+
 echo "Whole-song save\n";
 $w = $song('CP', 'Pan De Vida', 'pan de vida', 'und');
 $db->query("INSERT INTO tblSongAlternativeTitles (SongId, Title, TitleTyped) VALUES ('{$w}', 'Luz Del Mundo', 'luz del mundo')");
@@ -133,6 +138,14 @@ chk('the song title follows the renamed tag', $both($t)[0] === 'Dios de Amor', [
 chk('so does an alternative title with that tag',
     $db->query("SELECT Title FROM tblSongAlternativeTitles WHERE SongId = '{$t}'")->fetch_row()[0] === 'Luz del Mundo');
 chk('the answer counts the titles', ($r['data']['titles_adjusted'] ?? 0) >= 2 && isset($r['data']['titles_to_check']), $r['raw']);
+
+$v = $song('CP', 'Dios De Paz', 'dios de paz', 'qzx');
+$db->query('RENAME TABLE tblTitleCaseChanges TO t2544_away');
+$pre = lh_call($ctx, 'alpha', 'admin_language_remap_tag', ['bearer' => $token, 'body' => ['from_tag' => 'qzx', 'to_tag' => 'es', 'confirm_total' => 0]]);
+$r = lh_call($ctx, 'alpha', 'admin_language_remap_tag', ['bearer' => $token, 'body' => ['from_tag' => 'qzx', 'to_tag' => 'es', 'confirm_total' => $pre['data']['live_total'] ?? 0]]);
+$db->query('RENAME TABLE t2544_away TO tblTitleCaseChanges');
+chk('a rename whose titles fail leaves those songs on the old tag, through any view too',
+    $db->query("SELECT Language FROM tblSongs WHERE SongId = '{$v}'")->fetch_row()[0] === 'qzx' && $both($v)[0] === 'Dios De Paz', [$both($v), $r['raw']]);
 
 echo "The backfill card\n";
 $book('BF', 'es');
