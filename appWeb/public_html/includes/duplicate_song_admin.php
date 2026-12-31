@@ -300,11 +300,16 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
         if (!isset($pair[$survivor], $pair[$duplicate])) { throw new \RuntimeException('a song could not be read'); }
         $words = ihymns_sim_compare($pair[$duplicate], $pair[$survivor])['words'];
         $plan  = duplicateMergeWordsPlan($db, $survivor, $duplicate);
+        $clash = duplicateMergeRulesClash($db, $survivor, $duplicate);
     } catch (\Throwable $e) {
         try { $db->rollback(); } catch (\Throwable $_) {}
         error_log('[duplicate merge] words not compared: ' . $e->getMessage());
         return ['ok' => false, 'status' => 500, 'reason' => 'words_unchecked',
             'error' => 'Not merged: the words of the two songs could not be compared. Nothing was changed.'];
+    }
+    if ($clash !== null) {
+        $db->rollback();
+        return ['ok' => false, 'status' => 409, 'reason' => 'access_rules', 'error' => $clash];
     }
     if ($words === 'different' && !$confirmDifferent) {
         $db->rollback();
@@ -319,9 +324,11 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
     }
 
     try {
+        /* #2520 — first, so the history copy is of the song as it was. */
+        $ccli = duplicateMergeCcli($db, $survivor, $duplicate, $userId);
         duplicateMergeWordsApply($db, $survivor, $duplicate, $plan);
         /* #2520 — records that are not in the lists below. */
-        $notKept = duplicateMergeRecordsApply($db, $survivor, $duplicate);
+        $notKept = array_merge($ccli['notKept'], duplicateMergeRecordsApply($db, $survivor, $duplicate));
         /* Single-column FK tables. */
         foreach (DUPLICATE_SONG_MERGE_FK_TABLES_SINGLE as $t) {
             $u = $db->prepare("UPDATE IGNORE `{$t}` SET SongId = ? WHERE SongId = ?");
@@ -452,8 +459,11 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
            leaving a count that disagrees with the songs). */
         require_once __DIR__ . DIRECTORY_SEPARATOR . 'songbook_count.php';
         songbookRecomputeSongCount($db, ...$bookAbbrs);
+        if ($ccli['carried']) { ed2_touchRevision($db, $survivor, $userId, 'merge', true, true); }
 
         $db->commit();
+        /* The number files the song with other versions of the same work (#1860). */
+        if ($ccli['carried']) { ed2_songWorkAutolink($db, $survivor); }
         duplicateMergeRecordsLog($survivor, $duplicate, $notKept, $userId);
 
         return [

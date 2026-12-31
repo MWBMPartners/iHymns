@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- fix(admin): merging duplicate songs gives a kept song with no CCLI number the removed song's, so its usage records stay in the CCLI report; is refused, changing nothing, when the removed song's access rules have exceptions that could not move safely; works on installs without the request-correction or live-follow-revision cards; and logs dropped theme choices and Bible references (#2520).
 - docs(privacy): the privacy page no longer describes database backups as encrypted.
 - feat(logging): calls to other services and command-line script runs are in the activity log; repeat live-service checks are one line with a count (needs the "Counted activity-log lines" card); lines made while the database is down are kept and added later; the privacy page and admin help say so (#2497 steps 5 to 8).
 - fix(admin): merging duplicate songs now keeps the removed song's licence-usage records, copyright holders, royalty ids, song requests, theme choices, slide timings, Bible references, access restrictions and other records, by moving them to the kept song (#2520).

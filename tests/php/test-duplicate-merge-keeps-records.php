@@ -106,7 +106,7 @@ $db->query("INSERT INTO tblSongIdentityMap (SongId, SpotifyTrackId) VALUES ('AA-
 $db->query("INSERT INTO tblLyricsConflicts (GroupId, SongId, IncomingSource, ConflictType, DescriptionText, ExistingData, IncomingData) VALUES (1, 'AA-3', 'x', 'y', 'z', '{}', '{}')");
 $db->query("INSERT INTO tblIaImportCandidates (Identifier, SongbookAbbr, RunSha, SegmentIndex, SegmentFingerprint, Verdict, BestSongId) VALUES ('i', 'AA', 'r', 0, 'f', 'match', 'AA-3')");
 $db->query("INSERT INTO tblLiveFollowSessions (SessionCode, CurrentSongId, StateRevision, LastHeartbeatAt, HostUserId, StartedAt) VALUES ('ABCDEF', 'AA-3', 4, UTC_TIMESTAMP(), 7001, UTC_TIMESTAMP())");
-$db->query("INSERT INTO tblContentRestrictions (EntityType, EntityId, RestrictionType, Effect) VALUES ('song', 'AA-3', 'require_licence', 'allow'), ('song', 'AA-3', 'block_platform', 'deny'), ('song', 'AA-3', 'block_org', 'allow')");
+$db->query("INSERT INTO tblContentRestrictions (EntityType, EntityId, RestrictionType, Effect) VALUES ('song', 'AA-3', 'require_licence', 'allow'), ('song', 'AA-3', 'block_platform', 'deny')");
 /* A second set of words only the removed song has, waiting for review. */
 $db->query("INSERT INTO tblLyrics (SongId, Source) VALUES ('AA-3', 'other')");
 $other = (int)$db->insert_id;
@@ -121,7 +121,70 @@ foreach (['tblSongIdentityMap' => 'SongId', 'tblLyricsConflicts' => 'SongId', 't
     $is("{$t} moved", [['BB-3']], $all("SELECT {$c} FROM {$t}"));
 }
 $is('a live service shows the kept song, with a new revision', [['BB-3', '5']], array_map(static fn($x) => array_map('strval', $x), $all('SELECT CurrentSongId, StateRevision FROM tblLiveFollowSessions')));
-$is('rules that restrict follow; a rule that only lets people in does not', [['AA-3', 'block_org'], ['BB-3', 'block_platform'], ['BB-3', 'require_licence']], $all('SELECT EntityId, RestrictionType FROM tblContentRestrictions ORDER BY EntityId, RestrictionType'));
+$is('rules that restrict follow', [['BB-3', 'block_platform'], ['BB-3', 'require_licence']], $all('SELECT EntityId, RestrictionType FROM tblContentRestrictions ORDER BY EntityId, RestrictionType'));
+
+echo "\nthe CCLI number the report needs (the kept song has none)\n";
+$song('AA-4'); $song('BB-4'); $song('AA-5'); $song('BB-5');
+$db->query("UPDATE tblSongs SET Ccli = '123456' WHERE SongId = 'AA-4'");
+$db->query("UPDATE tblSongs SET Ccli = '999' WHERE SongId = 'AA-5'");
+$db->query("UPDATE tblSongs SET Ccli = '555' WHERE SongId = 'BB-5'");
+$db->query("INSERT INTO tblSongUsageEvents (SongId, UsedAt, UsageContext, Quantity) VALUES ('AA-4', '2026-05-01', 'printed', 7)");
+require_once $web . '/includes/ccli_report.php';
+$r = duplicateSongMergeExecute($db, 'BB-4', 'AA-4', false, 7001);
+chk('merged', $r['ok'], json_encode($r));
+$is('the kept song takes the number', [['123456']], $all("SELECT Ccli FROM tblSongs WHERE SongId = 'BB-4'"));
+$report = array_column(ccliReportSystemRows($db, '2026-05-01', '2026-05-02', false), 'printed_copies', 'song_id');
+$is('the CCLI report still counts the copies', 7, (int)($report['BB-4'] ?? -1));
+$is('history: a copy from before the change and one from after', [['baseline', ''], ['merge', '123456']],
+    $all("SELECT Action, JSON_UNQUOTE(JSON_EXTRACT(NewData, '$.song.Ccli')) FROM tblSongRevisions WHERE SongId = 'BB-4' ORDER BY Id"));
+$r = duplicateSongMergeExecute($db, 'BB-5', 'AA-5', false, 7001);
+chk('merged', $r['ok'], json_encode($r));
+$is('two numbers: the kept one stays', [['555']], $all("SELECT Ccli FROM tblSongs WHERE SongId = 'BB-5'"));
+$log = (string)($all("SELECT Details FROM tblActivityLog WHERE Action = 'song.merge_not_kept' AND EntityId = 'BB-5'")[0][0] ?? '');
+chk('the other number is in the activity log', str_contains($log, '999'), $log);
+
+echo "\ndropped theme choices and Bible references are written down\n";
+$song('AA-6'); $song('BB-6');
+$db->query("INSERT INTO tblPresentationThemeAssignments (ThemeId, AssignmentScope, SongId, DisplayRole, Priority) VALUES (1, 'song', 'AA-6', 'main', 41), (1, 'song', 'BB-6', 'main', 0)");
+$db->query("INSERT INTO tblSongScriptureRefs (SongId, Book, Chapter, VerseStart, Source) VALUES ('AA-6', 'ROM', 8, 1, 'hymnary'), ('BB-6', 'ROM', 8, 1, 'manual')");
+$r = duplicateSongMergeExecute($db, 'BB-6', 'AA-6', false, 7001);
+chk('merged', $r['ok'], json_encode($r));
+$log = (string)($all("SELECT Details FROM tblActivityLog WHERE Action = 'song.merge_not_kept' AND EntityId = 'BB-6'")[0][0] ?? '');
+chk('the dropped theme choice is logged', str_contains($log, 'tblPresentationThemeAssignments') && str_contains($log, '41'), $log);
+chk('the dropped Bible reference is logged', str_contains($log, 'hymnary'), $log);
+
+echo "\naccess rules with exceptions: nothing is merged\n";
+$n = 10;
+foreach ([
+    'a block and an exception' => [['block_platform', 'PWA', 'deny', 0], ['block_user', '7001', 'allow', 10]],
+    'a licence rule and an exception' => [['require_licence', 'ccli', 'deny', 0], ['block_user', '7001', 'allow', 10]],
+    'an exception spelt another way' => [['block_platform', 'PWA', 'deny', 0], ['block_user', '7001', 'DENY', 10]],
+] as $label => $set) {
+    $n++; $from = "AA-{$n}"; $to = "BB-{$n}"; $song($from); $song($to);
+    foreach ($set as [$type, $target, $effect, $priority]) {
+        $db->query("INSERT INTO tblContentRestrictions (EntityType, EntityId, RestrictionType, TargetId, Effect, Priority) VALUES ('song', '{$from}', '{$type}', '{$target}', '{$effect}', {$priority})");
+    }
+    $before = $all("SELECT * FROM tblContentRestrictions ORDER BY Id");
+    $r = duplicateSongMergeExecute($db, $to, $from, false, 7001);
+    chk("{$label}: refused", !$r['ok'] && ($r['status'] ?? 0) === 409 && ($r['reason'] ?? '') === 'access_rules', json_encode($r));
+    chk("{$label}: the message names the rules", str_contains((string)($r['error'] ?? ''), $set[0][0]) && str_contains((string)($r['error'] ?? ''), $set[1][0]), (string)($r['error'] ?? ''));
+    $is("{$label}: nothing changed", [2, true], [(int)$all("SELECT COUNT(*) FROM tblSongs WHERE SongId IN ('{$from}', '{$to}')")[0][0], $all("SELECT * FROM tblContentRestrictions ORDER BY Id") === $before]);
+}
+$song('AA-20'); $song('BB-20');
+$db->query("INSERT INTO tblContentRestrictions (EntityType, EntityId, RestrictionType, TargetId, Effect) VALUES ('song', 'AA-20', 'block_user', '7001', 'allow')");
+$r = duplicateSongMergeExecute($db, 'BB-20', 'AA-20', false, 7001);
+chk('exceptions alone do not stop a merge', $r['ok'], json_encode($r));
+$is('and stay behind', [['AA-20']], $all("SELECT EntityId FROM tblContentRestrictions WHERE EntityId IN ('AA-20', 'BB-20')"));
+
+echo "\nan install without the newer columns\n";
+$song('AA-21'); $song('BB-21');
+$db->query('ALTER TABLE tblSongRequests DROP FOREIGN KEY fk_Requests_TargetSong');
+$db->query('ALTER TABLE tblSongRequests DROP INDEX idx_SongId, DROP COLUMN SongId');
+$db->query('ALTER TABLE tblLiveFollowSessions DROP COLUMN StateRevision');
+$db->query("UPDATE tblLiveFollowSessions SET CurrentSongId = 'AA-21'");
+$r = duplicateSongMergeExecute($db, 'BB-21', 'AA-21', false, 7001);
+chk('a merge still works', $r['ok'], json_encode($r));
+$is('the live service still follows', [['BB-21']], $all('SELECT CurrentSongId FROM tblLiveFollowSessions'));
 
 echo "\nbefore the database cards are run\n";
 $db->query('SET FOREIGN_KEY_CHECKS = 0');

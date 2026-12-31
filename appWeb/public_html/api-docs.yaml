@@ -19009,6 +19009,12 @@ paths:
         different words; send `confirmDifferent: true` to merge them anyway
         (`force` does not do this). A `500` with `reason: words_unchecked`
         means the words could not be compared and nothing was changed.
+        A `409` with `reason: access_rules` means the duplicate has access
+        rules that restrict it and also exceptions that let some people back
+        in; moving only some would change who can see the survivor. The
+        `error` names the rules to sort out first. Nothing was changed, and no
+        flag overrides it. A survivor with no CCLI number takes the
+        duplicate's.
         Records that move to the survivor include: songbook entries, credits,
         favourites, view history, tags, catalogue and work membership,
         counterpart and translation links, media, external links and ids,

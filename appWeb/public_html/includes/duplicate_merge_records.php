@@ -28,6 +28,41 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
 }
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'duplicate_merge_words.php';   /* duplicateMergeTableExists() */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_editor_core.php';        /* the song writer and its history */
+
+/** A column a database card adds may not be there yet, though its table is. */
+function duplicateMergeColumnExists(\mysqli $db, string $table, string $column): bool
+{
+    return duplicateMergeRows($db, 'SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?', 'ss', $table, $column) !== [];
+}
+
+/**
+ * The CCLI report lists only songs that have a CCLI number, so a kept song with
+ * none takes the removed song's, or its moved usage records would not show.
+ * Call before anything else moves, so the history copy is of the song as it was.
+ *
+ * @return array{carried:bool, notKept:list<array<string,mixed>>}
+ */
+function duplicateMergeCcli(\mysqli $db, string $survivor, string $duplicate, ?int $userId): array
+{
+    /* @deleted-visible: the two songs of a merge, by id; the merge has already checked both are visible. */
+    /* @disabled-visible: admin surface; curators merge inside disabled songbooks too (#1765). */
+    $numbers = array_column(duplicateMergeRows($db,
+        'SELECT `SongId`, `Ccli` FROM `tblSongs` WHERE `SongId` IN (?, ?)', 'ss', $survivor, $duplicate), 'Ccli', 'SongId');
+    $mine = trim((string)($numbers[$survivor] ?? ''));
+    $theirs = trim((string)($numbers[$duplicate] ?? ''));
+    if ($theirs === '' || $theirs === $mine) { return ['carried' => false, 'notKept' => []]; }
+    if ($mine !== '') { return ['carried' => false, 'notKept' => [['table' => 'tblSongs', 'Ccli' => $theirs]]]; }
+
+    /* A song with no history yet gets a copy of how it was. Not
+       ed2_ensureBaselineRevision(): that opens its own transaction. */
+    if (duplicateMergeRows($db, 'SELECT 1 FROM `tblSongRevisions` WHERE `SongId` = ? LIMIT 1', 's', $survivor) === []) {
+        ed2_touchRevision($db, $survivor, null, 'baseline', true, true);
+    }
+    ed2_songSharedFieldApply($db, $survivor, 'ccli', $theirs);
+    return ['carried' => true, 'notKept' => []];
+}
 
 /** Run one prepared statement and give back the number of rows it changed. */
 function duplicateMergeRun(\mysqli $db, string $sql, string $types, mixed ...$values): int
@@ -66,18 +101,26 @@ function duplicateMergeRecordsApply(\mysqli $db, string $survivor, string $dupli
        so a row that cannot move stops the merge instead of being lost. */
     foreach ([
         'tblSongUsageEvents'    => 'UPDATE `tblSongUsageEvents` SET `SongId` = ? WHERE `SongId` = ?',
-        'tblSongRequests'       => 'UPDATE `tblSongRequests` SET `SongId` = ? WHERE `SongId` = ?',
         'tblLyricsConflicts'    => 'UPDATE `tblLyricsConflicts` SET `SongId` = ? WHERE `SongId` = ?',
         'tblSongIdentityMap'    => 'UPDATE `tblSongIdentityMap` SET `SongId` = ? WHERE `SongId` = ?',
         'tblIaImportCandidates' => 'UPDATE `tblIaImportCandidates` SET `BestSongId` = ? WHERE `BestSongId` = ?',
-        /* A service showing the removed song shows the kept one; the new
-           revision number makes followers fetch it. */
-        'tblLiveFollowSessions' => 'UPDATE `tblLiveFollowSessions`
-            SET `CurrentSongId` = ?, `StateRevision` = `StateRevision` + 1 WHERE `CurrentSongId` = ?',
     ] as $table => $sql) {
         if (duplicateMergeTableExists($db, $table)) {
             duplicateMergeRun($db, $sql, 'ss', $survivor, $duplicate);
         }
+    }
+
+    if (duplicateMergeColumnExists($db, 'tblSongRequests', 'SongId')) {
+        duplicateMergeRun($db, 'UPDATE `tblSongRequests` SET `SongId` = ? WHERE `SongId` = ?', 'ss', $survivor, $duplicate);
+    }
+
+    /* A service showing the removed song shows the kept one; the new revision
+       number, where there is one, makes followers fetch it. */
+    if (duplicateMergeColumnExists($db, 'tblLiveFollowSessions', 'CurrentSongId')) {
+        $bump = duplicateMergeColumnExists($db, 'tblLiveFollowSessions', 'StateRevision')
+            ? ', `StateRevision` = `StateRevision` + 1' : '';
+        duplicateMergeRun($db, "UPDATE `tblLiveFollowSessions` SET `CurrentSongId` = ?{$bump} WHERE `CurrentSongId` = ?",
+            'ss', $survivor, $duplicate);
     }
 
     /* One royalty number for each authority. */
@@ -108,27 +151,27 @@ function duplicateMergeRecordsApply(\mysqli $db, string $survivor, string $dupli
 
     /* Bible references: one the kept song already has, for the whole song, is not repeated. */
     if (duplicateMergeTableExists($db, 'tblSongScriptureRefs')) {
-        duplicateMergeRun($db, 'DELETE d FROM `tblSongScriptureRefs` d
+        $repeats = duplicateMergeRows($db, 'SELECT DISTINCT d.* FROM `tblSongScriptureRefs` d
               JOIN `tblSongScriptureRefs` k ON k.`SongId` = ? AND k.`Book` = d.`Book` AND k.`Chapter` <=> d.`Chapter`
                AND k.`VerseStart` <=> d.`VerseStart` AND k.`VerseEnd` <=> d.`VerseEnd` AND k.`StartLineId` IS NULL
              WHERE d.`SongId` = ? AND d.`StartLineId` IS NULL', 'ss', $survivor, $duplicate);
+        foreach ($repeats as $r) {
+            $notKept[] = ['table' => 'tblSongScriptureRefs'] + $r;
+            duplicateMergeRun($db, 'DELETE FROM `tblSongScriptureRefs` WHERE `Id` = ?', 'i', (int)$r['Id']);
+        }
         duplicateMergeRun($db, 'UPDATE `tblSongScriptureRefs` SET `SongId` = ? WHERE `SongId` = ?', 'ss', $survivor, $duplicate);
     }
 
     /* Theme choices: where the kept song has its own for the same audience and place, it stays. */
     if (duplicateMergeTableExists($db, 'tblPresentationThemeAssignments')) {
-        $both = duplicateMergeRows($db, 'SELECT d.`Id`, d.`ThemeId`, d.`AssignmentScope`, d.`OrgId`, d.`UserId`,
-                    d.`DisplayRole`, k.`ThemeId` AS `KeptThemeId`
+        $both = duplicateMergeRows($db, 'SELECT DISTINCT d.*
                FROM `tblPresentationThemeAssignments` d
                JOIN `tblPresentationThemeAssignments` k ON k.`SongId` = ? AND k.`AssignmentScope` = d.`AssignmentScope`
                 AND k.`OrgId` <=> d.`OrgId` AND k.`UserId` <=> d.`UserId` AND k.`DisplayRole` <=> d.`DisplayRole`
                 AND k.`ArrangementId` <=> d.`ArrangementId` AND k.`ComponentId` <=> d.`ComponentId`
               WHERE d.`SongId` = ?', 'ss', $survivor, $duplicate);
         foreach ($both as $r) {
-            if ((int)$r['ThemeId'] !== (int)$r['KeptThemeId']) {
-                unset($r['KeptThemeId']);
-                $notKept[] = ['table' => 'tblPresentationThemeAssignments'] + $r;
-            }
+            $notKept[] = ['table' => 'tblPresentationThemeAssignments'] + $r;
             duplicateMergeRun($db, 'DELETE FROM `tblPresentationThemeAssignments` WHERE `Id` = ?', 'i', (int)$r['Id']);
         }
         duplicateMergeRun($db, 'UPDATE `tblPresentationThemeAssignments` SET `SongId` = ? WHERE `SongId` = ?', 'ss', $survivor, $duplicate);
@@ -159,9 +202,37 @@ function duplicateMergeRecordsApply(\mysqli $db, string $survivor, string $dupli
     if (duplicateMergeTableExists($db, 'tblContentRestrictions')) {
         duplicateMergeRun($db, "UPDATE `tblContentRestrictions` SET `EntityId` = ?
              WHERE `EntityType` = 'song' AND `EntityId` = ?
-               AND NOT (`Effect` = 'allow' AND LEFT(`RestrictionType`, 6) = 'block_')", 'ss', $survivor, $duplicate);
+               AND NOT (BINARY `Effect` <> 'deny' AND LEFT(`RestrictionType`, 6) = 'block_')", 'ss', $survivor, $duplicate);
     }
     return $notKept;
+}
+
+/**
+ * Why the removed song's access rules cannot be moved safely, or null.
+ *
+ * A "block" rule that does not say deny lets people back in. Moving the other
+ * rules without it would shut those people out; moving it too could let people
+ * past the kept song's own rules. So nothing is merged until a person has sorted
+ * the rules out.
+ */
+function duplicateMergeRulesClash(\mysqli $db, string $survivor, string $duplicate): ?string
+{
+    if (!duplicateMergeTableExists($db, 'tblContentRestrictions')) { return null; }
+    $rules = duplicateMergeRows($db, "SELECT `Id`, `RestrictionType`, `TargetId`, `Effect` FROM `tblContentRestrictions`
+         WHERE `EntityType` = 'song' AND `EntityId` = ? ORDER BY `Id`", 's', $duplicate);
+    $names = [];
+    $kinds = [];
+    foreach ($rules as $r) {
+        /* The same reading as checkContentAccess(): only exactly 'deny' blocks. */
+        $exception = str_starts_with((string)$r['RestrictionType'], 'block_') && $r['Effect'] !== 'deny';
+        $kinds[$exception ? 'lets in' : 'restricts'] = true;
+        $names[] = 'rule ' . (int)$r['Id'] . ' (' . trim($r['RestrictionType'] . ' ' . $r['TargetId']) . ', '
+            . ($exception ? 'lets people in' : 'restricts') . ')';
+    }
+    if (count($kinds) < 2) { return null; }
+    return "Not merged: {$duplicate} has access rules that restrict it and exceptions that let some people back in. "
+        . "Moving only some of them would change who can see {$survivor}. Sort out these rules on {$duplicate} first, "
+        . 'on the Content Restrictions page: ' . implode(', ', $names) . '. Nothing was changed.';
 }
 
 /**
