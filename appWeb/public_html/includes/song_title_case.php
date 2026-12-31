@@ -1,0 +1,175 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * iHymns — the ONE Title Case rule for song titles (#2544, D-226, D-227)
+ *
+ * Copyright (c) 2026 iHymns. All rights reserved.
+ *
+ * ELI5
+ * ----
+ * "the lord is my shepherd" is saved as "The Lord Is My Shepherd". Words the
+ * person typed with capitals inside them (LORD, McDonald, XXIII) are left as
+ * they are, and small words in the middle ("of", "the") stay small.
+ *
+ * WHY HERE AND ONLY HERE
+ * ----------------------
+ * The server converts a title as it saves it and answers with the saved title,
+ * so there is no JavaScript, Swift or Kotlin copy (plan
+ * docs/plans/title-case-song-titles.md, section 2). Every write of a song,
+ * alternative or work title calls songTitleCase(), or song_title_store.php
+ * which calls it; tests/php/test-title-case-write-paths.php checks that.
+ *
+ * LANGUAGES
+ * ---------
+ * English, "not known" (`und`) and an empty language use the English list.
+ * Every other language has no list yet, so its titles are saved exactly as
+ * typed (whether to convert them is an open owner question). Adding a language
+ * is one entry in SONG_TITLE_CASE_SMALL_WORDS.
+ *
+ * @see tests/fixtures/title-case.json  the cases
+ * @see https://www.php.net/manual/en/function.mb-convert-case.php
+ */
+
+if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
+    http_response_code(403);
+    exit('Access denied.');
+}
+
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'media_language.php';
+
+/** Words that stay small in the middle of a title, per language (primary subtag). */
+const SONG_TITLE_CASE_SMALL_WORDS = [
+    'en' => ['a', 'an', 'and', 'as', 'at', 'but', 'by', 'for', 'in', 'nor', 'of', 'on', 'or', 'the', 'to'],
+];
+
+/** Kept in capitals when a whole title was typed in capitals (Roman numerals are kept too). */
+const SONG_TITLE_CASE_ALL_CAPS_KEEP = ['YHWH'];
+
+/**
+ * The small words for one language, or null when this language is not converted.
+ *
+ * @return list<string>|null
+ */
+function songTitleCaseSmallWords(string $language): ?array
+{
+    $group = mediaLanguageGroup($language);
+    if ($group === '') {
+        /* Nothing given means "not known". Something given that is not a language
+           code at all is left as typed: when unsure, change nothing. */
+        if (trim($language) !== '') { return null; }
+        $group = IHYMNS_LANGUAGE_UNKNOWN;
+    }
+    if ($group === IHYMNS_LANGUAGE_UNKNOWN) { $group = 'en'; }
+    return SONG_TITLE_CASE_SMALL_WORDS[$group] ?? null;
+}
+
+/**
+ * The title to save, given what was typed and the song's language.
+ *
+ * Running it on its own answer changes nothing.
+ */
+function songTitleCase(string $title, string $language): string
+{
+    $small = songTitleCaseSmallWords($language);
+    if ($small === null || preg_match('//u', $title) !== 1) {
+        return $title;   // another language, or text that is not valid UTF-8
+    }
+    $tidy = trim((string)preg_replace('/[\s\x{00A0}]+/u', ' ', $title));
+    if ($tidy === '') { return ''; }
+
+    $hasSmallLetter = preg_match('/\p{Ll}/u', $tidy) === 1;
+    $shouted        = !$hasSmallLetter && preg_match('/[\p{Lu}\p{Lt}]/u', $tidy) === 1;
+
+    /* Cut the title into words and the hyphens, dashes and slashes inside them,
+       keeping every separator so the title can be put back together. */
+    $pieces = preg_split('/( |[-\/\x{2010}-\x{2015}])/u', $tidy, -1, PREG_SPLIT_DELIM_CAPTURE);
+    $words  = [];   // indexes of the pieces that hold a letter or digit
+    for ($i = 0, $n = count($pieces); $i < $n; $i += 2) {
+        if (preg_match('/[\p{L}\p{N}]/u', $pieces[$i]) === 1) { $words[] = $i; }
+    }
+    if ($words === []) { return $tidy; }
+
+    $core = static fn(string $w): string => (string)preg_replace('/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/u', '', $w);
+
+    /* All capitals: lower it first, keeping Roman numerals and a few names. */
+    $nameAfterApostrophe = [];
+    if ($shouted) {
+        foreach ($words as $i) {
+            $c = $core($pieces[$i]);
+            $roman = mb_strlen($c) >= 2 && $c !== 'MIX'
+                && preg_match('/^M{0,3}(CM|CD|D?C{0,3})(XC|XL|L?X{0,3})(IX|IV|V?I{0,3})$/', $c) === 1;
+            if ($roman || in_array($c, SONG_TITLE_CASE_ALL_CAPS_KEEP, true)) { continue; }
+            /* O'Brien and D'Arcy are names; o'er, o'en and d'ye are not. */
+            if (preg_match('/^[OD][\'’]\p{L}{2,}/u', $c) === 1 && preg_match('/^(O[\'’]E[RN]|D[\'’]YE)/u', $c) !== 1) {
+                $nameAfterApostrophe[$i] = true;
+            }
+            $pieces[$i] = mb_strtolower($pieces[$i]);
+        }
+    }
+
+    /* "On", "In" and "By" typed with a capital stay capital when every main
+       word is capitalised too ("Ride On in Majesty"). */
+    $mainWordsCapitalised = true;
+    foreach ($words as $i) {
+        if (in_array(mb_strtolower($core($pieces[$i])), $small, true)) { continue; }
+        if (preg_match('/^[^\p{L}\p{N}]*\p{Ll}[^\p{Lu}\p{Lt}]*$/u', $pieces[$i]) === 1) {
+            $mainWordsCapitalised = false;
+            break;
+        }
+    }
+
+    $first = $words[0];
+    $last  = $words[count($words) - 1];
+    foreach ($words as $i) {
+        $word = $pieces[$i];
+        /* A capital after the first letter was meant (LORD, McDonald, uThixo, XXIII). */
+        if (preg_match('/^[^\p{L}]*\p{L}.*[\p{Lu}\p{Lt}]/u', $word) === 1) { continue; }
+        if (preg_match('/^([^\p{L}\p{N}]*)(\p{L})(.*)$/u', $word, $m) !== 1) { continue; }   // starts with a digit
+        [, $lead, $letter, $rest] = $m;
+
+        $lower   = mb_strtolower($core($word));
+        $capital = true;
+        if (in_array($lower, $small, true)) {
+            $before = $pieces[$i - 1] ?? '';
+            $after  = $pieces[$i + 1] ?? '';
+            /* The nearest earlier text that is not an empty slot or a space. */
+            $earlier = '';
+            for ($k = $i - 1; $k >= 0 && ($earlier === '' || $earlier === ' '); $k--) { $earlier = $pieces[$k]; }
+            $hyphen = static fn(string $s): bool => in_array($s, ['-', "\u{2010}", "\u{2011}"], true);
+            $compoundBefore = $hyphen($before) && ($pieces[$i - 2] ?? '') !== '';
+            $compoundAfter  = $hyphen($after) && ($pieces[$i + 2] ?? '') !== '';
+
+            $capital = $i === $first || $i === $last
+                /* after a sentence or clause mark, a slash or a dash */
+                || preg_match('/([.!?:…][\'"”’)\]}»]*|^[-\/\x{2010}-\x{2015}])$/u', $compoundBefore ? '' : $earlier) === 1
+                /* the two ends of a hyphenated word ("By-and-By") */
+                || ($compoundAfter && !$compoundBefore) || ($compoundBefore && !$compoundAfter)
+                /* after an opening bracket or quote */
+                || preg_match('/[(\[{"“‘«\']/u', $lead) === 1
+                /* a comma follows */
+                || preg_match('/,[^\p{L}\p{N}]*$/u', $word) === 1
+                /* rule 6 */
+                || ($mainWordsCapitalised && in_array($lower, ['on', 'in', 'by'], true)
+                    && preg_match('/\p{Lu}/u', $letter) === 1);
+        }
+        if (preg_match('/^\p{L}(\.\p{L})+$/u', $lower) === 1) { continue; }   // "a.m."
+
+        $word = $lead . ($capital ? mb_convert_case($letter, MB_CASE_TITLE, 'UTF-8') : mb_strtolower($letter)) . $rest;
+        if (isset($nameAfterApostrophe[$i])) {
+            $word = (string)preg_replace_callback(
+                '/^([^\p{L}]*\p{L}[\'’])(\p{L})/u',
+                static fn(array $x): string => $x[1] . mb_strtoupper($x[2]),
+                $word
+            );
+        }
+        $pieces[$i] = $word;
+    }
+
+    $result = implode('', $pieces);
+    /* Never turn a title that had small letters into one in all capitals
+       ("o LORD"): the next save would then read it as shouting. */
+    if ($hasSmallLetter && preg_match('/\p{Ll}/u', $result) !== 1) { return $tidy; }
+    return $result;
+}
