@@ -240,10 +240,19 @@ jobs:
         run: |
           # Target path based on branch
           if [ "${{ github.ref_name }}" = "main" ]; then
-            echo "target=$SFTP_LIVE_PATH" >> "$GITHUB_OUTPUT"
+            TARGET="$SFTP_LIVE_PATH"
           else
-            echo "target=$SFTP_BETA_PATH" >> "$GITHUB_OUTPUT"
+            TARGET="$SFTP_BETA_PATH"
           fi
+          # Stop before uploading to a folder that is not set: empty, or only
+          # dots, slashes and spaces (#2560). Not checked when there are no
+          # sign-in details, because the upload is then skipped. No folder is
+          # printed. Guard: tests/test-deploy-target-guard.js
+          if [[ -n "$SFTP_KEY$SFTP_PASSWORD" && "$TARGET" =~ ^[[:space:]./]*$ ]]; then
+            echo "::error::Changelog not uploaded: the upload folder for this branch is empty, '.' or '/'. Set the branch's folder secret."
+            exit 1 # unsafe target
+          fi
+          echo "target=$TARGET" >> "$GITHUB_OUTPUT"
 
           # Resolve port (default 22 if missing/non-numeric)
           TRIMMED_PORT=$(echo "$RAW_PORT" | tr -d '[:space:]')
