@@ -388,7 +388,7 @@ ok('the folded MATCH() names the folded columns (NormalizedTitle / LyricsTextFol
 echo "\nHalf 2 — LIVE folded FULLTEXT arm (scratch DB)\n";
 
 $dsn  = getenv('IHYMNS_TEST_DSN') ?: '';
-$host = '127.0.0.1'; $user = 'root'; $pass = ''; $sock = null;
+$host = '127.0.0.1'; $user = 'root'; $pass = ''; $sock = null; $port = 3306;
 if ($dsn !== '') {
     foreach (explode(';', $dsn) as $kv) {
         [$k, $v] = array_pad(explode('=', $kv, 2), 2, '');
@@ -396,6 +396,7 @@ if ($dsn !== '') {
         if ($k === 'user')   { $user = $v; }
         if ($k === 'pass')   { $pass = $v; }
         if ($k === 'socket') { $sock = $v; }
+        if ($k === 'port')   { $port = (int)$v; }
     }
 } elseif (file_exists('/var/run/mysqld/mysqld.sock')) {
     $sock = '/var/run/mysqld/mysqld.sock';
@@ -406,7 +407,7 @@ try {
     mysqli_report(MYSQLI_REPORT_OFF);   // probing: a failed connect is an answer, not a fatal
     $db = $sock !== null
         ? @new mysqli(null, $user, $pass, '', 0, $sock)
-        : @new mysqli($host, $user, $pass);
+        : @new mysqli($host, $user, $pass, '', $port);
     if ($db->connect_errno) { $db = null; }
 } catch (\Throwable $e) {
     $db = null;
@@ -518,4 +519,6 @@ if ($fail > 0) {
     echo "$fail assertion(s) failed.\n";
     exit(1);
 }
-echo "All search-fold assertions passed.\n";
+echo $db === null
+    ? "Search-fold assertions that ran passed. The live half is NOT RUN.\n"
+    : "All search-fold assertions passed.\n";

@@ -165,7 +165,7 @@ ok("the extracted ALTER's DEFAULT is 'login' (never-weaker for pre-existing rows
 echo "\nLIVE — against a real MySQL/MariaDB\n";
 
 $dsn  = getenv('IHYMNS_TEST_DSN') ?: '';
-$host = '127.0.0.1'; $user = 'root'; $pass_ = ''; $sock = null;
+$host = '127.0.0.1'; $user = 'root'; $pass_ = ''; $sock = null; $port = 3306;
 if ($dsn !== '') {
     foreach (explode(';', $dsn) as $kv) {
         [$k, $v] = array_pad(explode('=', $kv, 2), 2, '');
@@ -173,6 +173,7 @@ if ($dsn !== '') {
         if ($k === 'user') { $user = $v; }
         if ($k === 'pass') { $pass_ = $v; }
         if ($k === 'socket') { $sock = $v; }
+        if ($k === 'port') { $port = (int)$v; }
     }
 } elseif (file_exists('/var/run/mysqld/mysqld.sock')) {
     $sock = '/var/run/mysqld/mysqld.sock';
@@ -187,20 +188,20 @@ try {
     mysqli_report(MYSQLI_REPORT_OFF);
     $probe = $sock !== null
         ? @new mysqli(null, $user, $pass_, '', 0, $sock)
-        : @new mysqli($host, $user, $pass_);
+        : @new mysqli($host, $user, $pass_, '', $port);
     if ($probe->connect_errno) { $probe = null; }
 } catch (\Throwable $e) {
     $probe = null;
 }
 
 if ($probe === null) {
-    echo "  SKIP  no MySQL/MariaDB reachable — the LIVE half did not run.\n";
+    echo "  NOT RUN  no MySQL/MariaDB reachable — the LIVE half did not run.\n";
     echo "        The static extraction above proves the shipped DDL SAYS the right\n";
     echo "        thing; only a real load proves it DOES the right thing. Set\n";
     echo "        IHYMNS_TEST_DSN, or install a server in CI.\n";
     echo "\n";
     if ($fail > 0) { echo "$fail assertion(s) failed.\n"; exit(1); }
-    echo "All static assertions passed (live half skipped).\n";
+    echo "Static assertions passed. The live half is NOT RUN.\n";
     exit(0);
 }
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
@@ -319,6 +320,7 @@ try {
        connected via socket. Falls back to the resolved TCP $host/$dsn
        otherwise. */
     define('DB_HOST', $sock !== null ? 'localhost' : $host);
+    define('DB_PORT', $port);
     define('DB_USER', $user);
     define('DB_PASS', $pass_);
     define('DB_NAME', $dbMig);

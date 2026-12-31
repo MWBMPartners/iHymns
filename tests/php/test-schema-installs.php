@@ -201,7 +201,7 @@ ok('derived the expected table count from the file (not hardcoded)',
    . 'table is added, which is how a guard stops being run');
 
 $dsn  = getenv('IHYMNS_TEST_DSN') ?: '';
-$host = '127.0.0.1'; $user = 'root'; $pass = ''; $sock = null;
+$host = '127.0.0.1'; $user = 'root'; $pass = ''; $sock = null; $port = 3306;
 if ($dsn !== '') {
     foreach (explode(';', $dsn) as $kv) {
         [$k, $v] = array_pad(explode('=', $kv, 2), 2, '');
@@ -209,6 +209,7 @@ if ($dsn !== '') {
         if ($k === 'user') { $user = $v; }
         if ($k === 'pass') { $pass = $v; }
         if ($k === 'socket') { $sock = $v; }
+        if ($k === 'port') { $port = (int)$v; }
     }
 } elseif (file_exists('/var/run/mysqld/mysqld.sock')) {
     $sock = '/var/run/mysqld/mysqld.sock';
@@ -219,14 +220,14 @@ try {
     mysqli_report(MYSQLI_REPORT_OFF);   // probing: a failed connect is an answer, not a fatal
     $db = $sock !== null
         ? @new mysqli(null, $user, $pass, '', 0, $sock)
-        : @new mysqli($host, $user, $pass);
+        : @new mysqli($host, $user, $pass, '', $port);
     if ($db->connect_errno) { $db = null; }
 } catch (\Throwable $e) {
     $db = null;
 }
 
 if ($db === null) {
-    echo "  SKIP  no MySQL/MariaDB reachable — the LIVE half did not run.\n";
+    echo "  NOT RUN  no MySQL/MariaDB reachable — the LIVE half did not run.\n";
     echo "        The static checks above catch the two known defect classes, but only\n";
     echo "        an actual load proves the file builds. Set IHYMNS_TEST_DSN, or install\n";
     echo "        a server in CI (about a minute; the load itself takes under a second).\n";
@@ -290,4 +291,6 @@ if ($fail > 0) {
     echo "$fail assertion(s) failed.\n";
     exit(1);
 }
-echo "All schema-install assertions passed.\n";
+echo $db === null
+    ? "Static schema assertions passed. The live load is NOT RUN.\n"
+    : "All schema-install assertions passed.\n";
