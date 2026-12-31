@@ -267,3 +267,5 @@ machine-detectable:
 | [D-221](221-optional-high-contrast-app-icon.md) | 2026-12-31 | People can choose a black-and-white high-contrast app icon | In force |
 | [D-222](222-restore-confirmation-word.md) | 2026-12-31 | A restore is confirmed by typing the word RESTORE | In force |
 | [D-223](223-release-the-backport-workflow.md) | 2026-12-31 | The security backport workflow goes to main now | In force |
+| [D-224](224-clean-up-empty-duplicate-sections-by-card.md) | 2026-12-31 | Empty duplicate song sections are removed by a card on Database setup | In force |
+| [D-225](225-pause-admin-pages-during-restore.md) | 2026-12-31 | Admin pages and the editor pause while a backup is restored | In force |
