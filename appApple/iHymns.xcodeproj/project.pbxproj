@@ -13,31 +13,31 @@
 		44590B963314B46AA94C3081 /* IHFeatures in Frameworks */ = {isa = PBXBuildFile; productRef = 777676C98481B4612C504296 /* IHFeatures */; };
 		457AD03E32A3384960C6EA98 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = EBF52257C45EB0CAAE6C9BB3 /* PrivacyInfo.xcprivacy */; };
 		551019721FA03E02D0F8C17C /* IHymnsWidgetsBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3182984D6435802BDC8C26B /* IHymnsWidgetsBundle.swift */; };
-		60655B30AD5DB381E437A0C4 /* iHymnsWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 155FF396E00C2BDE83184B54 /* iHymnsWatch.app */; platformFilters = (ios, ); settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		60655B30AD5DB381E437A0C4 /* iHymnsWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 155FF396E00C2BDE83184B54 /* iHymnsWatch.app */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		632342DFA13311917EFC3CC0 /* IHymnsAppShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38FA7FBB0CBD83244A614CAE /* IHymnsAppShortcuts.swift */; };
 		79DC6EA36E74A430A57CEADB /* IHDesign in Frameworks */ = {isa = PBXBuildFile; productRef = 787551A282A739E57024E420 /* IHDesign */; };
 		7A71924F562483D08870E0C2 /* IHFeatures in Frameworks */ = {isa = PBXBuildFile; productRef = 749A7D3FEFBC17D0EBA10B84 /* IHFeatures */; };
-		809A63258C9C8D49EE3FB6CE /* iHymnsWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A21E40FD2C04C82FA79F523B /* iHymnsWidgets.appex */; platformFilters = (ios, ); settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		809A63258C9C8D49EE3FB6CE /* iHymnsWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A21E40FD2C04C82FA79F523B /* iHymnsWidgets.appex */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		84A9C77F04E559E21D4018D6 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = CBB301770655A13DB6E10624 /* PrivacyInfo.xcprivacy */; };
 		917FF3EC36515A9E5F72701C /* IHAPI in Frameworks */ = {isa = PBXBuildFile; productRef = 77167E0399C3666CF1458B8F /* IHAPI */; };
 		93E7E0E1AC92BE29B0E1323C /* IHLiveActivity in Frameworks */ = {isa = PBXBuildFile; productRef = B5CA56547F4ABDCA5EA28BB7 /* IHLiveActivity */; };
 		9796C0FB1DC61F3E76C7608B /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 2EAEB73CE1175359EEF9BD79 /* PrivacyInfo.xcprivacy */; };
 		A04D1C1F20A6FD18DD513E5E /* IHymnsApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97AB8D5443CEBF18DA2CD66C /* IHymnsApp.swift */; };
-		A65A487DD936404F27395A59 /* IHymnsTVApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5E77E5B91FEB6406A43C0C5 /* IHymnsTVApp.swift */; };
-		D32B3145A6DAB2C29661FBDB /* IHFeatures in Frameworks */ = {isa = PBXBuildFile; productRef = EF3690B0F2EE0F913824CF6B /* IHFeatures */; };
-		DB5FCEC82427427C6CB6454B /* IHAppSupport in Frameworks */ = {isa = PBXBuildFile; productRef = 11882009FEE4D75741A70C90 /* IHAppSupport */; };
-		F5E491BD7B6EAFFF30903C46 /* IHDesign in Frameworks */ = {isa = PBXBuildFile; productRef = 0AC3168A340ED62B0AD05776 /* IHDesign */; };
-		FE3CDFE8811942062777E1F5 /* IHDesign in Frameworks */ = {isa = PBXBuildFile; productRef = 5976662C40687AE74AFF4659 /* IHDesign */; };
 		A1C0000000000000000000B1 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A1C0000000000000000000A1 /* Assets.xcassets */; };
 		A1C0000000000000000000B2 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A1C0000000000000000000A2 /* Assets.xcassets */; };
 		A1C0000000000000000000B3 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A1C0000000000000000000A3 /* Assets.xcassets */; };
+		A65A487DD936404F27395A59 /* IHymnsTVApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5E77E5B91FEB6406A43C0C5 /* IHymnsTVApp.swift */; };
+		B2C000000000000000000707 /* DuoPoseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C000000000000000000706 /* DuoPoseTests.swift */; };
 		B2C000000000000000000712 /* DuoUITestCase.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C000000000000000000711 /* DuoUITestCase.swift */; };
 		B2C000000000000000000714 /* DuoPresentationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C000000000000000000713 /* DuoPresentationTests.swift */; };
-		B2C000000000000000000707 /* DuoPoseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C000000000000000000706 /* DuoPoseTests.swift */; };
 		D2A500000000000000000001 /* ContentProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2A500000000000000000005 /* ContentProvider.swift */; };
 		D2A500000000000000000002 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = D2A500000000000000000006 /* PrivacyInfo.xcprivacy */; };
 		D2A500000000000000000003 /* IHTopShelf in Frameworks */ = {isa = PBXBuildFile; productRef = D2A500000000000000000017 /* IHTopShelf */; };
 		D2A500000000000000000004 /* iHymnsTopShelf.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = D2A50000000000000000000A /* iHymnsTopShelf.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		D32B3145A6DAB2C29661FBDB /* IHFeatures in Frameworks */ = {isa = PBXBuildFile; productRef = EF3690B0F2EE0F913824CF6B /* IHFeatures */; };
+		DB5FCEC82427427C6CB6454B /* IHAppSupport in Frameworks */ = {isa = PBXBuildFile; productRef = 11882009FEE4D75741A70C90 /* IHAppSupport */; };
+		F5E491BD7B6EAFFF30903C46 /* IHDesign in Frameworks */ = {isa = PBXBuildFile; productRef = 0AC3168A340ED62B0AD05776 /* IHDesign */; };
+		FE3CDFE8811942062777E1F5 /* IHDesign in Frameworks */ = {isa = PBXBuildFile; productRef = 5976662C40687AE74AFF4659 /* IHDesign */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -47,13 +47,6 @@
 			proxyType = 1;
 			remoteGlobalIDString = DB5D6A6854C0BC3333FB552A;
 			remoteInfo = iHymnsWidgets;
-		};
-		D41CC337DFB4D57709DDA7FF /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = 347AF337FE281A9FE227D6E2 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = 8CE759FFA6201A6550AA9A34;
-			remoteInfo = iHymnsWatch;
 		};
 		B2C00000000000000000070A /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -68,6 +61,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = D2A500000000000000000011;
 			remoteInfo = iHymnsTopShelf;
+		};
+		D41CC337DFB4D57709DDA7FF /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 347AF337FE281A9FE227D6E2 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 8CE759FFA6201A6550AA9A34;
+			remoteInfo = iHymnsWatch;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -110,32 +110,32 @@
 /* Begin PBXFileReference section */
 		071B3BDC1E22B6FD8394B18F /* Shared.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Shared.xcconfig; sourceTree = "<group>"; };
 		155FF396E00C2BDE83184B54 /* iHymnsWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = iHymnsWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		201CDC928A0C40B55A7ABB0D /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
-		2EAEB73CE1175359EEF9BD79 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		201CDC928A0C40B55A7ABB0D /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		2EAEB73CE1175359EEF9BD79 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		38FA7FBB0CBD83244A614CAE /* IHymnsAppShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IHymnsAppShortcuts.swift; sourceTree = "<group>"; };
-		49573CA7641D8DE521D2B377 /* iHymnsTV.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = iHymnsTV.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		49573CA7641D8DE521D2B377 /* iHymnsTV.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = iHymnsTV.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		4D65D4586A4B25430499EF52 /* IHymnsWatchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IHymnsWatchApp.swift; sourceTree = "<group>"; };
 		97AB8D5443CEBF18DA2CD66C /* IHymnsApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IHymnsApp.swift; sourceTree = "<group>"; };
 		97D9D58D07255A3BD3D193C1 /* iHymnsKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = iHymnsKit; path = Packages/iHymnsKit; sourceTree = SOURCE_ROOT; };
-		A21E40FD2C04C82FA79F523B /* iHymnsWidgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = iHymnsWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
-		A3182984D6435802BDC8C26B /* IHymnsWidgetsBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IHymnsWidgetsBundle.swift; sourceTree = "<group>"; };
-		C5E77E5B91FEB6406A43C0C5 /* IHymnsTVApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IHymnsTVApp.swift; sourceTree = "<group>"; };
-		CBB301770655A13DB6E10624 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
-		EBF52257C45EB0CAAE6C9BB3 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
-		EFA5DC3761629DCB24D5B6AA /* iHymns.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = iHymns.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1C0000000000000000000A1 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A1C0000000000000000000A2 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A1C0000000000000000000A3 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		A21E40FD2C04C82FA79F523B /* iHymnsWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = iHymnsWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		A3182984D6435802BDC8C26B /* IHymnsWidgetsBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IHymnsWidgetsBundle.swift; sourceTree = "<group>"; };
+		B2C000000000000000000702 /* iHymnsUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = iHymnsUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		B2C000000000000000000706 /* DuoPoseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoPoseTests.swift; sourceTree = "<group>"; };
 		B2C000000000000000000711 /* DuoUITestCase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoUITestCase.swift; sourceTree = "<group>"; };
 		B2C000000000000000000713 /* DuoPresentationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoPresentationTests.swift; sourceTree = "<group>"; };
-		B2C000000000000000000706 /* DuoPoseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoPoseTests.swift; sourceTree = "<group>"; };
-		B2C000000000000000000702 /* iHymnsUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = iHymnsUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		C5E77E5B91FEB6406A43C0C5 /* IHymnsTVApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IHymnsTVApp.swift; sourceTree = "<group>"; };
+		CBB301770655A13DB6E10624 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		D2A500000000000000000005 /* ContentProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentProvider.swift; sourceTree = "<group>"; };
-		D2A500000000000000000006 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		D2A500000000000000000006 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		D2A500000000000000000007 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		D2A500000000000000000008 /* iHymnsTopShelf.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = iHymnsTopShelf.entitlements; sourceTree = "<group>"; };
 		D2A500000000000000000009 /* iHymnsTV.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = iHymnsTV.entitlements; sourceTree = "<group>"; };
 		D2A50000000000000000000A /* iHymnsTopShelf.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = iHymnsTopShelf.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		EBF52257C45EB0CAAE6C9BB3 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		EFA5DC3761629DCB24D5B6AA /* iHymns.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = iHymns.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -159,6 +159,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B2C000000000000000000705 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		BB847B7E5858EDC09E6AE2FA /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -168,27 +175,20 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		D2A50000000000000000000F /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D2A500000000000000000003 /* IHTopShelf in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		DA6699F5CBE836AB67681C64 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 				7A71924F562483D08870E0C2 /* IHFeatures in Frameworks */,
 				FE3CDFE8811942062777E1F5 /* IHDesign in Frameworks */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		B2C000000000000000000705 /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		D2A50000000000000000000F /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				D2A500000000000000000003 /* IHTopShelf in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -247,6 +247,30 @@
 			path = Sources;
 			sourceTree = "<group>";
 		};
+		A1C0000000000000000000C1 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				A1C0000000000000000000A1 /* Assets.xcassets */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		A1C0000000000000000000C2 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				A1C0000000000000000000A2 /* Assets.xcassets */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		A1C0000000000000000000C3 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				A1C0000000000000000000A3 /* Assets.xcassets */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
 		AA164A7F1B1E4306DD7F51F9 /* Sources */ = {
 			isa = PBXGroup;
 			children = (
@@ -255,6 +279,16 @@
 				2EAEB73CE1175359EEF9BD79 /* PrivacyInfo.xcprivacy */,
 			);
 			path = Sources;
+			sourceTree = "<group>";
+		};
+		B2C000000000000000000708 /* UITests */ = {
+			isa = PBXGroup;
+			children = (
+				B2C000000000000000000706 /* DuoPoseTests.swift */,
+				B2C000000000000000000713 /* DuoPresentationTests.swift */,
+				B2C000000000000000000711 /* DuoUITestCase.swift */,
+			);
+			path = UITests;
 			sourceTree = "<group>";
 		};
 		B42B5D87F77C467EF142BF9B /* Sources */ = {
@@ -294,6 +328,25 @@
 			path = Apps;
 			sourceTree = "<group>";
 		};
+		D2A50000000000000000000B /* iHymnsTopShelf */ = {
+			isa = PBXGroup;
+			children = (
+				D2A500000000000000000007 /* Info.plist */,
+				D2A500000000000000000008 /* iHymnsTopShelf.entitlements */,
+				D2A50000000000000000000C /* Sources */,
+			);
+			path = iHymnsTopShelf;
+			sourceTree = "<group>";
+		};
+		D2A50000000000000000000C /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				D2A500000000000000000005 /* ContentProvider.swift */,
+				D2A500000000000000000006 /* PrivacyInfo.xcprivacy */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
 		DA46C5CF7566C25228F8F931 /* Packages */ = {
 			isa = PBXGroup;
 			children = (
@@ -318,59 +371,6 @@
 				9D53393291C392195CD8A38B /* Sources */,
 			);
 			path = iHymnsWatch;
-			sourceTree = "<group>";
-		};
-		A1C0000000000000000000C1 /* Resources */ = {
-			isa = PBXGroup;
-			children = (
-				A1C0000000000000000000A1 /* Assets.xcassets */,
-			);
-			path = Resources;
-			sourceTree = "<group>";
-		};
-		A1C0000000000000000000C2 /* Resources */ = {
-			isa = PBXGroup;
-			children = (
-				A1C0000000000000000000A2 /* Assets.xcassets */,
-			);
-			path = Resources;
-			sourceTree = "<group>";
-		};
-		A1C0000000000000000000C3 /* Resources */ = {
-			isa = PBXGroup;
-			children = (
-				A1C0000000000000000000A3 /* Assets.xcassets */,
-			);
-			path = Resources;
-			sourceTree = "<group>";
-		};
-		B2C000000000000000000708 /* UITests */ = {
-			isa = PBXGroup;
-			children = (
-				B2C000000000000000000706 /* DuoPoseTests.swift */,
-				B2C000000000000000000713 /* DuoPresentationTests.swift */,
-				B2C000000000000000000711 /* DuoUITestCase.swift */,
-			);
-			path = UITests;
-			sourceTree = "<group>";
-		};
-		D2A50000000000000000000B /* iHymnsTopShelf */ = {
-			isa = PBXGroup;
-			children = (
-				D2A500000000000000000007 /* Info.plist */,
-				D2A500000000000000000008 /* iHymnsTopShelf.entitlements */,
-				D2A50000000000000000000C /* Sources */,
-			);
-			path = iHymnsTopShelf;
-			sourceTree = "<group>";
-		};
-		D2A50000000000000000000C /* Sources */ = {
-			isa = PBXGroup;
-			children = (
-				D2A500000000000000000005 /* ContentProvider.swift */,
-				D2A500000000000000000006 /* PrivacyInfo.xcprivacy */,
-			);
-			path = Sources;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -424,6 +424,44 @@
 			productReference = 155FF396E00C2BDE83184B54 /* iHymnsWatch.app */;
 			productType = "com.apple.product-type.application";
 		};
+		B2C000000000000000000701 /* iHymnsUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B2C00000000000000000070B /* Build configuration list for PBXNativeTarget "iHymnsUITests" */;
+			buildPhases = (
+				B2C000000000000000000703 /* Sources */,
+				B2C000000000000000000705 /* Frameworks */,
+				B2C000000000000000000704 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				B2C000000000000000000709 /* PBXTargetDependency */,
+			);
+			name = iHymnsUITests;
+			productName = iHymnsUITests;
+			productReference = B2C000000000000000000702 /* iHymnsUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		D2A500000000000000000011 /* iHymnsTopShelf */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D2A500000000000000000014 /* Build configuration list for PBXNativeTarget "iHymnsTopShelf" */;
+			buildPhases = (
+				D2A50000000000000000000D /* Sources */,
+				D2A50000000000000000000E /* Resources */,
+				D2A50000000000000000000F /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = iHymnsTopShelf;
+			packageProductDependencies = (
+				D2A500000000000000000017 /* IHTopShelf */,
+			);
+			productName = iHymnsTopShelf;
+			productReference = D2A50000000000000000000A /* iHymnsTopShelf.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		D5C4A2A8F3CE5C3F556B0516 /* iHymnsTV */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 92AD0859216D76A960030291 /* Build configuration list for PBXNativeTarget "iHymnsTV" */;
@@ -466,44 +504,6 @@
 			);
 			productName = iHymnsWidgets;
 			productReference = A21E40FD2C04C82FA79F523B /* iHymnsWidgets.appex */;
-			productType = "com.apple.product-type.app-extension";
-		};
-		B2C000000000000000000701 /* iHymnsUITests */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = B2C00000000000000000070B /* Build configuration list for PBXNativeTarget "iHymnsUITests" */;
-			buildPhases = (
-				B2C000000000000000000703 /* Sources */,
-				B2C000000000000000000705 /* Frameworks */,
-				B2C000000000000000000704 /* Resources */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-				B2C000000000000000000709 /* PBXTargetDependency */,
-			);
-			name = iHymnsUITests;
-			productName = iHymnsUITests;
-			productReference = B2C000000000000000000702 /* iHymnsUITests.xctest */;
-			productType = "com.apple.product-type.bundle.ui-testing";
-		};
-		D2A500000000000000000011 /* iHymnsTopShelf */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = D2A500000000000000000014 /* Build configuration list for PBXNativeTarget "iHymnsTopShelf" */;
-			buildPhases = (
-				D2A50000000000000000000D /* Sources */,
-				D2A50000000000000000000E /* Resources */,
-				D2A50000000000000000000F /* Frameworks */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-			);
-			name = iHymnsTopShelf;
-			packageProductDependencies = (
-				D2A500000000000000000017 /* IHTopShelf */,
-			);
-			productName = iHymnsTopShelf;
-			productReference = D2A50000000000000000000A /* iHymnsTopShelf.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
@@ -557,12 +557,27 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B2C000000000000000000704 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		C6C4F51D60DBB68E48707127 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 				A1C0000000000000000000B1 /* Assets.xcassets in Resources */,
 				9796C0FB1DC61F3E76C7608B /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D2A50000000000000000000E /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D2A500000000000000000002 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -580,21 +595,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				457AD03E32A3384960C6EA98 /* PrivacyInfo.xcprivacy in Resources */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		B2C000000000000000000704 /* Resources */ = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		D2A50000000000000000000E /* Resources */ = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				D2A500000000000000000002 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -626,14 +626,6 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		EE989D762D7F46468A88EDF0 /* Sources */ = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				A65A487DD936404F27395A59 /* IHymnsTVApp.swift in Sources */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 		B2C000000000000000000703 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -652,24 +644,22 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		EE989D762D7F46468A88EDF0 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A65A487DD936404F27395A59 /* IHymnsTVApp.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
 		98341CD8485DDB61AABEDBD4 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
-			platformFilters = (
-				ios,
-			);
+			platformFilter = ios;
 			target = 8CE759FFA6201A6550AA9A34 /* iHymnsWatch */;
 			targetProxy = D41CC337DFB4D57709DDA7FF /* PBXContainerItemProxy */;
-		};
-		EF95C158C4D3BC7881907E00 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			platformFilters = (
-				ios,
-			);
-			target = DB5D6A6854C0BC3333FB552A /* iHymnsWidgets */;
-			targetProxy = 543B4FD2155D77721E31EDFF /* PBXContainerItemProxy */;
 		};
 		B2C000000000000000000709 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
@@ -680,6 +670,12 @@
 			isa = PBXTargetDependency;
 			target = D2A500000000000000000011 /* iHymnsTopShelf */;
 			targetProxy = D2A500000000000000000013 /* PBXContainerItemProxy */;
+		};
+		EF95C158C4D3BC7881907E00 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			platformFilter = ios;
+			target = DB5D6A6854C0BC3333FB552A /* iHymnsWidgets */;
+			targetProxy = 543B4FD2155D77721E31EDFF /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -705,12 +701,12 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = "App Icon & Top Shelf Image";
 				ASSETCATALOG_COMPILER_LAUNCHIMAGE_NAME = LaunchImage;
+				CODE_SIGN_ENTITLEMENTS = Apps/iHymnsTV/iHymnsTV.entitlements;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Apps/iHymnsTV/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = iHymns;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "iHymns uses your local network so iPhones and iPads you pair can act as remote controls for this TV.";
-				CODE_SIGN_ENTITLEMENTS = Apps/iHymnsTV/iHymnsTV.entitlements;
-				INFOPLIST_FILE = Apps/iHymnsTV/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -741,12 +737,12 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = "App Icon & Top Shelf Image";
 				ASSETCATALOG_COMPILER_LAUNCHIMAGE_NAME = LaunchImage;
+				CODE_SIGN_ENTITLEMENTS = Apps/iHymnsTV/iHymnsTV.entitlements;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Apps/iHymnsTV/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = iHymns;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "iHymns uses your local network so iPhones and iPads you pair can act as remote controls for this TV.";
-				CODE_SIGN_ENTITLEMENTS = Apps/iHymnsTV/iHymnsTV.entitlements;
-				INFOPLIST_FILE = Apps/iHymnsTV/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -793,7 +789,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Apps/iHymns/Generated/iHymns.entitlements;
-				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = Apps/iHymns/Generated/iHymns-macOS.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "Apps/iHymns/Generated/iHymns-macOS.entitlements";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				"ENABLE_HARDENED_RUNTIME[sdk=macosx*]" = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -854,6 +850,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = Y5XK559SV9;
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu11;
@@ -871,97 +868,6 @@
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 			};
 			name = Release;
-		};
-		E2254289CCC677C1577230F1 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			baseConfigurationReference = 071B3BDC1E22B6FD8394B18F /* Shared.xcconfig */;
-			buildSettings = {
-				ALWAYS_SEARCH_USER_PATHS = NO;
-				CLANG_ANALYZER_NONNULL = YES;
-				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
-				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
-				CLANG_CXX_LIBRARY = "libc++";
-				CLANG_ENABLE_MODULES = YES;
-				CLANG_ENABLE_OBJC_ARC = YES;
-				CLANG_ENABLE_OBJC_WEAK = YES;
-				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
-				CLANG_WARN_BOOL_CONVERSION = YES;
-				CLANG_WARN_COMMA = YES;
-				CLANG_WARN_CONSTANT_CONVERSION = YES;
-				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
-				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
-				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
-				CLANG_WARN_EMPTY_BODY = YES;
-				CLANG_WARN_ENUM_CONVERSION = YES;
-				CLANG_WARN_INFINITE_RECURSION = YES;
-				CLANG_WARN_INT_CONVERSION = YES;
-				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
-				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
-				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
-				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
-				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
-				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
-				CLANG_WARN_STRICT_PROTOTYPES = YES;
-				CLANG_WARN_SUSPICIOUS_MOVE = YES;
-				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
-				CLANG_WARN_UNREACHABLE_CODE = YES;
-				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
-				COPY_PHASE_STRIP = NO;
-				DEBUG_INFORMATION_FORMAT = dwarf;
-				ENABLE_STRICT_OBJC_MSGSEND = YES;
-				ENABLE_TESTABILITY = YES;
-				GCC_C_LANGUAGE_STANDARD = gnu11;
-				GCC_DYNAMIC_NO_PIC = NO;
-				GCC_NO_COMMON_BLOCKS = YES;
-				GCC_OPTIMIZATION_LEVEL = 0;
-				GCC_PREPROCESSOR_DEFINITIONS = (
-					"$(inherited)",
-					"DEBUG=1",
-				);
-				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
-				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
-				GCC_WARN_UNDECLARED_SELECTOR = YES;
-				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
-				GCC_WARN_UNUSED_FUNCTION = YES;
-				GCC_WARN_UNUSED_VARIABLE = YES;
-				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
-				MTL_FAST_MATH = YES;
-				ONLY_ACTIVE_ARCH = YES;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
-				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
-			};
-			name = Debug;
-		};
-		E449A2D164062D444D306BD0 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CODE_SIGN_ENTITLEMENTS = Apps/iHymns/Generated/iHymns-Debug.entitlements;
-				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = Apps/iHymns/Generated/iHymns-macOS-Debug.entitlements;
-				CODE_SIGN_IDENTITY = "iPhone Developer";
-				"ENABLE_HARDENED_RUNTIME[sdk=macosx*]" = YES;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = Apps/iHymns/Generated/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = iHymns;
-				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				"INFOPLIST_KEY_LSApplicationCategoryType[sdk=macosx*]" = "public.app-category.music";
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-				);
-				PRODUCT_BUNDLE_IDENTIFIER = app.ihymns;
-				SDKROOT = auto;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator xros xrsimulator macosx";
-				SUPPORTS_MACCATALYST = NO;
-				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
-				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
-				TARGETED_DEVICE_FAMILY = "1,2,7";
-			};
-			name = Debug;
 		};
 		B2C00000000000000000070C /* Debug */ = {
 			isa = XCBuildConfiguration;
@@ -1022,6 +928,98 @@
 				TARGETED_DEVICE_FAMILY = 3;
 			};
 			name = Release;
+		};
+		E2254289CCC677C1577230F1 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 071B3BDC1E22B6FD8394B18F /* Shared.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = Y5XK559SV9;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		E449A2D164062D444D306BD0 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Apps/iHymns/Generated/iHymns-Debug.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "Apps/iHymns/Generated/iHymns-macOS-Debug.entitlements";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				"ENABLE_HARDENED_RUNTIME[sdk=macosx*]" = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Apps/iHymns/Generated/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = iHymns;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				"INFOPLIST_KEY_LSApplicationCategoryType[sdk=macosx*]" = "public.app-category.music";
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = app.ihymns;
+				SDKROOT = auto;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator xros xrsimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = "1,2,7";
+			};
+			name = Debug;
 		};
 /* End XCBuildConfiguration section */
 
@@ -1135,13 +1133,13 @@
 			isa = XCSwiftPackageProductDependency;
 			productName = IHLiveActivity;
 		};
-		EF3690B0F2EE0F913824CF6B /* IHFeatures */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = IHFeatures;
-		};
 		D2A500000000000000000017 /* IHTopShelf */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = IHTopShelf;
+		};
+		EF3690B0F2EE0F913824CF6B /* IHFeatures */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = IHFeatures;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
