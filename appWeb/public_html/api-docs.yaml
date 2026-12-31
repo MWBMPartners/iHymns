@@ -13541,7 +13541,8 @@ paths:
         that referenced those songs (via `ON DELETE CASCADE` FKs in
         tblSongs's child tables). The songbook row itself is then
         removed last. Server-side typed-confirmation gate mirrors the
-        web admin defence-in-depth check (#706).
+        web admin defence-in-depth check (#706). Licence-usage records are
+        kept, so CCLI reports still count these songs (#2523).
       security:
         - bearerAuth: []
       parameters:
@@ -13581,6 +13582,8 @@ paths:
           description: Admin / global_admin role required
         "404":
           description: Songbook id not found
+        "409":
+          description: The songs have licence-usage records and the usage-records database update has not been run yet; nothing was deleted
 
   /api.php?action=admin_songbooks_reorder:
     post:
@@ -14701,6 +14704,7 @@ paths:
                         view_count:     { type: integer, description: "Always 0 — see the org report's O3 decision above." }
                         printed_copies: { type: integer }
                         projected_uses: { type: integer }
+                        song_deleted:   { type: integer, description: "1 when the song has since been deleted for good; its title and number are the ones it had then (#2523)." }
         "401":
           description: Not authenticated
         "403":
@@ -19987,6 +19991,7 @@ paths:
         from the already-deleted state — nothing purges a live song.
         `confirm` MUST equal `song_id` exactly (case-insensitive), the
         #1218-style type-to-confirm ceremony re-enforced server-side.
+        Licence-usage records are kept (#2523).
       security:
         - bearerAuth: []
       parameters:
@@ -20024,7 +20029,7 @@ paths:
         "404":
           description: Song not found / not currently deleted
         "409":
-          description: Soft-delete not migrated on this install
+          description: Soft-delete not migrated on this install, or the song has licence-usage records and the usage-records database update has not been run yet
 
   /api.php?action=admin_musician_duplicate_dismiss:
     post:

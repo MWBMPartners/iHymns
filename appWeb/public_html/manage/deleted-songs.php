@@ -291,7 +291,8 @@ $reasonLabels = songDeleteReasons();
                                         <div class="ds-purge-confirm d-none mt-2 p-2 border border-danger-subtle rounded">
                                             <div class="small text-danger-emphasis mb-1">
                                                 Purging destroys this song, its data and its whole revision
-                                                history. Type <strong class="font-monospace"><?= htmlspecialchars($sid) ?></strong> to confirm:
+                                                history. Licence-usage records are kept, so CCLI reports still
+                                                count it. Type <strong class="font-monospace"><?= htmlspecialchars($sid) ?></strong> to confirm:
                                             </div>
                                             <div class="d-flex flex-wrap gap-2 align-items-center">
                                                 <input type="text" class="form-control form-control-sm ds-confirm-input"

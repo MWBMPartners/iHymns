@@ -2120,9 +2120,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                    Two-step typed-confirmation gated. (#706)
 
                    Why this works without manually deleting from every
-                   child table: every FK to tblSongs.SongId is
-                   `ON DELETE CASCADE` (verified against schema.sql at
-                   commit time). MySQL handles the cascade automatically
+                   child table: the FKs to tblSongs.SongId are
+                   `ON DELETE CASCADE` or `SET NULL` (licence-usage records
+                   are kept, #2523). MySQL handles this automatically
                    when we DELETE FROM tblSongs. The FK from
                    tblSongs.SongbookAbbr → tblSongbooks.Abbreviation is
                    `ON DELETE RESTRICT`, so we MUST delete the songs
@@ -4516,7 +4516,8 @@ $ietfPickerVer    = is_file($_ietfPickerPath) ? (string)filemtime($_ietfPickerPa
                             <strong>and every song in it</strong>
                             (<span id="cascade-delete-song-count">0</span> songs)
                             <strong>and every credit / chord / tag / translation</strong>
-                            that referenced those songs.
+                            that referenced those songs. Licence-usage records are kept,
+                            so CCLI reports still count these songs.
                         </p>
                         <hr>
                         <p class="mb-2">To confirm, type the abbreviation

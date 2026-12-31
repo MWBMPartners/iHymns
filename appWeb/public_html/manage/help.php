@@ -1019,7 +1019,9 @@ foreach ($sections as $s) {
                         </dd>
                         <dt>Purge</dt>
                         <dd>
-                            The old permanent delete, and the <em>only</em> way to reach it. A live song can
+                            The old permanent delete, and the <em>only</em> way to reach it. Licence-usage
+                            records are kept, so CCLI reports still count the song (if the &ldquo;Usage records
+                            kept&rdquo; card on Set-up has not been run, a song that has records cannot be purged). A live song can
                             no longer be destroyed in one step by anybody &mdash; it has to be deleted
                             first, then purged from this page. Purge takes the edit history with it and
                             cannot be undone, so it asks you to type the song's ID to confirm. You can
@@ -1934,6 +1936,7 @@ foreach ($sections as $s) {
                         <li>The CSV export is the column shape your CCLI portal expects (title, CCLI number, copyright, count).</li>
                         <li>Tick &ldquo;Show all&rdquo; to also include songs without a CCLI number assigned &mdash; useful for spotting gaps in the metadata.</li>
                         <li>The view-count is per occurrence: a user opening the same song twice counts as two views.</li>
+                        <li>A song that has since been deleted for good is still listed, marked <strong>Song deleted</strong>, with its printed and projected counts. Its views show 0, because views go with the song.</li>
                         <li>Songs shown to a congregation during a live service (see <a href="#service-mode">church services</a>) now count as uses too &mdash; including whole set-lists driven through the projector &mdash; so projected worship isn't undercounted.</li>
                     </ul>
                     <h3 class="h6 mt-3">Filtering by organisation (#1861)</h3>
@@ -1958,6 +1961,9 @@ foreach ($sections as $s) {
                     <p>
                         Open to every signed-in role by default, but the report itself is empty unless you hold an <strong>admin or owner</strong> role on at least one organisation (the same membership check <a href="#my-organisations">My Organisations</a> uses). A user with no such role sees a friendly &ldquo;not an organisation admin&rdquo; message instead of an empty report &mdash; with a pointer to the system-wide report if they also happen to hold that separate permission.
                     </p>
+                    <div class="gotcha small">
+                        <strong>Deleted songs:</strong> a song deleted for good stays in your report, marked <strong>Song deleted</strong>. &ldquo;Title not recorded&rdquo; means a use whose song details could not be saved; it is still counted.
+                    </div>
                     <div class="gotcha small">
                         <strong>Gotcha:</strong> this is deliberately narrower than <a href="#my-organisations">My Organisations</a> &mdash; there is no &ldquo;see every organisation&rdquo; shortcut here even for a system admin. A system admin who wants every organisation's figures uses <a href="#ccli-report">CCLI Usage Report</a> instead; this page always scopes strictly to organisations you personally administer.
                     </div>

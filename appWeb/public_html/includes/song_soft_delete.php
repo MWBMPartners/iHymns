@@ -644,7 +644,7 @@ function songRestore(\mysqli $db, string $songId, ?int $userId): array
  *      reports still count them (#2523). Refused (409) if the database cannot
  *      keep them yet;
  *   5. ONE cascade DELETE — every inbound FK to tblSongs(SongId) is ON DELETE
- *      CASCADE (38) or SET NULL (3), verified against
+ *      CASCADE or SET NULL (tblSongUsageEvents is SET NULL since #2523), verified against
  *      INFORMATION_SCHEMA.REFERENTIAL_CONSTRAINTS (#1200), so no
  *      hand-ordering and no orphans;
  *   6. songRedirectWrite() for the SongId AND the PublicId (reason 'delete',
