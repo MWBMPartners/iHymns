@@ -120,6 +120,8 @@ declare(strict_types=1);
  * this file.
  */
 
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'request_log_start.php';   /* activityLogOutbound() (#2497) */
+
 /* Reuses _appleSiwaB64UrlEncode() / _appleSiwaDerEcdsaToRaw() — see the
    file-header note above on why the ES256 JOSE-encoding step is shared
    rather than re-forked. apple_siwa.php has no hard DB dependency at
@@ -556,9 +558,11 @@ function apnsSend(\mysqli $db, string $pushTokenHex, string $apnsEnv, string $ki
         CURLOPT_CONNECTTIMEOUT  => 8,
         CURLOPT_TIMEOUT         => 15,
     ]);
+    $sentAt = microtime(true);
     $respBody   = curl_exec($ch);
     $errno      = curl_errno($ch);
     $httpStatus = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    activityLogOutbound('apple_push', $httpStatus, $sentAt, true);
 
     if ($errno !== 0 || $respBody === false) {
         return ['ok' => false, 'status' => 'transport_error', 'reason' => 'curl_errno_' . $errno];

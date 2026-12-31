@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+if (PHP_SAPI === 'cli' && is_file($cliRunLog = __DIR__ . '/cli-run-log.php')) { require_once $cliRunLog; }   /* one activity-log line per run (#2497) */
+
 /**
  * iHymns — Song soft delete (#1694, stage 2 of epic #1692)
  *

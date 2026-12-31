@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+if (PHP_SAPI === 'cli' && is_file($cliRunLog = __DIR__ . '/cli-run-log.php')) { require_once $cliRunLog; }   /* one activity-log line per run (#2497) */
+
 /**
  * iHymns — Admin-configurable feature gating registry (#1481 P1 + P2 schema)
  *

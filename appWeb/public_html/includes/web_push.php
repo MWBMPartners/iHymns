@@ -93,6 +93,8 @@ declare(strict_types=1);
  * Copyright (c) 2026 iHymns. All rights reserved.
  */
 
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'request_log_start.php';   /* activityLogOutbound() (#2497) */
+
 /* Direct access blocked so this can't be loaded as an endpoint. */
 if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
     http_response_code(403);
@@ -995,9 +997,11 @@ function webPushSend(\mysqli $db, array $subscription, string $payload, int $ttl
         CURLOPT_CONNECTTIMEOUT  => 8,
         CURLOPT_TIMEOUT         => 15,
     ]);
+    $sentAt = microtime(true);
     $resp   = curl_exec($ch);
     $errno  = curl_errno($ch);
     $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    activityLogOutbound('web_push', $status, $sentAt, true);
     unset($resp);   /* the body is never logged: it can echo endpoint material */
 
     if ($errno !== 0) {

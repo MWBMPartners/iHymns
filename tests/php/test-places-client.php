@@ -150,7 +150,8 @@ $out["denied"] = placesHttpGet(PLACES_NOMINATIM_URL . "?q=denied", "ua");
 $out["deniedStatus"] = $GLOBALS["IHYMNS_PLACES_LAST_STATUS"] ?? null;
 $out["refused"] = placesHttpGet("https://evil.example/x?q=hall", "ua");
 echo json_encode($out);');
-    $o = []; exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($child) . ' 2>&1', $o);
+    $o = []; /* error_log off: the child has no database, so the activity log's "write failed" note would sit in front of the JSON (#2497). */
+    exec(escapeshellarg(PHP_BINARY) . ' -d error_log=/dev/null ' . escapeshellarg($child) . ' 2>&1', $o);
     $r = json_decode(implode("\n", $o), true);
     ok(is_array($r), 'the real-transport child ran: ' . implode(' ', $o));
     if (is_array($r)) {

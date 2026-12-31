@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+if (PHP_SAPI === 'cli' && is_file($cliRunLog = __DIR__ . '/cli-run-log.php')) { require_once $cliRunLog; }   /* one activity-log line per run (#2497) */
+
 /**
  * iHymns — Let the restored `delete_songs` default actually take effect
  *          (#1695, epic #1692 stage 3)

@@ -186,5 +186,55 @@ foreach ([
     chk("proof: refused — $what", rlcProblem($src, false) !== null);
 }
 
+/* ---- Calls to other services each leave a line ---------------------------------- */
+
+/**
+ * NULL when the file records every outside call it makes. Finds curl, raw
+ * sockets and web reads with a stream context; a bare file_get_contents() of a
+ * web address is not seen, so give such a read a context.
+ */
+function rlcOutboundProblem(string $src): ?string
+{
+    $code = rlcCode($src);
+    $calls = preg_match_all('/(?<!function )\b(curl_exec|curl_multi_exec|stream_socket_client|fsockopen)\s*\(/', preg_replace("/function_exists\('[a-z_]+'\)/", '', $code));
+    if (str_contains($code, 'stream_context_create(') && preg_match("/'http'\s*=>/", $code)) {
+        $calls += preg_match_all('/\bfile_get_contents\s*\(\s*\$(url|lookupUrl)\b/', $code);
+    }
+    $recorded = preg_match_all('/(?<!function )\bactivityLogOutbound\(/', $code);
+    return $calls > $recorded ? "{$calls} outside calls, {$recorded} recorded" : null;
+}
+
+$callers = 0;
+foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($web, FilesystemIterator::SKIP_DOTS)) as $file) {
+    $rel = substr($file->getPathname(), strlen($web) + 1);
+    if ($file->getExtension() !== 'php' || preg_match('#(^|/)(vendor|lib)/#', $rel)) { continue; }
+    $src = (string)file_get_contents($file->getPathname());
+    if (str_contains(rlcCode($src), 'curl_exec') || str_contains(rlcCode($src), 'stream_context_create(')) { $callers++; }
+    $problem = rlcOutboundProblem($src);
+    chk("{$rel}: every outside call is recorded" . ($problem === null ? '' : " — {$problem}"), $problem === null);
+}
+chk('the files that call other services were found', $callers >= 10);
+chk('proof: refused — a call nothing records', rlcOutboundProblem("<?php\ncurl_exec(\$ch);\n") !== null);
+chk('proof: refused — two calls, one recorded', rlcOutboundProblem("<?php\ncurl_exec(\$a); activityLogOutbound('x', 1, 0.0); curl_exec(\$b);\n") !== null);
+chk('proof: refused — a web read nothing records', rlcOutboundProblem("<?php\n\$c = stream_context_create(['http' => []]); file_get_contents(\$url, false, \$c);\n") !== null);
+
+/* ---- Each command-line script records its run ----------------------------------- */
+
+/** NULL when the script starts the run log straight after its declare() line. */
+function rlcScriptProblem(string $src): ?string
+{
+    $code = rlcCode($src);
+    $line = "/declare\(strict_types=1\);\s*if \(PHP_SAPI === 'cli' && is_file\(\\\$cliRunLog = __DIR__ \. '\/cli-run-log\.php'\)\) \{ require_once \\\$cliRunLog; \}/";
+    return preg_match($line, $code) === 1 ? null : 'no run log after declare()';
+}
+
+$scripts = array_filter(glob(dirname($web) . '/.sql/*.php') ?: [], static fn(string $f): bool => basename($f) !== 'cli-run-log.php');
+chk('the scripts were found', count($scripts) > 150);
+foreach ($scripts as $script) {
+    chk('.sql/' . basename($script) . ': records a command-line run', rlcScriptProblem((string)file_get_contents($script)) === null);
+}
+chk('proof: refused — a script without the run log', rlcScriptProblem("<?php\ndeclare(strict_types=1);\necho 1;\n") !== null);
+chk('proof: refused — the run log only in a comment', rlcScriptProblem("<?php\ndeclare(strict_types=1);\n/* if (PHP_SAPI === 'cli' && is_file(\$cliRunLog = __DIR__ . '/cli-run-log.php')) { require_once \$cliRunLog; } */\n") !== null);
+
 echo "{$pass} passed, {$fail} failed\n";
 exit($fail ? 1 : 0);

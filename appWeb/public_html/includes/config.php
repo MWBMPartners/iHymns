@@ -17,6 +17,8 @@ declare(strict_types=1);
  *   echo APP_CONFIG['libraries']['bootstrap']['version'];
  */
 
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'request_log_start.php';   /* activityLogOutbound() (#2497) */
+
 /* =========================================================================
  * DIRECT ACCESS PREVENTION
  * ========================================================================= */
@@ -259,7 +261,9 @@ function _verifyAppleAppStore(string $appId, string $storeUrl): array {
         ],
     ]);
 
+    $sentAt = microtime(true);
     $response = @file_get_contents($lookupUrl, false, $ctx);
+    activityLogOutbound('apple_store', ihymnsLastHttpStatus(), $sentAt);
     if ($response === false) {
         /* Network error — fail OPEN (#1403): the admin explicitly set this
            well-formed ID, so a transient itunes.apple.com outage must not

@@ -71,6 +71,47 @@ function activityLogOutcome(string $result, string $reason): void
     $GLOBALS['_ihymnsRequestOutcome'] = [$result, preg_match('/^[a-z_]{1,40}$/', $reason) === 1 ? $reason : 'other'];
 }
 
+/**
+ * One line for a call this site makes to another service (#2497): the service
+ * name, the status and the time taken. Never the address called, the recipient,
+ * the content or a key, so none of those is a parameter.
+ *
+ * @param string    $service One word, e.g. 'email', 'apple_push'.
+ * @param int       $status  The HTTP status, 0 when there was no answer.
+ * @param float     $startedAt microtime(true) before the call.
+ * @param bool      $counted Repeated sends share one line per 10 minutes.
+ * @param bool|null $ok      For calls with no HTTP status (mail by SMTP).
+ */
+function activityLogOutbound(string $service, int $status, float $startedAt, bool $counted = false, ?bool $ok = null): void
+{
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'activity_log.php';
+    $ms = (int)round((microtime(true) - $startedAt) * 1000);
+    logActivity(
+        'outbound.' . $service,
+        'outbound',
+        $service,
+        ['status' => $status, 'duration_ms' => $ms],
+        ($ok ?? ($status >= 200 && $status < 400)) ? 'success' : 'failure',
+        null,
+        $ms,
+        false,
+        $counted ? (string)$status : null
+    );
+}
+
+/** The status of the last file_get_contents() of a web address, or 0 (PHP 8.4+). */
+function ihymnsLastHttpStatus(): int
+{
+    $status = 0;
+    foreach (http_get_last_response_headers() ?? [] as $header) {
+        /* A redirect leaves several status lines: the last one is the answer. */
+        if (preg_match('#^HTTP/\S+ (\d{3})#', $header, $m) === 1) {
+            $status = (int)$m[1];
+        }
+    }
+    return $status;
+}
+
 /** A JSON answer that says `ok: false` or `success: false` is a failure, whatever its status. */
 function activityLogNoteJson(array $data): void
 {

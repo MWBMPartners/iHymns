@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+if (PHP_SAPI === 'cli' && is_file($cliRunLog = __DIR__ . '/cli-run-log.php')) { require_once $cliRunLog; }   /* one activity-log line per run (#2497) */
+
 /**
  * iHymns — Syllable-level timing + lossless TTML metadata (#1047 follow-up;
  * aligns with iLyricsDB #141 syllable-sync)

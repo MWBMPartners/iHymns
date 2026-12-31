@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+if (PHP_SAPI === 'cli' && is_file($cliRunLog = __DIR__ . '/cli-run-log.php')) { require_once $cliRunLog; }   /* one activity-log line per run (#2497) */
+
 /**
  * iHymns - Activity-log retention job (#2401, decisions D-116 and D-117)
  *
@@ -57,12 +59,14 @@ if (in_array('--help', $argv, true) || in_array('-h', $argv, true)) {
 $apply  = in_array('--apply', $argv, true);
 $backup = in_array('--backup-confirmed', $argv, true);
 if ($apply && !$backup) {
+    function_exists('activityLogOutcome') && activityLogOutcome('error', 'script_error');
     fwrite(STDERR, "REFUSED: a real run needs --backup-confirmed as well (take and check a backup first).\n");
     exit(3);
 }
 
 $credFile = dirname(__DIR__) . '/.auth/db_credentials.php';
 if (!file_exists($credFile)) {
+    function_exists('activityLogOutcome') && activityLogOutcome('error', 'script_error');
     fwrite(STDERR, "ERROR: MySQL credentials not found.\n");
     exit(2);
 }
@@ -72,5 +76,8 @@ $db = new mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME, (int)DB_PORT);
 $db->set_charset(defined('DB_CHARSET') ? DB_CHARSET : 'utf8mb4');
 
 $summary = activityLogRetentionRun($db, $apply);
+if (($summary['error'] !== null || $summary['refused'] !== null) && function_exists('activityLogOutcome')) {
+    activityLogOutcome('error', 'script_error');   /* printed, but not as a line the run log can recognise (#2497) */
+}
 echo activityLogRetentionSummaryText($summary);
 exit($summary['error'] !== null ? 4 : ($summary['refused'] === null ? 0 : 3));

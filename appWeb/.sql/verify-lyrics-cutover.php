@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+if (PHP_SAPI === 'cli' && is_file($cliRunLog = __DIR__ . '/cli-run-log.php')) { require_once $cliRunLog; }   /* one activity-log line per run (#2497) */
+
 /**
  * iHymns — #1235 P4 lyrics-cutover verification gate (C3)
  *
@@ -120,7 +122,10 @@ function out(string $s): void {
 function lcv_err(string $m): void {
     global $LCV_WEB;
     if ($LCV_WEB) { echo '<strong>ERROR:</strong> ' . htmlspecialchars($m, ENT_QUOTES, 'UTF-8') . "<br>\n"; }
-    else { fwrite(STDERR, "ERROR: {$m}\n"); }
+    else {
+        function_exists('activityLogOutcome') && activityLogOutcome('error', 'script_error');   /* fwrite() is not seen by the run log (#2497) */
+        fwrite(STDERR, "ERROR: {$m}\n");
+    }
 }
 
 /* ext-intl is REQUIRED — Tier-2 NFC classification needs Normalizer (a byte mismatch
@@ -707,4 +712,7 @@ if ($asJson) {
 out($allGreen ? "== GREEN — phase {$phase} passed ==" : "== RED — phase {$phase} has failures ==");
 /* Web: return so the dashboard reads $allGreen + finishes the page chrome; CLI: exit code for CI. */
 if ($LCV_WEB) { return; }
+if (!$allGreen && function_exists('activityLogOutcome')) {
+    activityLogOutcome('failure', 'gates_failed');
+}
 exit($allGreen ? 0 : 1);

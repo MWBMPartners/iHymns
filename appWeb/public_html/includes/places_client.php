@@ -36,6 +36,8 @@ declare(strict_types=1);
  * @link https://www.php.net/manual/en/function.mysql-get-lock.php
  */
 
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'request_log_start.php';   /* activityLogOutbound() (#2497) */
+
 require_once __DIR__ . '/network_guard.php';
 
 const PLACES_PHOTON_HOST      = 'photon.komoot.io';
@@ -132,9 +134,11 @@ function placesHttpGet(string $url, string $userAgent): ?string
             return placesCapWrite($buf, $chunk, $cap);
         },
     ]);
+    $sentAt = microtime(true);
     curl_exec($ch);
     $errno = curl_errno($ch);
     $code  = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    activityLogOutbound('places', $code, $sentAt);
     $GLOBALS['IHYMNS_PLACES_LAST_STATUS'] = $code;
     $GLOBALS['IHYMNS_PLACES_LAST_ERRNO']  = $errno;   /* 23 = our own size cap stopped the reply */
     return ($errno === 0 && $code === 200) ? $buf : null;

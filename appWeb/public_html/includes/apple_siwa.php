@@ -66,6 +66,8 @@ declare(strict_types=1);
  * @see .claude/apple-backend-auth-plan.md  §2.0 / §2.4 / §3.4 — the design this file implements
  */
 
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'request_log_start.php';   /* activityLogOutbound() (#2497) */
+
 if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
     http_response_code(403);
     exit('Access denied.');
@@ -769,8 +771,10 @@ function appleSiwaFetchJwks(): ?array
         CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
         CURLOPT_USERAGENT       => 'iHymns-AppleSIWA/1.0',
     ]);
+    $sentAt   = microtime(true);
     $raw      = curl_exec($ch);
     $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    activityLogOutbound('apple_signin', (int)$httpCode, $sentAt);
 
     if ($raw === false || $httpCode !== 200) {
         return null;
@@ -1089,8 +1093,10 @@ function _appleSiwaPostForm(string $url, string $formBody, bool $successOnly = f
         CURLOPT_REDIR_PROTOCOLS  => CURLPROTO_HTTPS,
         CURLOPT_USERAGENT        => 'iHymns-AppleSIWA/1.0',
     ]);
+    $sentAt   = microtime(true);
     $raw      = curl_exec($ch);
     $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    activityLogOutbound('apple_signin', (int)$httpCode, $sentAt);
 
     if ($raw === false || $httpCode !== 200) {
         return null;

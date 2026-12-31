@@ -45,6 +45,8 @@ declare(strict_types=1);
  * @link https://stripe.com/docs/webhooks/signatures (the signature scheme partners expect)
  */
 
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'request_log_start.php';   /* activityLogOutbound() (#2497) */
+
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'db_mysql.php';        /* getDbMysqli() */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'maintenance.php';     /* getAppSetting() */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'secret_crypto.php';   /* secretEncrypt()/secretDecrypt()/secretCryptoReady() */
@@ -530,11 +532,13 @@ function webhookHttpPost(string $url, string $body, array $headers): array
         CURLOPT_PROTOCOLS      => $scheme === 'https' ? CURLPROTO_HTTPS : CURLPROTO_HTTP,
         CURLOPT_WRITEFUNCTION  => $writeFn,
     ]);
+    $sentAt = microtime(true);
     curl_exec($ch);
     $errno  = curl_errno($ch);
     $errstr = curl_error($ch);
     $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
     $primaryIp = (string)curl_getinfo($ch, CURLINFO_PRIMARY_IP);
+    activityLogOutbound('webhook', $status, $sentAt);
 
     $result['ms']     = (int)round((microtime(true) - $t0) * 1000);
     $result['status'] = $status;

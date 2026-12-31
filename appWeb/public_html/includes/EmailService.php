@@ -78,6 +78,8 @@ declare(strict_types=1);
  *     secret, never the recipient address in plaintext.
  */
 
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'request_log_start.php';   /* activityLogOutbound() (#2497) */
+
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'db_mysql.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'activity_log.php';
 /* #2004 — getAppSetting() (a plain tblAppSettings key/value read that
@@ -566,6 +568,15 @@ final class EmailService
         );
     }
 
+    /* One line per SMTP send (#2497): that it was tried and whether it worked, never to whom or what. */
+    private static function sendViaSmtp(string $to, string $subject, string $bodyHtml, string $bodyText, array $cfg): EmailSendResult
+    {
+        $sentAt = microtime(true);
+        $result = self::smtpDeliver($to, $subject, $bodyHtml, $bodyText, $cfg);
+        activityLogOutbound('email', 0, $sentAt, false, $result->ok);
+        return $result;
+    }
+
     /* -------------------------------------------------------------------
      * Driver: SMTP (feature C — self-contained ESMTP client)
      * -----------------------------------------------------------------
@@ -585,7 +596,7 @@ final class EmailService
      * AUTH LOGIN exchange on the encrypted socket — it is never logged,
      * never echoed, never placed in the activity-log row.
      * ----------------------------------------------------------------- */
-    private static function sendViaSmtp(string $to, string $subject, string $bodyHtml, string $bodyText, array $cfg): EmailSendResult
+    private static function smtpDeliver(string $to, string $subject, string $bodyHtml, string $bodyText, array $cfg): EmailSendResult
     {
         $host   = trim((string)($cfg['email_smtp_host'] ?? ''));
         $port   = (int)($cfg['email_smtp_port'] ?? 0);
@@ -1343,7 +1354,9 @@ final class EmailService
             CURLOPT_SSL_VERIFYHOST => 2,
             CURLOPT_USERAGENT      => 'iHymns-EmailService/1.0',
         ]);
+        $sentAt = microtime(true);
         $raw = curl_exec($ch);
+        activityLogOutbound('email', (int)curl_getinfo($ch, CURLINFO_HTTP_CODE), $sentAt);
         if ($raw === false) {
             $err = curl_error($ch) ?: 'curl_exec_failed';
             return ['err' => $err, 'code' => 0, 'body' => '', 'headers' => ''];

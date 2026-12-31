@@ -39,6 +39,8 @@ declare(strict_types=1);
  * @link https://www.php.net/manual/en/book.curl.php
  */
 
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'request_log_start.php';   /* activityLogOutbound() (#2497) */
+
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'maintenance.php';    /* getAppSetting() */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'secret_crypto.php';  /* transparent decrypt of cuercode_api_key inside getAppSetting() */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'qr_cache.php';       /* #1920 C3 — qrCacheFetch()/qrCacheStore(), side-effect-free to require */
@@ -370,9 +372,11 @@ function _cuercodeHttpExec(array $config, string $url, string $body): array
         CURLOPT_PROTOCOLS      => str_starts_with($url, 'https://') ? CURLPROTO_HTTPS : CURLPROTO_HTTP,
         CURLOPT_WRITEFUNCTION  => $writeFn,
     ]);
+    $sentAt = microtime(true);
     curl_exec($ch);
     $errno      = curl_errno($ch);
     $httpStatus = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    activityLogOutbound('qr', $httpStatus, $sentAt);
 
     return ['errno' => $errno, 'httpStatus' => $httpStatus, 'body' => $buf];
 }

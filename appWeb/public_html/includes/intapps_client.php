@@ -102,6 +102,8 @@ declare(strict_types=1);
  * @link https://www.php.net/manual/en/function.hash-hmac.php
  */
 
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'request_log_start.php';   /* activityLogOutbound() (#2497) */
+
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'environment.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'maintenance.php';   /* getAppSetting()/setAppSetting() */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'secret_crypto.php'; /* secretSettingKeys() registration + transparent decrypt inside getAppSetting() */
@@ -658,9 +660,11 @@ function intappsRequest(string $method, string $path, ?string $rawBody = null): 
         curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
     }
 
+    $sentAt = microtime(true);
     curl_exec($ch);
     $errno      = curl_errno($ch);
     $httpStatus = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    activityLogOutbound('intapps', $httpStatus, $sentAt);
     $result['durationMs'] = round((microtime(true) - $start) * 1000, 2);
 
     /* Two independent triggers can report an oversized body, and curl's

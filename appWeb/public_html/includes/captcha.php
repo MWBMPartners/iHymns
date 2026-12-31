@@ -75,6 +75,8 @@ declare(strict_types=1);
  * @link https://www.php.net/manual/en/book.curl.php
  */
 
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'request_log_start.php';   /* activityLogOutbound() (#2497) */
+
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'maintenance.php';    /* getAppSetting() */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'secret_crypto.php';  /* transparent decrypt of captcha_secret_key inside getAppSetting() */
 
@@ -1056,9 +1058,11 @@ function _captchaProbeHttp(string $url, ?string $postFields, int $maxRedirects, 
         ];
     }
     curl_setopt_array($ch, $opts);
+    $sentAt = microtime(true);
     curl_exec($ch);
     $errno      = curl_errno($ch);
     $httpStatus = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    activityLogOutbound('captcha', $httpStatus, $sentAt, true);
 
     return [
         'ok'         => ($errno === 0 && $httpStatus >= 200 && $httpStatus < 300),
@@ -1304,9 +1308,11 @@ function captchaVerifyToken(?string $token, string $clientIp): bool
         CURLOPT_PROTOCOLS      => CURLPROTO_HTTPS,
         CURLOPT_WRITEFUNCTION  => $writeFn,
     ]);
+    $sentAt = microtime(true);
     curl_exec($ch);
     $errno      = curl_errno($ch);
     $httpStatus = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    activityLogOutbound('captcha', $httpStatus, $sentAt);
 
     if ($errno !== 0 || $httpStatus < 200 || $httpStatus >= 300) {
         /* Transport failure / non-2xx: an attacker CANNOT induce this from

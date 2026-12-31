@@ -74,6 +74,8 @@ declare(strict_types=1);
  * @see includes/cuercode_client.php the second outbound-service precedent
  */
 
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'request_log_start.php';   /* activityLogOutbound() (#2497) */
+
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'maintenance.php'; /* getAppSetting() */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'network_guard.php'; /* L-2 security-audit follow-up — ihymnsHostResolvesPrivate() */
 
@@ -553,9 +555,11 @@ function _iaCurlGet(string $url, int $timeoutSeconds, int $maxBytes): ?array
         CURLOPT_WRITEFUNCTION  => $writeFn,
     ]);
 
+    $sentAt = microtime(true);
     curl_exec($ch);
     $errno      = curl_errno($ch);
     $httpStatus = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    activityLogOutbound('internet_archive', $httpStatus, $sentAt);
 
     return _iaCurlOutcome($errno, $httpStatus, $buf, $retryAfter);
 }

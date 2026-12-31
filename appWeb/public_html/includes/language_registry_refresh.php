@@ -57,6 +57,8 @@ declare(strict_types=1);
    context (getDbMysqli(), etc.) and is never meant to be hit directly by
    a browser — `.htaccess` already blocks the whole `includes/` directory
    outright, this is just a second, cheap layer. */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'request_log_start.php';   /* activityLogOutbound() (#2497) */
+
 if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
     http_response_code(403);
     exit('Access denied.');
@@ -173,7 +175,9 @@ function languageRegistryRefreshCore(): array
                 'header'          => "User-Agent: iHymns-IANA-Refresh/1.0\r\n",
             ],
         ]);
+        $sentAt = microtime(true);
         $body = @file_get_contents($url, false, $ctx);
+        activityLogOutbound('language_list', ihymnsLastHttpStatus(), $sentAt);
         if ($body === false || strlen($body) < 100) {
             $failed[] = $filename;
             continue;
