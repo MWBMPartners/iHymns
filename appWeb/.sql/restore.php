@@ -20,7 +20,11 @@ declare(strict_types=1);
  *   5. if 3 or 4 failed, put the snapshot back the same way;
  *   6. after a successful restore: move waiting account deletions back, erase
  *      again the accounts deleted since (#2491), put the song-count triggers back and recount, sign everyone out (D-201), and list
- *      the database cards still to run.
+ *      the database cards still to run. When the snapshot is put back, accounts
+ *      erased since it are erased again too.
+ * One restore at a time (a named lock in the database).
+ * If the waiting deletions cannot be moved back, the "restore in progress" note
+ * is left, which holds the daily deletion run until they have been.
  * The sites are paused (maintenance page) from just before step 3 until the end.
  * They stay paused, for two hours at most, if the database could not be put back.
  * A refused or failed restore throws (the command line exits with 1), so the
@@ -199,6 +203,19 @@ if (!$confirmed) {
     return;
 }
 
+/* One restore at a time: two at once would load over each other and both could report
+   success. A named lock, held on its own connection until this run ends. */
+try {
+    $_lock = $_restoreConnect();
+    $_lock->query('SET SESSION wait_timeout = 28800');   /* it sits idle while the other connections work */
+    $_gotLock = (int)$_lock->query("SELECT GET_LOCK(CONCAT('ihymns_restore_', MD5(LOWER(DATABASE()))), 0)")->fetch_row()[0] === 1;
+} catch (\Throwable $e) {
+    $_restoreFail('The restore could not start: ' . $e->getMessage() . ' Nothing has been changed.');
+}
+if (!$_gotLock) {
+    $_restoreFail('Another restore is running. Nothing has been changed.');
+}
+
 /* ---- 2. Snapshot of the database as it is, checked like any other file ----
  * backup.php runs inside its own function so that its variables cannot
  * replace ours. */
@@ -332,6 +349,63 @@ $_keepPaused = static function () use ($dataShare, $_pause): string {
     return ' The sites stay paused (maintenance page) for two hours, or until a restore succeeds.';
 };
 
+/* A connection for the work after a load. The data is already replaced by then, so a
+   database that does not answer at once is tried again before giving up. */
+$_reconnect = static function () use ($_restoreConnect): \mysqli {
+    for ($try = 1; ; $try++) {
+        try {
+            $connection = $_restoreConnect();
+            $connection->query('SET FOREIGN_KEY_CHECKS = 1');
+            return $connection;
+        } catch (\Throwable $e) {
+            if ($try >= 3) {
+                throw $e;
+            }
+            sleep($try);
+        }
+    }
+};
+
+/* #2491: an account deleted after the loaded file was made has just come back. Erase it
+   again. Used after the backup is loaded, and after the snapshot is put back.
+   Returns what went wrong. */
+$_eraseAgain = static function (\mysqli $db) use ($dataShare): array {
+    if (!function_exists('accountErasureApply')) {
+        return [];
+    }
+    $wrong = [];
+    try {
+        $unreadable = accountErasureUnreadableLines($dataShare);
+        if ($unreadable > 0) {
+            output('  [NOTE] ' . $unreadable . ' line(s) of data_share/erased-accounts.txt could not be read: check by hand that no deleted account is back.');
+        }
+        $erasure = accountErasureApply($db, $dataShare);
+        if ($erasure['erased'] !== []) {
+            output('  [OK] ' . count($erasure['erased']) . ' account(s) deleted since this backup was made have been erased again');
+            foreach ($erasure['erased'] as $id) {
+                if (function_exists('logActivity')) {
+                    logActivity('account.delete', 'user', (string)$id, ['via' => 'database_restore']);
+                }
+            }
+        }
+        if ($erasure['other'] !== []) {
+            output('  [NOTE] check by hand whether these accounts were deleted before: number(s) ' . implode(', ', $erasure['other'])
+                . ' are on the record of erased accounts, but were made at a different time. They were left alone.');
+        }
+        if ($erasure['failed'] !== []) {
+            foreach ($erasure['failed'] as $id => $why) {
+                error_log('[restore] account ' . $id . ' was not erased again: ' . $why);
+            }
+            $wrong[] = 'these deleted accounts came back and could not be erased again: number(s) '
+                . implode(', ', array_keys($erasure['failed'])) . ' (' . reset($erasure['failed'])
+                . '). First press "Apply all pending" on /manage/setup-database, then delete them on /manage/users.';
+        }
+    } catch (\Throwable $e) {
+        $wrong[] = 'accounts deleted since the backup could not be erased again (' . $e->getMessage() . ').';
+    }
+    return $wrong;
+};
+
 $_stuck = ' Until a restore succeeds, the first-install pages stay closed while there are no accounts; '
     . 'if you cannot sign in, remove the table tblRestoreInProgress in your database tool.';
 
@@ -362,9 +436,17 @@ if ($problem !== null) {
     }
     $_restoreWhole($_marker);
     $_songCounts();
+    /* An account may have been erased after the snapshot was taken. */
+    try {
+        $connection = $_reconnect();
+        $_left = $_eraseAgain($connection);
+        $connection->close();
+    } catch (\Throwable $e) {
+        $_left = ['accounts deleted since the snapshot could not be erased again (' . $e->getMessage() . ').'];
+    }
     ihymnsRestorePauseClear($dataShare, $_pause);
     $_restoreFail('The restore failed (' . $problem . '). The database has been put back as it was just before (snapshot '
-        . basename($snapshot) . ').');
+        . basename($snapshot) . ').' . ($_left === [] ? '' : ' Also: ' . implode(' Also: ', $_left)));
 }
 
 output('  [OK] ' . number_format(array_sum($backup['tables'])) . ' rows in ' . count($backup['tables']) . ' tables');
@@ -380,15 +462,23 @@ try {
     output('  [NOTE] the restored data could not be checked further: ' . $_shown($e->getMessage()));
 }
 $mysql->close();
-$_restoreWhole(null);
 
 /* A clean connection again: the one above was set up for loading. */
-$mysql = $_restoreConnect();
-$mysql->query('SET FOREIGN_KEY_CHECKS = 1');
+try {
+    $mysql = $_reconnect();
+} catch (\Throwable $e) {
+    $_restoreFail('The data was restored, but the database could not be reached afterwards (' . $e->getMessage()
+        . '). Not done: waiting account deletions were not moved back; accounts deleted since the backup were not erased again; '
+        . 'the song-count triggers and counts were not put back; nobody was signed out; database cards were not checked. '
+        . 'Restore the same file again.' . $_keepPaused());
+}
+$_after = [];   /* what still went wrong once the data was back */
 
 /* #2300 W10: a restored copy may hold waiting 30-day deletions whose cancellations (people signing in
    again) were made after the copy was taken. So every waiting deletion moves 30 days from now and its
-   reminder mark is cleared. Best effort: a problem here never changes the restore result. */
+   reminder mark is cleared. If that cannot be done, the "restore in progress" note stays: the daily
+   deletion run does nothing while it is there, so nobody is erased on an old date. */
+$_deletionsMoved = true;
 try {
     if (!function_exists('accountDeletionPushAllBack')) {
         $_incDir = defined('IHYMNS_INCLUDES_DIR') ? IHYMNS_INCLUDES_DIR : dirname(__DIR__) . '/public_html/includes';
@@ -405,38 +495,16 @@ try {
         output('  [NOTE] If the backup was older than today, press "Move all waiting deletions back by 30 days" on /manage/configuration.');
     }
 } catch (\Throwable $e) {
-    output('  [NOTE] waiting account deletions were not moved: ' . $_shown($e->getMessage()));
+    $_deletionsMoved = false;
+    $_after[] = 'waiting account deletions could not be moved back (' . $e->getMessage() . '). The daily deletion run does nothing '
+        . 'until you press "Move all waiting deletions back by 30 days" on /manage/configuration, or a restore succeeds.';
+}
+if ($_deletionsMoved) {
+    $_restoreWhole(null);
 }
 
-/* #2491: an account deleted after the backup was made has just come back. Erase it again. */
-$_after = [];   /* what still went wrong once the data was back */
-if (function_exists('accountErasureApply')) {
-    try {
-        $erasure = accountErasureApply($mysql, $dataShare);
-        if ($erasure['erased'] !== []) {
-            output('  [OK] ' . count($erasure['erased']) . ' account(s) deleted since this backup was made have been erased again');
-            foreach ($erasure['erased'] as $id) {
-                if (function_exists('logActivity')) {
-                    logActivity('account.delete', 'user', (string)$id, ['via' => 'database_restore']);
-                }
-            }
-        }
-        if ($erasure['other'] !== []) {
-            output('  [NOTE] check by hand whether these accounts were deleted before: number(s) ' . implode(', ', $erasure['other'])
-                . ' are on the record of erased accounts, but were made at a different time. They were left alone.');
-        }
-        if ($erasure['failed'] !== []) {
-            foreach ($erasure['failed'] as $id => $why) {
-                error_log('[restore] account ' . $id . ' was not erased again: ' . $why);
-            }
-            $_after[] = 'these deleted accounts came back and could not be erased again: number(s) '
-                . implode(', ', array_keys($erasure['failed'])) . ' (' . reset($erasure['failed'])
-                . '). Delete them on /manage/users.';
-        }
-    } catch (\Throwable $e) {
-        $_after[] = 'accounts deleted since the backup could not be erased again (' . $e->getMessage() . ').';
-    }
-}
+/* #2491 */
+array_push($_after, ...$_eraseAgain($mysql));
 
 $_songCounts();
 
