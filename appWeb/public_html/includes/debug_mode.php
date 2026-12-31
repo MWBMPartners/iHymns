@@ -23,7 +23,8 @@ declare(strict_types=1);
  *
  *   3. SIGNED-IN ADMINISTRATOR ONLY — the request's `ihymns_auth` sign-in
  *      cookie must belong to an active Admin or Global Admin, checked against
- *      the database on every request. If that cannot be checked (database
+ *      the database on every request, and that sign-in must not have gone
+ *      unused longer than the admin area allows (D-105). If that cannot be checked (database
  *      away, or a crash before this point), nothing raw is shown.
  *
  *   4. AUDIT-LOGGED — every fresh enable writes a line to the PHP error
@@ -58,6 +59,8 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
  * which the channel guard depends on. It's side-effect-free apart from its own
  * direct-access guard, so it's safe to load this early. */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'infoAppVer.php';
+/* The admin "unused for too long" rule (D-105): pure functions, no side effects. */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'admin_idle.php';
 
 const IHYMNS_DEBUG_COOKIE = '_ihymns_debug';
 const IHYMNS_DEBUG_TTL    = 1800; /* 30 minutes */
@@ -153,8 +156,11 @@ function _ihymnsDebugIsAdmin(): bool
     }
     try {
         require_once __DIR__ . DIRECTORY_SEPARATOR . 'db_mysql.php';
-        $stmt = getDbMysqli()->prepare(
-            'SELECT 1 FROM `tblApiTokens` t JOIN `tblUsers` u ON u.`Id` = t.`UserId`
+        $db   = getDbMysqli();
+        /* t.* so a site without the AdminLastUsedAt column yet still works. */
+        $stmt = $db->prepare(
+            'SELECT t.*, UNIX_TIMESTAMP(t.`CreatedAt`) AS `created_ts`
+               FROM `tblApiTokens` t JOIN `tblUsers` u ON u.`Id` = t.`UserId`
               WHERE t.`Token` = ? AND t.`ExpiresAt` > ? AND u.`IsActive` = 1
                 AND u.`Role` IN (\'admin\', \'global_admin\')'
         );
@@ -162,9 +168,26 @@ function _ihymnsDebugIsAdmin(): bool
         $now  = gmdate('Y-m-d H:i:s');
         $stmt->bind_param('ss', $hash, $now);
         $stmt->execute();
-        $admin = $stmt->get_result()->fetch_row() !== null;
+        $row = $stmt->get_result()->fetch_assoc();
         $stmt->close();
-        return $admin;
+        if (!$row) {
+            return false;
+        }
+        /* The same rule as the admin area (manage/includes/auth.php): last use is the
+           admin last-used time, else when the sign-in was made. */
+        if (!array_key_exists('AdminLastUsedAt', $row)) {
+            return true;
+        }
+        $key  = ADMIN_IDLE_SETTING_KEY;
+        $stmt = $db->prepare('SELECT `SettingValue` FROM `tblAppSettings` WHERE `SettingKey` = ?');
+        $stmt->bind_param('s', $key);
+        $stmt->execute();
+        $setting = $stmt->get_result()->fetch_row();
+        $stmt->close();
+        $lastUsed = !empty($row['AdminLastUsedAt'])
+            ? (int)strtotime($row['AdminLastUsedAt'] . ' UTC') : (int)$row['created_ts'];
+        $limit = adminIdleLimitFromSetting($setting === null ? null : (string)$setting[0]);
+        return adminIdleDecision($lastUsed, time(), $limit) !== 'stale';
     } catch (\Throwable $e) {
         return false;
     }

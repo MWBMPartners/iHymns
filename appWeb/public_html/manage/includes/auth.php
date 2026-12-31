@@ -156,27 +156,9 @@ define('SESSION_LIFETIME', 86400);
 /** Cookie name for the session */
 define('SESSION_COOKIE', 'ihymns_manage_session');
 
-/**
- * Idle window for /manage/ sessions (#531, changed by D-105 / #2395).
- *
- * ELI5: how long someone may leave the admin area unused before they must type
- * their password again. It used to be a fixed 30 minutes, but anyone with the
- * 30-day sign-in was let straight back in anyway, so the rule only broke forms
- * left open in other tabs. The default is now 30 days since last use, and an
- * admin can change it (setting `admin_idle_timeout_minutes`, 5 minutes to 30
- * days) without a code change.
- *
- * Detail: the longest useful value is 30 days, the life of the sign-in cookie; a
- * longer number could never be honoured, so it counts as 30 days (the settings
- * card refuses it and says so).
- */
-const ADMIN_IDLE_DEFAULT_SECONDS = 30 * 86400;
-
-/** The longest limit that means anything: the 30-day life of the sign-in itself. */
-const ADMIN_IDLE_MAX_SECONDS = 30 * 86400;
-
-/** The tblAppSettings key (minutes). Written only by /manage/configuration. */
-const ADMIN_IDLE_SETTING_KEY = 'admin_idle_timeout_minutes';
+/* The idle limit and its pure rules, shared with includes/debug_mode.php (#531, D-105, #2395). */
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes'
+          . DIRECTORY_SEPARATOR . 'admin_idle.php';
 
 /** How often (seconds) an open admin session re-checks that its sign-in still exists. */
 const ADMIN_TOKEN_RECHECK_SECONDS = 60;
@@ -187,20 +169,6 @@ const ADMIN_TOKEN_RECHECK_SECONDS = 60;
  * it, the normal "is the sign-in still alive?" check applies again (re-check finding 3, #2395, D-106).
  */
 const ADMIN_PASSWORD_ONLY_SECONDS = 7200;
-
-/** Turn the raw setting text into seconds — PURE (tested). Bad values → default; too long → 30 days. */
-function adminIdleLimitFromSetting(?string $raw): int
-{
-    $raw = trim((string)$raw);
-    if ($raw === '' || !ctype_digit($raw) || strlen($raw) > 9) {
-        return ADMIN_IDLE_DEFAULT_SECONDS;
-    }
-    $minutes = (int)$raw;
-    if ($minutes < 5) {
-        return ADMIN_IDLE_DEFAULT_SECONDS;
-    }
-    return min($minutes * 60, ADMIN_IDLE_MAX_SECONDS);
-}
 
 /**
  * The limit in seconds for THIS session. It is read from the setting when the
@@ -281,15 +249,6 @@ function adminTokenMarkUsed(\mysqli $db, string $tokenHash): void
         if (songRelocateIsTransactionFatal($e)) { throw $e; }
         error_log('[manage/auth] adminTokenMarkUsed failed: ' . $e->getMessage());
     }
-}
-
-/** 'unknown' (never recorded), 'fresh' or 'stale' — PURE (tested). */
-function adminIdleDecision(int $lastActive, int $now, int $limit): string
-{
-    if ($lastActive <= 0) {
-        return 'unknown';
-    }
-    return (($now - $lastActive) > $limit) ? 'stale' : 'fresh';
 }
 
 /* =========================================================================

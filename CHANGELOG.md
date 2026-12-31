@@ -1,5 +1,7 @@
 ## [unreleased] — alpha
 
+- feat(logging): every request leaves one line in the activity log, written last, with the final status: an unhandled error or crash reads as an error, a change left unfinished is undone first, and the 200-line limit no longer drops it (#2497, D-203, steps 1 to 3 of the plan).
+- fix(security): debug output also refuses an administrator whose admin sign-in has gone unused too long (D-105).
 - fix(admin): merging duplicate songs no longer deletes people's private notes and highlights on the
   removed song. All of them move to the kept song; a note on a line that goes becomes a note on the
   whole song (#2507).

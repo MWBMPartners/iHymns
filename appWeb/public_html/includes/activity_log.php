@@ -76,6 +76,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'db_mysql.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'environment.php'; // canonical ihymns_environment()
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'cloudflare_ranges.php'; // ihymnsIsCloudflareAddress()
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_scrub.php';   // set-list secret scrubbing (#2401)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'request_log_start.php'; // the one request recorder (#2497)
 
 /* =========================================================================
  * DIRECT ACCESS PREVENTION
@@ -218,6 +219,8 @@ function activityLogResolveUserId(?int $userId): ?int
  * @param string  $result      One of 'success' | 'failure' | 'error'.
  * @param int|null $userId     Override acting user (defaults to session/auth).
  * @param int|null $durationMs Wall-clock duration of the logged op.
+ * @param bool    $exemptFromCap TRUE for the request line only: it is written
+ *                              even after the per-request limit (#2497).
  *
  * @return void Best-effort. It throws only when a transaction was open on
  *              the shared connection as the call began AND the write met an
@@ -234,12 +237,13 @@ function logActivity(
     array  $details    = [],
     string $result     = 'success',
     ?int   $userId     = null,
-    ?int   $durationMs = null
+    ?int   $durationMs = null,
+    bool   $exemptFromCap = false
 ): void {
     /* Per-request flood cap. A logging-induced infinite loop would
        otherwise drown the table; one warning is enough. */
     $count = activityLogWriteCount();
-    if ($count >= IHYMNS_LOG_PER_REQUEST_CAP) {
+    if ($count >= IHYMNS_LOG_PER_REQUEST_CAP && !$exemptFromCap) {
         if ($count === IHYMNS_LOG_PER_REQUEST_CAP) {
             error_log('[activity_log] per-request cap reached (' . IHYMNS_LOG_PER_REQUEST_CAP
                 . '); further log calls in this request are dropped.');
@@ -805,10 +809,8 @@ function _activityLogExternalIpLookup(string $ip): ?array
  * Result     = success | failure | error (mirrors the HTTP class).
  * Details    = { status, path, query, duration_ms }
  *
- * Idempotent — calling twice with the same source registers two
- * shutdown handlers, but the second is a no-op because we record
- * the row from the first. Callers should call this exactly once per
- * entry point.
+ * A thin call to requestLogStart() (includes/request_log_start.php, #2497):
+ * only the first call in a request counts.
  *
  * @param string $source The same label used by
  *                       installGlobalActivityLogHandlers — 'api',
@@ -951,24 +953,30 @@ function activityLogScrubReferrer(string $referrer): string
  *
  * @param string $source    Which front door this is ('api', 'web', ...).
  * @param float  $startedAt microtime(true) when the request began.
+ * @param int|null $durationMs How long it took, if already measured.
+ * @param int|null $userId     Who it was, if already worked out.
+ * @param bool   $crashed      The request died of an unhandled error, whatever
+ *                             the status says (part of the answer may already
+ *                             have been sent as 200).
  */
-function activityLogWriteRequestLine(string $source, float $startedAt): void
-{
+function activityLogWriteRequestLine(
+    string $source,
+    float $startedAt,
+    ?int $durationMs = null,
+    ?int $userId = null,
+    bool $crashed = false
+): void {
     try {
         $status = http_response_code();
         if ($status === false) $status = 200;
         $statusInt = (int)$status;
-        $action = match (true) {
-            $statusInt >= 500 => 'request.error',
-            $statusInt >= 400 => 'request.failure',
-            default            => 'request.success',
-        };
         $result = match (true) {
-            $statusInt >= 500 => 'error',
-            $statusInt >= 400 => 'failure',
-            default            => 'success',
+            $crashed || $statusInt >= 500 => 'error',
+            $statusInt >= 400             => 'failure',
+            default                       => 'success',
         };
-        $duration = (int)round((microtime(true) - $startedAt) * 1000);
+        $action   = 'request.' . $result;
+        $duration = $durationMs ?? (int)round((microtime(true) - $startedAt) * 1000);
         $path = (string)($_SERVER['REQUEST_URI'] ?? '');
         /* Strip query string for the `path` field; preserve in
            its own field so common queries are filterable. */
@@ -992,8 +1000,9 @@ function activityLogWriteRequestLine(string $source, float $startedAt): void
                 'duration_ms' => $duration,
             ],
             $result,
-            null,
-            $duration
+            $userId,
+            $duration,
+            true
         );
     } catch (\Throwable $_e) {
         /* Per-request logger must never compound an existing
@@ -1003,14 +1012,29 @@ function activityLogWriteRequestLine(string $source, float $startedAt): void
 
 function installRequestActivityLogger(string $source): void
 {
-    static $installed = false;
-    if ($installed) return;
-    $installed = true;
+    requestLogStart($source);
+}
 
-    $startedAt = microtime(true);
-    register_shutdown_function(function () use ($source, $startedAt): void {
-        activityLogWriteRequestLine($source, $startedAt);
-    });
+/**
+ * Undo a transaction the request left open, so the request line is not undone
+ * with it (#2497). The database would undo it anyway when the request ends.
+ * Uses the connection only if the request made one.
+ */
+function activityLogRollbackLeftOpen(): void
+{
+    $db = $GLOBALS['_mysqliConnection'] ?? null;
+    if (!$db instanceof \mysqli) {
+        return;
+    }
+    try {
+        if (dbTransactionIsOpen($db) !== false) {
+            $db->rollback();
+        }
+    } catch (\Throwable $e) {
+        /* @lock-check-ignore: the request is over and nothing will be committed. */
+        /* The connection cannot be used; the line is written on a new one. */
+        $GLOBALS['_mysqliConnection'] = null;
+    }
 }
 
 /** Entry points whose callers read JSON, whatever has been declared so far. */
@@ -1158,6 +1182,8 @@ function installGlobalActivityLogHandlers(string $source): void
     $prevExceptionHandler = set_exception_handler(static function (): void {});
     restore_exception_handler();
     set_exception_handler(function (\Throwable $e) use ($source, $prevExceptionHandler): void {
+        /* The request line must say "error" even if part of the answer has gone out as 200. */
+        $GLOBALS['_ihymnsRequestCrashed'] = true;
         try {
             logActivityError(
                 'uncaught.throwable',

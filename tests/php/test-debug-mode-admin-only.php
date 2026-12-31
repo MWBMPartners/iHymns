@@ -111,6 +111,20 @@ foreach ($people as $who => [$role, $active, $expires]) {
     $db->query("INSERT INTO tblApiTokens (Token, UserId, ExpiresAt) VALUES ('" . hash('sha256', $token[$who]) . "', {$db->insert_id}, '{$expires}')");
 }
 
+/* Admin sign-ins and the "unused too long" rule (D-105): name => [admin last used, made]. */
+$idle = [
+    'usedrecently'  => ['UTC_TIMESTAMP() - INTERVAL 1 DAY', 'NOW() - INTERVAL 60 DAY'],
+    'unusedtoolong' => ['UTC_TIMESTAMP() - INTERVAL 31 DAY', 'NOW() - INTERVAL 60 DAY'],
+    'newneverused'  => ['NULL', 'NOW() - INTERVAL 1 DAY'],
+    'oldneverused'  => ['NULL', 'NOW() - INTERVAL 31 DAY'],
+];
+foreach ($idle as $who => [$lastUsed, $made]) {
+    $token[$who] = bin2hex(random_bytes(32));
+    $db->query("INSERT INTO tblUsers (Username, DisplayName, PasswordHash, Role, IsActive) VALUES ('{$who}', '{$who}', 'x', 'admin', 1)");
+    $db->query("INSERT INTO tblApiTokens (Token, UserId, ExpiresAt, CreatedAt, AdminLastUsedAt) VALUES ('"
+        . hash('sha256', $token[$who]) . "', {$db->insert_id}, '2035-01-01', {$made}, {$lastUsed})");
+}
+
 foreach ($channels as $channel => $folder) {
     $socket = stream_socket_server('tcp://127.0.0.1:0');
     $port = (int)substr((string)strrchr((string)stream_socket_get_name($socket, false), ':'), 1);
@@ -158,6 +172,12 @@ foreach (['Alpha', 'Beta'] as $channel) {
         $loud("$channel, $who", $get($channel, $url, ['ihymns_auth' => $token[$who]]));
     }
     $loud("$channel, admin, debug cookie", $get($channel, '/probe.php', ['ihymns_auth' => $token['admin'], '_ihymns_debug' => '1']));
+    foreach (['usedrecently', 'newneverused'] as $who) {
+        $loud("$channel, admin, $who", $get($channel, $url, ['ihymns_auth' => $token[$who]]));
+    }
+    foreach (['unusedtoolong', 'oldneverused'] as $who) {
+        $quiet("$channel, admin, $who", $get($channel, $url, ['ihymns_auth' => $token[$who]]));
+    }
     $quiet("$channel, admin, no switch", $get($channel, '/probe.php', ['ihymns_auth' => $token['admin']]));
 }
 $quiet('live site, global admin', $get('live', $url, ['ihymns_auth' => $token['globaladmin']]));
@@ -166,6 +186,10 @@ $quiet('live site, global admin', $get('live', $url, ['ihymns_auth' => $token['g
 $answer = $get('Alpha', '/manage/login.php?_debug=1&_dev=1', ['ihymns_auth' => $token['admin']]);
 chk('a real admin page still works with debugging on', str_contains($answer, ' 302 ') && str_contains($answer, 'X-Debug-Mode: on')
     && !str_contains($answer, 'Fatal'), $answer);
+
+/* The admin's own setting shortens the limit. */
+$db->query("INSERT INTO tblAppSettings (SettingKey, SettingValue) VALUES ('admin_idle_timeout_minutes', '60')");
+$quiet('one-hour limit, last used a day ago', $get('Alpha', $url, ['ihymns_auth' => $token['usedrecently']]));
 
 $configure(1);
 $quiet('database away, global admin', $get('Alpha', $url, ['ihymns_auth' => $token['globaladmin']]));
