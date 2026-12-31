@@ -129,12 +129,93 @@
     --bs-primary-border-subtle: #ffff00 !important;
 }
 
-/* #2529 — on a black card the theme's deep blue icons, headings and hover
-   borders are about 2:1; yellow is the pair this mode already uses. */
-[data-ihymns-contrast="high"] .card-admin {
-    --accent-solid: #ffff00;
-    --accent-solid-rgb: 255, 255, 0;
-    --accent-text: #ffff00;
+/* #2529 — data-bs-theme stays "light" in this mode, so the rest of
+   Bootstrap's light values (greys, dark emphasis colours, pale tints) and the
+   theme's deep blue accent (about 1.9:1 on black) need dark-page values too. */
+[data-ihymns-contrast="high"] {
+    --accent-solid: #ffff00 !important;
+    --accent-solid-rgb: 255, 255, 0 !important;
+    --accent-text: #ffff00 !important;
+
+    --bs-body-bg-rgb: 0, 0, 0;
+    --bs-body-color-rgb: 255, 255, 255;
+    --bs-emphasis-color-rgb: 255, 255, 255;
+    --bs-secondary-color: #ccc;
+    --bs-secondary-color-rgb: 204, 204, 204;
+    --bs-tertiary-color: #bbb;
+    --bs-tertiary-color-rgb: 187, 187, 187;
+    --bs-secondary-bg-rgb: 26, 26, 26;
+    --bs-tertiary-bg-rgb: 26, 26, 26;
+
+    --bs-secondary-text-emphasis: #ddd;
+    --bs-success-text-emphasis: #75d7a8;
+    --bs-danger-text-emphasis: #ff9aa2;
+    --bs-warning-text-emphasis: #ffda6a;
+    --bs-info-text-emphasis: #6edff6;
+    --bs-light-text-emphasis: #f8f9fa;
+    --bs-dark-text-emphasis: #dee2e6;
+
+    --bs-secondary-bg-subtle: #161719;
+    --bs-success-bg-subtle: #051b11;
+    --bs-danger-bg-subtle: #2c0b0e;
+    --bs-warning-bg-subtle: #332701;
+    --bs-info-bg-subtle: #032830;
+    --bs-light-bg-subtle: #1a1a1a;
+    --bs-dark-bg-subtle: #1a1a1a;
+}
+
+/* The pale "light" boxes, and words Bootstrap paints near-black. */
+[data-ihymns-contrast="high"] .bg-light,
+[data-ihymns-contrast="high"] .text-bg-light {
+    background-color: #1a1a1a !important;
+    color: #fff !important;
+}
+
+[data-ihymns-contrast="high"] .text-dark:not([class*="bg-"]) {
+    color: #fff !important;
+}
+
+[data-ihymns-contrast="high"] .text-success:not([class*="bg-"]) {
+    color: #75d7a8 !important;
+}
+
+[data-ihymns-contrast="high"] .text-danger:not([class*="bg-"]) {
+    color: #ff9aa2 !important;
+}
+
+/* The chorus label is filled with --lyric-chorus-border, which is white here. */
+[data-ihymns-contrast="high"] .lyric-chorus .lyric-label,
+[data-ihymns-contrast="high"] .lyric-refrain .lyric-label {
+    color: #000 !important;
+}
+
+/* Headings drawn with a blue gradient through the letters. */
+[data-ihymns-contrast="high"] .hero-title,
+[data-ihymns-contrast="high"] .text-gradient,
+[data-ihymns-contrast="high"] .stat-card .stat-number,
+[data-ihymns-contrast="high"] .login-card h1,
+[data-ihymns-contrast="high"] .setup-card h1,
+[data-ihymns-contrast="high"] .navbar-admin .navbar-brand,
+[data-ihymns-contrast="high"] .navbar-editor .navbar-brand {
+    background: none !important;
+    color: #fff !important;
+    -webkit-text-fill-color: #fff !important;
+}
+
+/* White-on-accent controls: the accent is yellow now. */
+[data-ihymns-contrast="high"] .scroll-to-top-btn {
+    background: #ffff00 !important;
+    color: #000 !important;
+}
+
+[data-ihymns-contrast="high"] .pwa-install-banner {
+    background: #000 !important;
+    color: #fff !important;
+    border-top: 2px solid #fff;
+}
+
+[data-ihymns-contrast="high"] .accordion-button::after {
+    filter: brightness(0) invert(1);
 }
 
 [data-ihymns-contrast="high"] body {
@@ -355,6 +436,18 @@
 [data-ihymns-contrast="high"] .dropdown-item.active,
 [data-ihymns-contrast="high"] .dropdown-item:active {
     background: #ffff00 !important;
+    color: #000 !important;
+}
+
+/* Icons and small print inside a control that turns yellow or white keep
+   their own colour (yellow or pale grey), so they take the black too (#2529). */
+[data-ihymns-contrast="high"] .btn:hover :is(i, small, span:not(.badge)),
+[data-ihymns-contrast="high"] .btn:focus :is(i, small, span:not(.badge)),
+[data-ihymns-contrast="high"] :is(.btn-primary, .btn-success) :is(i, small, span:not(.badge)),
+[data-ihymns-contrast="high"] .dropdown-item:is(:hover, :focus, .active, :active) :is(i, small, span:not(.badge)),
+[data-ihymns-contrast="high"] .admin-sidebar-link:is(.active, :hover, :focus) :is(i, small, span:not(.badge)),
+[data-ihymns-contrast="high"] .admin-sidebar-group-toggle:is(:hover, :focus) :is(i, small, span:not(.badge)),
+[data-ihymns-contrast="high"] :is(.nav-pills .nav-link.active, .page-item.active .page-link, .list-group-item.active) :is(i, small, span:not(.badge)) {
     color: #000 !important;
 }
 
