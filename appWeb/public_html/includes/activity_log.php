@@ -334,9 +334,8 @@ function logActivity(
             : null;
         if ($proxyDetailJson === false) $proxyDetailJson = null;
 
-        $ua             = mb_strcut(mb_scrub((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 'UTF-8'), 0, 500, 'UTF-8');
-        $method         = strtoupper((string)($_SERVER['REQUEST_METHOD']  ?? ''));
-        $rid            = activityLogRequestId();
+        ['UserAgent' => $ua, 'Method' => $methodTrim, 'RequestId' => $rid, 'Environment' => $environment,
+         'RequestPath' => $requestPath, 'Referrer' => $referrer] = _activityLogRequestFacts();
 
         /* The new IpProxyChain / ProxyVpnIndicator / ProxyVpnDetail
            columns ship via migrate-activity-log-proxy-vpn.php. On
@@ -387,22 +386,9 @@ function logActivity(
         $actionTrim   = mb_strcut($action,     0, 50, 'UTF-8');
         $entityTrim   = mb_strcut($entityType, 0, 50, 'UTF-8');
         $entityIdTrim = mb_strcut(activityLogScrubEntityId($entityId, $entityType), 0, 50, 'UTF-8');
-        $methodTrim   = substr($method,     0, 10);
         $duration     = $durationMs !== null ? max(0, $durationMs) : null;
         $proxyChainTrim = $proxyChain !== null ? mb_strcut($proxyChain, 0, 255, 'UTF-8') : null;
         $proxyIndTrim   = $proxyInd   !== null ? substr($proxyInd,   0, 50)  : null;
-
-        /* #1207 observability — environment, requested path, referrer. NULL on a
-           pre-migration deploy (the $hasObsCols probe degrades the column group). */
-        $environment = substr(activityLogEnvironment(), 0, 16);
-        $reqUriRaw   = (string)($_SERVER['REQUEST_URI'] ?? '');
-        $qPos        = strpos($reqUriRaw, '?');
-        $pathOnly    = $qPos === false ? $reqUriRaw : substr($reqUriRaw, 0, $qPos);
-        $requestPath = $pathOnly !== '' ? mb_strcut(mb_scrub(activityLogScrubPath($pathOnly), 'UTF-8'), 0, 512, 'UTF-8') : null;
-        /* #2401 — scheme, host and path only: another site's search words or login
-           details in the Referer must not be stored next to the account and address. */
-        $referrerClean = activityLogScrubReferrer((string)($_SERVER['HTTP_REFERER'] ?? ''));
-        $referrer    = $referrerClean !== '' ? mb_strcut(mb_scrub($referrerClean, 'UTF-8'), 0, 512, 'UTF-8') : null;   /* capped like the path (mb_strcut never splits a multi-byte character, so the INSERT cannot fail on a cut one) */
 
         /* #1208 — country snapshot AT log time. Cache + MaxMind-local ONLY on the
            write path (never an external API call — that would add network latency
@@ -487,9 +473,76 @@ function logActivity(
            tests/php/test-activity-log-outside-transaction.php proves both
            sides against a real database. */
         if (songRelocateIsTransactionFatal($e) && $transactionOpen !== false) { throw $e; }
+        /* #2497 — the database cannot be reached: keep the line in a private file. */
+        if ($e instanceof \mysqli_sql_exception && isDbConnectionFailure($e)) {
+            _activityLogKeepForLater($action, $entityType, $entityId, $detailsJson, $result, $userId, $durationMs);
+            activityLogWriteCount($count + 1);
+        }
         /* Logging is best-effort. A failure here must not propagate.
            One error_log so admins can spot a sustained outage. */
         error_log('[activity_log] write failed for "' . $action . '": ' . $e->getMessage());
+    }
+}
+
+/**
+ * What a log line says about the request itself, cleaned and cut to the column
+ * sizes. Needs no database (#2497: a line kept during an outage uses it too).
+ * Environment, RequestPath and Referrer are the #1207 columns.
+ *
+ * @return array{UserAgent:string, Method:string, RequestId:string, Environment:string, RequestPath:?string, Referrer:?string}
+ */
+function _activityLogRequestFacts(): array
+{
+    $reqUriRaw = (string)($_SERVER['REQUEST_URI'] ?? '');
+    $qPos      = strpos($reqUriRaw, '?');
+    $pathOnly  = $qPos === false ? $reqUriRaw : substr($reqUriRaw, 0, $qPos);
+    /* #2401 — scheme, host and path only: another site's search words or login
+       details in the Referer must not be stored next to the account and address. */
+    $referrer  = activityLogScrubReferrer((string)($_SERVER['HTTP_REFERER'] ?? ''));
+    return [
+        'UserAgent'   => mb_strcut(mb_scrub((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 'UTF-8'), 0, 500, 'UTF-8'),
+        'Method'      => substr(strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? '')), 0, 10),
+        'RequestId'   => activityLogRequestId(),
+        'Environment' => substr(activityLogEnvironment(), 0, 16),
+        'RequestPath' => $pathOnly !== '' ? mb_strcut(mb_scrub(activityLogScrubPath($pathOnly), 'UTF-8'), 0, 512, 'UTF-8') : null,
+        /* capped like the path (mb_strcut never splits a multi-byte character, so the INSERT cannot fail on a cut one) */
+        'Referrer'    => $referrer !== '' ? mb_strcut(mb_scrub($referrer, 'UTF-8'), 0, 512, 'UTF-8') : null,
+    ];
+}
+
+/** Put a line the database could not take into the private file (#2497). Never throws. */
+function _activityLogKeepForLater(string $action, string $entityType, string $entityId, ?string $detailsJson, string $result, ?int $userId, ?int $durationMs): void
+{
+    $was = $GLOBALS['_ihymnsDbUnreachable'] ?? false;
+    try {
+        /* Nothing below may wait for the database again. */
+        $GLOBALS['_ihymnsDbUnreachable'] = true;
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'activity_log_pending.php';
+        [$ip, $proxyChain, $proxyInd, $proxyDetail] = activityLogResolveClientIp();
+        $session = session_status() === PHP_SESSION_ACTIVE ? (int)($_SESSION['user_id'] ?? 0) : 0;
+        $who = $userId ?? $session;
+        $kept = activityLogPendingAdd([
+            'At'                => microtime(true),
+            'UserId'            => $who > 0 ? $who : null,
+            'Action'            => mb_strcut($action, 0, 50, 'UTF-8'),
+            'EntityType'        => mb_strcut($entityType, 0, 50, 'UTF-8'),
+            'EntityId'          => mb_strcut(activityLogScrubEntityId($entityId, $entityType), 0, 50, 'UTF-8'),
+            'Result'            => $result,
+            'Details'           => $detailsJson,
+            'IpAddress'         => $ip,
+            'IpProxyChain'      => $proxyChain !== null ? mb_strcut($proxyChain, 0, 255, 'UTF-8') : null,
+            'ProxyVpnIndicator' => $proxyInd !== null ? substr($proxyInd, 0, 50) : null,
+            'ProxyVpnDetail'    => $proxyDetail !== null ? (json_encode($proxyDetail, JSON_UNESCAPED_SLASHES | JSON_PARTIAL_OUTPUT_ON_ERROR) ?: null) : null,
+            'DurationMs'        => $durationMs !== null ? max(0, $durationMs) : null,
+        ] + _activityLogRequestFacts());
+        if (!$kept) {
+            error_log('[activity_log] a line could not be kept: "' . $action . '"');
+        }
+    } catch (\Throwable $e) {
+        /* @lock-check-ignore: the activity log only. */
+        error_log('[activity_log] keeping a line failed: ' . $e->getMessage());
+    } finally {
+        $GLOBALS['_ihymnsDbUnreachable'] = $was;
     }
 }
 

@@ -40,6 +40,7 @@ sort($files);
 /* 1. Who inserts into tblActivityLog. Each entry says why it is safe. */
 $writers = [
     'appWeb/public_html/includes/activity_log.php' => 'the one writer; its request line passes through activityLogScrubQuery()',
+    'appWeb/public_html/includes/activity_log_pending.php' => 'moves lines the one writer already cleaned and kept while the database was down (#2497)',
     'appWeb/public_html/includes/lyric_lines_sync.php' => 'writes a fixed audit action with a song id, never typed words',
     'appWeb/public_html/manage/notifications.php' => 'writes a fixed audit action with ids, never typed words',
     'appWeb/public_html/manage/setup-database.php' => 'writes fixed backup audit actions with file names, never typed words',

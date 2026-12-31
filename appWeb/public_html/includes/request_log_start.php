@@ -173,6 +173,11 @@ function _requestLogWrite(): void
             $userId,
             $GLOBALS['_ihymnsRequestOutcome'] ?? null
         );
+        /* Lines kept while the database was down (#2497). Nothing to do costs one folder check. */
+        if (empty($GLOBALS['_ihymnsDbUnreachable'])) {
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'activity_log_pending.php';
+            activityLogPendingRecover();
+        }
         ob_end_clean();
     } catch (\Throwable $e) {
         /* @lock-check-ignore: the activity log only; any transaction was rolled back above. */
