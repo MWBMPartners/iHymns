@@ -207,6 +207,10 @@
 
 ## [0.5250.0] — 2026-08-14 (alpha)
 
+- fix(restore): only one restore runs at a time; a database that cannot be reached afterwards is reported as a failure; putting the snapshot back erases deleted accounts again; old backups are removed by the date in their name, but never a file changed in the last 7 days (#2375, #2491).
+- fix(backup): a backup file is checked before it is kept, keeps binary and decimal values exactly, and holds one moment of the database. Backups from earlier days are kept as well as the newest seven (#2375).
+- fix(restore): the sites pause while a restore runs; the song-count triggers are put back and counts worked out again; database cards that still need running are listed; very old backup files restore, naming the views they leave out (#2375).
+- fix(restore): accounts deleted since a backup was made are erased again when it is restored. Their number and creation time are noted in `data_share/erased-accounts.txt`; the privacy page says so (#2491).
 Site-wide transport-routing fix (every browser POST to a literal `/manage/**.php` silently lost its
 request body) + a v2 Song Editor "confidence" pass that restored the admin chrome, adopted the shared
 toast, and compacted the arrangement editor. Issues #1855 (closes #1847), #1856, #1857; follow-up

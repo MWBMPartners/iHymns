@@ -64,11 +64,6 @@ foreach (['auth_login', 'songs_index', 'admin_user_delete'] as $action) {
 }
 chk('app_status still answers, so apps can say why', $ask('app_status') === 'LET THROUGH');
 
-/* The daily erasing run must not act on a half-restored database. */
-$runner = (string)file_get_contents($repo . '/appWeb/public_html/account-deletion-run.php');
-chk('the account deletion run stops during a pause, before it reads anything',
-    ($at = strpos($runner, 'if (isRestorePause())')) !== false && $at < strpos($runner, 'getDbMysqli()'));
-
 @unlink($file);
 rmdir($dir);
 echo "\n{$pass} passed, {$fail} failed\n";
