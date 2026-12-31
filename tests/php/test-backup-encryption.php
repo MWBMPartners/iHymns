@@ -1,0 +1,336 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * iHymns — encrypted backups (#2521)
+ * ==================================
+ *
+ * Copyright (c) 2026 MWBM Partners Ltd. All rights reserved.
+ *
+ * ELI5: make keys, lock backup files with them, then try every way of spoiling
+ * a file and make sure it is refused. Also: with encryption switched on and no
+ * key, no unencrypted backup may be written anywhere. No database is needed
+ * (the round trip through a real one is in test-backup-restore-roundtrip-db).
+ *
+ *   php tests/php/test-backup-encryption.php
+ *
+ * @see appWeb/.sql/lib/backup-crypto.php
+ */
+
+$repo = dirname(__DIR__, 2);
+require_once $repo . '/appWeb/.sql/lib/db-dump.php';
+require_once $repo . '/appWeb/public_html/includes/secret_crypto.php';
+
+$fail = 0; $pass = 0;
+function chk(string $label, bool $cond, string $detail = ''): void
+{
+    global $fail, $pass;
+    if ($cond) { $pass++; } else { $fail++; }
+    echo ($cond ? '  PASS  ' : '  FAIL  ') . $label . ($cond || $detail === '' ? '' : " - $detail") . "\n";
+}
+/** The message a refused action threw, or null when it was accepted. */
+function refused(callable $action): ?string
+{
+    try { $action(); } catch (IhymnsDumpError $e) { return $e->getMessage(); }
+    return null;
+}
+
+if (!ihymnsBackupEncryptionSupported()) {
+    echo "  SKIP  no sodium here - NOT RUN. This is a gap, not a pass.\n";
+    exit(0);
+}
+
+$dir = sys_get_temp_dir() . '/ihymns-enc-' . getmypid();
+$site = $dir . '/site/appWeb';
+$backups = $site . '/data_share/backups';
+foreach ([$backups, $site . '/.auth', $site . '/.sql/lib'] as $d) { mkdir($d, 0700, true); }
+register_shutdown_function(static function () use ($dir): void {
+    $remove = static function (string $d) use (&$remove): void {
+        foreach (scandir($d) as $n) {
+            if ($n === '.' || $n === '..') { continue; }
+            $p = $d . '/' . $n;
+            if (is_dir($p)) { $remove($p); } else { unlink($p); }
+        }
+        rmdir($d);
+    };
+    $remove($dir);
+});
+
+/* Marker values: they must never turn up anywhere but where they were put. */
+$masterHex = hash('sha256', 'ihymns test master key one');
+$otherHex  = hash('sha256', 'ihymns test master key two');
+$keyFile = $site . '/.auth/secrets_master_key.php';
+$writeKeys = static function (string $active, array $keys) use ($keyFile): void {
+    file_put_contents($keyFile, "<?php\nreturn " . var_export(['active' => $active, 'keys' => $keys], true) . ";\n");
+    if (function_exists('opcache_invalidate')) { opcache_invalidate($keyFile, true); }
+};
+$writeKeys('k1', ['k1' => $masterHex]);
+
+$key = ihymnsBackupKeyFromMaster($masterHex);
+$enc = ['keyId' => 'k1', 'key' => $key];
+$server = static fn(?string $given = null): IhymnsBackupKeys => IhymnsBackupKeys::fromServer($keyFile, $given);
+
+echo "keys\n";
+chk('the backup key is not the master key, and each master key gives its own', strlen($key) === 32 && bin2hex($key) !== $masterHex
+    && ihymnsBackupKeyFromMaster($otherHex) !== $key);
+$text = ihymnsBackupRecoveryText($key);
+chk('the recovery key reads back, with or without its dashes, in capitals too', ihymnsBackupParseRecoveryKey($text) === $key
+    && ihymnsBackupParseRecoveryKey(' ' . strtoupper(str_replace('-', ' ', $text)) . "\n") === $key
+    && ihymnsBackupParseRecoveryKey('short') === null && ihymnsBackupParseRecoveryKey($text . 'ab') === null);
+$cases = [
+    'good' => ['active' => 'k1', 'keys' => ['k1' => $masterHex, 'k2' => $otherHex]],
+    'active missing' => ['keys' => ['k1' => $masterHex, 'k2' => $otherHex]],
+    'active wrong' => ['active' => 'nope', 'keys' => ['k1' => $masterHex]],
+    'placeholder' => ['active' => 'k1', 'keys' => ['k1' => str_repeat('0', 64)]],
+    'short' => ['active' => 'k1', 'keys' => ['k1' => 'abcd']],
+    'not hex' => ['active' => 'k1', 'keys' => ['k1' => str_repeat('zy', 32)]],
+    'numeric id' => ['keys' => ['2026' => $masterHex]],
+    'colon id' => ['keys' => ['k1:x' => $masterHex]],
+    'long id' => ['keys' => [str_repeat('a', 65) => $masterHex]],
+    'upper case' => ['keys' => ['k1' => strtoupper($masterHex)]],
+    'no keys' => ['active' => 'k1'],
+    'not an array' => 'nonsense',
+];
+$differ = [];
+foreach ($cases as $label => $raw) {
+    if (ihymnsBackupNormaliseKeys($raw) !== _secretCryptoNormalise($raw)) { $differ[] = $label; }
+}
+chk('the key file is read by the same rules as includes/secret_crypto.php', $differ === [], implode(', ', $differ));
+chk('the key file is the one secret_crypto.php uses', str_ends_with(secretCryptoKeyFilePath(), '.auth/secrets_master_key.php'));
+ob_start();
+var_dump($server());
+print_r($server($key));
+$dumped = (string)ob_get_clean();
+chk('dumping the key holder shows no key', !str_contains($dumped, $key) && !str_contains($dumped, $masterHex) && !str_contains($dumped, bin2hex($key)));
+
+echo "\nnames\n";
+foreach (['ihymns-backup-20260101-101010.sql', 'ihymns-backup-20260101-101010.sql.gz', 'ihymns-backup-20260101-101010-2.sql.gz.enc'] as $n) {
+    chk("$n is a backup name", ihymnsBackupNameValid($n));
+}
+foreach (['ihymns-backup-x.sql', '../ihymns-backup-1.sql', "ihymns-backup-1.sql\n", 'ihymns-backup-1.sql.enc.php', 'ihymns-backup-1.sql.gz.part', 'encryption-on.json', 'ihymns-backup-1.sql.gz.enc.part'] as $n) {
+    chk(json_encode($n) . ' is not', !ihymnsBackupNameValid($n));
+}
+
+/* A backup with several encrypted pieces: random text does not compress away. */
+$sqlText = "-- iHymns Database Backup\n-- Format: 2\nSET NAMES utf8mb4;\nDROP TABLE IF EXISTS `t`;\nCREATE TABLE `t` (`v` text);\n";
+$rows = 0;
+while (strlen($sqlText) < 400000) {
+    $sqlText .= "INSERT INTO `t` (`v`) VALUES\n('" . base64_encode(random_bytes(3000)) . "');\n";
+    $rows++;
+}
+$sqlText .= "SET FOREIGN_KEY_CHECKS = 1;\n-- Rows: t {$rows}\n-- End of backup\n";
+$make = static function (string $path, string $sql, array $enc): void {
+    $h = fopen($path, 'wb');
+    $w = new IhymnsBackupGzipEncryptor(new IhymnsBackupEncryptor($h, $enc['keyId'], $enc['key']));
+    foreach (str_split($sql, 7000) as $piece) { $w->write($piece); }
+    $w->finish();
+    fclose($h);
+};
+$good = $backups . '/ihymns-backup-20260101-000001.sql.gz.enc';
+$make($good, $sqlText, $enc);
+$bytes = (string)file_get_contents($good);
+$read = static fn(string $path, IhymnsBackupKeys $keys): string => implode('', iterator_to_array(ihymnsDumpChunks($path, 65536, $keys), false));
+
+echo "\nreading\n";
+$headLength = 8 + 1 + 1 + 2 + 24;
+$full = IHYMNS_BACKUP_PIECE + 17;
+chk('the file has several pieces', strlen($bytes) > $headLength + 3 * $full, (string)strlen($bytes));
+chk('it holds no readable SQL', !str_contains($bytes, 'CREATE TABLE') && !str_contains($bytes, $key));
+chk('the header names the key and no more', ihymnsBackupIsEncrypted($good) && ihymnsBackupKeyIdOf($good) === 'k1');
+chk("the server's key opens it", $read($good, $server()) === $sqlText);
+chk('and so does the recovery key alone', $read($good, new IhymnsBackupKeys([], $key)) === $sqlText);
+chk('the check accepts it', ihymnsDumpCheck($good, 65536, $server())['tables'] === ['t' => $rows]);
+chk('a wrong recovery key does not stop the right server key', $read($good, $server(random_bytes(32))) === $sqlText);
+$disguised = $backups . '/disguised.sql';
+copy($good, $disguised);
+chk('it is recognised by its contents, not its name', $read($disguised, $server()) === $sqlText);
+unlink($disguised);
+chk('the recovery key opens a file of a key id the server does not have', (static function () use ($backups, $make, $sqlText, $otherHex, $read, $server) {
+    $k = ihymnsBackupKeyFromMaster($otherHex);
+    $p = $backups . '/other.sql.gz.enc';
+    $make($p, $sqlText, ['keyId' => 'elsewhere', 'key' => $k]);
+    $without = refused(static fn() => $read($p, $server()));
+    $ok = $without !== null && str_contains($without, 'elsewhere') && $read($p, new IhymnsBackupKeys([], $k)) === $sqlText;
+    unlink($p);
+    return $ok;
+})());
+
+echo "\nspoilt files are refused\n";
+$flip = static function (string $b, int $at): string { $b[$at] = chr(ord($b[$at]) ^ 1); return $b; };
+$p1 = $headLength; $p2 = $p1 + $full; $p3 = $p2 + $full;
+$spoilt = [
+    'the marker changed' => $flip($bytes, 0),
+    'the format number changed' => $flip($bytes, 8),
+    'the key id length changed' => $flip($bytes, 9),
+    'the key id changed' => $flip($bytes, 11),
+    'the stream header changed' => $flip($bytes, 14),
+    'the first piece changed' => $flip($bytes, $p1 + 100),
+    'a middle piece changed' => $flip($bytes, $p2 + 100),
+    'the last byte changed' => $flip($bytes, strlen($bytes) - 1),
+    'the end removed' => substr($bytes, 0, -5),
+    'the last piece removed' => substr($bytes, 0, $p1 + $full * intdiv(strlen($bytes) - $p1 - 1, $full)),
+    'cut in the header' => substr($bytes, 0, 20),
+    'two pieces swapped' => substr($bytes, 0, $p1) . substr($bytes, $p2, $full) . substr($bytes, $p1, $full) . substr($bytes, $p3),
+    'a piece repeated' => substr($bytes, 0, $p2) . substr($bytes, $p1),
+    'bytes added after the end' => $bytes . 'x',
+    'a second file added after the end' => $bytes . $bytes,
+    'nothing but the marker' => IHYMNS_BACKUP_MAGIC,
+];
+$bad = $backups . '/bad.sql.gz.enc';
+foreach ($spoilt as $label => $body) {
+    file_put_contents($bad, $body);
+    $why = refused(static fn() => ihymnsDumpCheck($bad, 65536, $server()));
+    chk($label, $why !== null, 'accepted');
+}
+file_put_contents($bad, $bytes);
+chk('a wrong key', refused(static fn() => ihymnsDumpCheck($bad, 65536, new IhymnsBackupKeys([], random_bytes(32)))) !== null);
+chk('no key at all', refused(static fn() => ihymnsDumpCheck($bad)) !== null);
+unlink($bad);
+
+echo "\nthe switch\n";
+chk('off with no mark', ihymnsBackupEncryptionNow($backups, $keyFile) === null && ihymnsBackupSwitchRead($backups) === null);
+ihymnsBackupSwitchOn($backups, 'k1', $key, 'tester');
+$now = ihymnsBackupEncryptionNow($backups, $keyFile);
+chk('on: new backups use the active key', $now === $enc);
+$mark = (string)file_get_contents(ihymnsBackupSwitchPath($backups));
+chk('the mark holds no key', !str_contains($mark, bin2hex($key)) && !str_contains($mark, $masterHex) && !str_contains($mark, substr($text, -8))
+    && ihymnsBackupSwitchRead($backups)['check'] === ihymnsBackupKeyCheck($key));
+file_put_contents(ihymnsBackupSwitchPath($backups), 'garbage');
+chk('a damaged mark still means on', ihymnsBackupSwitchRead($backups) === [] && ihymnsBackupEncryptionNow($backups, $keyFile) !== null);
+ihymnsBackupSwitchOn($backups, 'k1', $key, 'tester');
+$writeKeys('k2', ['k1' => $masterHex, 'k2' => $otherHex]);
+chk('a replaced master key: new backups use the new key, old files still open', ihymnsBackupEncryptionNow($backups, $keyFile)['keyId'] === 'k2'
+    && $read($good, $server()) === $sqlText);
+$writeKeys('k1', ['k1' => $masterHex]);
+
+echo "\nswitched on with no usable key: no backup at all\n";
+foreach (['backup.php'] as $f) { copy("$repo/appWeb/.sql/$f", "$site/.sql/$f"); }
+foreach (glob("$repo/appWeb/.sql/lib/*.php") as $f) { copy($f, "$site/.sql/lib/" . basename($f)); }
+file_put_contents("$site/.auth/db_credentials.php", "<?php\ndefine('DB_HOST','127.0.0.1');define('DB_PORT',1);define('DB_NAME','x');define('DB_USER','x');define('DB_PASS','x');\n");
+$run = static function () use ($site): array {
+    $p = proc_open([PHP_BINARY, "$site/.sql/backup.php"], [1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes);
+    $out = (string)stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    return [proc_close($p), $out];
+};
+$listing = static fn(): array => array_values(array_diff(scandir($backups), ['.', '..', '.htaccess']));
+$before = $listing();
+foreach ([
+    'missing' => static function () use ($keyFile): void { unlink($keyFile); },
+    'damaged' => static function () use ($keyFile): void { file_put_contents($keyFile, "<?php\nreturn ['keys' => ['k1' => 'oops']];\n"); },
+] as $label => $spoil) {
+    $spoil();
+    [$code, $out] = $run();
+    chk("key file $label: it fails, says why, and writes nothing (no .part either)", $code === 1 && str_contains($out, 'No unencrypted backup is made')
+        && $listing() === $before, $code . ' ' . $out . implode(' ', $listing()));
+}
+$writeKeys('k1', ['k1' => $masterHex]);
+ihymnsBackupSwitchOff($backups);
+chk('switching off removes the mark', ihymnsBackupSwitchRead($backups) === null);
+
+echo "\nencrypting the old unencrypted files (D-218)\n";
+array_map('unlink', glob("$backups/ihymns-backup-*"));
+$plainGz = 'ihymns-backup-20250101-000001.sql.gz';
+$plainSql = 'ihymns-backup-20250101-000002.sql';
+$damaged = 'ihymns-backup-20250101-000003.sql.gz';
+$untold = 'ihymns-backup-20250101-000004.sql.gz';
+file_put_contents("$backups/$plainGz", gzencode($sqlText));
+file_put_contents("$backups/$plainSql", $sqlText);
+file_put_contents("$backups/$damaged", substr((string)gzencode($sqlText), 0, 500));
+file_put_contents("$backups/$untold", gzencode('kept'));
+foreach ([$plainGz, $plainSql, $damaged] as $n) { touch("$backups/$n", 1_700_000_000); }
+chk('the unencrypted files are listed by content', ihymnsBackupPlainFiles($backups) === [$untold, $damaged, $plainSql, $plainGz]);
+$originals = ['gz' => (string)file_get_contents("$backups/$plainGz"), 'bad' => (string)file_get_contents("$backups/$damaged")];
+$r = ihymnsBackupEncryptPlain($backups, [$plainGz, $plainSql, $damaged, 'ihymns-backup-19990101-000000.sql'], $enc);
+chk('the three listed files are converted', array_keys($r['done']) === [$plainGz, $plainSql, $damaged] && count($r['failed']) === 1, json_encode($r));
+chk('the plain copies are gone and a file not on the list is left alone', ihymnsBackupPlainFiles($backups) === [$untold] && is_file("$backups/$untold"));
+$opened = static fn(string $n): string => implode('', iterator_to_array(ihymnsBackupOpen("$backups/$n", $server()), false));
+chk('a compressed file is kept byte for byte', $opened($r['done'][$plainGz]) === $originals['gz']);
+chk('even a damaged one is kept byte for byte', $opened($r['done'][$damaged]) === $originals['bad']);
+chk('a plain .sql file is compressed, then encrypted', gzdecode($opened($r['done'][$plainSql])) === $sqlText
+    && $r['done'][$plainSql] === 'ihymns-backup-20250101-000002.sql.gz.enc');
+chk('each copy keeps the date of the original', filemtime("$backups/{$r['done'][$plainGz]}") === 1_700_000_000);
+chk('and they restore-check', ihymnsDumpCheck("$backups/{$r['done'][$plainSql]}", 65536, $server())['tables'] === ['t' => $rows]);
+/* A run that stopped between making the copy and deleting the original. */
+file_put_contents("$backups/$plainGz", $originals['gz']);
+$count = count(glob("$backups/ihymns-backup-*"));
+$r2 = ihymnsBackupEncryptPlain($backups, [$plainGz], $enc);
+chk('a second run uses the checked copy already there', ($r2['done'][$plainGz] ?? '') === $r['done'][$plainGz] && count(glob("$backups/ihymns-backup-*")) === $count - 1, json_encode($r2));
+/* A copy that does not match is never trusted, and never written over. */
+file_put_contents("$backups/$plainGz", gzencode('different content'));
+$r3 = ihymnsBackupEncryptPlain($backups, [$plainGz], $enc);
+chk('a copy that does not match is left, and a new one is made', ($r3['done'][$plainGz] ?? '') === 'ihymns-backup-20250101-000001-2.sql.gz.enc'
+    && $opened($r['done'][$plainGz]) === $originals['gz'], json_encode($r3));
+chk('an existing file is never written over', refused(static fn() => ihymnsBackupEncryptFile("$backups/$untold", "$backups/{$r['done'][$plainGz]}", $enc)) !== null
+    && $opened($r['done'][$plainGz]) === $originals['gz'] && is_file("$backups/$untold") && glob("$backups/*.part") === []);
+
+echo "\nan uploaded file\n";
+array_map('unlink', glob("$backups/ihymns-backup-*"));
+$tmp = $dir . '/upload.tmp';
+$move = static fn(string $a, string $b): bool => rename($a, $b);
+file_put_contents($tmp, gzencode($sqlText));
+$stored = ihymnsBackupStoreUpload($tmp, 'ihymns-backup-20250202-000000.sql.gz', $backups, $enc, static fn(): bool => false);
+chk('with encryption on, a plain upload is stored encrypted only', $stored === 'ihymns-backup-20250202-000000.sql.gz.enc'
+    && ihymnsBackupPlainFiles($backups) === [] && ihymnsDumpCheck("$backups/$stored", 65536, $server())['tables'] === ['t' => $rows]);
+$kept = (string)file_get_contents("$backups/$stored");
+copy("$backups/$stored", $tmp);
+$second = ihymnsBackupStoreUpload($tmp, $stored, $backups, $enc, $move);
+chk('an encrypted upload is kept as it is, never over an existing file', $second !== $stored && file_get_contents("$backups/$stored") === $kept
+    && file_get_contents("$backups/$second") === $kept, $second);
+file_put_contents($tmp, gzencode($sqlText));
+$plain = ihymnsBackupStoreUpload($tmp, 'ihymns-backup-20250203-000000.sql.gz', $backups, null, $move);
+chk('with encryption off, a plain upload stays as sent', $plain === 'ihymns-backup-20250203-000000.sql.gz' && !ihymnsBackupIsEncrypted("$backups/$plain"));
+file_put_contents($tmp, 'not encrypted');
+chk('a plain file named .enc is refused', refused(static fn() => ihymnsBackupStoreUpload($tmp, 'ihymns-backup-20250204-000000.sql.gz.enc', $backups, null, $move)) !== null);
+chk('a wrong name is refused', refused(static fn() => ihymnsBackupStoreUpload($tmp, 'evil.php', $backups, null, $move)) !== null && !file_exists("$backups/evil.php"));
+
+echo "\ntidying up counts both kinds\n";
+$files = [];
+for ($d = 1; $d <= 12; $d++) {
+    $files[sprintf('ihymns-backup-202401%02d-000000.sql.gz%s', $d, $d % 2 ? '.enc' : '')] = 1_700_000_000;
+}
+$gone = ihymnsBackupsToPrune($files);
+chk('the newest seven of the two kinds together are kept', count($gone) === 5 && !in_array('ihymns-backup-20240106-000000.sql.gz', $gone, true), implode(' ', $gone));
+
+echo "\nmemory stays small\n";
+$big = $dir . '/big.sql.gz.enc';
+$handle = fopen($big, 'wb');
+$writer = new IhymnsBackupGzipEncryptor(new IhymnsBackupEncryptor($handle, 'k1', $key));
+if (function_exists('memory_reset_peak_usage')) { memory_reset_peak_usage(); }
+$start = memory_get_peak_usage();
+$total = 320 * 1024 * 1024;
+/* Half random, so the file on disk is large too. */
+for ($done = 0; $done < $total; $done += 65536) { $writer->write(random_bytes(32768) . str_repeat('a', 32768)); }
+$writer->finish();
+fclose($handle);
+$got = 0;
+foreach (ihymnsDumpChunks($big, 65536, new IhymnsBackupKeys(['k1' => $key])) as $piece) { $got += strlen($piece); }
+$used = memory_get_peak_usage() - $start;
+chk('a 320 MB backup is written and read back using little memory', $got === $total && $used < 16 * 1024 * 1024, "got $got, used " . round($used / 1048576, 1) . ' MB');
+unlink($big);
+
+echo "\nno other code matches backup names or writes a backup\n";
+$offenders = [];
+$walk = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($repo . '/appWeb', FilesystemIterator::SKIP_DOTS));
+foreach ($walk as $file) {
+    $path = (string)$file;
+    if (!str_ends_with($path, '.php') || str_contains($path, '/vendor/') || str_contains($path, '/private_html/lib/')
+        || str_ends_with($path, '/.sql/lib/backup-crypto.php')) {
+        continue;
+    }
+    $code = '';
+    foreach (token_get_all((string)file_get_contents($path)) as $t) {
+        $code .= is_array($t) ? (in_array($t[0], [T_COMMENT, T_DOC_COMMENT], true) ? '' : $t[1]) : $t;
+    }
+    /* A file-name pattern written as a regular expression or a glob. */
+    if (preg_match('~ihymns-backup-(?:\[|\(|\*|\\\\d)~', $code) === 1) {
+        $offenders[] = str_replace($repo . '/', '', $path);
+    }
+}
+sort($offenders);
+/* db-dump.php reads the date out of a name to tidy up; backup.php globs, then asks ihymnsBackupNameValid(). */
+chk('only the writer and the tidy-up look for backup names themselves', $offenders === ['appWeb/.sql/backup.php', 'appWeb/.sql/lib/db-dump.php'], implode(' ', $offenders));
+
+echo "\n{$pass} passed, {$fail} failed\n";
+exit($fail ? 1 : 0);

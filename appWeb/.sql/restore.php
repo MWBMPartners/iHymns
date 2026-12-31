@@ -33,8 +33,14 @@ if (PHP_SAPI === 'cli' && is_file($cliRunLog = __DIR__ . '/cli-run-log.php')) { 
  * Setup page shows an error and records one.
  * The reading and loading functions are in lib/db-dump.php.
  *
+ * ENCRYPTED FILES (#2521): opened with this server's master key, read once at
+ * the start. A file made elsewhere needs its recovery key: the "recovery key for
+ * this file" box, or --key-file=PATH on the command line. The key is used for
+ * this run only, and never stored, logged or printed.
+ *
  * USAGE:
  *   CLI:   php appWeb/.sql/restore.php --file=ihymns-backup-20260418-102030.sql.gz --confirm
+ *          (add --key-file=PATH for a file made with another server's key)
  *   Web:   the Restore form on /manage/setup-database.php. A POST only (#2260): a restore
  *          also needs the word RESTORE typed, compared here before anything is changed.
  *
@@ -101,8 +107,8 @@ if ($isCli) {
 /* Strip any path component — filename only; keep restore scoped to the
    backup directory. A basename check also blocks "../" traversal. */
 $requestedFile = basename(trim($requestedFile));
-if ($requestedFile === '' || !preg_match('/^ihymns-backup-[0-9-]+\.sql(?:\.gz)?$/', $requestedFile)) {
-    $_restoreFail('No (or invalid) backup filename specified. Expected form: ihymns-backup-YYYYMMDD-HHMMSS.sql(.gz)');
+if (!ihymnsBackupNameValid($requestedFile)) {
+    $_restoreFail('No (or invalid) backup filename specified. Expected form: ihymns-backup-YYYYMMDD-HHMMSS.sql, .sql.gz or .sql.gz.enc');
 }
 
 $source = $backupDir . DIRECTORY_SEPARATOR . $requestedFile;
@@ -138,6 +144,32 @@ output('Source: ' . $requestedFile . ' (' . number_format((int)filesize($source)
 output('Shared code from: ' . $_shown(basename(dirname($_restoreIncludes)) . '/includes'));
 output('');
 
+/* #2521: the keys, read once, so a restore cannot stop half way for want of one. */
+try {
+    $_givenKey = null;
+    if ($isCli) {
+        foreach ($argv ?? [] as $arg) {
+            if (str_starts_with($arg, '--key-file=')) {
+                $_givenKey = ihymnsBackupReadKeyFile(substr($arg, 11));
+            }
+        }
+    } else {
+        $_typed = trim((string)($_POST['recovery_key'] ?? ''));
+        unset($_POST['recovery_key']);   /* nothing later in the request needs it */
+        if ($_typed !== '') {
+            $_givenKey = ihymnsBackupParseRecoveryKey($_typed);
+            if ($_givenKey === null) {
+                throw new IhymnsDumpError('That is not a recovery key (64 letters and digits).');
+            }
+            unset($_typed);
+        }
+    }
+} catch (IhymnsDumpError $e) {
+    $_restoreFail($e->getMessage() . ' Nothing has been changed.');
+}
+$_keys = IhymnsBackupKeys::fromServer(dirname(__DIR__) . DIRECTORY_SEPARATOR . '.auth' . DIRECTORY_SEPARATOR . 'secrets_master_key.php', $_givenKey);
+unset($_givenKey);
+
 /* A large database takes a while; do not stop half way because the browser gave up. */
 @set_time_limit(0);
 ignore_user_abort(true);
@@ -145,7 +177,7 @@ ignore_user_abort(true);
 /* ---- 1. Check the whole file first, changing nothing ---- */
 output('Checking the backup file…');
 try {
-    $backup = ihymnsDumpCheck($source);
+    $backup = ihymnsDumpCheck($source, 65536, $_keys);
 } catch (IhymnsDumpError $e) {
     $_restoreFail($e->getMessage() . ' Nothing has been changed.');
 }
@@ -250,7 +282,7 @@ if ($skipSnapshot) {
     try {
         $snapshot = $_takeSnapshot();
         if ($snapshot !== null) {
-            $snapshotHolds = ihymnsDumpCheck($snapshot);
+            $snapshotHolds = ihymnsDumpCheck($snapshot, 65536, $_keys);
         }
     } catch (\Throwable $e) {
         $why = $e->getMessage();
@@ -271,9 +303,9 @@ if ($skipSnapshot) {
 output('');
 
 /* ---- 3 + 4. Load, then count ---- */
-$_loadAndCount = static function (string $path, array $expected) use ($_restoreConnect): \mysqli {
+$_loadAndCount = static function (string $path, array $expected) use ($_restoreConnect, $_keys): \mysqli {
     $connection = $_restoreConnect();
-    $inserted = ihymnsDumpLoad($connection, $path);
+    $inserted = ihymnsDumpLoad($connection, $path, $_keys);
     foreach ($expected as $table => $rows) {
         if (($inserted[$table] ?? -1) !== $rows) {
             throw new \RuntimeException('table ' . $table . ': ' . number_format($inserted[$table] ?? 0)

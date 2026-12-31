@@ -64,11 +64,20 @@ if (!$isInitialSetup) {
 
 $activePage = 'setup-database';
 
+/* #2521: the backup file rules (names, encryption) live beside backup.php. Loaded only if
+   present, so this page still opens after a part-finished upload. */
+$backupLibFile = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '.sql' . DIRECTORY_SEPARATOR . 'lib' . DIRECTORY_SEPARATOR . 'db-dump.php';
+if (is_file($backupLibFile)) {
+    require_once $backupLibFile;
+}
+$backupLibReady = function_exists('ihymnsBackupList');
+
 /* =========================================================================
  * LOAD DATABASE CREDENTIALS
  * ========================================================================= */
 
 $credDir  = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '.auth';
+$backupMasterKeyFile = $credDir . DIRECTORY_SEPARATOR . 'secrets_master_key.php';
 $credFile = $credDir . DIRECTORY_SEPARATOR . 'db_credentials.php';
 $hasCredentials = file_exists($credFile);
 
@@ -482,7 +491,7 @@ if (!$isInitialSetup
         $backupDir = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'data_share' . DIRECTORY_SEPARATOR . 'backups';
         $reqName   = basename((string)($_POST['file'] ?? ''));
 
-        if (!preg_match('/^ihymns-backup-[0-9-]+\.sql(?:\.gz)?$/', $reqName)) {
+        if (!$backupLibReady || !ihymnsBackupNameValid($reqName)) {
             $deleteBackupError = 'Invalid backup filename.';
         } else {
             /* Same belt-and-braces confinement check as download-backup
@@ -495,13 +504,7 @@ if (!$isInitialSetup
             } else {
                 /* Never delete down to zero backups — see the safety-guard
                    doc-block above. */
-                $siblingCount = 0;
-                foreach (scandir($backupDir) ?: [] as $_sf) {
-                    if (preg_match('/^ihymns-backup-[0-9-]+\.sql(?:\.gz)?$/', $_sf)) {
-                        $siblingCount++;
-                    }
-                }
-                unset($_sf);
+                $siblingCount = count(ihymnsBackupList($backupDir));
 
                 if ($siblingCount <= 1) {
                     $deleteBackupError = 'Refusing to delete the only remaining backup — '
@@ -568,7 +571,7 @@ if (!$isInitialSetup
     $backupDir = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'data_share' . DIRECTORY_SEPARATOR . 'backups';
     $reqName   = basename((string)($_POST['file'] ?? ''));
 
-    if (!preg_match('/^ihymns-backup-[0-9-]+\.sql(?:\.gz)?$/', $reqName)) {
+    if (!$backupLibReady || !ihymnsBackupNameValid($reqName)) {
         http_response_code(400);
         header('Content-Type: text/plain; charset=UTF-8');
         echo 'Invalid backup filename.';
@@ -617,7 +620,7 @@ if (!$isInitialSetup
        that makes the browser transparently decompress it; we want the .gz saved
        as-is. Drop any output buffering first so the binary stream is clean. */
     while (ob_get_level() > 0) { ob_end_clean(); }
-    header('Content-Type: ' . (str_ends_with($real, '.gz') ? 'application/gzip' : 'application/sql'));
+    header('Content-Type: ' . (str_ends_with($real, '.enc') ? 'application/octet-stream' : (str_ends_with($real, '.gz') ? 'application/gzip' : 'application/sql')));
     header('Content-Disposition: attachment; filename="' . $reqName . '"');
     header('Content-Length: ' . (string)filesize($real));
     header('X-Content-Type-Options: nosniff');
@@ -3198,16 +3201,8 @@ if ($hasCredentials && defined('DB_HOST')) {
             </div>
             <?php
                 /* List available backups for restore (#405). */
-                $backupFiles = [];
                 $backupDir = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'data_share' . DIRECTORY_SEPARATOR . 'backups';
-                if (is_dir($backupDir)) {
-                    foreach (scandir($backupDir) ?: [] as $f) {
-                        if (preg_match('/^ihymns-backup-[0-9-]+\.sql(?:\.gz)?$/', $f)) {
-                            $backupFiles[] = $f;
-                        }
-                    }
-                    rsort($backupFiles);
-                }
+                $backupFiles = $backupLibReady ? ihymnsBackupList($backupDir) : [];
 
                 /* Success flash for the manual delete-a-backup control (#1509).
                    The delete handler near the top of this file (search
@@ -3234,15 +3229,28 @@ if ($hasCredentials && defined('DB_HOST')) {
                     $safeName = basename((string)$f['name']);
                     if ($f['error'] !== UPLOAD_ERR_OK) {
                         $uploadMsg = 'Upload failed (error ' . (int)$f['error'] . ').';
-                    } elseif (!preg_match('/^ihymns-backup-[0-9-]+\.sql(?:\.gz)?$/', $safeName)) {
-                        $uploadMsg = 'Filename must match ihymns-backup-YYYYMMDD-HHMMSS.sql(.gz).';
                     } elseif ((int)$f['size'] > 256 * 1024 * 1024) {
                         $uploadMsg = 'Upload rejected: file exceeds 256 MB.';
+                    } elseif (!$backupLibReady) {
+                        $uploadMsg = 'Upload rejected: this site\'s backup code is missing. Finish the deploy first.';
                     } else {
                         if (!is_dir($backupDir)) { @mkdir($backupDir, 0755, true); }
-                        $dest = $backupDir . DIRECTORY_SEPARATOR . $safeName;
-                        if (move_uploaded_file($f['tmp_name'], $dest)) {
-                            @chmod($dest, 0640);
+                        $storedName = null;
+                        try {
+                            /* #2521: with encryption on, a plain upload is encrypted on arrival. */
+                            @set_time_limit(0);
+                            $storedName = ihymnsBackupStoreUpload(
+                                (string)$f['tmp_name'],
+                                $safeName,
+                                $backupDir,
+                                ihymnsBackupEncryptionNow($backupDir, $backupMasterKeyFile),
+                                static fn(string $from, string $to): bool => move_uploaded_file($from, $to)
+                            );
+                        } catch (\Throwable $e) {
+                            $uploadMsg = 'Not saved: ' . $e->getMessage();
+                        }
+                        if ($storedName !== null) {
+                            $safeName = $storedName;
                             $uploadMsg = 'Uploaded: ' . $safeName . ' — pick it from the list below to restore.';
                             /* Audit-log entry (#405). Silent no-op if the table is
                                absent or the activity log helper isn't available. */
@@ -3280,15 +3288,7 @@ if ($hasCredentials && defined('DB_HOST')) {
                             } catch (\Throwable $_e) { /* best effort */ }
                             /* Refresh the file list so the uploaded file appears
                                in the dropdown immediately. */
-                            $backupFiles = [];
-                            foreach (scandir($backupDir) ?: [] as $bf) {
-                                if (preg_match('/^ihymns-backup-[0-9-]+\.sql(?:\.gz)?$/', $bf)) {
-                                    $backupFiles[] = $bf;
-                                }
-                            }
-                            rsort($backupFiles);
-                        } else {
-                            $uploadMsg = 'Could not save the uploaded file.';
+                            $backupFiles = ihymnsBackupList($backupDir);
                         }
                     }
                 }
@@ -3408,11 +3408,11 @@ if ($hasCredentials && defined('DB_HOST')) {
                         <?php endif; ?>
 
                         <hr class="my-2">
-                        <p class="text-muted small mb-2">Or upload a `.sql.gz` / `.sql` from your computer:</p>
+                        <p class="text-muted small mb-2">Or upload a `.sql.gz.enc`, `.sql.gz` or `.sql` from your computer:</p>
                         <form data-unsaved="off" data-unsaved-reason="File download or restore action: no record fields to lose" action="" method="post" enctype="multipart/form-data" class="d-flex gap-2 flex-wrap">
                             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrfToken()) ?>">
                             <input type="hidden" name="action" value="upload-backup">
-                            <input type="file" name="backup" accept=".sql,.sql.gz,.gz" required
+                            <input type="file" name="backup" accept=".sql,.sql.gz,.gz,.enc" required
                                    aria-label="Backup file to upload"
                                    class="form-control form-control-sm" style="flex:1 1 200px">
                             <button type="submit" class="btn btn-sm btn-outline-secondary <?= $hasCredentials ? '' : 'disabled' ?>">

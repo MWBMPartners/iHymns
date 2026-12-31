@@ -22,6 +22,7 @@ declare(strict_types=1);
  */
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'restore-marker.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'backup-crypto.php';
 
 /** A backup file that must not be used. Nothing has been changed when this is thrown by a check. */
 final class IhymnsDumpError extends \RuntimeException
@@ -67,46 +68,58 @@ final class IhymnsDumpOldViews
 }
 
 /**
- * The file's text, a piece at a time.
+ * The file's text, a piece at a time. The ONE reader: checking, restoring, the
+ * snapshot and putting it back all come through here, whether the file is
+ * plain, compressed (.gz) or encrypted (recognised by its contents, #2521).
  *
- * A packed (.gz) file is unpacked here with inflate rather than gzread(),
- * because gzread() accepts a file that was cut short and says nothing.
+ * A packed file is unpacked here with inflate rather than gzread(), because
+ * gzread() accepts a file that was cut short and says nothing.
  *
  * @param int $chunkSize How many bytes of the file to read at a time.
+ * @param IhymnsBackupKeys|null $keys needed only for an encrypted file
  * @return \Generator<int, string>
  * @link https://www.php.net/manual/en/function.inflate-get-status.php
  */
-function ihymnsDumpChunks(string $path, int $chunkSize = 65536): \Generator
+function ihymnsDumpChunks(string $path, int $chunkSize = 65536, ?IhymnsBackupKeys $keys = null): \Generator
+{
+    $encrypted = ihymnsBackupIsEncrypted($path);
+    /* A backup still being written has ".part" on the end of its name. */
+    $packed = $encrypted || preg_match('/\.gz(?:\.part)?$/', $path) === 1;
+    $inflate = $packed ? inflate_init(ZLIB_ENCODING_GZIP) : null;
+    $read = 0;
+    foreach ($encrypted ? ihymnsBackupOpen($path, $keys ?? new IhymnsBackupKeys()) : ihymnsDumpRawChunks($path, $chunkSize) as $piece) {
+        $read += strlen($piece);
+        if ($inflate !== null) {
+            $piece = @inflate_add($inflate, $piece);
+            if ($piece === false) {
+                throw new IhymnsDumpError('The backup file is damaged: it cannot be unpacked.');
+            }
+        }
+        if ($piece !== '') {
+            yield $piece;
+        }
+    }
+    if ($inflate !== null
+        && (inflate_get_status($inflate) !== ZLIB_STREAM_END || inflate_get_read_len($inflate) !== $read)) {
+        throw new IhymnsDumpError('The backup file is cut short or damaged.');
+    }
+}
+
+/** @return \Generator<int, string> the file's bytes as they are on disk */
+function ihymnsDumpRawChunks(string $path, int $chunkSize): \Generator
 {
     $handle = is_file($path) ? @fopen($path, 'rb') : false;
     if ($handle === false) {
         throw new IhymnsDumpError('The backup file cannot be opened.');
     }
     try {
-        /* A backup still being written has ".part" on the end of its name. */
-        $inflate = preg_match('/\.gz(?:\.part)?$/', $path) === 1 ? inflate_init(ZLIB_ENCODING_GZIP) : null;
         while (!feof($handle)) {
             $piece = fread($handle, max(1, $chunkSize));
             if ($piece === false) {
                 throw new IhymnsDumpError('The backup file cannot be read.');
             }
-            if ($piece === '') {
-                continue;
-            }
-            if ($inflate !== null) {
-                $piece = @inflate_add($inflate, $piece);
-                if ($piece === false) {
-                    throw new IhymnsDumpError('The backup file is damaged: it cannot be unpacked.');
-                }
-            }
             if ($piece !== '') {
                 yield $piece;
-            }
-        }
-        if ($inflate !== null) {
-            clearstatcache(true, $path);
-            if (inflate_get_status($inflate) !== ZLIB_STREAM_END || inflate_get_read_len($inflate) !== filesize($path)) {
-                throw new IhymnsDumpError('The backup file is cut short or damaged.');
             }
         }
     } finally {
@@ -454,7 +467,7 @@ function ihymnsDumpStripDefiner(string $sql): string
  * @return array{format: int, takenAt: string, tables: array<string, int>, views: list<string>, longest: int, skipped: array<string, int>}
  * @throws IhymnsDumpError with the reason, when the file must not be used.
  */
-function ihymnsDumpCheck(string $path, int $chunkSize = 65536): array
+function ihymnsDumpCheck(string $path, int $chunkSize = 65536, ?IhymnsBackupKeys $keys = null): array
 {
     $format = 1;
     $takenAt = '';
@@ -468,7 +481,7 @@ function ihymnsDumpCheck(string $path, int $chunkSize = 65536): array
     $oldViews = new IhymnsDumpOldViews();
     $skipped = [];
 
-    foreach (ihymnsDumpPieces(ihymnsDumpChunks($path, $chunkSize)) as $last) {
+    foreach (ihymnsDumpPieces(ihymnsDumpChunks($path, $chunkSize, $keys)) as $last) {
         [$type, $text] = $last;
         if ($type === 'empty') {
             $oldViews->nothing();
@@ -605,7 +618,7 @@ function ihymnsDumpGeneratedColumns(\mysqli $db, string $table): array
  *
  * @return array<string, int> rows the database accepted, by table
  */
-function ihymnsDumpLoad(\mysqli $db, string $path): array
+function ihymnsDumpLoad(\mysqli $db, string $path, ?IhymnsBackupKeys $keys = null): array
 {
     $db->query('SET FOREIGN_KEY_CHECKS = 0');
     /* Fail, rather than wait all day, if something else is holding a table. */
@@ -642,7 +655,7 @@ function ihymnsDumpLoad(\mysqli $db, string $path): array
     $oldViews = new IhymnsDumpOldViews();
     $db->autocommit(false);
     try {
-        foreach (ihymnsDumpPieces(ihymnsDumpChunks($path)) as [$type, $text]) {
+        foreach (ihymnsDumpPieces(ihymnsDumpChunks($path, 65536, $keys)) as [$type, $text]) {
             if ($type === 'empty') {
                 $oldViews->nothing();
             }
@@ -897,14 +910,18 @@ function ihymnsDumpWriteAll(\mysqli $db, string $databaseName, callable $write, 
  * a restore uses, and only then given its real name. An existing file is never
  * written over. On any failure the part file is removed and this throws.
  *
+ * With $encryption the file is compressed, then encrypted (name .sql.gz.enc);
+ * nothing unencrypted is ever written to disk (#2521).
+ *
  * @param string $stamp date and time for the file name, e.g. 20261231-101500
  * @param callable(string, ?int): void $progress see ihymnsDumpWriteAll()
+ * @param array{keyId: string, key: string}|null $encryption see ihymnsBackupEncryptionNow()
  * @return array{path: string, tables: array<string, int>, views: list<string>}
  */
-function ihymnsDumpMakeFile(\mysqli $db, string $databaseName, string $directory, string $stamp, callable $progress): array
+function ihymnsDumpMakeFile(\mysqli $db, string $databaseName, string $directory, string $stamp, callable $progress, #[\SensitiveParameter] ?array $encryption = null): array
 {
-    $gz = function_exists('gzopen');
-    $extension = $gz ? '.sql.gz' : '.sql';
+    $gz = $encryption === null && function_exists('gzopen');
+    $extension = $encryption !== null ? '.sql.gz.enc' : ($gz ? '.sql.gz' : '.sql');
     $path = '';
     $part = '';
     $handle = false;
@@ -939,18 +956,26 @@ function ihymnsDumpMakeFile(\mysqli $db, string $databaseName, string $directory
 
     $open = true;
     try {
-        $write = static function (string $text) use ($handle, $gz): void {
+        $encrypt = $encryption === null ? null
+            : new IhymnsBackupGzipEncryptor(new IhymnsBackupEncryptor($handle, $encryption['keyId'], $encryption['key']));
+        $write = static function (string $text) use ($handle, $gz, $encrypt): void {
+            if ($encrypt !== null) {
+                $encrypt->write($text);
+                return;
+            }
             if ($text !== '' && ($gz ? @gzwrite($handle, $text) : @fwrite($handle, $text)) !== strlen($text)) {
                 throw new IhymnsDumpError('The backup file could not be written (is the disk full?).');
             }
         };
         $made = ihymnsDumpWriteAll($db, $databaseName, $write, $progress);
+        $encrypt?->finish();
         $open = false;
         if (!($gz ? gzclose($handle) : fclose($handle))) {
             throw new IhymnsDumpError('The backup file could not be finished (is the disk full?).');
         }
         clearstatcache(true, $part);
-        if (ihymnsDumpCheck($part)['tables'] !== $made['tables']) {
+        $readBack = $encryption === null ? null : new IhymnsBackupKeys([$encryption['keyId'] => $encryption['key']]);
+        if (ihymnsDumpCheck($part, 65536, $readBack)['tables'] !== $made['tables']) {
             throw new IhymnsDumpError('The backup file does not hold what was read from the database.');
         }
         if (!rename($part, $path)) {

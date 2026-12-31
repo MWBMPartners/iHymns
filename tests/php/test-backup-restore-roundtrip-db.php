@@ -814,5 +814,118 @@ unlink("{$site}/appWeb/public_html_dev");
 chk('with no web folder it says the wait was skipped', str_contains($out, 'was skipped'), substr($out, -900));
 symlink($repo . '/appWeb/public_html', "{$site}/appWeb/public_html");
 
+/* ---- encrypted backups (#2521) ---- */
+echo "\nencrypted backups\n";
+$credentials($o['user'], $o['pass']);
+$keyFile = "{$site}/appWeb/.auth/secrets_master_key.php";
+$masterHex = hash('sha256', 'ihymns round trip test key');
+$writeKey = static fn() => file_put_contents($keyFile, "<?php\nreturn " . var_export(['active' => 'k1', 'keys' => ['k1' => $masterHex]], true) . ";\n");
+$writeKey();
+$recovery = ihymnsBackupKeyFromMaster($masterHex);
+$recoveryText = ihymnsBackupRecoveryText($recovery);
+array_map('unlink', glob("{$backups}/ihymns-backup-*"));
+file_put_contents("{$backups}/{$oldName}", gzencode($oldSql));
+$restore($oldName);
+ihymnsBackupSwitchOn($backups, 'k1', $recovery, 'test');
+$had = glob("{$backups}/ihymns-backup-*");
+[$code, $out] = $run('backup.php');
+$fresh = array_values(array_diff(glob("{$backups}/ihymns-backup-*"), $had));
+$encName = basename($fresh[0] ?? 'none');
+$encPath = "{$backups}/{$encName}";
+chk('with the switch on, backup.php makes an encrypted file and no other', $code === 0 && count($fresh) === 1 && str_ends_with($encName, '.sql.gz.enc')
+    && ihymnsBackupIsEncrypted($encPath) && str_contains($out, 'Encrypted: yes') && glob("{$backups}/*.part") === [], $out);
+chk('it holds no readable data, and nothing printed the key', !str_contains((string)file_get_contents($encPath), 'CREATE TABLE')
+    && !str_contains($out, $recoveryText) && !str_contains($out, bin2hex($recovery)) && !str_contains($out, $masterHex), $out);
+$wantEnc = $fingerprint(true);
+$allOutput = '';
+$go = static function (string $file, array $more = ['--confirm']) use ($restore, &$allOutput): array {
+    $r = $restore($file, $more);
+    $allOutput .= $r[1];
+    return $r;
+};
+
+$damage();
+$before = glob("{$backups}/ihymns-backup-*");
+[$code, $out] = $go($encName);
+$snapshots = array_values(array_diff(glob("{$backups}/ihymns-backup-*"), $before));
+chk('an encrypted file restores exactly', $code === 0 && $fingerprint(true) === $wantEnc, $code . ' ' . $differs($wantEnc, $fingerprint(true)) . substr($out, -600));
+chk('and its snapshot is encrypted too', count($snapshots) === 1 && ihymnsBackupIsEncrypted($snapshots[0]), implode(' ', $snapshots));
+
+$damage();
+file_put_contents("{$backups}/{$oldName}", gzencode($oldSql));
+$before = glob("{$backups}/ihymns-backup-*");
+[$code, $out] = $go($oldName);
+$snapshots = array_values(array_diff(glob("{$backups}/ihymns-backup-*"), $before));
+chk('an older unencrypted file still restores, with an encrypted snapshot', $code === 0 && count($snapshots) === 1 && ihymnsBackupIsEncrypted($snapshots[0]), $code . substr($out, -600));
+
+/* A failure half way through puts the encrypted snapshot back. */
+$go($encName);
+$now = $fingerprint();
+preg_match("/INSERT INTO `tblSongs` .*?;\n\n/s", $oldSql, $m);
+$twice = 'ihymns-backup-21000101-000017.sql';
+file_put_contents("{$backups}/{$twice}", str_replace($m[0], $m[0] . $m[0], $oldSql));
+[$code, $out] = $go($twice);
+chk('a failed load puts the encrypted snapshot back', $code === 1 && str_contains($out, 'put back') && $fingerprint() === $now, $code . ' ' . $differs($now, $fingerprint()) . substr($out, -600));
+unlink("{$backups}/{$twice}");
+
+/* Spoilt files and wrong keys change nothing and take no snapshot. */
+$damage();
+$now = $fingerprint();
+$bytes = (string)file_get_contents($encPath);
+$flipped = $bytes;
+$flipped[strlen($bytes) - 30] = chr(ord($flipped[strlen($bytes) - 30]) ^ 1);
+foreach (['one byte changed' => $flipped, 'the end removed' => substr($bytes, 0, -100), 'bytes added' => $bytes . 'x'] as $how => $body) {
+    $bad = 'ihymns-backup-21000101-000018.sql.gz.enc';
+    file_put_contents("{$backups}/{$bad}", $body);
+    $count = count(glob("{$backups}/*"));
+    [$code, $out] = $go($bad);
+    chk("{$how}: refused, nothing changed, no snapshot", $code === 1 && $fingerprint() === $now && count(glob("{$backups}/*")) === $count
+        && str_contains($out, 'Nothing has been changed'), $code . ' ' . substr($out, -400));
+    unlink("{$backups}/{$bad}");
+}
+
+/* Switch on, no usable key: the restore stops at once and writes nothing. */
+unlink($keyFile);
+$count = count(glob("{$backups}/*"));
+foreach ([$encName, $oldName] as $file) {
+    [$code, $out] = $go($file);
+    chk('switch on and key file missing: nothing changed, nothing written (' . substr($file, -7) . ')', $code === 1 && $fingerprint() === $now
+        && count(glob("{$backups}/*")) === $count && str_contains($out, 'Nothing has been changed'), $code . ' ' . substr($out, -500));
+}
+
+/* A new server: no master key, switch off, only the recovery key. */
+ihymnsBackupSwitchOff($backups);
+$recoveryFile = "{$site}/recovery.txt";
+file_put_contents($recoveryFile, "# iHymns recovery key\n" . $recoveryText . "\n");
+$otherFile = "{$site}/wrong.txt";
+file_put_contents($otherFile, str_repeat('12', 32) . "\n");
+[$code, $out] = $go($encName);
+chk('without any key it is refused', $code === 1 && $fingerprint() === $now && str_contains($out, 'recovery key'), $code . ' ' . substr($out, -500));
+[$code, $out] = $go($encName, ['--confirm', "--key-file={$otherFile}"]);
+chk('with a wrong key it is refused', $code === 1 && $fingerprint() === $now && str_contains($out, 'Nothing has been changed'), $code . ' ' . substr($out, -500));
+[$code, $out] = $go($encName, ['--confirm', "--key-file={$recoveryFile}"]);
+chk('with the recovery key file it restores', $code === 0 && $fingerprint(true) === $wantEnc, $code . ' ' . $differs($wantEnc, $fingerprint(true)) . substr($out, -600));
+
+/* The Setup page's box. */
+file_put_contents("{$site}/key.php", "<?php define('IHYMNS_SETUP_DASHBOARD', true);\n"
+    . "try { require " . var_export("{$sqlDir}/restore.php", true) . "; } catch (\\Throwable \$e) { echo 'REFUSED ', \$e->getMessage(); }\n"
+    . "echo isset(\$_POST['recovery_key']) ? ' KEY-STILL-POSTED' : '';\n");
+$server = proc_open([PHP_BINARY, '-S', "127.0.0.1:{$port}", "{$site}/key.php"], [1 => ['file', '/dev/null', 'w'], 2 => ['file', "{$site}/server.log", 'w']], $unused);
+$page = false;
+for ($try = 0; $try < 50 && $page === false; $try++) {
+    usleep(100000);
+    $page = $post($port, ['preflight' => '1', 'file' => $encName, 'recovery_key' => $recoveryText]);
+}
+$wrongPage = $post($port, ['preflight' => '1', 'file' => $encName, 'recovery_key' => str_repeat('34', 32)]);
+$badPage = $post($port, ['preflight' => '1', 'file' => $encName, 'recovery_key' => 'MARKER-not-a-key']);
+proc_terminate($server);
+proc_close($server);
+chk('the page box opens the file for this one restore', is_string($page) && str_contains($page, 'PRE-FLIGHT ONLY') && !str_contains($page, 'KEY-STILL-POSTED'), substr((string)$page, -700));
+chk('a wrong or malformed key on the page is refused', is_string($wrongPage) && str_contains($wrongPage, 'REFUSED') && is_string($badPage) && str_contains($badPage, 'not a recovery key'), substr((string)$wrongPage, -300));
+$shown = $allOutput . $page . $wrongPage . $badPage . file_get_contents("{$site}/server.log");
+chk('no key is printed, in the page or the server log', !str_contains($shown, $recoveryText) && !str_contains($shown, bin2hex($recovery))
+    && !str_contains($shown, $masterHex) && !str_contains($shown, str_repeat('34', 32)) && !str_contains($shown, 'MARKER-not-a-key'));
+chk('and no key was stored in the database or the shared folder', !str_contains(implode('', array_map(static fn($f) => (string)file_get_contents($f), glob("{$site}/appWeb/data_share/*.txt"))), bin2hex($recovery)));
+
 echo "\n{$pass} passed, {$fail} failed\n";
 exit($fail ? 1 : 0);

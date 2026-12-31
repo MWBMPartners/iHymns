@@ -91,7 +91,7 @@ foreach (["SET SESSION time_zone = '+00:00'", "SET time_zone = '+00:00';", 'WITH
 if (strpos($code, 'gzopen') === false || strpos($code, 'gzwrite') === false) {
     $failures[] = 'the dump is not written straight to the gzip stream — a giant uncompressed .sql intermediate can exhaust disk (#1771)';
 }
-if (strpos($code, '@unlink($part)') === false || strpos($code, 'ihymnsDumpCheck($part)') === false) {
+if (strpos($code, '@unlink($part)') === false || strpos($code, 'ihymnsDumpCheck($part, 65536, $readBack)') === false) {
     $failures[] = 'a failed backup does not remove its partial file — a truncated backup must never masquerade as good (#1771)';
 }
 
