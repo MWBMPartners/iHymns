@@ -113,7 +113,7 @@ class FakeDb extends \mysqli
         throw new \LogicException("unexpected write: $sql");
     }
 }
-$auditCols = ['Id', 'UserId', 'IpAddress', 'UserAgent', 'Referrer', 'Country', 'IpProxyChain', 'ProxyVpnDetail', 'Details'];
+$auditCols = ['Id', 'UserId', 'IpAddress', 'UserAgent', 'Referrer', 'Country', 'IpProxyChain', 'ProxyVpnDetail', 'RollupKey', 'Details'];
 $db = new FakeDb(['tblSearchQueries', 'tblActivityLog', 'tblUsers'],
     ['tblSearchQueries' => ['Id', 'Query', 'UserId'], 'tblActivityLog' => $auditCols, 'tblUsers' => ['Id', 'Status']], 12000, 7000);
 

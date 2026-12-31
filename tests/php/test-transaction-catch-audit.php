@@ -212,6 +212,16 @@ const TCA_ALLOWED = [
         . 'lock wait timeout on it has ended nothing but that one cache row: it logs every error and carries on. '
         . 'Passing such an error back cost logActivity() its activity row and failed the admin geolocate request. '
         . 'Proven by test-activity-log-outside-transaction.php (C3, C4, C5).'],
+    /* #2497: the recorder's own work. None of the three runs a statement on a connection that has a transaction. */
+    ['appWeb/public_html/includes/db_mysql.php', '_openDbMysqliBriefly', 1,
+        'It only opens a new connection, on which no transaction exists; it marks the database unreachable and passes '
+        . 'the error on unchanged.'],
+    ['appWeb/public_html/includes/activity_log.php', '_activityLogKeepForLater', 1,
+        'Its try writes a private file and runs no database statement, so no deadlock or lock wait timeout can reach '
+        . 'its catch.'],
+    ['appWeb/public_html/includes/activity_log_pending.php', '_activityLogPendingInsert', 1,
+        'Reached only from activityLogPendingRecover() at the end of a request (request_log_start.php), after the '
+        . 'page\'s own work; the chain through a save is the file being included, not the insert running there.'],
     ['appWeb/public_html/api.php', 'slideAuthTokenExpiry', 1,
         'The sign-in token\'s sliding expiry runs only outside a transaction (the early return above its try), so a '
         . 'deadlock or a lock wait timeout on it has ended nothing but that one token row: it logs every error and '
