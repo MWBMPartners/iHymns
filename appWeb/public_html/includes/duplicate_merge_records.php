@@ -50,6 +50,38 @@ function duplicateMergeRows(\mysqli $db, string $sql, string $types, mixed ...$v
     return $rows;
 }
 
+/** A column a database card adds may not be there yet, though its table is. */
+function duplicateMergeColumnExists(\mysqli $db, string $table, string $column): bool
+{
+    return duplicateMergeRows($db, 'SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?', 'ss', $table, $column) !== [];
+}
+
+/**
+ * The CCLI report lists only songs that have a CCLI number, so a kept song with
+ * none takes the removed song's, or its moved usage records would not show. The
+ * change is written to the activity log, inside the merge's transaction.
+ *
+ * @return list<array<string,mixed>> the removed song's number, when the kept song has another
+ */
+function duplicateMergeCcli(\mysqli $db, string $survivor, string $duplicate): array
+{
+    /* @deleted-visible: the two songs of a merge, by id; the merge has already checked both are visible. */
+    /* @disabled-visible: admin surface; curators merge inside disabled songbooks too (#1765). */
+    $numbers = array_column(duplicateMergeRows($db,
+        'SELECT `SongId`, `Ccli` FROM `tblSongs` WHERE `SongId` IN (?, ?)', 'ss', $survivor, $duplicate), 'Ccli', 'SongId');
+    $mine = trim((string)($numbers[$survivor] ?? ''));
+    $theirs = trim((string)($numbers[$duplicate] ?? ''));
+    if ($theirs === '' || $theirs === $mine) { return []; }
+    if ($mine !== '') { return [['table' => 'tblSongs', 'Ccli' => $theirs]]; }
+    duplicateMergeRun($db, 'UPDATE `tblSongs` SET `Ccli` = ? WHERE `SongId` = ?', 'ss', $theirs, $survivor);
+    if (function_exists('logActivity')) {
+        logActivity('song.merge_ccli_carried', 'song', $survivor,
+            ['merged_from' => $duplicate, 'ccli' => $theirs, 'ccli_before' => (string)($numbers[$survivor] ?? '')]);
+    }
+    return [];
+}
+
 /**
  * Move the duplicate's records to the survivor.
  *
@@ -59,17 +91,20 @@ function duplicateMergeRows(\mysqli $db, string $sql, string $types, mixed ...$v
  */
 function duplicateMergeRecordsApply(\mysqli $db, string $survivor, string $duplicate): array
 {
-    $notKept = [];
+    $notKept = duplicateMergeCcli($db, $survivor, $duplicate);
 
     /* No unique key: every row moves. Plain UPDATE, never "IGNORE then delete",
        so a row that cannot move stops the merge instead of being lost. */
     foreach ([
         'tblSongUsageEvents' => 'UPDATE `tblSongUsageEvents` SET `SongId` = ? WHERE `SongId` = ?',
-        'tblSongRequests'    => 'UPDATE `tblSongRequests` SET `SongId` = ? WHERE `SongId` = ?',
     ] as $table => $sql) {
         if (duplicateMergeTableExists($db, $table)) {
             duplicateMergeRun($db, $sql, 'ss', $survivor, $duplicate);
         }
+    }
+
+    if (duplicateMergeColumnExists($db, 'tblSongRequests', 'SongId')) {
+        duplicateMergeRun($db, 'UPDATE `tblSongRequests` SET `SongId` = ? WHERE `SongId` = ?', 'ss', $survivor, $duplicate);
     }
 
     /* One royalty number for each authority. */
