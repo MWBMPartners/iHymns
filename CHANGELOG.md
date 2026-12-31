@@ -1,5 +1,8 @@
 ## [unreleased] — alpha
 
+- fix(admin): Linked songs keeps the chosen "Copy from" song across reloads, names it before copying, and shows the planner's warnings in the preview; the activity-log clean-up re-checks for a restore or pause before each batch (#2441, #2522).
+- feat(apple): people can choose a black-and-white high-contrast app icon on iPhone and iPad (Settings, Appearance) (#2274, D-221).
+- feat(apple): the app icon is in Apple's layered format: one Icon Composer file for iPhone, iPad, Mac and Watch (light, dark, clear and tinted), a layered icon for Apple Vision, and three layers on Apple TV (#2274).
 - fix(restore): restoring or deleting a backup on Database setup needs the typed word, checked by the server; restore is a posted form, so a link cannot start one and the form code no longer appears in the address (#2260).
 - feat(logging): a global admin can choose how long activity log lines are kept (Configuration, Security). Nothing is deleted until someone chooses, and removing starts 24 hours later. Lines that are the only copy of song information are kept with account, address and browser details removed. The privacy page says what is in force (#2522).
 - fix(reports): deleting a song or a whole songbook for good no longer deletes its licence-usage records, so CCLI reports for past periods still count it. Needs the "Usage records kept" card, run once after all three sites have the new version; until then, deleting something that has usage records is refused (409) (#2523, D-216).
