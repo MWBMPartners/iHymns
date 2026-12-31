@@ -92,7 +92,7 @@ A test about shared addresses (including the one planned in #2367) builds its ta
 ## 7. Build order
 | Step | Work | Tier |
 |---|---|---|
-| 1 | Backup fix and its restore test. Useful alone, so it goes first | Sonnet |
+| 1 | Backup fix and its restore test. Useful alone, so it goes first. **Done** in the #2375 work (b04bd0fd, f5b561c5) | Sonnet |
 | 2 | `account_email.php`, all writers, password reset, guard | Sonnet |
 | 3 | Migration, registry entry, `schema.sql`, both database tests | Sonnet |
 | 4 | Documents | Haiku |

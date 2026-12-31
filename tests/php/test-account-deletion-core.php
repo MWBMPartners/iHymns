@@ -61,6 +61,13 @@ do { if ($r = $db->store_result()) { $r->free(); } } while ($db->more_results() 
 $GLOBALS['_mysqliConnection'] = $db;
 $_SERVER['HTTP_HOST'] = 'example.test';
 $_SERVER['SCRIPT_FILENAME'] = 'test';
+/* Erasing notes the account in data_share (#2491): keep that out of the repository's own folder. */
+define('IHYMNS_DATA_SHARE_DIR', sys_get_temp_dir() . '/ihymns-deletion-core-' . getmypid());
+mkdir(IHYMNS_DATA_SHARE_DIR, 0700);
+register_shutdown_function(static function (): void {
+    @unlink(IHYMNS_DATA_SHARE_DIR . '/erased-accounts.txt');
+    @rmdir(IHYMNS_DATA_SHARE_DIR);
+});
 require_once $web . '/includes/account_deletion_gate.php';
 require_once $web . '/includes/maintenance.php';
 require_once $web . '/includes/api_tokens.php';

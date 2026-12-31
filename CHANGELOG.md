@@ -2,6 +2,9 @@
 
 - fix(admin): merging duplicate songs now keeps the removed song's licence-usage records, copyright holders, royalty ids, song requests, theme choices, slide timings, Bible references, access restrictions and other records, by moving them to the kept song (#2520).
 - feat(api): linked song details, the backend for its screens (#2441 step 12a): a list of linked songs whose details differ, the words of two copies on request, and 401 for a signed-out caller.
+- fix(backup): a backup file is checked before it is kept, keeps binary and decimal values exactly, and holds one moment of the database. Backups from earlier days are kept as well as the newest seven (#2375).
+- fix(restore): the sites pause while a restore runs; the song-count triggers are put back and counts worked out again; database cards that still need running are listed; very old backup files restore, naming the views they leave out (#2375).
+- fix(restore): accounts deleted since a backup was made are erased again when it is restored. Their number and creation time are noted in `data_share/erased-accounts.txt`; the privacy page says so (#2491).
 - fix(admin): merging duplicate songs no longer loses the record of details copied to or from the removed song. It moves to the kept song and is never undone onto it (#2441). The "Linked song details" card no longer says done while an old database key remains (#2488).
 - test(import): a new check keeps book import words on the one way in: songs, inbox tables, the book check, public-domain columns and staff-only reading (#1766 step 3i).
 - feat(logging): the request line now says failed when an answer or an admin page refuses something with a normal status, and records which action was asked for (#2497 step 3).

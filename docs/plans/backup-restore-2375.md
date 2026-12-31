@@ -1,6 +1,6 @@
 # Plan: backups that really restore (#2375)
 
-Written 2026-12-30 by an Opus planning agent, from the code and from tests on throwaway databases. Status: **steps 1 and 2 built (b04bd0fd, 607a8dd3, a42d35a8 and the review fixes); steps 3 to 7 not built.** Approved to be actioned: D-167. Related: #2370 (its step 1 is this plan), #2260.
+Written 2026-12-30 by an Opus planning agent, from the code and from tests on throwaway databases. Status: **steps 1 to 6 built on `chore/llm-rules-v3.8.0` (steps 1 and 2: b04bd0fd, 607a8dd3, a42d35a8, live on the three sites; 3: f5b561c5; 4: bdbf9667; 5: afbec9c8; section 10: 77f28ef0), 3 onwards not released; step 7 (reviews) and the wiki Database page not done.** Approved to be actioned: D-167. Related: #2370 (its step 1 is this plan), #2260.
 Tiers: Sonnet, medium effort, builds. Haiku does documents. Opus, high effort, reviews; Codex gives the second-tool review.
 
 **Words used.** *Old file*: a backup made by today's `backup.php` or earlier. *Database-filled column*: a column the database works out itself (today only `tblLiveFollowJoinCodes.ActiveCode`). *Link*: a rule that a row must point at a row that exists in another table. *Snapshot*: the backup that a restore takes first.
@@ -130,4 +130,4 @@ Someone with server access loads the file with the database's own program, into 
 - **B. No, only show a note.** Nobody is disturbed, but a signed-out device may work again. This is what is built until there is an answer.
 
 ## 10. Needs its own issue
-**An account erased after the backup comes back with a restore.** Privacy law expects it to stay erased. It needs a short list of erased account numbers kept outside the database, and a step that erases them again. Until then, whoever restores must do it by hand.
+**An account erased after the backup comes back with a restore.** Privacy law expects it to stay erased. Built (#2491, 77f28ef0): `data_share/erased-accounts.txt` holds each erased account's number and creation time, and a restore erases them again (`includes/account_erasure_record.php`). Until that is released, whoever restores must do it by hand.
