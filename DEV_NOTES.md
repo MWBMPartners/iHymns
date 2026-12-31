@@ -1437,7 +1437,7 @@ build number is NOT part of that lockstep, since it has no equivalent field in t
 | `apple-dmg.yml` | Builds a signed + notarized macOS `.dmg` as a GitHub Release asset (a distribution channel separate from the App Store) |
 | `auto-merge-alpha.yml` | Enables GitHub's native auto-merge on any PR whose base branch is `alpha` |
 | `build-android.yml` | Builds/distributes the Android app (Play Store, Amazon Appstore/Fire OS, direct APK) |
-| `dependabot-security-backport.yml` | Backports a Dependabot security-fix PR merged to `alpha` onto `beta`/`main` so a CVE fix doesn't wait for the next full promotion |
+| `dependabot-security-backport.yml` | Backports a security-fix PR merged to `main` (by Dependabot, or labelled `security`/`backport`) onto `alpha`, `beta` and `release-candidate`; runs on `pull_request`, not `pull_request_target` (#2535) |
 | `language-registry-refresh.yml` | Monthly BCP 47 / IANA language-subtag + CLDR refresh — a snapshot-sync leg that commits changed registry files to `alpha`, and an independent DB-refresh leg that pokes a keyed endpoint to re-run the import against the live shared DB |
 | `maintenance-ha-integrity-audit.yml` | Monthly cross-source integrity audit (#699 Phase C) against the Spanish "Himnario Adventista" (HA) songbook |
 | `maintenance-issues-sweep.yml` | Monthly sweep that closes GitHub issues referenced by `closes #N` in commits merged to `alpha` but never auto-closed (GitHub only auto-closes on the default branch) |

@@ -29,12 +29,19 @@
 # instead (secrets `AUTOMATION_APP_ID` and `AUTOMATION_APP_PRIVATE_KEY`), and
 # the checks start by themselves. (The old `BACKPORT_PAT` fallback was removed:
 # that secret never existed.)
+#
+# TRIGGER (#2535): this uses `pull_request`, not `pull_request_target`. Since
+# 2 December 2026 GitHub blocks `pull_request_target` on public repositories
+# unless an Actions policy allows it, and every run ended as startup_failure.
+# Under `pull_request` a PR from a fork gets no secrets, so back-port one of
+# those by hand with "Run workflow" (pr_number).
+# https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target
 # =============================================================================
 
 name: Backport security fixes to release branches
 
 on:
-  pull_request_target:
+  pull_request:
     types: [closed]
     branches: [main]
   workflow_dispatch:
@@ -44,9 +51,11 @@ on:
         required: true
         type: string
 
+# The built-in token only reads the merged PR. Branches and PRs are written with
+# the GitHub App's token below.
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
+  pull-requests: read
 
 concurrency:
   group: backport-${{ github.event.pull_request.number || github.event.inputs.pr_number }}
