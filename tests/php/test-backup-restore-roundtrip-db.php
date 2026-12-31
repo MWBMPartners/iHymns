@@ -529,6 +529,44 @@ proc_close($server);
 chk('a restore on the page names only the cards still to run', is_string($page) && str_contains($page, 'still to run') && str_contains($page, 'waiting-card')
     && !str_contains($page, 'done-card') && !str_contains($page, 'by-hand-card'), substr((string)$page, -900));
 
+/* ---- an account deleted after the backup stays deleted (#2491) ---- */
+echo "\nan account deleted since the backup\n";
+$c = $connect();
+$c->query("INSERT INTO `tblUsers` (`Id`, `Username`, `Email`, `CreatedAt`) VALUES (50, 'leaver', 'leaver@example.test', '2025-04-01 10:00:00'), "
+    . "(51, 'stayer', 'stayer@example.test', '2025-04-01 10:00:00'), (52, 'reused', 'reused@example.test', '2025-04-02 10:00:00')");
+$c->close();
+$had = glob("{$backups}/*");
+[$code, $out] = $run('backup.php');
+$holding = basename((array_values(array_diff(glob("{$backups}/*"), $had)))[0] ?? 'none');
+/* Deleted after the backup: 50 as the eraser leaves it. 52 was noted for an earlier account of that number. */
+$c = $connect();
+$c->query("UPDATE `tblUsers` SET `Username` = 'deleted#50', `Email` = '', `DisplayName` = '', `Status` = 'deleted', `IsActive` = 0 WHERE `Id` = 50");
+$c->close();
+$record = "{$site}/appWeb/data_share/erased-accounts.txt";
+file_put_contents($record, "52 1\n");
+$who = static function (int $id) use ($connect): array {
+    $row = $connect()->query("SELECT `Username`, `Email` FROM `tblUsers` WHERE `Id` = {$id}")->fetch_row();
+    return $row ?? [];
+};
+[$code, $out] = $restore($holding);
+chk('it is erased again, and the restore says so', $code === 0 && $who(50) === ['deleted#50', ''] && str_contains($out, 'have been erased again'), $code . ' ' . json_encode($who(50)) . substr($out, -900));
+chk('other accounts are untouched', $who(51) === ['stayer', 'stayer@example.test']);
+chk('a number now held by a different account is left alone and named', $who(52) === ['reused', 'reused@example.test'] && str_contains($out, 'number(s) 52'), substr($out, -900));
+$noted = (string)file_get_contents($record);
+chk('the record holds numbers and times only', preg_match('/^(\d+ \d+\n)+$/', $noted) === 1 && str_contains($noted, "\n50 "), $noted);
+[$code, $out] = $restore($holding);
+chk('and again the next time the same file is restored', $code === 0 && $who(50) === ['deleted#50', ''], substr($out, -600));
+chmod($record, 0400);
+$c = $connect();
+$c->query("INSERT INTO `tblUsers` (`Id`, `Username`) VALUES (53, 'deleted#53')");
+$c->close();
+$now = $fingerprint();
+[$code, $out] = $restore($holding);
+chmod($record, 0600);
+chk('when the record cannot be written, nothing is changed', $code === 1 && str_contains($out, 'Nothing has been changed') && $fingerprint() === $now, $code . ' ' . substr($out, -600));
+unlink($record);
+$restore($oldName);
+
 /* ---- an ordinary database account ---- */
 echo "\nan ordinary database account\n";
 $admin->query("CREATE USER '{$plainUser}'@'%' IDENTIFIED BY 'pw-2375-test'");

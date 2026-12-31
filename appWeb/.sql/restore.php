@@ -18,8 +18,8 @@ declare(strict_types=1);
  *   3. remove every view and table, then load the file, with link checking off;
  *   4. check the row counts; report any row pointing at a missing row;
  *   5. if 3 or 4 failed, put the snapshot back the same way;
- *   6. after a successful restore: move waiting account deletions back, put the
- *      song-count triggers back and recount, sign everyone out (D-201), and list
+ *   6. after a successful restore: move waiting account deletions back, erase
+ *      again the accounts deleted since (#2491), put the song-count triggers back and recount, sign everyone out (D-201), and list
  *      the database cards still to run.
  * The sites are paused (maintenance page) from just before step 3 until the end.
  * They stay paused, for two hours at most, if the database could not be put back.
@@ -278,6 +278,26 @@ try {
     $_restoreFail('The restore could not start: ' . $e->getMessage() . ' Nothing has been changed.');
 }
 
+/* #2491: note every erased account before the data is replaced, so that it can be
+   erased again if the file brings it back. A site without the feature has no such file. */
+$_erasures = (defined('IHYMNS_INCLUDES_DIR') ? IHYMNS_INCLUDES_DIR : dirname(__DIR__) . '/public_html/includes')
+    . '/account_erasure_record.php';
+if (is_file($_erasures)) {
+    require_once $_erasures;
+    try {
+        $connection = $_restoreConnect();
+        accountErasureRememberAll($connection, $dataShare);
+        $connection->close();
+    } catch (\mysqli_sql_exception $e) {
+        /* A database being rescued may have no accounts table to read. The file already noted stays. */
+        output('  [NOTE] erased accounts could not be read from the database as it is now.');
+    } catch (\Throwable $e) {
+        $_restoreWhole($_marker);
+        ihymnsRestorePauseClear($dataShare, $_pause);
+        $_restoreFail('The restore could not start: ' . $e->getMessage() . ' Nothing has been changed.');
+    }
+}
+
 /* Backups do not hold triggers, so they go with their tables. Install them again and
    recount. A host that refuses triggers is a note; the site still counts for itself. */
 $_songCounts = static function () use ($_restoreConnect, $_shown): void {
@@ -388,11 +408,40 @@ try {
     output('  [NOTE] waiting account deletions were not moved: ' . $_shown($e->getMessage()));
 }
 
+/* #2491: an account deleted after the backup was made has just come back. Erase it again. */
+$_after = [];   /* what still went wrong once the data was back */
+if (function_exists('accountErasureApply')) {
+    try {
+        $erasure = accountErasureApply($mysql, $dataShare);
+        if ($erasure['erased'] !== []) {
+            output('  [OK] ' . count($erasure['erased']) . ' account(s) deleted since this backup was made have been erased again');
+            foreach ($erasure['erased'] as $id) {
+                if (function_exists('logActivity')) {
+                    logActivity('account.delete', 'user', (string)$id, ['via' => 'database_restore']);
+                }
+            }
+        }
+        if ($erasure['other'] !== []) {
+            output('  [NOTE] check by hand whether these accounts were deleted before: number(s) ' . implode(', ', $erasure['other'])
+                . ' are on the record of erased accounts, but were made at a different time. They were left alone.');
+        }
+        if ($erasure['failed'] !== []) {
+            foreach ($erasure['failed'] as $id => $why) {
+                error_log('[restore] account ' . $id . ' was not erased again: ' . $why);
+            }
+            $_after[] = 'these deleted accounts came back and could not be erased again: number(s) '
+                . implode(', ', array_keys($erasure['failed'])) . ' (' . reset($erasure['failed'])
+                . '). Delete them on /manage/users.';
+        }
+    } catch (\Throwable $e) {
+        $_after[] = 'accounts deleted since the backup could not be erased again (' . $e->getMessage() . ').';
+    }
+}
+
 $_songCounts();
 
 /* #2375, D-201: the file holds the sign-ins of the day it was made, so a device signed out since then
    would work again. Everybody is signed out once. Not best effort: if it cannot be done, say so. */
-$_after = [];   /* what still went wrong once the data was back */
 try {
     ihymnsRestoreSignEveryoneOut($mysql, defined('IHYMNS_INCLUDES_DIR') ? IHYMNS_INCLUDES_DIR : dirname(__DIR__) . '/public_html/includes');
     output('  [OK] everyone has been signed out, including you: sign in again.');

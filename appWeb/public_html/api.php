@@ -9735,6 +9735,11 @@ if ($action !== null) {
 
             clearAuthTokenCookie();
 
+            /* #2491: note it outside the database, so a restore of an older backup erases it again.
+               Only notes an account the database shows as erased. */
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'account_erasure_record.php';
+            accountErasureRemember($db, $authUserId);
+
             /* Audit (#535/§3.5) — deliberately STRICTER than the legacy
                deleteUser() convention: numeric user id only, NO username, NO
                email, NO display name, NO tokens, NO Apple sub. */
