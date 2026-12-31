@@ -782,8 +782,8 @@ return [
            reader-with-no-writer. Removing the entry keeps the count exact. */
         'tblPresentationSlideOverrides' => '#2073 read by lyricLinesSnapshotDeletedEnrichment() so a delete does not lose it silently; the writer is the not-yet-built slide-override editor',
         /* 'tblSongArrangements' entry RETIRED #2296: the ProPresenter import writes it. */
-        'tblSongRoyaltyIds'        => '#1066 one-pass dormant — ?include=royaltyIds read side shipped, write side is future feature work',
-        'tblSongScriptureRefs'     => '#1066 one-pass dormant — ?include=scriptureRefs read side shipped, write side is future feature work',
+        /* 'tblSongRoyaltyIds' and 'tblSongScriptureRefs' RETIRED #2520: a merge now moves their
+           rows, which this scan counts as a writer. Nothing yet creates a row in either. */
         /* 'tblVocalParts' entry RETIRED #2073 commit 5: includes/vocal_parts.php
            now writes it too (vocalPartsUpsert()/vocalPartsFindOrCreate() INSERT
            and UPDATE it, vocalPartsDelete() DELETEs it), so it is no longer
@@ -832,6 +832,7 @@ return [
      * 3. TABLES AN APP PATH WRITES THAT NOTHING READS (§3.3)
      * ===================================================================== */
     'tables_writer_no_reader' => [
+        'tblLyricsConflicts'       => '#2520 a merge moves its rows to the kept song; deliberate, the screen that reads it is not built (#1066)',
         /* 'tblLyricWords' entry RETIRED #2073 commit 5: includes/vocal_parts.php's
            vocalPartsAssignWords() (the word-grain voice-assignment ingest twin,
            D2) now reads it too — `SELECT w.Id FROM tblLyricWords w JOIN
