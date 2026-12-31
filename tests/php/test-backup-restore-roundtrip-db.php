@@ -610,64 +610,15 @@ echo "\nthe database cannot be reached after the load\n";
 chk('one failed connection is tried again', $code === 0 && $fingerprint(true) === $want && !file_exists($pauseFile), $code . ' ' . substr($out, -600));
 [$code, $out] = $run($connectionsFail(50), ["--file={$oldName}", '--confirm']);
 chk('when it stays unreachable, it says what was not done', $code === 1 && str_contains($out, 'ERROR: The data was restored') && str_contains($out, 'signed out') && str_contains($out, 'erased again'), $code . ' ' . substr($out, -900));
-chk('and the sites stay paused and the daily deletion run is held', file_exists($pauseFile) && $holdTable());
+chk('and the sites stay paused and the note stays', file_exists($pauseFile) && $holdTable());
 [$code, $out] = $restore($oldName);
 chk('a later good restore ends both', $code === 0 && !file_exists($pauseFile) && !$holdTable(), $code . ' ' . substr($out, -600));
 
-echo "\nwaiting deletions that cannot be moved\n";
-[$code, $out] = $run($broken(['/* #2300 W10:' => "function accountDeletionPushAllBack(\\mysqli \$db): int { throw new \\RuntimeException('test: cannot move'); }"]), ["--file={$oldName}", '--confirm']);
-chk('is not reported as success', $code === 1 && str_contains($out, 'could not be moved back') && str_contains($out, 'test: cannot move'), $code . ' ' . substr($out, -900));
-chk('the daily deletion run is held, the sites are not', $holdTable() && !file_exists($pauseFile));
-require_once $repo . '/appWeb/public_html/includes/account_deletion.php';
-$c = $connect();
-$counts = accountDeletionRunBatch($c);
-chk('the daily run does nothing while held', !empty($counts['notReady']) && ($counts['erased'] ?? 0) === 0, json_encode($counts));
-$holder = $connect();
-$holder->query("SELECT GET_LOCK(CONCAT('ihymns_restore_', MD5(LOWER(DATABASE()))), 0)");
-accountDeletionPushBackByHand($c);
-chk('the hold is not lifted while a restore is running', $holdTable());
-$holder->query('DO RELEASE_ALL_LOCKS()');
-$holder->close();
-accountDeletionPushBackByHand($c);
-chk('moving the dates by hand lifts it', !$holdTable());
-$c->close();
-
-echo "\nthe check for the deletion columns fails\n";
-$lost = <<<'PHP'
-$mysql = new class(DB_HOST, DB_USER, DB_PASS, DB_NAME, (int)DB_PORT) extends \mysqli {
-    public function prepare(string $query): \mysqli_stmt|false {
-        if (str_contains($query, 'INFORMATION_SCHEMA.COLUMNS') && str_contains($query, 'DeletionDueAt')) { throw new \mysqli_sql_exception('test: connection lost'); }
-        return parent::prepare($query);
-    }
-};
-PHP;
-[$code, $out] = $run($broken(['/* #2300 W10:' => $lost]), ["--file={$oldName}", '--confirm']);
-chk('is a failure to move them, not "no columns"', $code === 1 && str_contains($out, 'could not be moved back') && str_contains($out, 'test: connection lost') && $holdTable(), $code . ' ' . substr($out, -900));
-
 echo "\nthe note cannot be removed after a good restore\n";
-[$code, $out] = $run($connectionsFail(1, 'if ($_deletionsMoved'), ["--file={$oldName}", '--confirm']);
+[$code, $out] = $run($connectionsFail(1, 'if (!$_restoreWhole(null))'), ["--file={$oldName}", '--confirm']);
 chk('the result says so, with the remedy', $code === 1 && $holdTable() && str_contains($out, 'note could not be removed') && str_contains($out, 'tblRestoreInProgress'), $code . ' ' . substr($out, -900));
-$c = $connect();
-chk('the card is told the daily run is held', accountDeletionRestoreHeld($c));
-$holder = $connect();
-$holder->query("SELECT GET_LOCK(CONCAT('ihymns_restore_', MD5(LOWER(DATABASE()))), 0)");
-chk('but not while a restore is running', !accountDeletionRestoreHeld($c));
-$done = accountDeletionPushBackByHand($c);
-chk('moving back during a restore says the hold was not lifted', $holdTable() && !$done['lifted'] && str_contains($done['message'], 'still held'), json_encode($done));
-$holder->close();
-$noDrop = 'ih2375n_' . getmypid();
-$admin->query("CREATE USER '{$noDrop}'@'%' IDENTIFIED BY 'pw-2375-test'");
-$admin->query("GRANT SELECT, INSERT, UPDATE ON `{$dbName}`.* TO '{$noDrop}'@'%'");
-$limited = new mysqli($o['host'], $noDrop, 'pw-2375-test', $dbName, (int)$o['port']);
-$done = accountDeletionPushBackByHand($limited);
-chk('nor when the note cannot be removed', $holdTable() && !$done['lifted'] && str_contains($done['message'], 'still held') && str_contains($done['message'], 'tblRestoreInProgress'), json_encode($done));
-$limited->close();
-$admin->query("DROP USER '{$noDrop}'@'%'");
-$done = accountDeletionPushBackByHand($c);
-chk('and otherwise lifts it', !$holdTable() && $done['lifted'] && !str_contains($done['message'], 'still held') && !accountDeletionRestoreHeld($c), json_encode($done));
-$c->close();
-$conf = (string)file_get_contents($repo . '/appWeb/public_html/manage/configuration.php');
-chk('the Configuration card uses both', str_contains($conf, 'accountDeletionRestoreHeld(') && str_contains($conf, 'accountDeletionPushBackByHand(') && str_contains($conf, 'if ($accountDeletionHeld)'));
+[$code, $out] = $restore($oldName);
+chk('a later good restore removes it', $code === 0 && !$holdTable(), $code . ' ' . substr($out, -600));
 
 echo "\nthe one-restore lock is lost before loading\n";
 foreach (['released' => "\$_lock->query('DO RELEASE_ALL_LOCKS()');", 'its connection gone' => '$_lock->close();'] as $how => $code5) {

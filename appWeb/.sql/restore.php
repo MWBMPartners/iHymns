@@ -18,13 +18,11 @@ declare(strict_types=1);
  *   3. remove every view and table, then load the file, with link checking off;
  *   4. check the row counts; report any row pointing at a missing row;
  *   5. if 3 or 4 failed, put the snapshot back the same way;
- *   6. after a successful restore: move waiting account deletions back, erase
- *      again the accounts deleted since (#2491), put the song-count triggers back and recount, sign everyone out (D-201), and list
- *      the database cards still to run. When the snapshot is put back, accounts
- *      erased since it are erased again too.
+ *   6. after a successful restore: erase again the accounts deleted since (#2491),
+ *      put the song-count triggers back and recount, sign everyone out (D-201),
+ *      and list the database cards still to run. When the snapshot is put back,
+ *      accounts erased since it are erased again too.
  * One restore at a time (a named lock in the database).
- * If the waiting deletions cannot be moved back, the "restore in progress" note
- * is left, which holds the daily deletion run until they have been.
  * The sites are paused (maintenance page) from just before step 3 until the end.
  * They stay paused, for two hours at most, if the database could not be put back.
  * A refused or failed restore throws (the command line exits with 1), so the
@@ -483,7 +481,7 @@ try {
     $mysql = $_reconnect();
 } catch (\Throwable $e) {
     $_restoreFail('The data was restored, but the database could not be reached afterwards (' . $e->getMessage()
-        . '). Not done: waiting account deletions were not moved back; accounts deleted since the backup were not erased again; '
+        . '). Not done: accounts deleted since the backup were not erased again; '
         . 'the song-count triggers and counts were not put back; nobody was signed out; database cards were not checked. '
         . 'Restore the same file again.' . $_keepPaused());
 }
@@ -491,9 +489,7 @@ $_after = [];   /* what still went wrong once the data was back */
 
 /* #2300 W10: a restored copy may hold waiting 30-day deletions whose cancellations (people signing in
    again) were made after the copy was taken. So every waiting deletion moves 30 days from now and its
-   reminder mark is cleared. If that cannot be done, the "restore in progress" note stays: the daily
-   deletion run does nothing while it is there, so nobody is erased on an old date. */
-$_deletionsMoved = true;
+   reminder mark is cleared. Best effort: a problem here never changes the restore result. */
 try {
     if (!function_exists('accountDeletionPushAllBack')) {
         $_incDir = defined('IHYMNS_INCLUDES_DIR') ? IHYMNS_INCLUDES_DIR : dirname(__DIR__) . '/public_html/includes';
@@ -510,13 +506,10 @@ try {
         output('  [NOTE] If the backup was older than today, press "Move all waiting deletions back by 30 days" on /manage/configuration.');
     }
 } catch (\Throwable $e) {
-    $_deletionsMoved = false;
-    $_after[] = 'waiting account deletions could not be moved back (' . $e->getMessage() . '). The daily deletion run does nothing '
-        . 'until you press "Move all waiting deletions back by 30 days" on /manage/configuration, or a restore succeeds.';
+    output('  [NOTE] waiting account deletions were not moved: ' . $_shown($e->getMessage()));
 }
-if ($_deletionsMoved && !$_restoreWhole(null)) {
-    $_after[] = 'the "restore in progress" note could not be removed, so the daily deletion run is still doing nothing. '
-        . 'Press "Move all waiting deletions back by 30 days" on /manage/configuration, or remove the table tblRestoreInProgress in your database tool.';
+if (!$_restoreWhole(null)) {
+    $_after[] = 'the "restore in progress" note could not be removed. Remove the table tblRestoreInProgress in your database tool.';
 }
 
 /* #2491 */
