@@ -436,7 +436,10 @@ export function mountMetadataTab(container, opts) {
             const input = document.getElementById('meta-' + e.key);
             if (input && input.type === 'checkbox') { input.checked = !!Number(e.value); }
             else if (input && 'value' in input) { input.value = e.value == null ? '' : String(e.value); }
-            pw.queue(e.key, e.value, (v) => save(e.key, v), { base: e.base });
+            /* A restored tick is a changed tick: it must go with the language save too (#2553). */
+            const song = e.key === 'titleAsTyped' ? store.get('song') : null;
+            if (song) { song.TitleAsTyped = e.value; song.titleTickChanged = true; }
+            pw.queue(e.key, e.value, (v) => save(e.key, v), { base: e.base, first: e.key === 'language' });
         }
     }
 

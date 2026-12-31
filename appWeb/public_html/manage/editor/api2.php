@@ -4359,6 +4359,7 @@ try {
 
         $db->begin_transaction();
         try {
+            lyricLinesLockSongSections($db, $songId);   /* #2552: song row first, then its sections, before reading them */
             /* #1235 P4/C5 — bulk replace/append through the shared drop-safe write path
                (lines authoritative + JSON shadow). PF1 / R1: on 'replace', a pasted
                component that OMITS languages reclaims the position-matched original's

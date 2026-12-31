@@ -130,5 +130,28 @@ check('the tag rename says titles will be adjusted, and reports the counts', () 
     assert.match(languages, /d\.titles_adjusted/);
 });
 
+console.log('A restored draft');
+/* The real tab, a restored draft holding the tick and a language, and what Save then sends. */
+const page = new JSDOM('<!DOCTYPE html><div id="root"></div>', { url: 'https://example.test/manage/editor/editor2.php' });
+globalThis.window = page.window;
+globalThis.document = page.window.document;
+page.window._iHymnsTitleAsTypedReady = true;
+const { mountMetadataTab } = await import('../appWeb/public_html/manage/editor/v2/metadata-tab.js');
+let state = { song: { Title: 'Pan De Vida', Language: 'en', TitleAsTyped: 0 } };
+const sent = [], queues = [];
+const teardown = mountMetadataTab(page.window.document.getElementById('root'), {
+    store: { get: (k) => state[k], set: (k, v) => { state[k] = v; }, subscribe: () => () => {} },
+    api: { updateMetadata: (id, field, value, extra) => { sent.push([field, value, extra]); return Promise.resolve({ ok: true }); }, listAltTitles: () => Promise.resolve({ ok: true, titles: [] }) },
+    songId: 'ZZ-0001', toast: () => {}, getSongbooks: () => [], registerPending: (q) => queues.push(q),
+});
+const content = queues.find((q) => q.tab === 'metadata');
+content.restore([{ key: 'metadata|titleAsTyped', value: 1, base: 0 }, { key: 'metadata|language', value: 'es', base: 'en' }]);
+await content.flush();
+check('the language is sent first, with the restored tick (#2553)', () => {
+    assert.deepEqual(sent.map((c) => c[0]), ['language', 'titleAsTyped']);
+    assert.deepEqual(sent[0][2], { titleAsTyped: true });
+});
+teardown();
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

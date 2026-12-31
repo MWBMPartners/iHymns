@@ -286,7 +286,7 @@ chk('a failed commit is not counted', $kept === 'de' && $r['songsTouched'] === 0
 
 /* Every editor path that reads the sections and writes them back takes that lock first. */
 $api2 = (string)file_get_contents($web . '/manage/editor/api2.php');
-foreach (['component_upsert', 'component_delete', 'component_reorder'] as $action) {
+foreach (['component_upsert', 'component_delete', 'component_reorder', 'components_replace'] as $action) {
     $body = substr($api2, (int)strpos($api2, "case '{$action}':"));
     $lock = strpos($body, 'lyricLinesLockSongSections($db, $songId)');
     $read = strpos($body, 'ed2_currentComponents($db, $songId)');
