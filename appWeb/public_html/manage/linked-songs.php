@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /**
- * iHymns — Admin: Linked songs (#2441, plan step 12b)
+ * iHymns — Admin: Linked songs (#2441, plan steps 12b and 12c)
  *
  * Copyright (c) 2026 iHymns. All rights reserved.
  *
@@ -14,8 +14,8 @@ declare(strict_types=1);
  *
  * DETAILED: a thin page — gate, navigation, headings and empty containers. All data comes from
  * /api and the screen is js/modules/linked-songs.js. Gate: edit_songs, the SAME entitlement the
- * nav entry and the compare actions use (#1587). Copying details (bulk_edit_songs) is a later
- * step; without that permission the page says it is compare only.
+ * nav entry and the compare actions use (#1587). Copying details and undoing it need
+ * bulk_edit_songs; without that permission the page says it is compare only.
  * Plan: docs/plans/linked-details-screens-2441.md.
  *
  * @see https://github.com/MWBMPartners/iHymns/issues/2441

@@ -121,7 +121,6 @@ export function answerSentences(kind, current) {
 
 /**
  * After a set is loaded again, keep the choices that are still offered and list the others.
- * Used when copying is added (plan step 12c).
  *
  * @param {object} choices [songId][field] => action.
  * @param {object} plan    The preview's plan: [songId][field].offers.
@@ -189,4 +188,190 @@ export function valueLines(key, value, song) {
             if (Array.isArray(value)) return lines(value.map(String));
             return value === null || value === undefined || String(value) === '' ? blank : [String(value)];
     }
+}
+
+/* ------------------------------------------------------------- copying (plan sections 3 to 5) */
+
+/** What each action is called in the "What to do" drop-down. */
+export const ACTION_LABELS = { fill: 'Fill in', add: 'Add what is missing', replace: 'Replace' };
+
+/** The planner's rows for the differences still open: the only rows that get a drop-down. */
+export function openPlan(data, plan) {
+    const out = {};
+    for (const [songId, keys] of Object.entries(data.outOfStep || {})) {
+        for (const key of keys) {
+            const row = plan && plan[songId] && plan[songId][key];
+            if (row && Object.keys(row.offers || {}).length > 0) (out[songId] = out[songId] || {})[key] = row;
+        }
+    }
+    return out;
+}
+
+/** The action chosen for one detail: the person's own, else the suggested one; '' is leave. */
+export function chosenAction(touched, suggested, songId, key) {
+    const mine = touched[songId];
+    if (mine && Object.prototype.hasOwnProperty.call(mine, key)) return mine[key];
+    return (suggested[songId] || {})[key] || '';
+}
+
+/** [songId][field] => action, for every drop-down that is not on "Leave as it is". */
+export function chosenChoices(open, suggested, touched) {
+    const out = {};
+    for (const [songId, rows] of Object.entries(open)) {
+        for (const key of Object.keys(rows)) {
+            const action = chosenAction(touched, suggested, songId, key);
+            if (action && Object.prototype.hasOwnProperty.call(rows[key].offers, action)) (out[songId] = out[songId] || {})[key] = action;
+        }
+    }
+    return out;
+}
+
+/** Has the person changed anything from how it started? Opening a set and changing nothing is not a change. */
+export function choicesDirty(suggested, touched) {
+    return Object.entries(touched).some(([songId, rows]) =>
+        Object.entries(rows).some(([key, action]) => action !== ((suggested[songId] || {})[key] || '')));
+}
+
+/** The person's own choices after a reload: those still possible, and the list of those that are not. */
+export function keepTouched(touched, open) {
+    const picked = {};
+    const left = {};
+    for (const [songId, rows] of Object.entries(touched)) {
+        for (const [key, action] of Object.entries(rows)) {
+            if (action) (picked[songId] = picked[songId] || {})[key] = action;
+            else if (open[songId] && open[songId][key]) (left[songId] = left[songId] || {})[key] = '';
+        }
+    }
+    const { kept, dropped } = keepChoices(picked, open);
+    for (const [songId, rows] of Object.entries(left)) kept[songId] = { ...rows, ...(kept[songId] || {}) };
+    return { touched: kept, dropped };
+}
+
+/**
+ * "Choose for all copies": the choices that setting one detail to one action makes. An empty
+ * `action` means leave it; a null `key` means every detail.
+ */
+export function chooseForAll(open, key, action) {
+    const out = {};
+    for (const [songId, rows] of Object.entries(open)) {
+        for (const [field, row] of Object.entries(rows)) {
+            if (key !== null && field !== key) continue;
+            if (action && !Object.prototype.hasOwnProperty.call(row.offers, action)) continue;
+            (out[songId] = out[songId] || {})[field] = action;
+        }
+    }
+    return out;
+}
+
+const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+const countDetails = (map) => Object.values(map || {}).reduce((n, rows) => n + (Array.isArray(rows) ? rows.length : Object.keys(rows).length), 0);
+
+/** "6 details to 3 songs". */
+export function sizeOf(choices) {
+    return `${plural(countDetails(choices), 'detail')} to ${plural(Object.keys(choices || {}).length, 'song')}`;
+}
+
+/** The body of the copy request: the preview's own four values, untouched. */
+export function applyBody(preview) {
+    return { sourceId: preview.sourceId, choices: preview.choices, fingerprints: preview.fingerprints, previewKey: preview.previewKey };
+}
+
+/** The server's warnings about copies confirmed as out of copyright (D-194), in its own words. */
+export function warningMessages(preview) {
+    return ((preview && preview.warnings) || []).map((w) => String(w.message));
+}
+
+/** The text of the box that asks before copying. */
+export function confirmBody(preview) {
+    return [...warningMessages(preview), `This copies ${sizeOf(preview.choices)}.`].join(' ');
+}
+
+const reasonOf = (data) => (data && typeof data.reason === 'string' ? data.reason : '');
+const COMMON = (status, reason) => {
+    if (status === 401) return 'signed_out';
+    if (status === 403) return reason === 'csrf' ? 'csrf' : 'forbidden';
+    if (status === 409 && reason === 'not_ready') return 'not_ready';
+    return null;
+};
+
+/** What the reply to "Preview" means: `ok`, `nothing`, `reload`, `signed_out`, `csrf`, `forbidden`, `not_ready` or `failed`. */
+export function previewState(status, data) {
+    if (status === 200 && data && data.ok === true) {
+        if ((data.blocked || []).length > 0) return 'reload';
+        return data.changes > 0 ? 'ok' : 'nothing';
+    }
+    const reason = reasonOf(data);
+    if (COMMON(status, reason)) return COMMON(status, reason);
+    if (status === 404 || (status === 409 && reason === 'not_linked')) return 'reload';
+    return 'failed';
+}
+
+/**
+ * What the reply to "Copy" means. `reload`: load the set (and its history) again. `keepPreview`:
+ * the same preview may be sent again, by the person, never by itself. Anything that is not a clear
+ * answer is "unknown": the copy may have finished.
+ */
+export function applyState(status, data) {
+    const out = (kind, reload = false, keepPreview = false) => ({ kind, reload, keepPreview });
+    if (status === 200) return data && data.ok === true ? out('copied', true) : out('unknown', true);
+    const reason = reasonOf(data);
+    if (COMMON(status, reason)) return out(COMMON(status, reason), false, COMMON(status, reason) !== 'not_ready');
+    if (status === 409 && reason === 'changed_since_preview') return out('changed', true);
+    if (status === 409 && reason === 'not_as_previewed') return out('not_as_previewed', true);
+    if (status === 409 || status === 404) return out('gone', true);
+    if (status === 422 && reason === 'nothing_chosen') return out('nothing');
+    if (status === 422 && reason === 'not_offered') return out('not_offered', true);
+    if (status === 422 && (reason === 'bad_value' || reason === 'would_not_match')) return out('stopped');
+    if (status === 422) return out('refused');
+    if (status === 500 && reason === 'server_error') return out('failed', false, true);
+    return out('unknown', true);
+}
+
+/** What the reply to "Undo" means, and whether to load again. */
+export function undoState(status, data) {
+    const out = (kind, reload = false) => ({ kind, reload });
+    if (status === 200) return data && data.ok === true ? out('done', true) : out('unknown', true);
+    const reason = reasonOf(data);
+    if (COMMON(status, reason)) return out(COMMON(status, reason));
+    if (status === 409 && reason === 'already_undone') return out('already', true);
+    if (status === 404) return out('gone', true);
+    if (status === 500 && reason === 'server_error') return out('failed');
+    return out('unknown', true);
+}
+
+/**
+ * The message after an undo. Built from `restored` and `left` alone: "undone by" and the batch's
+ * status are filled in even when nothing was put back (#2480 item 5).
+ *
+ * @returns {{text:string, items:string[], again:boolean}} `items`: why each was left.
+ */
+export function undoMessage(result) {
+    const back = countDetails(result.restored);
+    const items = (result.left || []).map((l) => String(l.why));
+    if (items.length === 0 && back > 0) {
+        return { text: back === 1 ? 'Undone. 1 detail is back as it was.' : `Undone. ${back} details are back as they were.`, items, again: false };
+    }
+    if (back > 0) {
+        const first = back === 1 ? '1 detail is back as it was.' : `${back} details are back as they were.`;
+        return { text: `${first} ${items.length} ${items.length === 1 ? 'was' : 'were'} left alone:`, items, again: true };
+    }
+    return { text: items.length ? 'Nothing was put back:' : 'Nothing was put back.', items, again: items.length > 0 };
+}
+
+const UNDO_WORDS = {
+    restored: 'put back',
+    changed: 'left alone, changed since',
+    song_removed: 'left alone, the song was removed',
+    could_not_restore: 'could not be put back',
+    merged: 'came from a song since merged into this one',
+};
+
+/** One copy in the history: each song with its details, and whether there is anything left to undo. */
+export function batchModel(batch, labelOf) {
+    const songs = Object.entries(batch.songs || {}).map(([songId, rows]) => ({
+        songId,
+        details: Object.entries(rows).map(([key, state]) => (UNDO_WORDS[state] ? `${labelOf(key)} (${UNDO_WORDS[state]})` : labelOf(key))),
+    }));
+    const anyLeft = Object.values(batch.songs || {}).some((rows) => Object.values(rows).some((s) => s !== 'restored' && s !== 'merged'));
+    return { songs, canUndo: batch.status !== 'undone' && anyLeft };
 }

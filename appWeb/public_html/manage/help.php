@@ -1365,8 +1365,14 @@ foreach ($sections as $s) {
                         <dt>This difference is correct</dt><dd>For a difference that is meant to be there. It moves to &ldquo;Marked as correct&rdquo;, with who marked it and when, and can be taken back. It returns to the open list by itself if either copy&rsquo;s value changes.</dd>
                         <dt>Are the words the same? Is the music the same?</dt><dd>Your answer about two copies. <strong>Not sure</strong> takes an earlier answer away. An answer stops counting when the words (or the tune) change. <strong>Look at the words</strong> shows both side by side.</dd>
                     </dl>
+                    <p>
+                        <strong>Copying details</strong> needs the bulk edit permission. Beside each difference, choose <strong>Fill in</strong>, <strong>Add what is missing</strong>, <strong>Replace</strong> or <strong>Leave as it is</strong>; <strong>Choose for all copies</strong> sets one detail on every copy at once. <strong>Preview</strong> shows before and after, and warns when a copy is confirmed as out of copyright. Nothing is written until you press <strong>Copy</strong>, and then every chosen detail is written, or none is.
+                    </p>
+                    <p>
+                        <strong>History</strong> lists the latest 50 copies made between these songs, each with <strong>Undo</strong>. Undo puts back only what has not been changed since, and says what it left alone. If a set was split, the same copy appears in the history of both halves.
+                    </p>
                     <p class="small">
-                        A set of more than 51 songs asks you to choose up to 50 copies to compare at once. Copying details from one copy to another is not on this page yet.
+                        A set of more than 51 songs asks you to choose up to 50 copies to compare at once.
                     </p>
                 </section>
 

@@ -1,26 +1,31 @@
 /**
- * iHymns — the Linked songs screen (/manage/linked-songs, #2441 plan step 12b)
+ * iHymns — the Linked songs screen (/manage/linked-songs, #2441 plan steps 12b and 12c)
  *
  * Copyright (c) 2026 iHymns. All rights reserved.
  *
  * ELI5: the same hymn can be in several songbooks. This screen shows one set of those linked
  * copies: what differs from the copy you compare against, whether the words and the music are the
- * same, and which differences someone has said are correct.
+ * same, and which differences someone has said are correct. People who may copy choose what to
+ * copy, look at a preview, copy, and can undo it from the history.
  *
- * DETAILED: all data comes from /api (`admin_linked_details`, `admin_linked_details_mark`), the
- * same actions a native app uses (rule #48). Every value is put on the page as TEXT, never as
- * HTML. What to do with a reply is decided in linked-songs-state.js from the status and `reason`
- * (rule #35). Copying details, history and joining are later plan steps.
- * Plan: docs/plans/linked-details-screens-2441.md, sections 3 and 9.
+ * DETAILED: all data comes from /api (`admin_linked_details` and its `_mark`, `_preview`,
+ * `_apply` and `_undo`), the same actions a native app uses (rule #48). Every value is put on the
+ * page as TEXT, never as HTML. What to do with a reply is decided in linked-songs-state.js from
+ * the status and `reason` (rule #35). Nothing is written without a preview and a press; a copy is
+ * never sent again by itself. Joining sets is a later plan step.
+ * Plan: docs/plans/linked-details-screens-2441.md, sections 3 to 5 and 9.
  */
 
 import { apiFetch } from '../utils/api-client.js';
 import { announce } from '../utils/announce.js';
 import { timeElement } from '../utils/datetime.js';
+import { confirmDialog } from '../utils/confirm-dialog.js';
 import { bootSortableTables } from './admin-table-sort.js';
 import {
     MAX_OTHERS, readState, writeState, otherSongIds, setSummary, cardModel, answerButtons,
     answerSentences, chooserIds, valueLines, knownSource, songName,
+    ACTION_LABELS, openPlan, chosenAction, chosenChoices, choicesDirty, keepTouched, chooseForAll, sizeOf,
+    applyBody, warningMessages, confirmBody, previewState, applyState, undoState, undoMessage, batchModel,
 } from './linked-songs-state.js';
 
 const root = document.getElementById('linked-songs');
@@ -34,6 +39,16 @@ const state = {
     data: null,
     generation: 0,          // a reply for an earlier request is ignored
     busy: false,
+    canCopy: root.dataset.canCopy === '1',
+    plan: {},               // the planner's rows, for the warnings and notes
+    open: {},               // the open differences something can be done to: [songId][field] => planner row
+    suggested: {},          // the planner's starting choices
+    touched: {},            // the choices the person has changed, '' meaning "leave it"
+    planFailed: false,
+    preview: null,          // the preview on screen; null once anything has changed
+    choiceGeneration: 0,    // a preview asked for before a later change is ignored
+    previewBox: null,
+    selects: new Map(),     // "songId|field" => its "What to do" drop-down
 };
 
 /* ------------------------------------------------------------------ small builders */
@@ -67,11 +82,11 @@ const labelOf = (key) => (state.data.fields.find((f) => f.key === key) || { labe
 /* ------------------------------------------------------------------ the message area */
 
 /** Show one message above the set, read it out once, and optionally move focus to it. */
-function say(text, { kind = 'info', focus = false, extra = [] } = {}) {
+function say(text, { kind = 'info', focus = false, extra = [], items = [] } = {}) {
     statusBox.className = 'ls-status alert alert-' + kind;
-    statusBox.replaceChildren(el('span', {}, text), ...extra);
+    statusBox.replaceChildren(el('span', {}, text), ...(items.length ? [list(items)] : []), ...extra);
     statusBox.hidden = false;
-    announce(text);
+    announce([text, ...items].join(' '));
     if (focus) statusBox.focus();
 }
 function quiet() {
@@ -92,6 +107,13 @@ async function call(url, init) {
     }
 }
 
+const post = (action, payload) => call('/api?action=' + action, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+});
+const signInLink = () => link('Sign in', '/manage/login', true);
+const nameOf = (songId) => (state.data && state.data.songs[songId] ? songName(state.data.songs[songId]) : songId);
+const list = (items) => el('ul', { className: 'mb-1 mt-1' }, ...items.map((text) => el('li', {}, text)));
+
 function setUrl() {
     const q = new URLSearchParams();
     q.set('song', state.song);
@@ -102,8 +124,9 @@ function setUrl() {
 /**
  * Load the set and draw it.
  *
- * @param {{message?:string, kind?:string, focusId?:string}} [after] What to say once it is drawn
- *   (after a save), or the control to put focus back on. Without a message, "Comparing" is shown.
+ * @param {{message?:string, kind?:string, items?:string[], extra?:Node[], focusId?:string}} [after]
+ *   What to say once it is drawn (after a save or a copy), or the control to put focus back on.
+ *   Without a message, "Comparing" is shown. Choices not yet copied are kept where still possible.
  */
 async function load(after = {}) {
     const generation = ++state.generation;
@@ -119,10 +142,21 @@ async function load(after = {}) {
 
     const result = readState(reply.status, reply.data);
     if (result.kind === 'ok') {
-        state.data = reply.data;
+        const data = reply.data;
+        /* The starting choices: a preview with nothing said, for the songs on screen (plan section 4). */
+        let start = null;
+        if (state.canCopy && Object.values(data.outOfStep || {}).some((keys) => keys.length > 0)) {
+            start = await post('admin_linked_details_preview', { sourceId: data.sourceId, songIds: Object.keys(data.songs) });
+            if (generation !== state.generation) return;
+        }
+        state.data = data;
+        const dropped = takeStartingChoices(start);
         render();
-        if (after.message) say(after.message, { kind: after.kind || 'success', focus: true });
-        else {
+        if (after.message || dropped.length) {
+            const items = [...(after.items || []), ...dropped.map(({ songId, field }) => `No longer possible, so not chosen: ${labelOf(field)}, ${nameOf(songId)}.`)];
+            say(after.message || 'Some of your choices can no longer be made.',
+                { kind: after.kind || (after.message ? 'success' : 'warning'), focus: true, items, extra: after.extra || [] });
+        } else {
             quiet();
             const control = after.focusId && document.getElementById(after.focusId);
             if (control) control.focus();
@@ -136,14 +170,37 @@ async function load(after = {}) {
         await load(after);
         return;
     }
-    renderProblem(result);
+    renderProblem(result, after);
 }
 
-function renderProblem(result) {
+/** Read the starting choices, and keep the person's own where they are still possible. */
+function takeStartingChoices(start) {
+    state.preview = null;
+    state.choiceGeneration++;
+    state.planFailed = start !== null && !(start.status === 200 && start.data && start.data.ok === true);
+    if (start === null || state.planFailed) {
+        state.open = {};
+        state.plan = {};
+        /* Nothing differs any more: any choices left over are reported as no longer possible. */
+        if (start !== null) return [];
+        state.suggested = {};
+    } else {
+        state.plan = start.data.plan || {};
+        state.open = openPlan(state.data, state.plan);
+        state.suggested = start.data.choices || {};
+    }
+    if (!state.canCopy) return [];
+    const { touched, dropped } = keepTouched(state.touched, state.open);
+    state.touched = touched;
+    return dropped;
+}
+
+function renderProblem(result, after = {}) {
     state.data = null;
     body.replaceChildren();
+    const before = after.message ? after.message + ' ' : '';
     const options = { kind: 'warning', focus: true };
-    const retry = () => button('Try again', {}, () => load());
+    const retry = () => button('Try again', {}, () => load(after));
     switch (result.kind) {
         case 'too_many':
             renderChooser(result.members);
@@ -169,7 +226,8 @@ function renderProblem(result) {
             say('The page has expired. Reload it and try again.', options);
             return;
         default:
-            say('The songs could not be loaded. Please try again.', { kind: 'danger', focus: true, extra: [retry()] });
+            say(before + 'The songs could not be loaded. Please try again.',
+                { kind: 'danger', focus: true, items: after.items || [], extra: [retry()] });
     }
 }
 
@@ -179,21 +237,15 @@ function renderProblem(result) {
  */
 async function save(songId, request, okMessage, focusId) {
     if (state.busy) return;
-    state.busy = true;
-    const buttons = [...body.querySelectorAll('button:not([disabled]), select:not([disabled])')];
-    buttons.forEach((b) => { b.disabled = true; });
+    const release = hold();
     const source = state.data.sourceId;
-    const reply = await call('/api?action=admin_linked_details_mark', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-            sourceId: source, songId, ...request,
-            fingerprints: { [source]: state.data.songs[source].fingerprint, [songId]: state.data.songs[songId].fingerprint },
-        }),
+    const reply = await post('admin_linked_details_mark', {
+        sourceId: source, songId, ...request,
+        fingerprints: { [source]: state.data.songs[source].fingerprint, [songId]: state.data.songs[songId].fingerprint },
     });
-    state.busy = false;
     const result = writeState(reply.status, reply.data);
     if (result.reload) {
+        state.busy = false;
         const message = {
             saved: okMessage,
             changed: 'This changed while you were looking. Here is how it is now.',
@@ -202,7 +254,7 @@ async function save(songId, request, okMessage, focusId) {
         await load({ message, kind: result.kind === 'saved' ? 'success' : 'warning', focusId });
         return;
     }
-    buttons.forEach((b) => { b.disabled = false; });
+    release();
     const text = {
         signed_out: 'You have been signed out. Nothing was saved.',
         forbidden: 'You do not have permission to do this.',
@@ -213,9 +265,34 @@ async function save(songId, request, okMessage, focusId) {
     say(text, { kind: 'danger', focus: true, extra: result.kind === 'signed_out' ? [link('Sign in', '/manage/login', true)] : [] });
 }
 
+/**
+ * One request at a time: the controls go off until the returned function is called (or the set
+ * is drawn again, which makes new ones).
+ */
+function hold() {
+    state.busy = true;
+    const controls = [...body.querySelectorAll('button:not([disabled]), select:not([disabled])'),
+        ...statusBox.querySelectorAll('button:not([disabled])')];
+    controls.forEach((c) => { c.disabled = true; });
+    return () => {
+        state.busy = false;
+        controls.forEach((c) => { c.disabled = false; });
+    };
+}
+
 /* ------------------------------------------------------------------ drawing a set */
 
-function changeSource(songId) {
+/** Changing the copy-from song loses the choices, so a person who has made some is asked first. */
+async function changeSource(songId, select = null) {
+    if (state.busy) return;
+    if (choicesDirty(state.suggested, state.touched) && !(await confirmDialog({
+        title: 'Change the song you copy from?', body: 'The choices you have made will be lost.', confirmLabel: 'Change', danger: false,
+    }))) {
+        if (select) select.value = state.data.sourceId;
+        return;
+    }
+    state.touched = {};
+    state.suggested = {};
     state.source = songId;
     setUrl();
     load({ focusId: 'ls-source' });
@@ -228,7 +305,7 @@ function renderSource() {
         select.append(el('option', { value: id, selected: id === data.sourceId },
             songTitle(s) + (id === data.suggestedSourceId ? ' (Suggested)' : '')));
     }
-    select.addEventListener('change', () => changeSource(select.value));
+    select.addEventListener('change', () => changeSource(select.value, select));
     const source = data.songs[data.sourceId];
     return el('section', { className: 'card-admin p-3 mb-3' },
         el('label', { className: 'form-label', for: 'ls-source' }, 'Copy from'),
@@ -239,26 +316,67 @@ function renderSource() {
             state.subset && button('Choose different copies', {}, () => { state.subset = null; load(); })));
 }
 
-function differenceTable(songId, keys) {
+/** A choice changed, so the preview on screen no longer describes it. */
+function setChoices(patch) {
+    for (const [songId, rows] of Object.entries(patch)) {
+        for (const [key, action] of Object.entries(rows)) {
+            (state.touched[songId] = state.touched[songId] || {})[key] = action;
+            const select = state.selects.get(`${songId}|${key}`);
+            if (select) select.value = action;
+        }
+    }
+    dropPreview();
+}
+
+function whatToDo(songId, key, id, describedBy) {
+    const row = (state.open[songId] || {})[key];
+    if (!row) return el('span', { className: 'small' }, state.planFailed ? 'The choices could not be loaded.' : 'Cannot be copied');
+    const select = el('select', { id, className: 'form-select form-select-sm', ...(describedBy ? { 'aria-describedby': describedBy } : {}) },
+        el('option', { value: '' }, 'Leave as it is'),
+        ...Object.keys(row.offers).map((action) => el('option', { value: action }, ACTION_LABELS[action] || action)));
+    select.value = chosenAction(state.touched, state.suggested, songId, key);
+    select.addEventListener('change', () => setChoices({ [songId]: { [key]: select.value } }));
+    state.selects.set(`${songId}|${key}`, select);
+    return el('div', {},
+        el('label', { className: 'visually-hidden', for: id }, `What to do: ${labelOf(key)}, ${songName(state.data.songs[songId])}`),
+        select);
+}
+
+/** The planner's warning and note for one detail, in words. */
+function detailNotes(songId, key, id) {
+    const row = (state.plan[songId] || {})[key];
+    if (!row || (!row.warning && !row.note)) return null;
+    return el('div', { id, className: 'small fw-normal' },
+        row.warning && el('div', {}, el('i', { className: 'bi bi-exclamation-triangle me-1', 'aria-hidden': 'true' }), `Check: ${row.warning}`),
+        row.note && el('div', {}, row.note));
+}
+
+function differenceTable(songId, keys, card) {
     const data = state.data;
     const song = data.songs[songId];
     const source = data.songs[data.sourceId];
     const head = (label, key) => el('th', { scope: 'col', 'data-col-priority': 'primary', 'data-sort-key': key, 'data-sort-type': 'text' }, label);
     /* `data-label` names each value in the phone layout; the roles keep it a table to screen readers there. */
     const cell = (label, ...children) => el('td', { 'data-col-priority': 'primary', 'data-label': label, role: 'cell' }, ...children);
-    const rows = keys.map((key, i) => el('tr', { role: 'row' },
+    const rows = keys.map((key, i) => {
+        const notes = state.canCopy ? detailNotes(songId, key, `ls-note-${card}-${i}`) : null;
+        return el('tr', { role: 'row' },
         el('th', { scope: 'row', role: 'rowheader', 'data-col-priority': 'primary', 'data-sort-value': labelOf(key) },
             el('div', {}, labelOf(key)),
+            notes,
             button('This difference is correct', {
                 id: `ls-mark-${songId}-${i}`,
                 'aria-label': `This difference is correct: ${labelOf(key)}, ${songName(song)}`,
             }, () => save(songId, { field: key, accepted: true }, `${labelOf(key)} marked as correct.`))),
         cell('In this copy', valueBlock(key, song)),
-        cell('In the song you copy from', valueBlock(key, source))));
+        cell('In the song you copy from', valueBlock(key, source)),
+        state.canCopy ? cell('What to do', whatToDo(songId, key, `ls-do-${card}-${i}`, notes && notes.id)) : null);
+    });
     return el('div', { className: 'table-responsive' },
         el('table', { role: 'table', className: 'table table-sm align-top mb-2 cp-sortable admin-table-responsive ls-table' },
             el('caption', { className: 'visually-hidden' }, `How ${songTitle(song)} differs from the song you copy from`),
-            el('thead', {}, el('tr', {}, head('Detail', 'detail'), head('In this copy', 'copy'), head('In the song you copy from', 'source'))),
+            el('thead', {}, el('tr', {}, head('Detail', 'detail'), head('In this copy', 'copy'), head('In the song you copy from', 'source'),
+                state.canCopy ? el('th', { scope: 'col', 'data-col-priority': 'primary' }, 'What to do') : null)),
             el('tbody', {}, ...rows)));
 }
 
@@ -291,7 +409,7 @@ function matchingList(songId, matching) {
         ])));
 }
 
-function renderCard(songId, summary) {
+function renderCard(songId, summary, index) {
     const data = state.data;
     const song = data.songs[songId];
     const model = cardModel(data, songId);
@@ -302,7 +420,7 @@ function renderCard(songId, summary) {
             editorLink(songId),
             song.note && el('span', { className: 'badge text-bg-secondary' }, song.note),
             translation && el('span', { className: 'badge text-bg-secondary' }, 'Translation')),
-        model.open.length ? differenceTable(songId, model.open) : el('p', { className: 'small' }, 'Nothing here differs that is not marked as correct.'),
+        model.open.length ? differenceTable(songId, model.open, index) : el('p', { className: 'small' }, 'Nothing here differs that is not marked as correct.'),
         model.nothingToAdd && el('p', { className: 'small' }, 'The other song has nothing to add. ',
             button('Copy from this one instead', { 'aria-label': `Copy from this one instead: ${songTitle(song)}` }, () => changeSource(songId))),
         model.marked.length ? markedList(songId, model.marked, summary === 'all_marked') : null,
@@ -387,12 +505,284 @@ function render() {
     const ids = otherSongIds(data);
     const summary = setSummary(data);
     const note = { same: 'These songs have the same details.', all_marked: 'Every difference here is marked as correct.' }[summary];
+    state.selects = new Map();
+    state.previewBox = null;
+    const copying = state.canCopy && summary === 'differs';
+    if (copying) state.previewBox = el('section', { className: 'card-admin p-3 mb-3', id: 'ls-preview-box' });
     body.replaceChildren(
         renderSource(),
         ...(note ? [el('p', { className: 'alert alert-success' }, note)] : []),
-        ...ids.map((id) => renderCard(id, summary)),
-        renderAnswers(ids));
+        ...ids.map((id, index) => renderCard(id, summary, index)),
+        renderAnswers(ids),
+        ...(copying && Object.keys(state.open).length ? [renderChooseForAll()] : []),
+        ...(copying ? [state.previewBox] : []),
+        renderHistory());
+    drawPreview();
     bootSortableTables();
+    armUnsaved();
+}
+
+/* ------------------------------------------------------------------ choosing and copying */
+
+function renderChooseForAll() {
+    const keys = (state.data.fields || []).map((f) => f.key)
+        .filter((key) => Object.values(state.open).some((rows) => rows[key]));
+    const detail = el('select', { id: 'ls-all-detail', className: 'form-select' },
+        ...keys.map((key) => el('option', { value: key }, labelOf(key))));
+    const action = el('select', { id: 'ls-all-action', className: 'form-select' });
+    const fill = () => {
+        const offered = Object.keys(ACTION_LABELS).filter((a) => Object.values(state.open).some((rows) => rows[detail.value] && rows[detail.value].offers[a] !== undefined));
+        action.replaceChildren(...offered.map((a) => el('option', { value: a }, ACTION_LABELS[a])), el('option', { value: '' }, 'Leave as it is'));
+    };
+    detail.addEventListener('change', fill);
+    fill();
+    const apply = (key, value, said) => {
+        const patch = chooseForAll(state.open, key, value);
+        setChoices(patch);
+        announce(said(Object.keys(patch).length));
+    };
+    return el('section', { className: 'card-admin p-3 mb-3' },
+        el('h2', { className: 'h6' }, 'Choose for all copies'),
+        el('div', { className: 'row g-2' },
+            el('div', { className: 'col-12 col-sm-6' }, el('label', { className: 'form-label', for: detail.id }, 'Detail'), detail),
+            el('div', { className: 'col-12 col-sm-6' }, el('label', { className: 'form-label', for: action.id }, 'What to do'), action)),
+        el('div', { className: 'd-flex flex-wrap gap-2 mt-2' },
+            button('Set on every copy that offers it', { id: 'ls-all-set' },
+                () => apply(detail.value, action.value, (n) => `Set on ${n} ${n === 1 ? 'copy' : 'copies'}.`)),
+            button('Leave everything as it is', { id: 'ls-all-none' },
+                () => apply(null, '', () => 'Everything is left as it is.'))));
+}
+
+/** Throw the preview away: the copy button stays off until there is a new one. */
+function dropPreview() {
+    state.choiceGeneration++;
+    if (!state.preview) return;
+    state.preview = null;
+    drawPreview();
+}
+
+function previewTable(songId, fields) {
+    const song = state.data.songs[songId];
+    const keys = (state.data.fields || []).map((f) => f.key).filter((key) => fields[key]);
+    const head = (label, key) => el('th', { scope: 'col', 'data-col-priority': 'primary', 'data-sort-key': key, 'data-sort-type': 'text' }, label);
+    const cell = (label, ...children) => el('td', { 'data-col-priority': 'primary', 'data-label': label, role: 'cell' }, ...children);
+    const value = (key, held) => el('div', {}, ...valueLines(key, held, song).map((line) => el('div', {}, line)));
+    return el('div', {},
+        el('h3', { className: 'h6 mt-3' }, songTitle(song)),
+        el('div', { className: 'table-responsive' },
+            el('table', { role: 'table', className: 'table table-sm align-top mb-0 cp-sortable admin-table-responsive ls-table' },
+                el('caption', { className: 'visually-hidden' }, `What would change in ${songTitle(song)}`),
+                el('thead', {}, el('tr', {}, head('Detail', 'detail'), head('Before', 'before'), head('After', 'after'))),
+                el('tbody', {}, ...keys.map((key) => {
+                    const row = state.preview.plan[songId][key];
+                    return el('tr', { role: 'row' },
+                        el('th', { scope: 'row', role: 'rowheader', 'data-col-priority': 'primary', 'data-sort-value': labelOf(key) }, labelOf(key)),
+                        cell('Before', value(key, row.before)),
+                        cell('After', value(key, row.after)));
+                })))));
+}
+
+function drawPreview() {
+    const box = state.previewBox;
+    if (!box) return;
+    const heading = el('h2', { className: 'h6', id: 'ls-preview-title', tabIndex: -1 }, 'Preview and copy');
+    if (state.planFailed) {
+        box.replaceChildren(heading, el('p', { className: 'small' }, 'The choices could not be loaded.'),
+            button('Try again', {}, () => load()));
+        return;
+    }
+    const preview = state.preview;
+    const warnings = warningMessages(preview);
+    const copy = button(preview ? `Copy ${sizeOf(preview.choices)}` : 'Copy', { id: 'ls-copy', className: 'btn btn-primary', disabled: !preview }, () => copyNow());
+    box.replaceChildren(...[
+        heading,
+        el('p', { className: 'small' }, preview ? 'Nothing has been copied yet. This is what would change.'
+            : 'Choose what to copy above, then look at the preview. Nothing is copied until you press Copy.'),
+        warnings.length ? el('div', { className: 'alert alert-warning', id: 'ls-warnings' }, ...warnings.map((text) => el('p', { className: 'mb-1' }, text))) : null,
+        ...(preview ? Object.entries(preview.choices).map(([songId, fields]) => previewTable(songId, fields)) : []),
+        el('div', { className: 'd-flex flex-wrap gap-2 mt-3' }, button('Preview', { id: 'ls-preview' }, () => previewNow()), copy),
+    ].filter(Boolean));
+    if (preview) bootSortableTables();
+}
+
+const blockedLines = (blocked) => (blocked || []).map((b) => `${nameOf(b.songId)}, ${labelOf(b.field)}${b.why ? ': ' + b.why : ''}`);
+
+const NOTHING_CHOSEN = 'Choose at least one detail to copy.';
+
+async function previewNow() {
+    if (state.busy || !state.data) return;
+    const choices = chosenChoices(state.open, state.suggested, state.touched);
+    if (Object.keys(choices).length === 0) {
+        say(NOTHING_CHOSEN, { kind: 'warning', focus: true });
+        return;
+    }
+    const release = hold();
+    const asked = ++state.choiceGeneration;
+    const reply = await post('admin_linked_details_preview', { sourceId: state.data.sourceId, songIds: Object.keys(state.data.songs), choices });
+    release();
+    if (asked !== state.choiceGeneration) return;
+    const kind = previewState(reply.status, reply.data);
+    if (kind === 'ok') {
+        state.preview = reply.data;
+        quiet();
+        drawPreview();
+        announce(`Preview ready: ${sizeOf(reply.data.choices)}.`);
+        document.getElementById('ls-preview-title').focus();
+        return;
+    }
+    if (kind === 'reload') {
+        await load({ message: 'These songs changed. Here they are now.', kind: 'warning', items: blockedLines(reply.data && reply.data.blocked) });
+        return;
+    }
+    say({
+        nothing: NOTHING_CHOSEN,
+        signed_out: 'You have been signed out. Your choices are still here.',
+        forbidden: 'You do not have permission to do this.',
+        csrf: 'The page has expired. Reload it and try again.',
+        not_ready: 'This site’s database needs an update first.',
+        failed: 'The preview could not be made. Please try again.',
+    }[kind], { kind: 'danger', focus: true, extra: kind === 'signed_out' ? [signInLink()] : [] });
+}
+
+async function copyNow() {
+    const preview = state.preview;
+    if (state.busy || !preview) return;
+    state.busy = true;    // a second press while the question is up does nothing
+    const yes = await confirmDialog({ title: 'Copy these details?', body: confirmBody(preview), confirmLabel: `Copy ${sizeOf(preview.choices)}`, danger: false });
+    state.busy = false;
+    if (!yes || state.preview !== preview) return;
+    const release = hold();
+    const reply = await post('admin_linked_details_apply', applyBody(preview));
+    const result = applyState(reply.status, reply.data);
+    const data = reply.data || {};
+    const blocked = blockedLines(data.blocked);
+    if (!result.keepPreview) state.preview = null;
+    if (result.reload) {
+        state.busy = false;
+        if (result.kind === 'copied') {
+            state.touched = {};
+            state.suggested = {};
+            const batchId = data.batchId;
+            await load({ message: `Copied ${sizeOf(data.changed)}.`, extra: [button('Undo', { id: 'ls-undo-now' }, () => undo(batchId, false))] });
+            return;
+        }
+        const message = {
+            changed: `Nothing was copied. These songs changed since your preview: ${(data.songs || []).map(nameOf).join(', ')}. Preview again.`,
+            not_as_previewed: 'Nothing was copied, because the result would not match the preview. Preview again.',
+            not_offered: 'Nothing was copied. These cannot be done:',
+            gone: 'Nothing was copied.',
+            unknown: 'We could not tell whether the copy finished. Look at History below before trying again.',
+        }[result.kind];
+        await load({ message, kind: 'warning', items: result.kind === 'not_offered' ? blocked : [] });
+        return;
+    }
+    release();
+    drawPreview();
+    say({
+        nothing: NOTHING_CHOSEN,
+        stopped: 'Nothing was copied. This stopped it:',
+        refused: 'Nothing was copied.',
+        signed_out: 'You have been signed out. Nothing was copied.',
+        forbidden: 'You do not have permission to do this.',
+        csrf: 'The page has expired. Reload it and try again.',
+        not_ready: 'This site’s database needs an update first.',
+        failed: 'Nothing was copied. Please try again.',
+    }[result.kind], { kind: 'danger', focus: true, items: result.kind === 'stopped' ? blocked : [],
+        extra: result.kind === 'signed_out' ? [signInLink()] : [] });
+}
+
+/* ------------------------------------------------------------------ history and undo */
+
+/** Undo one copy. From the history it asks first; straight after copying it does not. */
+async function undo(batchId, ask) {
+    if (state.busy) return;
+    if (ask) {
+        state.busy = true;
+        const yes = await confirmDialog({
+            title: 'Undo this copy?', body: 'Details that have not been changed since will go back to what they were.', confirmLabel: 'Undo', danger: false,
+        });
+        state.busy = false;
+        if (!yes) return;
+    }
+    const release = hold();
+    const reply = await post('admin_linked_details_undo', { batchId });
+    const result = undoState(reply.status, reply.data);
+    if (result.reload) {
+        state.busy = false;
+        if (result.kind === 'done') {
+            const message = undoMessage(reply.data);
+            await load({
+                message: message.text,
+                kind: message.again || !message.text.startsWith('Undone') ? 'warning' : 'success',
+                items: [...message.items, ...(reply.data.notes || [])],
+                extra: message.again ? [button('Undo', { id: 'ls-undo-now' }, () => undo(batchId, false))] : [],
+            });
+            return;
+        }
+        await load({ message: {
+            already: 'This was already undone.',
+            gone: 'That copy is no longer there.',
+            unknown: 'We could not tell whether the undo finished. Look at History below.',
+        }[result.kind], kind: 'warning' });
+        return;
+    }
+    release();
+    say({
+        signed_out: 'You have been signed out. Nothing was put back.',
+        forbidden: 'You do not have permission to do this.',
+        csrf: 'The page has expired. Reload it and try again.',
+        not_ready: 'This site’s database needs an update first.',
+        failed: 'Nothing was put back. Please try again.',
+    }[result.kind], { kind: 'danger', focus: true, extra: result.kind === 'signed_out' ? [signInLink()] : [] });
+}
+
+function renderHistory() {
+    const batches = state.data.batches || [];
+    const items = batches.map((batch) => {
+        const model = batchModel(batch, labelOf);
+        const who = batch.createdByName || 'someone whose account has gone';
+        const from = batch.sourceSongId ? nameOf(batch.sourceSongId) : 'a song since removed';
+        return el('li', { className: 'border-top pt-2 mt-2' },
+            el('div', {}, `${who}, `, timeElement(batch.createdAt)),
+            el('div', { className: 'small' }, `From ${from} to ${model.songs.map((s) => nameOf(s.songId)).join(', ')}.`,
+                batch.status === 'undone' ? ' Undone.' : ''),
+            el('ul', { className: 'small mb-1' }, ...model.songs.map((s) => el('li', {}, `${nameOf(s.songId)}: ${s.details.join(', ')}`))),
+            state.canCopy && model.canUndo ? button('Undo', {
+                'aria-label': `Undo the copy from ${from} by ${who}`, 'data-undo': String(batch.id),
+            }, () => undo(batch.id, true)) : null);
+    });
+    return el('section', { className: 'card-admin p-3 mb-3' },
+        el('h2', { className: 'h6', id: 'ls-history-title' }, 'History'),
+        items.length ? el('ul', { className: 'list-unstyled mb-0' }, ...items)
+            : el('p', { className: 'small mb-0' }, 'No details have been copied between these songs.'));
+}
+
+/* ------------------------------------------------------------------ leaving with choices not copied */
+
+/**
+ * The shared leave-page warning (the admin footer arms it). "Save" there cannot mean copy, which
+ * is never done without a preview and a press: it makes the preview and stays on the page.
+ */
+let unsavedArmed = false;
+function armUnsaved() {
+    const shared = window.iHymnsUnsaved;
+    if (unsavedArmed || !state.canCopy || !shared || !shared.registerSource) return;
+    unsavedArmed = true;
+    shared.registerSource({
+        id: 'linked-songs',
+        kind: 'editor',
+        label: 'Choices not yet copied',
+        isDirty: () => choicesDirty(state.suggested, state.touched),
+        save: async () => { await previewNow(); return false; },
+        discard: () => {
+            state.touched = {};
+            for (const [key, select] of state.selects) {
+                const [songId, field] = key.split('|');
+                select.value = chosenAction({}, state.suggested, songId, field);
+            }
+            dropPreview();
+        },
+    });
 }
 
 /* ------------------------------------------------------------------ more than 51 copies */

@@ -15,6 +15,8 @@ import { readFileSync } from 'node:fs';
 import {
     MAX_OTHERS, readState, writeState, setSummary, cardModel, answerButtons, answerSentences,
     keepChoices, chooserIds, valueLines, knownSource, songName,
+    openPlan, chosenAction, chosenChoices, choicesDirty, keepTouched, chooseForAll, sizeOf, applyBody,
+    confirmBody, warningMessages, previewState, applyState, undoState, undoMessage, batchModel,
 } from '../appWeb/public_html/js/modules/linked-songs-state.js';
 
 let pass = 0, fail = 0;
@@ -130,6 +132,72 @@ eq('alternative titles come with the copy\'s own title',
     valueLines('altTitles', [{ title: 'Other', language: 'fr' }], { title: 'Main' }), ['Title: Main', 'Other (fr)']);
 eq('origin city', valueLines('originCity', { name: 'Leeds', cityId: 3 }, {}), ['Leeds (matched to a place)']);
 eq('year and number', [valueLines('firstPublishedYear', 1779, {}), valueLines('ccli', '', {})], [['1779'], ['(blank)']]);
+
+/* ---- choosing what to copy (step 12c) ---- */
+const offers = (o) => ({ offers: o });
+const fullPlan = {
+    'BB-1': { writers: offers({ add: 1, replace: 2 }), tune: offers({ fill: 3 }), ccli: offers({}) },
+    'CC-1': { writers: offers({ fill: 4 }), tune: offers({ fill: 5 }) },
+};
+const open = openPlan({ outOfStep: { 'BB-1': ['writers', 'tune', 'ccli'], 'CC-1': ['writers'] } }, fullPlan);
+eq('only open differences with something to offer get a drop-down',
+    Object.fromEntries(Object.entries(open).map(([s, r]) => [s, Object.keys(r)])), { 'BB-1': ['writers', 'tune'], 'CC-1': ['writers'] });
+const suggested = { 'BB-1': { tune: 'fill' }, 'CC-1': { writers: 'fill' } };
+eq('a drop-down starts on the suggestion', chosenAction({}, suggested, 'BB-1', 'tune'), 'fill');
+eq('or on "leave it" when there is none', chosenAction({}, suggested, 'BB-1', 'writers'), '');
+eq('the person\'s "leave it" beats the suggestion', chosenAction({ 'BB-1': { tune: '' } }, suggested, 'BB-1', 'tune'), '');
+eq('the choices to send', chosenChoices(open, suggested, { 'BB-1': { writers: 'add' }, 'CC-1': { writers: '' } }),
+    { 'BB-1': { writers: 'add', tune: 'fill' } });
+eq('changing nothing is not a change', choicesDirty(suggested, {}), false);
+eq('nor is choosing what was suggested', choicesDirty(suggested, { 'BB-1': { tune: 'fill', writers: '' } }), false);
+eq('choosing something else is', choicesDirty(suggested, { 'BB-1': { writers: 'add' } }), true);
+eq('leaving what was suggested is', choicesDirty(suggested, { 'CC-1': { writers: '' } }), true);
+eq('after a reload: kept where possible, the rest listed',
+    keepTouched({ 'BB-1': { writers: 'add', tune: 'replace', ccli: '' }, 'CC-1': { writers: '' } }, open),
+    { touched: { 'BB-1': { writers: 'add' }, 'CC-1': { writers: '' } }, dropped: [{ songId: 'BB-1', field: 'tune' }] });
+eq('set on every copy that offers it', chooseForAll(open, 'writers', 'fill'), { 'CC-1': { writers: 'fill' } });
+eq('leave one detail everywhere', chooseForAll(open, 'writers', ''), { 'BB-1': { writers: '' }, 'CC-1': { writers: '' } });
+eq('leave everything', chooseForAll(open, null, ''), { 'BB-1': { writers: '', tune: '' }, 'CC-1': { writers: '' } });
+eq('the size of a copy', [sizeOf({ a: { x: 'add', y: 'fill' }, b: { x: 'add' } }), sizeOf({ a: { x: 'add' } })],
+    ['3 details to 2 songs', '1 detail to 1 song']);
+
+/* ---- the preview and the copy ---- */
+const preview = { ok: true, sourceId: 'AA-1', choices: { 'BB-1': { tune: 'fill' } }, fingerprints: { 'AA-1': 'a', 'BB-1': 'b' }, previewKey: 'k', plan: {}, changes: 1, warnings: [{ message: 'BB-1 is confirmed.' }] };
+eq('the copy sends the preview\'s four values and nothing else', applyBody(preview),
+    { sourceId: 'AA-1', choices: preview.choices, fingerprints: preview.fingerprints, previewKey: 'k' });
+eq('the warning is the server\'s own', warningMessages(preview), ['BB-1 is confirmed.']);
+eq('and is repeated in the box that asks', confirmBody(preview), 'BB-1 is confirmed. This copies 1 detail to 1 song.');
+eq('preview replies', [previewState(200, preview), previewState(200, { ...preview, changes: 0 }), previewState(200, { ...preview, blocked: [{}] }),
+    previewState(409, { reason: 'not_linked' }), previewState(404, {}), previewState(401, {}), previewState(403, { reason: 'csrf' }), previewState(500, {}), previewState(0, null)],
+    ['ok', 'nothing', 'reload', 'reload', 'reload', 'signed_out', 'csrf', 'failed', 'failed']);
+const a = (status, reason) => applyState(status, status === 200 ? { ok: true } : { ok: false, reason });
+eq('copied', a(200).kind, 'copied');
+eq('changed since the preview: load again', a(409, 'changed_since_preview'), { kind: 'changed', reload: true, keepPreview: false });
+eq('not as previewed', a(409, 'not_as_previewed').kind, 'not_as_previewed');
+eq('unlinked meanwhile', [a(409, 'not_linked').kind, a(404, 'not_found').kind], ['gone', 'gone']);
+eq('422s', [a(422, 'nothing_chosen').kind, a(422, 'not_offered').kind, a(422, 'bad_value').kind, a(422, 'would_not_match').kind, a(422, 'too_many').kind],
+    ['nothing', 'not_offered', 'stopped', 'stopped', 'refused']);
+eq('the server says it failed: nothing was written, try again', a(500, 'server_error'), { kind: 'failed', reload: false, keepPreview: true });
+eq('no connection: outcome unknown, look first, never send that preview again', applyState(0, null), { kind: 'unknown', reload: true, keepPreview: false });
+eq('a gateway error is unknown too', [applyState(504, null).kind, applyState(200, null).kind, applyState(500, null).kind], ['unknown', 'unknown', 'unknown']);
+eq('signed out keeps the preview', a(401, 'signed_out'), { kind: 'signed_out', reload: false, keepPreview: true });
+
+/* ---- undo ---- */
+eq('undo replies', [undoState(200, { ok: true }).kind, undoState(409, { reason: 'already_undone' }).kind, undoState(404, {}).kind,
+    undoState(0, null).kind, undoState(500, { reason: 'server_error' }).kind, undoState(401, {}).kind],
+    ['done', 'already', 'gone', 'unknown', 'failed', 'signed_out']);
+eq('all put back', undoMessage({ batchStatus: 'applied', restored: { a: ['x', 'y'], b: ['x'] }, left: [] }),
+    { text: 'Undone. 3 details are back as they were.', items: [], again: false });
+eq('some put back, whatever the batch status says', undoMessage({ batchStatus: 'undone', undoneBy: 3, restored: { a: ['x'] }, left: [{ why: 'W1' }, { why: 'W2' }] }),
+    { text: '1 detail is back as it was. 2 were left alone:', items: ['W1', 'W2'], again: true });
+eq('nothing put back, whatever the batch status says', undoMessage({ batchStatus: 'undone', undoneBy: 3, restored: {}, left: [{ why: 'W' }] }),
+    { text: 'Nothing was put back:', items: ['W'], again: true });
+const labels = (k) => ({ tune: 'Tune', writers: 'Writers' }[k]);
+eq('history: what changed, and what an undo left', batchModel({ status: 'partly_undone', songs: { 'BB-1': { tune: 'restored', writers: 'changed' } } }, labels),
+    { songs: [{ songId: 'BB-1', details: ['Tune (put back)', 'Writers (left alone, changed since)'] }], canUndo: true });
+eq('nothing left to undo', [batchModel({ status: 'undone', songs: { b: { tune: 'restored' } } }, labels).canUndo,
+    batchModel({ status: 'partly_undone', songs: { b: { tune: 'restored', writers: 'merged' } } }, labels).canUndo,
+    batchModel({ status: 'applied', songs: { b: { tune: '' } } }, labels).canUndo], [false, false, true]);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail === 0 ? 0 : 1);
