@@ -63,6 +63,17 @@ function accountErasureRecorded(?string $dataShare = null): array
     return $recorded;
 }
 
+/** How many lines of the record are not in its shape, so are not acted on. */
+function accountErasureUnreadableLines(?string $dataShare = null): int
+{
+    $path = accountErasureRecordPath($dataShare);
+    $lines = is_file($path) ? file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) : [];
+    if ($lines === false) {
+        throw new \RuntimeException('the record of erased accounts (data_share/erased-accounts.txt) could not be read.');
+    }
+    return count(preg_grep('/^\d+ \d+$/', $lines, PREG_GREP_INVERT));
+}
+
 /**
  * Note every erased account the database holds (or just $userId, if it is erased).
  *
