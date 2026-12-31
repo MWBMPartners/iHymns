@@ -21,7 +21,12 @@
 # (Routine multi-branch version bumps already arrive via dependabot.yml, so in
 # practice this mostly carries the security-only, main-only fixes.)
 #
-# You can also run it by hand for any merged PR (workflow_dispatch → pr_number).
+# You can also run it by hand (workflow_dispatch → pr_number) for a PR merged into
+# `main` that qualifies as above. For any other merged PR, add the `security` or
+# `backport` label to it first; without one the run does nothing.
+#
+# RE-RUNS: a target that already has a back-port pull request is skipped, even if
+# that pull request was closed without merging. To try again, reopen it.
 #
 # CI ON THE BACKPORT PRs: a PR opened with the built-in `GITHUB_TOKEN` has its
 # checks held until a person approves them (#2127). So the checkout and the
@@ -34,7 +39,7 @@
 # 2 December 2026 GitHub blocks `pull_request_target` on public repositories
 # unless an Actions policy allows it, and every run ended as startup_failure.
 # Under `pull_request` a PR from a fork gets no secrets, so back-port one of
-# those by hand with "Run workflow" (pr_number).
+# those by hand with "Run workflow" (pr_number), with the label added first.
 # https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target
 # =============================================================================
 

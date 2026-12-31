@@ -301,10 +301,14 @@ foreach (['restore note' => 'note', 'pause file' => 'file', 'the caller\'s own h
         };
         $r = activityLogKeepTurn($db, true, true, 10, 5.0, $held);
         chk("$what, $job: one batch, then it stops", $r['removed'] + $r['blanked'] === 10, json_encode($r));
+        chk("$what, $job: the answer says it stopped early", $r['stopped'] === true, json_encode($r));
         $db->query('DROP TABLE IF EXISTS tblRestoreInProgress');
         @unlink(IHYMNS_RESTORE_PAUSE_PATH);
     }
 }
+chk('the request recorder asks about maintenance before each batch, read afresh',
+    preg_match('/activityLogKeepTurn\([^;]*held: static fn\(\): bool\s*=> isRestorePause\(\) \|\| getAppSettingStrict\(maintenanceSettingKey\(\'maintenance_mode\'\)/s', $hook) === 1);
+chk('cleanup.php says when it stopped early', str_contains($cleanup, "\$kept['stopped']"));
 chk('cleanup.php passes its own hold to the turn', str_contains($cleanup, 'ACTIVITY_LOG_KEEP_BATCH, 60.0, '));
 
 wipe($db);

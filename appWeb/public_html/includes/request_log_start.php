@@ -224,7 +224,9 @@ function _requestLogWrite(): void
             require_once __DIR__ . DIRECTORY_SEPARATOR . 'maintenance.php';
             if (!isMaintenanceMode()) {   /* also true while a restore runs */
                 require_once __DIR__ . DIRECTORY_SEPARATOR . 'activity_log_keep.php';
-                activityLogKeepTurn(getDbMysqli(), function_exists('fastcgi_finish_request'));
+                /* Asked again before each batch, read afresh (isMaintenanceMode() remembers its answer). */
+                activityLogKeepTurn(getDbMysqli(), function_exists('fastcgi_finish_request'), held: static fn(): bool
+                    => isRestorePause() || getAppSettingStrict(maintenanceSettingKey('maintenance_mode'), '0') === '1');
             }
         }
         ob_end_clean();

@@ -1,5 +1,9 @@
 ## [unreleased] — alpha
 
+- fix(api): the API description page at /manage/api-docs reads the paths again (two entries were written twice, and the check now refuses that); linking songs while signed out answers 401.
+- fix(admin): Linked songs no longer says a picked song is linked to nothing when the song on screen was unlinked by someone else, and shows the picked song's set before linking; a source that was only suggested is not locked in the list of copies (#2441).
+- fix(admin): the activity-log clean-up says when it stopped early, and the website's own clean-up asks about maintenance mode again before each batch (#2522).
+- fix(restore): command-line scripts also know the planned release-candidate web folder; the security back-port workflow's notes now say what "Run workflow" really does (#2534, #2535).
 - fix(apple): the App Icon row stays correct with two iPad windows, VoiceOver reads its explanation once, and it says the high-contrast icon works best with the light or dark icon style (#2274). Two Swift tests that failed at random are fixed (#1939, #2354).
 - feat(admin): after a save the song editor says whether linked copies of the song have different details, with a Compare link; the Links tab has "Compare details" (#2441 step 14).
 - feat(admin): the Linked songs page shows which copies are confirmed out of copyright, and confirms words or music for copies already marked, with Undo (#2441 step 14).

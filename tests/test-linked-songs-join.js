@@ -32,8 +32,11 @@ const song = (id, songbook) => ({
     values: { tune: { name: '', id: 0 } }, answers: { words: { answer: 'same', from: 'identical' }, music: { answer: 'same', from: 'identical' } },
 });
 let tooMany = false;
+let suggested = 'AA-1';
+let gone = [];          // songs that are no longer linked to any other
+let setOf = {};         // songId => the ids its set holds, when not the usual two
 const view = () => ({
-    ok: true, sourceId: 'AA-1', suggestedSourceId: 'AA-1', songs: { 'AA-1': song('AA-1', 'AA'), 'BB-1': song('BB-1', 'BB') },
+    ok: true, sourceId: suggested, suggestedSourceId: suggested, songs: { 'AA-1': song('AA-1', 'AA'), 'BB-1': song('BB-1', 'BB') },
     fields: [], differences: {}, offerable: {}, accepted: {}, outOfStep: {}, batches: [],
 });
 const names = {
@@ -53,6 +56,9 @@ const fakeFetch = async (input, init = {}) => {
     sent.push({ action, body, query: url.search });
     if (action === 'admin_linked_details') {
         if (tooMany && !url.searchParams.get('song_ids')) return reply(422, { ok: false, reason: 'too_many', members: ['AA-1', 'BB-1', 'EE-1'] });
+        const asked_ = url.searchParams.get('song');
+        if (gone.includes(asked_)) return reply(409, { ok: false, reason: 'not_linked' });
+        if (setOf[asked_]) return reply(200, { ...view(), songs: Object.fromEntries(setOf[asked_].map((id) => [id, song(id, id.slice(0, 2))])) });
         return reply(200, view());
     }
     if (action === 'admin_song_link_join') {
@@ -180,6 +186,55 @@ previewAnswer = [409, { ok: false, reason: 'not_two_groups' }];
 await pick('EE-1');
 eq('a copy not on screen still counts as in the set', result(doc), 'These songs are already linked.');
 tooMany = false;
+
+/* ---- someone unlinked the song on screen after it was read ---- */
+doc = await open();
+gone = ['AA-1']; setOf = { 'CC-1': ['CC-1', 'DD-1'] };
+previewAnswer = [409, { ok: false, reason: 'not_two_groups' }];
+await pick('CC-1');
+eq('it does not say the picked song is linked to nothing; it shows that song\'s set',
+    [result(doc).startsWith('The song you were looking at is no longer linked to any other.'),
+        [...doc.querySelectorAll('#ls-join-result li')].length], [true, 2]);
+answer = false;
+await press($(doc, '#ls-join-link'));
+eq('saying no links nothing', [asked.length, calls('admin_song_link').length], [1, 0]);
+answer = true;
+await press($(doc, '#ls-join-link'));
+eq('saying yes links the two', calls('admin_song_link').map((c) => c.body), [{ song_ids: ['AA-1', 'CC-1'] }]);
+gone = []; setOf = {};
+doc = await open();
+gone = ['AA-1', 'CC-1'];
+previewAnswer = [409, { ok: false, reason: 'not_two_groups' }];
+await pick('CC-1');
+eq('when neither is linked it says so', result(doc).includes('The song you picked is not linked either.'), true);
+gone = []; setOf = {};
+
+/* ---- the suggested source is not locked in the list of copies; a chosen one is ---- */
+const chooser = async (choose) => {
+    suggested = choose ? 'AA-1' : 'BB-1';
+    tooMany = false;
+    doc = await open();
+    if (choose) {
+        suggested = 'BB-1';   // what the server answers once the person asks for it
+        const select = $(doc, '#ls-source');
+        select.append(Object.assign(doc.createElement('option'), { value: 'BB-1' }));
+        select.value = 'BB-1';
+        select.dispatchEvent(new doc.defaultView.Event('change'));
+        await settle();
+    }
+    tooMany = true;
+};
+for (const [what, choose, locked] of [['only suggested', false, false], ['chosen by the person', true, true]]) {
+    await chooser(choose);
+    /* The set has grown past 51 since it was read: the next read offers the list of copies. */
+    search.options.onSelect({ id: 'CC-1', display_name: 'Picked' });
+    joinAnswer = [409, { ok: false, reason: 'changed_since_preview' }];
+    await settle();
+    await press($(doc, '#ls-join-go'));
+    const box = [...doc.querySelectorAll('#ls-body input[type="checkbox"]')].find((b) => b.value === 'BB-1');
+    eq(`a source ${what}: locked ${locked}`, [!!box, box && box.checked, box && box.disabled], [true, locked, locked]);
+}
+suggested = 'AA-1'; tooMany = false;
 
 /* ------------------------------------------------------------------ Find Duplicates */
 const php = readFileSync(new URL('../appWeb/public_html/manage/duplicate-songs.php', import.meta.url), 'utf8');

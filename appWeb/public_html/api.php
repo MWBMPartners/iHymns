@@ -26260,8 +26260,12 @@ if ($action !== null) {
                 break;
             }
             $authUser = getAuthenticatedUser();
-            if (!$authUser || !userHasEntitlement('edit_songs', $authUser['Role'] ?? null)) {
-                sendJson(['error' => 'The edit_songs entitlement is required.'], 403);
+            if (!$authUser) {
+                sendJson(['error' => 'Sign in first.', 'reason' => 'signed_out'], 401);
+                break;
+            }
+            if (!userHasEntitlement('edit_songs', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'The edit_songs entitlement is required.', 'reason' => 'forbidden'], 403);
                 break;
             }
             require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';

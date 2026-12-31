@@ -169,8 +169,10 @@ $put('public_html', 'includes/a.php');
 $want('public_html_dev', 'with an incomplete public_html');
 $put('public_html_beta', 'includes/a.php', 'includes/b.php');
 $want('public_html_beta', 'with beta and dev both complete');
+$put('public_html_rc', 'includes/a.php', 'includes/b.php');
+$want('public_html_rc', 'with release-candidate, beta and dev complete');
 $put('public_html', 'includes/b.php');
-$want('public_html', 'with all three complete');
+$want('public_html', 'with all four complete');
 foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($tmp, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST) as $f) {
     $f->isDir() ? rmdir($f->getPathname()) : unlink($f->getPathname());
 }

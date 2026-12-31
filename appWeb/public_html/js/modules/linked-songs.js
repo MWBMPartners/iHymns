@@ -40,6 +40,7 @@ const body = document.getElementById('ls-body');
 const state = {
     song: root.dataset.song || '',
     source: root.dataset.source || '',
+    sourceChosen: !!root.dataset.source,   // false while the source is only the suggested one
     subset: null,           // the songs asked for when a set has too many copies
     data: null,
     generation: 0,          // a reply for an earlier request is ignored
@@ -179,6 +180,7 @@ async function load(after = {}) {
     /* The copy named in the address is not one of these: take the suggested one. */
     if (result.kind === 'bad_request' && state.source) {
         state.source = '';
+        state.sourceChosen = false;
         setUrl();
         /* Choices made against that copy mean nothing against another. */
         if (choicesDirty(state.suggested, state.touched)) {
@@ -315,6 +317,7 @@ async function changeSource(songId, select = null) {
     state.touched = {};
     state.suggested = {};
     state.source = songId;
+    state.sourceChosen = true;
     setUrl();
     load({ focusId: 'ls-source' });
 }
@@ -948,11 +951,62 @@ async function previewJoin(box, focus = true) {
         renderJoinPreview(box, songIds, reply.data, focus);
     } else if (kind === 'not_two_groups') {
         if (inThisSet(picked.id)) joinSay(box, 'These songs are already linked.', focus);
-        else joinSay(box, 'That song is not linked to anything yet. It can be linked to this set.', focus,
-            button('Link', { id: 'ls-join-link', className: 'btn btn-sm btn-primary', 'aria-label': `Link: ${picked.label}` }, () => linkPicked(box, songIds)));
+        else await offerLink(box, songIds, generation, focus);
     } else {
         joinProblem(box, kind, reply.data, 'Both sets have', focus);
     }
+}
+
+/** One song's set as it is now, without changing what is on screen. */
+const readSet = (songId) => call('/api?action=admin_linked_details&song=' + encodeURIComponent(songId));
+
+/** A read that got no usable answer offers "Try again". */
+const unread = (kind) => (kind === 'network' || kind === 'server_error' ? 'failed' : kind);
+
+/**
+ * Only one of the two songs is in a set. Which one? Someone else may have unlinked the song on
+ * screen since it was read, and then "Link" would add it to the picked song's set.
+ */
+async function offerLink(box, songIds, generation, focus) {
+    const picked = state.join;
+    const here = await readSet(songIds[0]);
+    if (generation !== state.joinGeneration || !box.isConnected) return;
+    const hereKind = readState(here.status, here.data).kind;
+    const linkButton = (click) => button('Link', { id: 'ls-join-link', className: 'btn btn-sm btn-primary', 'aria-label': `Link: ${picked.label}` }, click);
+    if (hereKind === 'ok' && here.data.groupId !== state.data.groupId) {
+        /* The set on screen is another one now: read it again, keeping the pick. */
+        state.subset = null;
+        await load({ message: 'These links changed while you were looking. Here they are now.', kind: 'warning' });
+        return;
+    }
+    if (hereKind === 'ok' || hereKind === 'too_many') {
+        joinSay(box, 'That song is not linked to anything yet. It can be linked to this set.', focus, linkButton(() => linkPicked(box, songIds)));
+        return;
+    }
+    if (hereKind !== 'not_linked') {
+        joinProblem(box, unread(hereKind), here.data, 'Both sets have', focus);
+        return;
+    }
+    const other = await readSet(picked.id);
+    if (generation !== state.joinGeneration || !box.isConnected) return;
+    const otherKind = readState(other.status, other.data).kind;
+    if (!['ok', 'too_many', 'not_linked'].includes(otherKind)) {
+        joinProblem(box, unread(otherKind), other.data, 'Both sets have', focus);
+        return;
+    }
+    const found = otherKind === 'ok' ? Object.values(other.data.songs).map(songTitle)
+        : (otherKind === 'too_many' ? readState(other.status, other.data).members : []);
+    const text = 'The song you were looking at is no longer linked to any other. ' + (found.length
+        ? `The song you picked is in this set of ${found.length}. Linking adds your song to it:`
+        : 'The song you picked is not linked either. Linking makes a new set of the two.');
+    const ask = async () => {
+        if (state.busy) return;
+        state.busy = true;    // a second press while the question is up does nothing
+        const yes = await confirmDialog({ title: 'Link these songs?', body: text.replace(/:$/, '.'), confirmLabel: 'Link', danger: false });
+        state.busy = false;
+        if (yes && generation === state.joinGeneration) linkPicked(box, songIds);
+    };
+    joinSay(box, text, focus, ...(found.length ? [list(found)] : []), linkButton(ask));
 }
 
 /** Both sets in full, then the button that joins them. */
@@ -1056,8 +1110,11 @@ function armUnsaved() {
 function renderChooser(members) {
     quiet();
     state.members = members;
-    if (state.source && !knownSource(state.source, members)) {
+    /* A source that was only suggested is not held, unless choices have been made against it. */
+    const keep = state.sourceChosen || choicesDirty(state.suggested, state.touched);
+    if (state.source && (!keep || !knownSource(state.source, members))) {
         state.source = '';
+        state.sourceChosen = false;
         setUrl();
     }
     const mine = state.song.toLowerCase();

@@ -458,7 +458,7 @@ function _activityLogKeepDropAccounts(mixed &$v): bool
 }
 
 /** Empty the personal parts of old only-copy lines (D-219). Returns how many; sets $more. */
-function _activityLogKeepBlank(\mysqli $db, array $columns, int $days, string $raw, int $batch, bool $oneBatch, float $until, bool &$more, ?callable $held = null): int
+function _activityLogKeepBlank(\mysqli $db, array $columns, int $days, string $raw, int $batch, bool $oneBatch, float $until, bool &$more, ?callable $held = null, bool &$stopped = false): int
 {
     $empty = [];
     foreach (['UserId', 'IpProxyChain', 'ProxyVpnIndicator', 'ProxyVpnDetail', 'RequestPath', 'Referrer', 'Country', 'DurationMs', 'RollupKey'] as $c) {
@@ -483,6 +483,7 @@ function _activityLogKeepBlank(\mysqli $db, array $columns, int $days, string $r
         try {
             if (!_activityLogKeepMayGoOn($db, $raw, $held)) {
                 $db->rollback();
+                $stopped = true;
                 return $total;
             }
             foreach ($rows as $row) {
@@ -519,7 +520,7 @@ function _activityLogKeepBlank(\mysqli $db, array $columns, int $days, string $r
 }
 
 /** Remove old lines, oldest first. One record line for the turn, updated with each batch. */
-function _activityLogKeepDelete(\mysqli $db, array $columns, int $days, string $raw, int $batch, bool $oneBatch, float $until, bool &$more, ?callable $held = null): int
+function _activityLogKeepDelete(\mysqli $db, array $columns, int $days, string $raw, int $batch, bool $oneBatch, float $until, bool &$more, ?callable $held = null, bool &$stopped = false): int
 {
     $sql = 'DELETE FROM `tblActivityLog` WHERE ' . _activityLogKeepOldSql($columns, $days)
         . ' AND `Action` NOT IN (' . _activityLogKeepOnlyCopyList() . ") ORDER BY `CreatedAt`, `Id` LIMIT {$batch}";
@@ -530,6 +531,7 @@ function _activityLogKeepDelete(\mysqli $db, array $columns, int $days, string $
         try {
             if (!_activityLogKeepMayGoOn($db, $raw, $held)) {
                 $db->rollback();
+                $stopped = true;
                 return $total;
             }
             $db->query($sql);
@@ -567,7 +569,8 @@ function _activityLogKeepDelete(\mysqli $db, array $columns, int $days, string $
  * @param bool  $pageSent  false = the visitor is still waiting: one small batch only.
  * @param bool  $anyTime   true for the command-line job: do not wait for the hour.
  * @param ?callable $held  asked before each batch: true stops the turn.
- * @return array{ran:bool,removed:int,blanked:int,more:bool,why:string}
+ * @return array{ran:bool,removed:int,blanked:int,more:bool,why:string,stopped:bool}
+ *         stopped: a batch was not done because a hold began or the choice changed.
  */
 function activityLogKeepTurn(
     \mysqli $db,
@@ -577,7 +580,7 @@ function activityLogKeepTurn(
     float $seconds = ACTIVITY_LOG_KEEP_SECONDS,
     ?callable $held = null
 ): array {
-    $out = ['ran' => false, 'removed' => 0, 'blanked' => 0, 'more' => false, 'why' => ''];
+    $out = ['ran' => false, 'removed' => 0, 'blanked' => 0, 'more' => false, 'why' => '', 'stopped' => false];
     try {
         $s = activityLogKeepRead($db);
         if ($s['state'] !== 'period' || $s['pending']) {
@@ -605,11 +608,11 @@ function activityLogKeepTurn(
         $columns = _activityLogKeepColumns($db);
         $size = $pageSent ? $batch : min($batch, ACTIVITY_LOG_KEEP_SMALL_BATCH);
         $until = microtime(true) + $seconds;
-        $out['blanked'] = _activityLogKeepBlank($db, $columns, $s['days'], (string)$s['raw'], $size, !$pageSent, $until, $out['more'], $held);
+        $out['blanked'] = _activityLogKeepBlank($db, $columns, $s['days'], (string)$s['raw'], $size, !$pageSent, $until, $out['more'], $held, $out['stopped']);
         if (!$pageSent && $out['blanked'] > 0) {
             $out['more'] = true;   /* that was the one small batch: the deletions follow at the next turn */
         } else {
-            $out['removed'] = _activityLogKeepDelete($db, $columns, $s['days'], (string)$s['raw'], $size, !$pageSent, $until, $out['more'], $held);
+            $out['removed'] = _activityLogKeepDelete($db, $columns, $s['days'], (string)$s['raw'], $size, !$pageSent, $until, $out['more'], $held, $out['stopped']);
         }
         if ($out['more']) {
             _activityLogKeepClaim($db, $claim, gmdate('Y-m-d H:i:s', $now + ACTIVITY_LOG_KEEP_BACKLOG));

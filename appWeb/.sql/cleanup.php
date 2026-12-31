@@ -233,7 +233,10 @@ if (!is_file($keepCore)) {
     } elseif (!$kept['ran']) {
         echo "tblActivityLog:        skipped (" . $kept['why'] . ")\n";
     } else {
-        echo "tblActivityLog:        {$kept['removed']} old line(s) deleted" . ($kept['more'] ? ', more remain' : '') . "\n";
+        $note = $kept['stopped']
+            ? ', then stopped early: a restore, a pause or maintenance began, or the chosen period changed; more may remain'
+            : ($kept['more'] ? ', more remain' : '');
+        echo "tblActivityLog:        {$kept['removed']} old line(s) deleted{$note}\n";
         $totalDeleted += $kept['removed'];
     }
 }

@@ -19119,12 +19119,12 @@ paths:
                   ok:      { type: boolean, example: true }
                   groupId: { type: integer }
                   members: { type: array, items: { type: string } }
-        "403":
-          description: "Not allowed, or `reason: csrf` (signed in by cookie, and not from this site)."
         "400":
           description: Fewer than two song_ids provided
+        "401":
+          description: "Not signed in (`reason: signed_out`)"
         "403":
-          description: The edit_songs entitlement is required
+          description: "The edit_songs entitlement is required (not allowed: `reason: forbidden`), or `reason: csrf` (signed in by cookie, and not from this site)."
         "404":
           description: One or both songs were not found
         "409":
@@ -24710,43 +24710,6 @@ paths:
         "405": { description: Not a POST }
         "500": { description: The songs could not be checked }
 
-  /manage/editor/api2.php?action=revision_restore:
-    post:
-      operationId: editorRevisionRestore
-      tags: [Editor API v2]
-      summary: Put a saved copy of a song back (#1601)
-      description: |
-        POST, editor role. A copy of the current song is saved first; if that
-        fails nothing is restored. `side` `after` (default) restores the song as
-        that edit left it; `before` restores the copy from before the edit, which
-        `revision_list` marks with `hasBefore` on a song's oldest row. A copy
-        that does not hold sections, credits, tags or links leaves them as they
-        are: each is named in `notRestored`, and `oldWords` gives the words of a
-        copy without sections (they are not put back).
-      parameters:
-        - name: action
-          in: query
-          required: true
-          schema: { type: string, enum: [revision_restore] }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [revisionId]
-              properties:
-                revisionId: { type: integer }
-                songId: { type: string, description: Refused with 409 when the row belongs to another song. }
-                side: { type: string, enum: [before, after], default: after }
-      responses:
-        "200": { description: "Restored; lists what was and was not put back" }
-        "400": { description: No revisionId, or an unknown side }
-        "404": { description: No such revision or song }
-        "409": { description: "No copy on that side, or the wrong song" }
-        "422": { description: The copy is in a form that cannot be read }
-        "500": { description: The safety copy could not be saved }
-
   /manage/editor/api2.php?action=easyworship_export:
     get:
       operationId: editorEasyworshipExport
@@ -27724,9 +27687,12 @@ paths:
     post:
       operationId: editorRevisionRestore
       tags: [Editor API v2]
-      summary: Restore a song to a prior revision's full snapshot
+      summary: Put a saved copy of a song back (#1601)
       description: |
-        POST, editor role only. Restores scalars + components + credits +
+        POST, editor role only. `side` `after` (default) restores the song as
+        that edit left it; `before` restores the copy from before the edit, which
+        `revision_list` marks with `hasBefore` on a song's oldest row.
+        Restores scalars + components + credits +
         tags + links atomically from the revision's stored `NewData`
         snapshot, then records a forced `restore` revision so the trail
         stays linear. `songId`, if supplied, is a defense-in-depth check
@@ -27750,6 +27716,14 @@ paths:
         number with it (`notRestored` says so). Links with no usable type or web
         address are left out and listed; if none can be used, the current links
         are kept.
+        A copy that does not hold sections, credits, tags or links leaves them as
+        they are: each is named in `notRestored`, and `oldWords` gives the words
+        of a copy without sections (they are not put back).
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [revision_restore] }
       requestBody:
         required: true
         content:
@@ -27759,10 +27733,11 @@ paths:
               required: [revisionId]
               properties:
                 revisionId: { type: integer }
-                songId: { type: string, description: "Optional — must match the revision's own SongId if given." }
+                songId: { type: string, description: "Optional — must match the revision's own SongId if given; refused with 409 when the row belongs to another song." }
+                side: { type: string, enum: [before, after], default: after }
       responses:
         "200":
-          description: Restored
+          description: "Restored; lists what was and was not put back"
           content:
             application/json:
               schema:
@@ -27782,18 +27757,19 @@ paths:
                       properties:
                         field: { type: string }
                         reason: { type: string }
+                  oldWords: { type: string, description: "The words held by a copy that has no sections, so they can be copied by hand; they are not put back." }
                   safetyRevisionId: { type: integer, description: "Id of the revision holding the song exactly as it was just before this restore." }
         "400":
-          description: Missing revisionId
+          description: No revisionId, or an unknown side
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "404":
           description: Revision not found, or its song no longer exists
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "409":
-          description: "The supplied songId doesn't match the revision's own song, or the revision has no stored snapshot to restore"
+          description: "The supplied songId doesn't match the revision's own song, or the revision has no stored copy (snapshot) on the chosen side"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "422":
-          description: "The stored copy is in none of the three known forms (`reason: snapshot_unrecognised`); nothing was changed"
+          description: "The stored copy is in none of the three known forms, so it cannot be read (`reason: snapshot_unrecognised`); nothing was changed"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "500":
           description: "A copy of the current song could not be saved first (`reason: safety_copy_failed`); nothing was restored"
