@@ -314,7 +314,7 @@ Apple's key-creation screen lets you tick **multiple services on one key** (Sign
 > | 4 | §2.0: "**514** Swift-Testing `@Test`s" (also §2.4 and §2.6). | **1,067 tests across 156 suites.** `grep -rhoE '^\s*@Test' appApple/Packages/iHymnsKit/Tests/ \| wc -l` |
 > | 5 | §2.0: "Apple `MARKETING_VERSION = 0.1.0`". | **`MARKETING_VERSION = 1.0.0`** (`appApple/Config/Versioning.xcconfig`). |
 > | 6 | §2.0: "**Deploy pipeline** ✅ `push alpha → TestFlight INTERNAL` …" and §2.2's verdict "the *pipeline* is ready". | **The pipeline is switched OFF.** The repository variable `APPLE_DEPLOY_ENABLED` is unset, so the build-and-upload job is **skipped on every run** — while the run still shows a **green tick**, because only the guard job runs. The nine signing secrets are absent at repository level. The one real archive attempt (2026-07-10) failed with `No Accounts` and `No profiles for 'app.ihymns' were found`. ⚠️ Organisation-level secrets could **not** be checked (`HTTP 403: You must be an org admin`) — confirm, do not assume. See **#2101**. |
-> | 7 | Nowhere in this file. | **⛔ There is no app icon.** Not one image file exists anywhere under `appApple/`; no asset catalogue in any app target; no `ASSETCATALOG_COMPILER_APPICON_NAME` set; nothing hidden by `.gitignore`. App Store Connect refuses an upload without one, and tvOS additionally needs a **layered** icon and a **Top Shelf** banner. **This is now the hardest blocker to a first TestFlight build**, and it appeared in no document before 2026-09-07. See **#2100**. |
+> | 7 | Nowhere in this file. | **There was no app icon on 2026-09-07.** Since added for every platform (#2298, then the layered format, #2274; see `appApple/Brand/HymnBoard/README.md`). Not yet proved by an upload to App Store Connect. See **#2100**. |
 > | 8 | §2.3.B.4: "App Store metadata + screenshots". | **Still genuinely outstanding.** `ls appApple/fastlane/` → `Appfile`, `Fastfile`. No `metadata/` directory. |
 >
 > ### The blocker list, corrected
@@ -325,11 +325,11 @@ Apple's key-creation screen lets you tick **multiple services on one key** (Sign
 > | AASA body on production + Apple's cache | ✅ done |
 > | In-app account deletion (App Review 5.1.1(v)) | ✅ done |
 > | Export compliance declared | ✅ done (`INFOPLIST_KEY_ITSAppUsesNonExemptEncryption` in `iHymns.xcodeproj`) |
-> | **App icon** | ⛔ **#2100** — hardest blocker, was recorded nowhere |
+> | **App icon** | ✅ built (#2274); upload not yet proved (**#2100**) |
 > | **Deploy switch + signing secrets** | ⛔ **#2101** — pipeline built but switched off |
 > | App Store metadata + screenshots | ⛔ still outstanding |
 >
-> **Order matters:** fix the icon before turning the deploy switch on, or the first upload is rejected.
+> **Order matters:** the icon is now in place; check the first upload shows it before widening who gets the build.
 >
 > Two decisions are also still genuinely open and worth an explicit answer before submission: the
 > **minimum operating system of 26.0** on every platform (only devices on OS 26 or later can install
@@ -357,8 +357,8 @@ Apple's key-creation screen lets you tick **multiple services on one key** (Sign
 > `main` and live in production, and every AASA — including Apple's own cache — now serves the real
 > `Y5XK559SV9.app.ihymns`. The *procedure* below (curl the body, not the status code) is still the
 > right way to check, and is worth re-running after any future promotion. But the finding it
-> describes no longer holds. The real remaining blockers are #2100 (no app icon) and #2101 (the
-> deploy pipeline is switched off). Kept verbatim so the drift stays visible.
+> describes no longer holds. The remaining blocker is #2101 (the
+> deploy pipeline is switched off); the app icon (#2100) has since been built (#2274). Kept verbatim so the drift stays visible.
 
 **The fact:** the app's backend is only on `alpha` (→ `dev.ihymns.app`). `auth_apple`, `account_delete`, `analytics_ingest` and the AASA responder merged to **alpha** (#1464) but are **NOT on `beta` or `main`/production**. A **Release build points at `prod` (`ihymns.app`)** — which lacks those endpoints — so **Sign in with Apple, account-sync and account-deletion silently fail on any TestFlight/App-Store build today.**
 
@@ -441,7 +441,7 @@ Everything in §2.2, **plus**:
 
 > ⚠️ **Both items below are now DONE (2026-09-07)** — despite the heading's instruction, which was
 > correct when written. Item 1 (backend on production) and item 2 (AASA body on production) were both
-> verified resolved by direct probe. What replaced them: **#2100** (no app icon) and **#2101** (deploy
+> verified resolved by direct probe. What replaced them: **#2100** (app icon, since built under #2274) and **#2101** (deploy
 > switch off). The genuinely outstanding App-Store item is §2.3.B's metadata and screenshots.
 
 1. ⛔ **Backend live on production `ihymns.app`** (blocker #1, §2.1) — required or SIWA/sync/delete fail for real users. Verify with the same curl-the-body pattern as §2.1 step 1, against `https://ihymns.app`.

@@ -73,7 +73,7 @@ set list) asks first. Record each result, device, build commit and Xcode version
 
 ## What is blocked
 
-- `release` cannot succeed until the app has an icon (#2100) and signing is set up in App Store Connect (#2101).
+- `release` cannot succeed until signing is set up in App Store Connect (#2101). The app icons are in place (#2274); that App Store Connect accepts them is not yet proved (#2100).
 - `device` needs only your development team, so it can be tried first.
 
 ## Running the package tests

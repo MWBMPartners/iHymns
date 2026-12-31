@@ -12,6 +12,11 @@
 - **Rules:** no pull request before local checks pass (D-165); push only with an explicit refspec to `chore/llm-rules-v3.8.0`; the owner moves releases to the public site (D-208).
 - **NOT RUN:** live servers after these deploys, phones and devices, VoiceOver, real browsers for the new screens, Codex review.
 
+## Apple app icon (#2274)
+- Built (plan `docs/plans/apple-app-icon-2274.md`, steps 1 to 4): layered icon for every platform, guard `tests/test-apple-app-icon.js`. Unsigned builds only; not reviewed by a second tool.
+- Next: the plan's step 5 checks (every appearance by eye, both design generations), then #2100 can close after an upload is accepted.
+- Owner answers: D-220 (soft glass, built; `BOARD_FADE` in `make-icons.sh`) and D-221 (add the high-contrast icon people can pick, plan step 6: being built).
+
 ## Done (details: tracker, `CHANGELOG.md`, git log)
 - Web accounts programme W0 to W14 (#2300), Apple accounts A1 to A7 and the simple-sync rebuild (D-060, D-061), brand and app icons (D-054 to D-057), Apple TV work (#2331), P0 Keychain safety (#2317, #2318; D-040).
 - Rules 54 to 56, 61, 62 in `.claude/CLAUDE.md` describe the accounts design.
