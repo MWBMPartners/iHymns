@@ -1,0 +1,93 @@
+// AppIconChoice.swift
+// IHFeatures
+//
+// Copyright © 2026 MWBM Partners Ltd. All rights reserved.
+//
+// ELI5: In Settings on iPhone and iPad, a person can swap the burgundy app icon for a black-and-white one
+// that is easier to see.
+//
+// DETAILED: D-221 (#2274). Apple offers no colour-blind icon style and no way for an icon to follow an
+// accessibility setting, so the person chooses it here; it never switches on by itself. The system
+// remembers the choice itself (`alternateIconName`), so nothing is stored or synced by the app, and it
+// stays on this device. The alternate name must match `ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES`
+// in the Xcode project; `tests/test-apple-app-icon.js` checks that.
+// https://developer.apple.com/documentation/uikit/uiapplication/setalternateiconname(_:completionhandler:)
+import SwiftUI
+
+/// The icons a person can choose between.
+enum IHAppIconChoice: String, CaseIterable, Sendable {
+    case standard
+    case highContrast
+
+    /// The name the system knows this icon by; `nil` means the app's own (standard) icon.
+    var alternateName: String? {
+        switch self {
+        case .standard: nil
+        case .highContrast: "AppIcon-HighContrast"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .standard: "Standard"
+        case .highContrast: "High Contrast"
+        }
+    }
+
+    /// Reads the system's current choice. A name this version does not know counts as the standard icon.
+    init(alternateName: String?) {
+        self = Self.allCases.first { $0.alternateName == alternateName } ?? .standard
+    }
+
+    static let explanation = "High Contrast is a black-and-white icon that is easier to pick out. "
+        + "It changes the icon on this device only."
+    static let failure = "The icon could not be changed. Please try again."
+}
+
+#if os(iOS)
+import UIKit
+
+/// The "App Icon" row in Settings, Appearance.
+struct AppIconChoiceRow: View {
+    @State private var choice = IHAppIconChoice.standard
+    @State private var failed = false
+    @State private var isChanging = false
+
+    var body: some View {
+        // Some devices and managed profiles do not allow another icon; show nothing there.
+        if UIApplication.shared.supportsAlternateIcons {
+            VStack(alignment: .leading, spacing: 4) {
+                Picker("App Icon", selection: Binding(get: { choice }, set: { change(to: $0) })) {
+                    ForEach(IHAppIconChoice.allCases, id: \.self) { option in
+                        Text(option.title).tag(option)
+                    }
+                }
+                .disabled(isChanging)
+                .accessibilityHint(IHAppIconChoice.explanation)
+                Text(failed ? IHAppIconChoice.failure : IHAppIconChoice.explanation)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .onAppear { choice = IHAppIconChoice(alternateName: UIApplication.shared.alternateIconName) }
+        }
+    }
+
+    private func change(to new: IHAppIconChoice) {
+        guard new != choice, !isChanging else { return }
+        isChanging = true
+        failed = false
+        Task { @MainActor in
+            do {
+                // The system shows its own "You have changed the icon" notice.
+                try await UIApplication.shared.setAlternateIconName(new.alternateName)
+            } catch {
+                failed = true
+                AccessibilityNotification.Announcement(IHAppIconChoice.failure).post()
+            }
+            // Show what the system really has, not what was asked for.
+            choice = IHAppIconChoice(alternateName: UIApplication.shared.alternateIconName)
+            isChanging = false
+        }
+    }
+}
+#endif

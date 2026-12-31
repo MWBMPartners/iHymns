@@ -52,7 +52,7 @@ public struct HelpView: View {
                 Text("Tap the download icon on a song to save it for offline reading. Manage everything you've saved from Settings → Storage & Offline.")
             }
             Section("Accessibility") {
-                Text("Settings → Appearance lets you pick a colour-vision mode; Settings → Accessibility sets the letter style of song words (Plain, Book or Dyslexia-Friendly, which adds extra letter and line spacing).")
+                Text("Settings → Appearance lets you pick a colour-vision mode (and, on iPhone and iPad, a high-contrast app icon); Settings → Accessibility sets the letter style of song words (Plain, Book or Dyslexia-Friendly, which adds extra letter and line spacing).")
             }
             helpOnTheWebSection
         }

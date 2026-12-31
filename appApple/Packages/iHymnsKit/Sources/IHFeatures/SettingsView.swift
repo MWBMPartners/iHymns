@@ -176,6 +176,10 @@ public struct SettingsView: View {
                 }
             }
             .accessibilityHint("Changes colours to suit your type of colour vision.")
+
+            #if os(iOS)
+            AppIconChoiceRow() // D-221, iPhone and iPad only
+            #endif
         }
     }
 

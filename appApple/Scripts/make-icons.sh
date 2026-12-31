@@ -25,6 +25,9 @@
 # The animated opening is app code; the burgundy launch screen is drawn by make-launch-screen.sh (tvOS
 # launch-image sets are deprecated and actool warns about them, so none is made).
 #
+# It also writes Brand/HymnBoard/AppIcon-HighContrast.icon, the black-and-white icon people can choose in Settings
+# on iPhone and iPad (D-221).
+#
 # Usage: appApple/Scripts/make-icons.sh
 
 set -euo pipefail
@@ -49,6 +52,7 @@ CAT_TV="${APP_DIR}/Apps/iHymnsTV/Resources/Assets.xcassets"
 
 INFO='"info" : { "author" : "xcode", "version" : 1 }'
 ICON="${SRC}/AppIcon.icon"
+ICON_HC="${SRC}/AppIcon-HighContrast.icon"   # the extra icon a person can pick (D-221)
 
 # The finish of the board (#2274 question 1). This ONE number changes it: 0.35 = "soft glass" (the board fades
 # slightly towards its foot, option A); 0 = solid burgundy with glass edges only (option B). It applies to the
@@ -59,11 +63,11 @@ BOARD_FADE=0.35
 # 1. AppIcon.icon (iPhone, iPad, Mac, Watch): five layers in three glass groups, cut from icon-light.svg.
 #    Also writes the two Apple TV layer drawings (middle and front) into $WORK, in mark.svg's frame.
 # ---------------------------------------------------------------------------
-rm -rf "$ICON"
-mkdir -p "$ICON/Assets"
-python3 - "$SRC/icon-light.svg" "$ICON" "$WORK" "$BOARD_FADE" <<'PY'
+rm -rf "$ICON" "$ICON_HC"
+mkdir -p "$ICON/Assets" "$ICON_HC/Assets"
+python3 - "$SRC/icon-light.svg" "$ICON" "$WORK" "$BOARD_FADE" "$ICON_HC" <<'PY'
 import json, sys, xml.etree.ElementTree as ET
-src, icon, work, fade = sys.argv[1], sys.argv[2], sys.argv[3], float(sys.argv[4])
+src, icon, work, fade, plain = sys.argv[1], sys.argv[2], sys.argv[3], float(sys.argv[4]), sys.argv[5]
 NS = '{http://www.w3.org/2000/svg}'
 
 # Sort every shape of the artwork into its layer by its colour. Letters are the shapes inside the ink group.
@@ -137,9 +141,29 @@ document = {
     ],
     'supported-platforms': {'circles': ['watchOS'], 'squares': 'shared'},
 }
-with open(f'{icon}/icon.json', 'w') as f:
-    json.dump(document, f, indent=2)
-    f.write('\n')
+
+# The high-contrast icon (D-221): the same five drawings in black, white and one grey, with no glass, fade or
+# shadow, so every edge is hard. The grey ledge keeps the white cards' lower edge visible.
+def flat(name, members):
+    return {'name': name, 'layers': members, 'lighting': 'combined', 'specular': False,
+            'translucency': {'enabled': False, 'value': 0}, 'shadow': {'kind': 'none', 'opacity': 0.5}}
+contrast = {
+    'fill-specializations': [{'value': rgb('#ffffff')}, {'appearance': 'dark', 'value': rgb('#000000')}],
+    'groups': [       #  layer        glass   default    dark       clear/tinted grey
+        flat('Cards', [layer('5-letters', False, '#000000', '#000000', 0),
+                       layer('4-cards',   False, '#ffffff', '#ffffff', 1.00)]),
+        flat('Ledge', [layer('3-ledge',   False, '#b3b3b3', '#999999', 0.60)]),
+        flat('Board', [layer('2-recess',  False, '#000000', '#1a1a1a', 0),
+                       layer('1-board',   False, '#1a1a1a', '#ffffff', 0.85)]),
+    ],
+    'supported-platforms': {'squares': 'shared'},
+}
+for name in layers:
+    svg(f'{plain}/Assets/{name}.svg', '0 0 1024 1024', 1024, 'translate(512 512) scale(4.2) translate(0 6)', [name])
+for folder, doc in ((icon, document), (plain, contrast)):
+    with open(f'{folder}/icon.json', 'w') as f:
+        json.dump(doc, f, indent=2)
+        f.write('\n')
 PY
 
 # art_on <background-spec> <width> <height> <fraction-of-the-shorter-side> <out.png>
@@ -323,4 +347,4 @@ done
 # second run writes byte-identical files.
 find "$VISION" "$BA" -name "*.png" -exec magick mogrify -strip -depth 8 -define png:exclude-chunks=date,time {} +
 
-echo "make-icons: wrote Brand/HymnBoard/AppIcon.icon, the Vision stack and the Apple TV brand assets."
+echo "make-icons: wrote Brand/HymnBoard/AppIcon.icon and AppIcon-HighContrast.icon, the Vision stack and the Apple TV brand assets."

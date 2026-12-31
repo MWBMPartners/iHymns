@@ -28,6 +28,7 @@
 		A1C0000000000000000000B3 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A1C0000000000000000000A3 /* Assets.xcassets */; };
 		A1C0000000000000000000B4 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = A1C0000000000000000000A4 /* AppIcon.icon */; };
 		A1C0000000000000000000B5 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = A1C0000000000000000000A4 /* AppIcon.icon */; };
+		A1C0000000000000000000B6 /* AppIcon-HighContrast.icon in Resources */ = {isa = PBXBuildFile; fileRef = A1C0000000000000000000A5 /* AppIcon-HighContrast.icon */; platformFilters = (ios, ); };
 		A65A487DD936404F27395A59 /* IHymnsTVApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5E77E5B91FEB6406A43C0C5 /* IHymnsTVApp.swift */; };
 		B2C000000000000000000707 /* DuoPoseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C000000000000000000706 /* DuoPoseTests.swift */; };
 		B2C000000000000000000712 /* DuoUITestCase.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C000000000000000000711 /* DuoUITestCase.swift */; };
@@ -123,6 +124,7 @@
 		A1C0000000000000000000A2 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A1C0000000000000000000A3 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A1C0000000000000000000A4 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; name = AppIcon.icon; path = Brand/HymnBoard/AppIcon.icon; sourceTree = SOURCE_ROOT; };
+		A1C0000000000000000000A5 /* AppIcon-HighContrast.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; name = "AppIcon-HighContrast.icon"; path = "Brand/HymnBoard/AppIcon-HighContrast.icon"; sourceTree = SOURCE_ROOT; };
 		A21E40FD2C04C82FA79F523B /* iHymnsWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = iHymnsWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		A3182984D6435802BDC8C26B /* IHymnsWidgetsBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IHymnsWidgetsBundle.swift; sourceTree = "<group>"; };
 		B2C000000000000000000702 /* iHymnsUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = iHymnsUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -225,6 +227,7 @@
 			children = (
 				D03557BBF63B009CBD0F5FA8 /* Apps */,
 				A1C0000000000000000000A4 /* AppIcon.icon */,
+				A1C0000000000000000000A5 /* AppIcon-HighContrast.icon */,
 				B2C000000000000000000708 /* UITests */,
 				C8C2EF869FDF0736C2306B31 /* Config */,
 				DA46C5CF7566C25228F8F931 /* Packages */,
@@ -575,6 +578,7 @@
 			files = (
 				A1C0000000000000000000B1 /* Assets.xcassets in Resources */,
 				A1C0000000000000000000B4 /* AppIcon.icon in Resources */,
+				A1C0000000000000000000B6 /* AppIcon-HighContrast.icon in Resources */,
 				9796C0FB1DC61F3E76C7608B /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -793,6 +797,7 @@
 		6CDEFA53992FD321E2D158D0 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				"ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES[sdk=iphone*]" = "AppIcon-HighContrast";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Apps/iHymns/Generated/iHymns.entitlements;
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "Apps/iHymns/Generated/iHymns-macOS.entitlements";
@@ -1000,6 +1005,7 @@
 		E449A2D164062D444D306BD0 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				"ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES[sdk=iphone*]" = "AppIcon-HighContrast";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Apps/iHymns/Generated/iHymns-Debug.entitlements;
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "Apps/iHymns/Generated/iHymns-macOS-Debug.entitlements";

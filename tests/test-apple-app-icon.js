@@ -78,11 +78,32 @@ function appTargets(text) {
         out.push({
             name: value(body, 'name'),
             icons: [...new Set(configs.map((c) => value(c, 'ASSETCATALOG_COMPILER_APPICON_NAME') ?? ''))],
+            alternates: [...new Set(configs.map((c) =>
+                /ALTERNATE_APPICON_NAMES(?:\[[^\]]*\])?"? = "?([^";]*)/.exec(c)?.[1] ?? ''))],
             platforms: configs.map((c) => `${value(c, 'SDKROOT')} ${value(c, 'SUPPORTED_PLATFORMS') ?? ''}`).join(' '),
             resources,
         });
     }
     return out;
+}
+
+/** Alternate icons: the project builds each one, and the Swift code asks for exactly those names (rule #35). */
+function checkAlternates(world, targets, fail) {
+    const built = [];
+    for (const t of targets) {
+        if (t.alternates.length !== 1) fail(`${t.name}: every configuration must list the same alternate icons`);
+        for (const name of t.alternates.join(' ').split(' ').filter(Boolean)) {
+            built.push(name);
+            if (!t.resources.some((r) => path.posix.basename(r) === `${name}.icon` && world.has(`${r}/icon.json`))) {
+                fail(`${t.name}: ${name}.icon is not in its Resources`);
+            }
+        }
+    }
+    const asked = [...world].filter(([f]) => f.endsWith('.swift') && f.startsWith('Packages/iHymnsKit/Sources/'))
+        .flatMap(([, data]) => [...data.toString().matchAll(/"(AppIcon-[\w-]+)"/g)].map((m) => m[1]));
+    if ([...new Set(asked)].sort().join() !== [...new Set(built)].sort().join()) {
+        fail(`the app asks for icons [${asked}] but the project builds [${built}]`);
+    }
 }
 
 /* ---- checks ----------------------------------------------------------------------------------------- */
@@ -124,6 +145,7 @@ function checkTargets(world, fail) {
             checkLayers(world, stack, layers, fail);
         }
     }
+    checkAlternates(world, targets, fail);
     for (const file of world.keys()) {
         if (file.includes('AppIcon.appiconset/')) fail(`${file}: the flat icon set is back`);
     }
@@ -293,6 +315,10 @@ const mutations = {
     'a shadow in the art': () => edit(`${ICON}/Assets/3-ledge.svg`, '<rect', '<filter id="s"/><rect'),
     'a moved shape': () => edit(`${ICON}/Assets/3-ledge.svg`, 'y="38"', 'y="39"'),
     'pale letters': () => edit(`${ICON}/icon.json`, 'srgb:0.47843,0.12157,0.23922', 'srgb:0.90000,0.80000,0.80000'),
+    'the high-contrast icon not built': () => edit(PROJECT, /\t+A1C0000000000000000000B6 \/\* AppIcon-HighContrast\.icon in Resources \*\/,\n/, ''),
+    'no alternate icon setting': () => edit(PROJECT, /.*ALTERNATE_APPICON_NAMES.*\n/g, ''),
+    'the app asking for another name': () => edit('Packages/iHymnsKit/Sources/IHFeatures/AppIconChoice.swift',
+        '"AppIcon-HighContrast"', '"AppIcon-Contrast"'),
     'the script wiping a catalog': () => edit(SCRIPT, 'mkdir -p "$ICON/Assets"', 'rm -rf "$CAT_APP"\nmkdir -p "$ICON/Assets"'),
 };
 for (const [name, mutate] of Object.entries(mutations)) {

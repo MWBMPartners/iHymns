@@ -6,6 +6,7 @@ The approved iHymns mark (decisions D-050 to D-057, issues #2298 and #2275). `Sc
 |---|---|
 | `icon-light.svg` | The 1024 app icon: board and two cards on cream. The layer drawings are cut out of it, unchanged in shape and place |
 | `AppIcon.icon/` | Written by `make-icons.sh`: the Icon Composer icon for iPhone, iPad, Mac and Watch (one copy for all), five layers in three glass groups, with colours for default, dark, and clear/tinted |
+| `AppIcon-HighContrast.icon/` | Written by `make-icons.sh`: the black-and-white icon people can choose in Settings on iPhone and iPad (D-221). Same drawings, no glass or shadow |
 | `mark.svg` | The board alone on a clear background (Apple TV and Top Shelf) |
 | `launch-still.svg` | The opening's first still (brand burgundy cover `#7a1f3d`, board with a cream rim, name), 16:9. Reference picture of the opening's first still |
 | `launch-logo.svg` | The board alone (400 x 400 points, clear background), placed where the opening draws it. `Scripts/make-launch-screen.sh` turns it into `LaunchLogo.imageset`, and writes the `LaunchBackground` colour set (`#7a1f3d`), for the burgundy launch screen of iPhone, iPad and Vision |

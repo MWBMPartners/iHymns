@@ -1,6 +1,6 @@
 # Apple app icon in Apple's layered "Liquid Glass" format (#2274)
 
-Written 2026-12-31 by an Opus planning agent. **Status: plan only.** The app is unchanged. The trial icon beside this plan was compiled and drawn with Apple's own tools; nothing was run on a device or simulator.
+Written 2026-12-31 by an Opus planning agent. **Status (2026-12-31): steps 1 to 4 and step 6 are built** (D-220, D-221); step 5 is only partly done (unsigned builds and built-product checks), so this plan is not closed. The text below is the plan as written, when the app was unchanged. The trial icon beside this plan was compiled and drawn with Apple's own tools; nothing was run on a device or simulator.
 
 **In short:** the app has the approved Hymn Board icon, but as flat pictures. Replace them on iPhone, iPad, Mac and Watch with one Icon Composer file (`AppIcon.icon`): separate layers that Apple's system lights, shades and recolours itself. Vision and Apple TV cannot use that file, so each gets a layered picture stack made from the same artwork. No new logo.
 
