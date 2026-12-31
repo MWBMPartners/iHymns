@@ -465,7 +465,7 @@ try {
     $conn->hooks = [];
     $geoRow = $look->query("SELECT CountryCode, Source FROM tblIpReputation WHERE IpAddress = '203.0.113.50'")->fetch_assoc();
     $check('B5 (round 8, decision 2): another request writes the geo-cache row for the curator\'s address during the save — the save answers 200 and is saved (on MariaDB it used to fail with a 1020)',
-        $raced && $r['status'] === 200 && ($songRow('MISC-0105')['Title'] ?? null) === 'New title'
+        $raced && $r['status'] === 200 && ($songRow('MISC-0105')['Title'] ?? null) === 'New Title'
         && $links('MISC-0105') === [['TranslatedSongId' => 'MISC-0901', 'TargetLanguage' => 'pt', 'Translator' => 'Ana', 'Verified' => '1']],
         json_encode([$raced, $r, $songRow('MISC-0105')]));
     $check('…and the save wrote no cache row inside its transaction (the other request\'s row is as it left it)',
@@ -481,7 +481,7 @@ try {
     $r = $runSave($payload('MISC-0100', 'The control save tune', [['songId' => 'MISC-0901', 'language' => 'pt']]));
     $row = $songRow('MISC-0100');
     $check('B0: a save with nothing wrong answers 200 and is saved — the new title, the new tune linked, `es` removed, `pt` kept (Ana, verified)',
-        $r['status'] === 200 && ($row['Title'] ?? null) === 'New title' && ($row['TuneName'] ?? null) === 'The control save tune'
+        $r['status'] === 200 && ($row['Title'] ?? null) === 'New Title' && ($row['TuneName'] ?? null) === 'The control save tune'
         && ($row['TuneId'] ?? null) !== null
         && $links('MISC-0100') === [['TranslatedSongId' => 'MISC-0901', 'TargetLanguage' => 'pt', 'Translator' => 'Ana', 'Verified' => '1']],
         json_encode([$r, $row, $links('MISC-0100')]));
