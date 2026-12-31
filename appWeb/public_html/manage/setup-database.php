@@ -67,7 +67,7 @@ $activePage = 'setup-database';
 /* #2521: the backup file rules (names, encryption) live beside backup.php. Loaded only if
    present, so this page still opens after a part-finished upload. */
 $backupLibFile = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '.sql' . DIRECTORY_SEPARATOR . 'lib' . DIRECTORY_SEPARATOR . 'db-dump.php';
-if (is_file($backupLibFile)) {
+if (is_file($backupLibFile) && is_file(dirname($backupLibFile) . DIRECTORY_SEPARATOR . 'backup-crypto.php')) {
     require_once $backupLibFile;
 }
 $backupLibReady = function_exists('ihymnsBackupList');
@@ -3281,7 +3281,8 @@ if ($hasCredentials && defined('DB_HOST')) {
                                 (string)$f['tmp_name'],
                                 $safeName,
                                 $backupDir,
-                                ihymnsBackupEncryptionNow($backupDir, $backupMasterKeyFile),
+                                /* A file that is already encrypted needs no key here. */
+                                ihymnsBackupIsEncrypted((string)$f['tmp_name']) ? null : ihymnsBackupEncryptionNow($backupDir, $backupMasterKeyFile),
                                 static fn(string $from, string $to): bool => move_uploaded_file($from, $to)
                             );
                         } catch (\Throwable $e) {
@@ -3390,7 +3391,7 @@ if ($hasCredentials && defined('DB_HOST')) {
                                         <option value="<?= htmlspecialchars($f) ?>"><?= htmlspecialchars($f) ?></option>
                                     <?php endforeach; ?>
                                 </select>
-                                <input type="password" name="recovery_key" autocomplete="off" spellcheck="false" class="form-control form-control-sm"
+                                <input type="password" name="recovery_key" autocomplete="new-password" spellcheck="false" class="form-control form-control-sm"
                                        aria-label="Recovery key for this file, only if it was encrypted with another server's key"
                                        placeholder="Recovery key for this file (only if made with another key)">
                                 <button type="submit" class="btn btn-sm btn-outline-warning <?= $hasCredentials ? '' : 'disabled' ?>">Preview</button>

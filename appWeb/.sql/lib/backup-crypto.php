@@ -80,10 +80,14 @@ function ihymnsBackupMasterKeys(string $keyFile): ?array
     if (!is_file($keyFile) || !is_readable($keyFile)) {
         return null;
     }
+    /* A damaged file (its opening tag lost) would be printed by require, key and all. */
+    ob_start();
     try {
         $raw = require $keyFile;
     } catch (\Throwable $e) {
         return null;
+    } finally {
+        ob_end_clean();
     }
     return ihymnsBackupNormaliseKeys($raw);
 }
@@ -147,7 +151,8 @@ function ihymnsBackupReadKeyFile(string $path): string
         throw new IhymnsDumpError('The key file cannot be read.');
     }
     foreach ($lines as $line) {
-        $line = trim($line);
+        /* Windows Notepad may put an invisible mark at the start of a file. */
+        $line = trim(str_starts_with($line, "\xEF\xBB\xBF") ? substr($line, 3) : $line);
         if ($line === '' || $line[0] === '#') {
             continue;
         }
@@ -428,6 +433,9 @@ function ihymnsBackupReadExactly($handle, int $length): string
  */
 function ihymnsBackupOpen(string $path, IhymnsBackupKeys $keys): \Generator
 {
+    if (!ihymnsBackupEncryptionSupported()) {
+        throw new IhymnsDumpError('This server cannot open encrypted backups: PHP\'s sodium or zlib is missing.');
+    }
     $handle = is_file($path) ? @fopen($path, 'rb') : false;
     if ($handle === false) {
         throw new IhymnsDumpError('The backup file cannot be opened.');
@@ -576,15 +584,22 @@ function ihymnsBackupEncryptFile(string $source, string $dest, #[\SensitiveParam
             $writer->write($piece);
         }
         $writer->finish();
-        if (!fflush($out) || !fclose($out)) {
+        /* On the disk, not only in memory: the original may be deleted next. */
+        if (!fflush($out) || !fsync($out) || !fclose($out)) {
             throw new IhymnsDumpError('The encrypted copy could not be finished (is the disk full?).');
         }
         $out = null;
         if (!ihymnsBackupCopyMatches($source, $part, new IhymnsBackupKeys([$encryption['keyId'] => $encryption['key']]))) {
             throw new IhymnsDumpError('The encrypted copy did not read back the same as the original.');
         }
-        clearstatcache(true, $dest);
-        if (file_exists($dest) || !@rename($part, $dest)) {
+        /* Claim the name first ("x" fails if anything has it), so the rename replaces only our own empty file. */
+        $claim = @fopen($dest, 'xb');
+        if ($claim === false) {
+            throw new IhymnsDumpError('The encrypted copy could not be given its name.');
+        }
+        fclose($claim);
+        if (!@rename($part, $dest)) {
+            @unlink($dest);
             throw new IhymnsDumpError('The encrypted copy could not be given its name.');
         }
     } finally {
@@ -605,19 +620,26 @@ function ihymnsBackupFreeEncryptedPath(string $backupDir, string $name): string
     $stem = substr($wanted, 0, -strlen('.sql.gz.enc'));
     for ($n = 1; $n <= 1000; $n++) {
         $path = $backupDir . DIRECTORY_SEPARATOR . ($n === 1 ? $wanted : "{$stem}-{$n}.sql.gz.enc");
-        if (!file_exists($path)) {
+        /* A ".part" left by a stopped run holds its name until tidy-up removes it. */
+        if (!file_exists($path) && !file_exists($path . '.part')) {
             return $path;
         }
     }
     throw new IhymnsDumpError('No free name for the encrypted copy.');
 }
 
-/** @return list<string> the backup files in $backupDir that are NOT encrypted (by content), newest name first */
+/**
+ * A file named ".enc" without the marker is a damaged encrypted file, and one
+ * that cannot be read is unknown: neither is listed as unencrypted.
+ *
+ * @return list<string> the backup files in $backupDir that are NOT encrypted, newest name first
+ */
 function ihymnsBackupPlainFiles(string $backupDir): array
 {
     $out = [];
     foreach (is_dir($backupDir) ? (scandir($backupDir) ?: []) : [] as $name) {
-        if (ihymnsBackupNameValid($name) && !ihymnsBackupIsEncrypted($backupDir . DIRECTORY_SEPARATOR . $name)) {
+        $path = $backupDir . DIRECTORY_SEPARATOR . $name;
+        if (ihymnsBackupNameValid($name) && !str_ends_with($name, '.enc') && is_readable($path) && !ihymnsBackupIsEncrypted($path)) {
             $out[] = $name;
         }
     }
@@ -631,13 +653,14 @@ function ihymnsBackupPlainFiles(string $backupDir): array
  * (the list the administrator was shown) are touched. A copy made by an
  * earlier run that stopped before deleting is used again after checking.
  *
- * The caller holds the restore lock.
+ * The caller holds the restore lock, and $mayDelete says whether it still does:
+ * it is asked again before each plain file is deleted.
  *
  * @param list<string> $names
  * @param array{keyId: string, key: string} $encryption
  * @return array{done: array<string, string>, failed: array<string, string>}
  */
-function ihymnsBackupEncryptPlain(string $backupDir, array $names, #[\SensitiveParameter] array $encryption): array
+function ihymnsBackupEncryptPlain(string $backupDir, array $names, #[\SensitiveParameter] array $encryption, ?callable $mayDelete = null): array
 {
     $done = [];
     $failed = [];
@@ -655,14 +678,27 @@ function ihymnsBackupEncryptPlain(string $backupDir, array $names, #[\SensitiveP
                 $copy = ihymnsBackupFreeEncryptedPath($backupDir, $name);
                 ihymnsBackupEncryptFile($source, $copy, $encryption);
             }
-            /* The copy keeps the original's date, so tidy-up treats it the same. */
             $changed = filemtime($source);
-            if ($changed !== false) {
-                @touch($copy, $changed);
-            }
             @chmod($copy, 0640);
+            /* Tidy-up never removes a file changed in the last week: keep the copy
+               "new" until the original has gone, so one of the two always remains. */
+            @touch($copy);
+            clearstatcache(true, $copy);
+            $size = filesize($copy);
+            if ($mayDelete !== null && !$mayDelete()) {
+                throw new IhymnsDumpError('the encrypted copy was made, but the unencrypted file was kept: the restore lock was lost');
+            }
+            clearstatcache(true, $copy);
+            /* The size too: touch() makes an empty file where one has just been deleted. */
+            if (!is_file($copy) || $size === false || $size === 0 || filesize($copy) !== $size) {
+                throw new IhymnsDumpError('the encrypted copy was removed by something else, so the unencrypted file was kept');
+            }
             if (!@unlink($source)) {
                 throw new IhymnsDumpError('the encrypted copy was made, but the unencrypted file could not be deleted');
+            }
+            /* The copy takes the original's date, so tidy-up treats it the same. */
+            if ($changed !== false) {
+                @touch($copy, $changed);
             }
             $done[$name] = basename($copy);
         } catch (\Throwable $e) {
@@ -693,7 +729,7 @@ function ihymnsBackupList(string $backupDir): array
  * Keep an uploaded backup. With encryption on, an unencrypted upload is
  * encrypted straight from PHP's temporary file, read back and compared, so no
  * unencrypted copy ever lands in the backups folder. An encrypted file is kept
- * as it is, and never over an existing one.
+ * as it is. No upload ever replaces an existing file: it gets "-2" and so on.
  *
  * @param array{keyId: string, key: string}|null $encryption see ihymnsBackupEncryptionNow()
  * @param callable(string, string): bool $move move_uploaded_file() on the Setup page
@@ -705,20 +741,31 @@ function ihymnsBackupStoreUpload(string $from, string $name, string $backupDir, 
         throw new IhymnsDumpError('Filename must match ihymns-backup-YYYYMMDD-HHMMSS.sql, .sql.gz or .sql.gz.enc.');
     }
     $encrypted = ihymnsBackupIsEncrypted($from);
+    if (!$encrypted && str_ends_with($name, '.enc')) {
+        throw new IhymnsDumpError('That file is named as an encrypted backup but is not one.');
+    }
     if (!$encrypted && $encryption !== null) {
         $dest = ihymnsBackupFreeEncryptedPath($backupDir, $name);
         ihymnsBackupEncryptFile($from, $dest, $encryption);
         @chmod($dest, 0640);
         return basename($dest);
     }
-    if (!$encrypted && str_ends_with($name, '.enc')) {
-        throw new IhymnsDumpError('That file is named as an encrypted backup but is not one.');
+    if ($encrypted && !str_ends_with($name, '.enc')) {
+        $name = ihymnsBackupEncryptedName($name);
     }
+    $stem = preg_replace('/\.sql(?:\.gz(?:\.enc)?)?\z/', '', $name);
+    $ending = substr($name, strlen($stem));
     $dest = $backupDir . DIRECTORY_SEPARATOR . $name;
-    if ($encrypted && (!str_ends_with($name, '.enc') || file_exists($dest))) {
-        $dest = ihymnsBackupFreeEncryptedPath($backupDir, $name);
+    /* Making the empty file ("x") claims the name, so two uploads cannot take the same one. */
+    for ($n = 2; file_exists($dest . '.part') || ($claim = @fopen($dest, 'xb')) === false; $n++) {
+        if ($n > 1000) {
+            throw new IhymnsDumpError('Could not save the uploaded file.');
+        }
+        $dest = $backupDir . DIRECTORY_SEPARATOR . "{$stem}-{$n}{$ending}";
     }
+    fclose($claim);
     if (!$move($from, $dest)) {
+        @unlink($dest);
         throw new IhymnsDumpError('Could not save the uploaded file.');
     }
     @chmod($dest, 0640);

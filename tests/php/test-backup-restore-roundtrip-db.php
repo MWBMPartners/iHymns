@@ -884,6 +884,29 @@ foreach (['one byte changed' => $flipped, 'the end removed' => substr($bytes, 0,
     unlink("{$backups}/{$bad}");
 }
 
+/* The file has gone, or is not what was checked, by the time of loading: nothing is removed. */
+foreach (['a file that has gone' => null, 'a file cut to its header' => substr($bytes, 0, 40), 'an empty file' => ''] as $how => $body) {
+    $path = "{$backups}/ihymns-backup-21000101-000019" . ($body === '' ? '.sql' : '.sql.gz.enc');
+    if ($body !== null) { file_put_contents($path, $body); }
+    $c = $connect();
+    try { ihymnsDumpLoad($c, $path, new IhymnsBackupKeys([], $recovery)); $said = 'loaded'; }
+    catch (IhymnsDumpUntouched $e) { $said = 'untouched'; }
+    catch (\Throwable $e) { $said = $e->getMessage(); }
+    $c->close();
+    chk("{$how}: the load removes nothing", $said === 'untouched' && $fingerprint() === $now, $said);
+    @unlink($path);
+}
+
+/* The file changes between the check and the load (here: while the snapshot is taken). */
+$swapped = "{$backups}/ihymns-backup-21000101-000020.sql.gz.enc";
+copy($encPath, $swapped);
+file_put_contents("{$sqlDir}/backup.php", "<?php \$bytes = file_get_contents(" . var_export($swapped, true) . "); \$bytes[strlen(\$bytes) - 30] = chr(ord(\$bytes[strlen(\$bytes) - 30]) ^ 1); "
+    . "file_put_contents(" . var_export($swapped, true) . ", \$bytes); \$filepath = " . var_export($encPath, true) . "; \$backupOk = true;\n");
+[$code, $out] = $go(basename($swapped));
+chk('a file changed after it was checked: nothing is removed', $code === 1 && $fingerprint() === $now && str_contains($out, 'changed or removed'), $code . ' ' . substr($out, -500));
+copy("{$repo}/appWeb/.sql/backup.php", "{$sqlDir}/backup.php");
+unlink($swapped);
+
 /* Switch on, no usable key: the restore stops at once and writes nothing. */
 unlink($keyFile);
 $count = count(glob("{$backups}/*"));

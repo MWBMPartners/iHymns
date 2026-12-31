@@ -459,6 +459,14 @@ $holder->query("SELECT GET_LOCK(CONCAT('ihymns_restore_', MD5(LOWER(DATABASE()))
 $r = $act('backup-encrypt-old', ['files' => $plainBefore, 'confirm_word' => 'ENCRYPT']);
 chk('nothing is encrypted or deleted while a restore holds the database', ihymnsBackupPlainFiles($dir) === $plainBefore && $says($r, 'A restore is running'), $tail($r));
 $holder->close();
+$writeMaster = static function (string $hex) use ($site): void {
+    file_put_contents("$site/.auth/secrets_master_key.php", "<?php\nreturn " . var_export(['active' => 'k1', 'keys' => ['k1' => $hex]], true) . ";\n");
+};
+$writeMaster(hash('sha256', 'ihymns first install changed key'));
+$r = $act('backup-encrypt-old', ['files' => $plainBefore, 'confirm_word' => 'ENCRYPT']);
+chk('with a changed master key not yet confirmed, nothing is encrypted or deleted', ihymnsBackupPlainFiles($dir) === $plainBefore
+    && $says($r, 'Save the current recovery key') && !str_contains($r['body'], 'name="confirm_word" required'), $tail($r));
+$writeMaster($masterHex);
 $one = $plainBefore[0];
 $holds = static fn(string $file): string => implode('', iterator_to_array(ihymnsDumpChunks("$dir/$file", 65536, new IhymnsBackupKeys([], $key)), false));
 $was = $holds($one);

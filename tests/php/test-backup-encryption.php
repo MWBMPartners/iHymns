@@ -332,6 +332,96 @@ sort($offenders);
 /* db-dump.php reads the date out of a name to tidy up; backup.php globs, then asks ihymnsBackupNameValid(). */
 chk('only the writer and the tidy-up look for backup names themselves', $offenders === ['appWeb/.sql/backup.php', 'appWeb/.sql/lib/db-dump.php'], implode(' ', $offenders));
 
+echo "\nafter the second review\n";
+$two = $dir . '/two';
+mkdir($two, 0700);
+$name = 'ihymns-backup-20260302-000001.sql';
+file_put_contents("{$two}/{$name}", 'the only good copy');
+file_put_contents("{$two}/upload", 'something else');
+$stored = ihymnsBackupStoreUpload("{$two}/upload", $name, $two, null, static fn(string $a, string $b): bool => rename($a, $b));
+chk('an unencrypted upload never replaces a file of the same name', file_get_contents("{$two}/{$name}") === 'the only good copy'
+    && $stored === 'ihymns-backup-20260302-000001-2.sql' && file_get_contents("{$two}/{$stored}") === 'something else', $stored);
+unlink("{$two}/{$stored}");
+file_put_contents("{$two}/plain.sql.gz.enc", $sqlText);
+chk('plain SQL named ".enc" is refused', refused(static fn() => ihymnsDumpCheck("{$two}/plain.sql.gz.enc")) !== null);
+unlink("{$two}/plain.sql.gz.enc");
+touch("{$two}/{$name}", 1_500_000_000);
+$copy = "{$two}/ihymns-backup-20260302-000001.sql.gz.enc";
+$age = null;
+$r = ihymnsBackupEncryptPlain($two, [$name], $enc, static function () use ($copy, &$age): bool {
+    clearstatcache(true, $copy);
+    $age = time() - filemtime($copy);
+    unlink($copy);   /* something else removes the copy just before the original would go */
+    return true;
+});
+chk('while the original is still there, tidy-up sees the copy as new', $age !== null && $age < 3600, (string)$age);
+chk('if the copy disappears, the original is kept', is_file("{$two}/{$name}") && isset($r['failed'][$name]));
+$r = ihymnsBackupEncryptPlain($two, [$name], $enc);
+clearstatcache(true, $copy);
+chk('afterwards the copy has the original\'s date', !is_file("{$two}/{$name}") && filemtime($copy) === 1_500_000_000, json_encode($r));
+
+echo "\nafter the re-check\n";
+$three = $dir . '/three';
+mkdir($three, 0700);
+$name = 'ihymns-backup-20260303-000001.sql';
+file_put_contents("{$three}/{$name}", 'the only good copy');
+$copy = "{$three}/ihymns-backup-20260303-000001.sql.gz.enc";
+$r = ihymnsBackupEncryptPlain($three, [$name], $enc, static function () use ($copy): bool {
+    unlink($copy);
+    touch($copy);   /* an empty file where the copy was */
+    return true;
+});
+chk('an emptied copy never lets the original be deleted', is_file("{$three}/{$name}") && isset($r['failed'][$name]));
+file_put_contents("{$three}/upload", $sqlText);
+$move = static fn(string $a, string $b): bool => rename($a, $b);
+chk('plain SQL uploaded under an ".enc" name is refused, with encryption on too', refused(static fn() => ihymnsBackupStoreUpload(
+    "{$three}/upload", 'ihymns-backup-20260303-000009.sql.gz.enc', $three, $enc, $move)) !== null
+    && !file_exists("{$three}/ihymns-backup-20260303-000009.sql.gz.enc"));
+$failed = refused(static fn() => ihymnsBackupStoreUpload("{$three}/upload", 'ihymns-backup-20260303-000008.sql', $three, null, static fn(): bool => false));
+chk('an upload that cannot be moved leaves no empty file', $failed !== null && !file_exists("{$three}/ihymns-backup-20260303-000008.sql"));
+
+echo "\nthe encrypted layer on its own (the compression check is not there to catch these)\n";
+$layer = $dir . '/layer';
+mkdir($layer, 0700);
+/* Lengths that fill the last piece exactly, or leave it short. */
+foreach (['exact pieces' => 2 * IHYMNS_BACKUP_PIECE, 'a short last piece' => IHYMNS_BACKUP_PIECE + 100] as $label => $length) {
+    $data = random_bytes($length);
+    $file = "{$layer}/l.enc";
+    $h = fopen($file, 'wb');
+    $w = new IhymnsBackupEncryptor($h, 'k1', $key);
+    $w->write($data);
+    $w->finish();
+    fclose($h);
+    $whole = (string)file_get_contents($file);
+    $opens = static function (string $body) use ($file, $server): ?string {
+        file_put_contents($file, $body);
+        try { return implode('', iterator_to_array(ihymnsBackupOpen($file, $server()), false)); }
+        catch (IhymnsDumpError $e) { return null; }
+    };
+    chk("{$label}: reads back", $opens($whole) === $data);
+    chk("{$label}: a byte added after the end is refused", $opens($whole . 'x') === null);
+    chk("{$label}: the final piece removed is refused", $opens(substr($whole, 0, 8 + 1 + 1 + 2 + 24 + IHYMNS_BACKUP_PIECE + 17)) === null);
+}
+
+echo "\nafter the security review\n";
+$rv = $dir . '/review';
+mkdir($rv, 0700);
+$name = 'ihymns-backup-20260301-000001.sql';
+file_put_contents("{$rv}/{$name}", $sqlText);
+file_put_contents("{$rv}/ihymns-backup-20260301-000001.sql.gz.enc.part", 'left by a stopped run');
+$r = ihymnsBackupEncryptPlain($rv, [$name], $enc, static fn(): bool => false);
+chk('a left-over ".part" does not block encrypting again', is_file("{$rv}/ihymns-backup-20260301-000001-2.sql.gz.enc"), json_encode($r));
+chk('the plain file is kept when the lock is no longer held', is_file("{$rv}/{$name}") && isset($r['failed'][$name]));
+file_put_contents("{$rv}/ihymns-backup-20260301-000002.sql.gz.enc", 'XHYMNSBK damaged start');
+chk('a damaged ".enc" file is not offered as unencrypted', ihymnsBackupPlainFiles($rv) === [$name], json_encode(ihymnsBackupPlainFiles($rv)));
+file_put_contents("{$rv}/bom.txt", "\xEF\xBB\xBF" . $text . "\r\n");
+chk('a key file saved with a byte-order mark is read', ihymnsBackupReadKeyFile("{$rv}/bom.txt") === $key);
+file_put_contents("{$rv}/broken-key.php", "return ['active' => 'k1', 'keys' => ['k1' => '{$masterHex}']];\n");
+ob_start();
+$none = ihymnsBackupMasterKeys("{$rv}/broken-key.php");
+$printed = (string)ob_get_clean();
+chk('a key file that lost its opening tag is not printed', $none === null && $printed === '');
+
 echo "\ndecrypt-backup.php\n";
 copy($repo . '/appWeb/.sql/decrypt-backup.php', $site . '/.sql/decrypt-backup.php');
 foreach (glob($repo . '/appWeb/.sql/lib/*.php') as $f) { copy($f, $site . '/.sql/lib/' . basename($f)); }

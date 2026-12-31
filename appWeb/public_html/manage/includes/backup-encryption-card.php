@@ -60,7 +60,7 @@ function backupEncryptionPasswordRefusal(\mysqli $db, int $userId, #[\SensitiveP
         return 'This account has no password. Set one in your account settings first.';
     }
     if (!password_verify($password, $hash)) {
-        recordRateLimitHit('backup_recovery_key', rateLimitKey($ip, $userId));
+        recordRateLimitHit('backup_recovery_key', rateLimitKey($ip, $userId), false);
         backupEncryptionLog('backup.recovery_key_refused');
         return 'That password is not right.';
     }
@@ -164,11 +164,12 @@ function backupEncryptionAction(
                 $made = ihymnsDumpMakeFile($db, $databaseName, $backupDir, date('Ymd-His'), static function (): void {
                 }, ['keyId' => $keyId, 'key' => $key]);
                 $db->close();
-                $out['message'] = 'Backup encryption is on. A first encrypted backup was made and read back: ' . basename($made['path']) . '.';
+                $message = 'Backup encryption is on. A first encrypted backup was made and read back: ' . basename($made['path']) . '.';
             } else {
-                $out['message'] = 'Recorded: the recovery key you saved is the current one.';
+                $message = 'Recorded: the recovery key you saved is the current one.';
             }
             ihymnsBackupSwitchOn($backupDir, $keyId, $key, $username);
+            $out['message'] = $message;   /* only once the switch is really written */
             backupEncryptionLog('backup.encryption_on', ['keyId' => $keyId]);
             return $out;
         }
@@ -178,6 +179,12 @@ function backupEncryptionAction(
                 $out['error'] = 'Turn encryption on first.';
                 return $out;
             }
+            /* D-217: no plain file is removed while the key that would open its copy is not saved. */
+            /* Compared with the very key about to be used, not with a second reading of the key file. */
+            if ((ihymnsBackupSwitchRead($backupDir)['check'] ?? null) !== ihymnsBackupKeyCheck($key)) {
+                $out['error'] = 'Save the current recovery key and confirm it first. Nothing has been changed.';
+                return $out;
+            }
             if ($text('confirm_word') !== 'ENCRYPT') {
                 $out['error'] = 'The word ENCRYPT was not typed, so nothing has been changed.';
                 return $out;
@@ -185,13 +192,17 @@ function backupEncryptionAction(
             $names = array_values(array_filter((array)($post['files'] ?? []), 'is_string'));
             /* The restore lock, so no file is removed while a restore is reading it. */
             $lock = $connect();
+            $lock->query('SET SESSION wait_timeout = 28800');   /* it sits idle while the files are read */
             if ((int)$lock->query("SELECT GET_LOCK(CONCAT('ihymns_restore_', MD5(LOWER(DATABASE()))), 0)")->fetch_row()[0] !== 1) {
                 $out['error'] = 'A restore is running. Nothing has been changed.';
                 return $out;
             }
             @set_time_limit(0);
             ignore_user_abort(true);
-            $result = ihymnsBackupEncryptPlain($backupDir, $names, ['keyId' => $keyId, 'key' => $key]);
+            $held = static fn(): bool => (int)$lock->query(
+                "SELECT IS_USED_LOCK(CONCAT('ihymns_restore_', MD5(LOWER(DATABASE())))) = CONNECTION_ID()"
+            )->fetch_row()[0] === 1;
+            $result = ihymnsBackupEncryptPlain($backupDir, $names, ['keyId' => $keyId, 'key' => $key], $held);
             $lock->close();
             backupEncryptionLog('backup.encrypt_old', ['encrypted' => array_keys($result['done']), 'failed' => array_keys($result['failed'])]);
             if ($result['done'] !== []) {
@@ -205,7 +216,10 @@ function backupEncryptionAction(
         $out['error'] = 'Unknown action.';
     } catch (\Throwable $e) {
         error_log('[backup-encryption] ' . $e->getMessage());
-        $out['error'] = 'That did not work: ' . $e->getMessage();
+        /* Our own refusals are written for people; anything else stays in the server's log. */
+        $out['error'] = $e instanceof IhymnsDumpError
+            ? 'That did not work: ' . $e->getMessage()
+            : 'That did not work. The details are in the server\'s error log.';
     }
     return $out;
 }
@@ -303,7 +317,7 @@ function backupEncryptionRender(string $backupDir, string $keyFile, string $csrf
                 <?php endif; ?>
 
                 <?php if ($state['on']): ?>
-                    <?php if ($state['plain'] !== [] && $state['problem'] === null): ?>
+                    <?php if ($state['plain'] !== [] && $state['savedKeyCurrent'] && $state['problem'] === null): ?>
                         <hr class="my-2">
                         <p class="small mb-1">
                             <strong><?= count($state['plain']) ?> unencrypted backup(s)</strong> are still on the server. For each

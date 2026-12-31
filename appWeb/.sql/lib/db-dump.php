@@ -83,6 +83,9 @@ final class IhymnsDumpOldViews
 function ihymnsDumpChunks(string $path, int $chunkSize = 65536, ?IhymnsBackupKeys $keys = null): \Generator
 {
     $encrypted = ihymnsBackupIsEncrypted($path);
+    if (!$encrypted && is_file($path) && preg_match('/\.enc(?:\.part)?$/', $path) === 1) {
+        throw new IhymnsDumpError('The file is named as an encrypted backup but is not one: it is damaged.');
+    }
     /* A backup still being written has ".part" on the end of its name. */
     $packed = $encrypted || preg_match('/\.gz(?:\.part)?$/', $path) === 1;
     $inflate = $packed ? inflate_init(ZLIB_ENCODING_GZIP) : null;
@@ -620,6 +623,18 @@ function ihymnsDumpGeneratedColumns(\mysqli $db, string $table): array
  */
 function ihymnsDumpLoad(\mysqli $db, string $path, ?IhymnsBackupKeys $keys = null): array
 {
+    /* Open the file and prove its start BEFORE anything is removed: it may have been deleted
+       or replaced since it was checked. It stays open, so deleting it later does no harm. */
+    $chunks = ihymnsDumpChunks($path, 65536, $keys);
+    try {
+        $chunks->rewind();
+    } catch (IhymnsDumpError $e) {
+        throw new IhymnsDumpUntouched($e->getMessage(), 0, $e);
+    }
+    if (!$chunks->valid()) {
+        throw new IhymnsDumpUntouched('The backup file is empty.');
+    }
+
     $db->query('SET FOREIGN_KEY_CHECKS = 0');
     /* Fail, rather than wait all day, if something else is holding a table. */
     $db->query('SET SESSION lock_wait_timeout = 120');
@@ -655,7 +670,7 @@ function ihymnsDumpLoad(\mysqli $db, string $path, ?IhymnsBackupKeys $keys = nul
     $oldViews = new IhymnsDumpOldViews();
     $db->autocommit(false);
     try {
-        foreach (ihymnsDumpPieces(ihymnsDumpChunks($path, 65536, $keys)) as [$type, $text]) {
+        foreach (ihymnsDumpPieces($chunks) as [$type, $text]) {
             if ($type === 'empty') {
                 $oldViews->nothing();
             }

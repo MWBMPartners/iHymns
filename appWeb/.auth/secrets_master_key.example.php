@@ -71,7 +71,8 @@ declare(strict_types=1);
  *   3. Run the Global-Admin "Rotate / re-encrypt" card → re-wraps every secret
  *      under the new keyid (re-auth + CSRF + audit-logged; refuses unless all 3
  *      docroots report the same key fingerprints).
- *   4. Remove the retired keyid from all three files.
+ *   4. Keep the retired keyid while any database backup encrypted with it still
+ *      exists (#2521); only then remove it from all three files.
  *
  * NEVER: commit the real file · paste a key into a UI field that gets stored ·
  * log a key value · put `db_credentials.php` in here (the DB key can't live in

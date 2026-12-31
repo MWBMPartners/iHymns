@@ -176,6 +176,8 @@ ignore_user_abort(true);
 
 /* ---- 1. Check the whole file first, changing nothing ---- */
 output('Checking the backup file…');
+/* A mark of the file as checked, compared again just before anything is removed. */
+$_sourceMark = hash_file('sha256', $source);
 try {
     $backup = ihymnsDumpCheck($source, 65536, $_keys);
 } catch (IhymnsDumpError $e) {
@@ -475,6 +477,9 @@ if (!$_stillLocked) {
 output('Running restore… (this may take a moment)');
 $problem = null;
 try {
+    if (!is_file($source) || hash_file('sha256', $source) !== $_sourceMark) {
+        throw new IhymnsDumpUntouched('The backup file was changed or removed after it was checked.');
+    }
     $mysql = $_loadAndCount($source, $backup['tables']);
 } catch (IhymnsDumpUntouched $e) {
     $_restoreWhole($_marker);
