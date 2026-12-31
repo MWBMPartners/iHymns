@@ -1,0 +1,12 @@
+# Copyright © 2026 MWBM Partners Ltd. All rights reserved.
+#
+# Settings for actionlint (.github/workflows/lint.yml).
+#
+# `queue:` under `concurrency:` is documented by GitHub but not yet known to
+# actionlint 1.7.12 (rhysd/actionlint#654), so that one message is ignored for
+# deploy.yml only. tests/test-deploy-concurrency.js checks its value instead.
+# Remove this file once a pinned actionlint release accepts the key.
+paths:
+  .github/workflows/deploy.yml:
+    ignore:
+      - 'unexpected key "queue" for "concurrency" section'

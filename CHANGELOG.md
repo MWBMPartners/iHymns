@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- fix(ci): deploys on all branches take turns, and none is dropped (#2513).
 - fix(admin): merging duplicate songs gives a kept song with no CCLI number the removed song's, so its usage records stay in the CCLI report, and works on installs without the request-correction card (#2520).
 - docs(privacy): the privacy page no longer describes database backups as encrypted.
 - fix(admin): merging duplicate songs now keeps the removed song's licence-usage records, copyright
