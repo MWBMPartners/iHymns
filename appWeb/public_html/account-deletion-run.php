@@ -49,6 +49,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     _accountDeletionRunNoBody(405);
 }
 
+/* A database restore is replacing the accounts: erase nobody until it has finished (#2375). */
+if (isRestorePause()) {
+    _accountDeletionRunNoBody(503);
+}
+
 try {
     enforceReadRateLimitKeyed('account_deletion_run', 6);
 } catch (\Throwable $e) {
