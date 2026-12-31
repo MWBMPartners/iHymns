@@ -96,6 +96,32 @@ $r = duplicateSongMergeExecute($db, 'DD-1', 'CC-1', false, 7001);
 chk('merged', $r['ok'], json_encode($r));
 $is('it takes the holder, and its name', [['Three', '3']], array_map(static fn($x) => array_map('strval', $x), $all("SELECT CopyrightHolder, CopyrightHolderId FROM tblSongs WHERE SongId = 'DD-1'")));
 
+echo "\nthe CCLI number the report needs\n";
+$song('AA-4'); $song('BB-4'); $song('AA-5'); $song('BB-5');
+$db->query("UPDATE tblSongs SET Ccli = '123456' WHERE SongId = 'AA-4'");
+$db->query("UPDATE tblSongs SET Ccli = '999' WHERE SongId = 'AA-5'");
+$db->query("UPDATE tblSongs SET Ccli = '555' WHERE SongId = 'BB-5'");
+$db->query("INSERT INTO tblSongUsageEvents (SongId, UsedAt, UsageContext, Quantity) VALUES ('AA-4', '2026-05-01', 'printed', 7)");
+$r = duplicateSongMergeExecute($db, 'BB-4', 'AA-4', false, 7001);
+chk('merged', $r['ok'], json_encode($r));
+$is('a kept song with no number takes it, so the report (numbered songs only) still counts the copies', [['BB-4', '123456', '7']],
+    array_map(static fn($x) => array_map('strval', $x), $all("SELECT s.SongId, s.Ccli, SUM(u.Quantity) FROM tblSongUsageEvents u JOIN tblSongs s ON s.SongId = u.SongId
+        WHERE u.UsedAt >= '2026-05-01' AND u.UsedAt < '2026-05-02' AND s.Ccli <> '' GROUP BY s.SongId, s.Ccli")));
+$log = (string)($all("SELECT Details FROM tblActivityLog WHERE Action = 'song.merge_ccli_carried' AND EntityId = 'BB-4'")[0][0] ?? '');
+chk('the change is in the activity log', str_contains($log, '123456') && str_contains($log, 'AA-4'), $log);
+$r = duplicateSongMergeExecute($db, 'BB-5', 'AA-5', false, 7001);
+chk('merged', $r['ok'], json_encode($r));
+$is('two numbers: the kept one stays', [['555']], $all("SELECT Ccli FROM tblSongs WHERE SongId = 'BB-5'"));
+$log = (string)($all("SELECT Details FROM tblActivityLog WHERE Action = 'song.merge_not_kept' AND EntityId = 'BB-5'")[0][0] ?? '');
+chk('the other number is in the activity log', str_contains($log, '999'), $log);
+
+echo "\nan install without the request-correction card\n";
+$song('AA-6'); $song('BB-6');
+$db->query('ALTER TABLE tblSongRequests DROP FOREIGN KEY fk_Requests_TargetSong');
+$db->query('ALTER TABLE tblSongRequests DROP INDEX idx_SongId, DROP COLUMN SongId');
+$r = duplicateSongMergeExecute($db, 'BB-6', 'AA-6', false, 7001);
+chk('a merge still works', $r['ok'], json_encode($r));
+
 echo "\nbefore the database cards are run\n";
 $db->query('SET FOREIGN_KEY_CHECKS = 0');
 foreach (['tblSongUsageEvents', 'tblSongCopyrightHolders', 'tblSongRoyaltyIds'] as $t) { $db->query("DROP TABLE {$t}"); }
