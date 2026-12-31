@@ -598,3 +598,5 @@ issue	milestone	reason_if_unsure	status	priority	area	add_parent	proposed_close
 2540	1. Backend		Todo	Normal	Database and backups		
 2544	2. Web app and admin		Todo	High	Songs and editor		
 2545	6. Android and Fire OS		Todo	Normal	App features		
+2546	1. Backend		Todo	Normal	Import and export		
+2547	1. Backend		Todo	Low	Import and export		
