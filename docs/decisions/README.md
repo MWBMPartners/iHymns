@@ -263,3 +263,5 @@ machine-detectable:
 | [D-217](217-backup-recovery-key-in-password-manager.md) | 2026-12-31 | The backup recovery key is kept in a password manager with a second copy | In force |
 | [D-218](218-encrypt-old-backups-then-delete.md) | 2026-12-31 | Old unencrypted backups are encrypted, checked, then deleted | In force |
 | [D-219](219-keep-only-copy-log-lines-without-personal-data.md) | 2026-12-31 | Log lines that are the only copy of song information are kept without personal data | In force |
+| [D-220](220-app-icon-soft-glass-board.md) | 2026-12-31 | The Apple app icon uses a soft glass burgundy board | In force |
+| [D-221](221-optional-high-contrast-app-icon.md) | 2026-12-31 | People can choose a black-and-white high-contrast app icon | In force |
