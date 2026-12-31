@@ -3178,8 +3178,10 @@ if ($hasCredentials && defined('DB_HOST')) {
                     <div class="card-body">
                         <h5 class="card-title">4. Backup Database</h5>
                         <p class="card-text text-secondary small">
-                            Create a compressed SQL dump of all tables and data.
-                            Keeps the last 7 backups; older ones are auto-deleted.
+                            Save all tables and data to a compressed backup file, checked before it is kept.
+                            Keeps the 7 newest backups and the last one of each of the last 7 days that
+                            had one. Only the database is saved: uploaded files and the site's settings
+                            files are not included.
                         </p>
                         <a href="?action=backup&amp;csrf_token=<?= urlencode(csrfToken()) ?>" class="btn btn-outline-info btn-action <?= $hasCredentials ? '' : 'disabled' ?>">
                             Run Backup
@@ -3357,7 +3359,9 @@ if ($hasCredentials && defined('DB_HOST')) {
                             <p class="text-muted small mb-2">
                                 <i aria-hidden="true" class="bi bi-info-circle me-1"></i>
                                 Restore checks the whole file first, then takes a snapshot of the
-                                database. If the restore fails, the snapshot is put back.
+                                database. If the restore fails, the snapshot is put back. The sites
+                                sharing this database are paused while it runs, everyone is signed out
+                                afterwards, and accounts deleted since the backup are deleted again.
                             </p>
 
                             <!-- Manually delete ONE selected backup (#1509). Global-Admin

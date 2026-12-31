@@ -14,7 +14,7 @@ $check = function (bool $ok, string $what) use (&$fail) {
 $posKeep = strpos($restore, '$_keepBackup = $source;');
 $posInc  = strpos($restore, "include __DIR__ . DIRECTORY_SEPARATOR . 'backup.php'");
 $check($posKeep !== false && $posInc !== false && $posKeep < $posInc, 'restore names its source before running the snapshot');
-$posRet  = strpos($backup, 'array_slice($backups, 7)');
+$posRet  = strpos($backup, 'ihymnsBackupsToPrune($backups)');
 $posSkip = strpos($backup, 'realpath($old) === realpath($_keepBackup)');
 $posDel  = strpos($backup, 'unlink($old)');
 $check($posRet !== false && $posSkip !== false && $posDel !== false && $posRet < $posSkip && $posSkip < $posDel, 'retention skips the named file before deleting');

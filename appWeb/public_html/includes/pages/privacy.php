@@ -372,7 +372,9 @@ $appUrl = $app["Application"]["Website"]["URL"];
                 We retain <strong>account data</strong> (Section 2.1) only for as long as your
                 account is active. If you delete your account, your account record and synced
                 content are removed from our live database; some entries may persist briefly in
-                backups before those are rotated. The record of which songs you opened is
+                backups before those are rotated. So that a restored backup cannot bring a deleted
+                account back, we note its account number and the time it was made (nothing else), and
+                delete it again after any restore. The record of which songs you opened is
                 kept only with your account number removed, and anything you
                 shared earlier (such as a set-list link) stays visible to the people who have it but
                 can no longer be changed.

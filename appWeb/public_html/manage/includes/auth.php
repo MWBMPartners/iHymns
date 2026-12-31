@@ -1967,6 +1967,11 @@ function deleteUser(int $userId): bool
         throw $e;
     }
 
+    /* #2491: note it outside the database, so a restore of an older backup erases it again. */
+    require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes'
+        . DIRECTORY_SEPARATOR . 'account_erasure_record.php';
+    accountErasureRemember($db, $userId);
+
     /* Audit (#535/#1698) — numeric id only. No username, no email, no display
        name, no role. Same shape as `account.delete`. */
     logActivity(

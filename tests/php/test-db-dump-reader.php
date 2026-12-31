@@ -66,6 +66,7 @@ $want = [
     ['sql', $endsInBackslash],
     ['sql', $awkward],
     ['sql', $doubled],
+    ['empty', ''],
     ['sql', $ticks],
     ['sql', 'SELECT 3 - -1, 4/2'],
     ['comment', '-- End of backup'],
@@ -207,6 +208,20 @@ foreach ($bad as $label => [$name, $bytes]) {
     chk("refuses {$label}", refusal(static fn() => ihymnsDumpCheck($path, 11)) !== null);
 }
 chk('refuses a file that is not there', refusal(static fn() => ihymnsDumpCheck($dir . '/none.sql')) !== null);
+
+echo "\nviews a very old backup wrote as tables\n";
+$oldFile = static function (string $middle): string {
+    $path = sys_get_temp_dir() . '/ihymns-oldview-' . getmypid() . '.sql';
+    file_put_contents($path, "SET FOREIGN_KEY_CHECKS = 0;\nDROP TABLE IF EXISTS `t`;\nCREATE TABLE `t` (`a` int);\n" . $middle . "SET FOREIGN_KEY_CHECKS = 1;\n");
+    return $path;
+};
+$asTable = "DROP TABLE IF EXISTS `v`;\n;\n\nINSERT INTO `v` (`a`) VALUES ('1');\nINSERT INTO `v` (`a`) VALUES ('2');\n";
+$path = $oldFile($asTable);
+$got = ihymnsDumpCheck($path);
+chk('its rows are left out and counted', $got['skipped'] === ['v' => 2] && $got['tables'] === ['t' => 0], var_export($got, true));
+chk('rows with no empty description are still refused', str_contains((string)refusal(static fn() => ihymnsDumpCheck($oldFile("DROP TABLE IF EXISTS `v`;\nINSERT INTO `v` (`a`) VALUES ('1');\n"))), 'never creates'));
+chk('an empty description for another name does not count', str_contains((string)refusal(static fn() => ihymnsDumpCheck($oldFile("DROP TABLE IF EXISTS `w`;\n;\nINSERT INTO `v` (`a`) VALUES ('1');\n"))), 'never creates'));
+unlink($path);
 
 echo "\n{$pass} passed, {$fail} failed\n";
 exit($fail ? 1 : 0);

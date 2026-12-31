@@ -302,6 +302,8 @@ copy($files[0], "$site/data_share/backups/$good");
 /* A file that passes the check and then fails to load: one row is there twice. */
 preg_match('/^INSERT INTO `tblUsers`[^\n]*?VALUES\s*(\(.*?\));$/ms', $sql, $m);
 $broken = str_replace($m[0] ?? '-', ($m[0] ?? '') . "\n" . ($m[0] ?? ''), $sql);
+/* The count at the end says so too, or the check refuses the file before anything is loaded. */
+$broken = preg_replace_callback('/^-- Rows: tblUsers (\d+)$/m', static fn(array $n) => '-- Rows: tblUsers ' . (2 * $n[1]), $broken);
 file_put_contents("$site/data_share/backups/$bad", gzencode($broken));
 $db->query('DROP TABLE tblRestoreInProgress');
 
