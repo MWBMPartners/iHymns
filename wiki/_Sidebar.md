@@ -9,6 +9,7 @@
 - [[PWA Features]]
 - [[Setlists & Arrangements]]
 - [[Find Duplicates]] (curators)
+- [[Linked Songs]] (curators)
 - [[Go Live & Church Services]]
 - [[User Accounts & Roles]]
 - [[Troubleshooting & FAQ]]

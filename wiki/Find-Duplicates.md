@@ -32,6 +32,8 @@ on `/manage/setup-database` first.
 
 ## Elsewhere
 
+- [[Linked Songs]] compares the details of songs already linked. This page links to it, and offers
+  **Compare details** after **Link**.
 - The song editor's **Links** tab offers possible matches in other songbooks, with the reasons.
 - A file import with **Skip songs already there** compares words as well as titles, and names what it left out.
 - Book import suggests a correction only when the words say so.

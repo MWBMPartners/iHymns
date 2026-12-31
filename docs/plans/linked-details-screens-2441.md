@@ -1,6 +1,6 @@
 # Linked song details: the screens (#2441, steps 12 to 15)
 
-**Date:** 31 December 2026. **Status:** plan, nothing built. **Planned by:** Opus. **Built by:** Sonnet, medium effort. **Reviewed by:** Opus at high effort, then Codex.
+**Date:** 31 December 2026. **Status:** built to step 14; see the closing line. **Planned by:** Opus. **Built by:** Sonnet, medium effort. **Reviewed by:** Opus at high effort, then Codex.
 
 The same song can be in several songbooks. Each copy keeps its own details (D-157). The code to compare copies, preview a copy-across, do it, undo it and mark a difference as correct is built (`appWeb/public_html/includes/linked_details.php`) and has API actions. No screen uses it yet. This plan covers the screens and the few backend gaps they need closed first.
 
@@ -208,3 +208,7 @@ Sections 8 and 6. *Tests:* one request for several quick saves; a late reply for
 - Finding songs that are linked but whose words differ a lot. It relies on word matching that is not tested yet (D-183; section 9 of `title-and-words-matching-2441.md`). File an issue.
 - Changing "undone by" on the server (#2480 item 5). The screen does not rely on it.
 - Any change to how matches are scored.
+
+---
+
+**Closing line (31 December 2026):** steps 12a to 14 are built on `chore/llm-rules-v3.8.0`, not released. Step 15: help, wiki pages in `wiki/` and changelog written; the GitHub wiki was not updated, and the polish checklist and real browser pass (keyboard, phone width, screen reader) are **NOT RUN**.

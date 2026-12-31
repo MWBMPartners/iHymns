@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- docs: help and wiki pages for Linked songs, including joining sets, confirming out of copyright and the editor line (#2441 step 15).
 - fix(api): the API description page at /manage/api-docs reads the paths again (two entries were written twice, and the check now refuses that); linking songs while signed out answers 401.
 - fix(admin): Linked songs no longer says a picked song is linked to nothing when the song on screen was unlinked by someone else, and shows the picked song's set before linking; a source that was only suggested is not locked in the list of copies (#2441).
 - fix(admin): the activity-log clean-up says when it stopped early, and the website's own clean-up asks about maintenance mode again before each batch (#2522).

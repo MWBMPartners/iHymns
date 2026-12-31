@@ -44,6 +44,7 @@ iHymns provides searchable hymn and worship song lyrics from multiple songbooks,
 - [[User Accounts & Roles]]
 - [[Setlists & Arrangements]]
 - [[Find Duplicates]] (curators)
+- [[Linked Songs]] (curators)
 - [[Go Live & Church Services]]
 - [[Troubleshooting & FAQ]]
 
