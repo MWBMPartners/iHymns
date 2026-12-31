@@ -79,7 +79,7 @@ chk('...except where the action asks for one, as joining and linking do', $refus
 $r = $send('admin_song_link', [$away, 'Authorization: Bearer ' . $token], true);
 chk('a bearer sign-in is not asked for an address', $r['status'] === 400, $r['status'] . ' ' . $r['raw']);
 $r = $send('admin_song_link', [$away], false);
-chk('with no cookie there is no signed-in browser to protect', $r['status'] === 403 && !$refused($r), $r['status'] . ' ' . $r['raw']);
+chk('with no cookie there is no signed-in browser to protect', $r['status'] === 401 && !$refused($r), $r['status'] . ' ' . $r['raw']);
 
 /* A case that asks for the check itself must load the file the check lives in. */
 $bare = [];
