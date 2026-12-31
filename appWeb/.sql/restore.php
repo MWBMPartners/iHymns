@@ -171,6 +171,11 @@ if ($newer !== []) {
     output('  In the database now but NOT in this backup (a restore removes them):');
     output('    ' . $_shown(implode(', ', $newer)));
 }
+if ($backup['skipped'] !== []) {
+    output('  A very old backup wrote these views as if they were tables. A view holds no data, so');
+    output('  their rows are left out; the database cards make the views again:');
+    output('    ' . $_shown(implode(', ', array_keys($backup['skipped']))));
+}
 if ($backup['format'] < 2) {
     output('  This is an older kind of backup: a time inside the autumn clock-change hour may');
     output('  come back one hour out, and two decimal-number columns keep about six digits.');
