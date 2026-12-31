@@ -592,3 +592,7 @@ issue	milestone	reason_if_unsure	status	priority	area	add_parent	proposed_close
 2535	1. Backend		Todo	Normal	Security		
 2536	1. Backend		Todo	Normal	Security		
 2537	3. Apple app up to standard		Todo	Normal	Live services and set lists		
+2543	1. Backend		Todo	Low	Build, release and tests		
+2542	1. Backend		Todo	Low	Build, release and tests		
+2541	1. Backend		Todo	Low	Build, release and tests		
+2540	1. Backend		Todo	Normal	Database and backups		
