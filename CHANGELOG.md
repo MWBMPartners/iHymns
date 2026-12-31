@@ -1,5 +1,8 @@
 ## [unreleased] — alpha
 
+- fix(restore): a command-line restore finds the shared code on sites whose web folder is public_html_beta or public_html_dev, so deleted accounts are erased again and waiting deletions moved back; a leftover copy of the folder is never read (#2534, #2536).
+- ci: the workflow that copies security fixes to the release branches can start again, copies a fix however its pull request was merged, and shows red when it fails; it takes effect once it reaches main (#2535).
+- feat(admin): two sets of linked songs can be joined on the Linked songs page, after seeing both and confirming; a song linked to nothing can be linked there. Find Duplicates links to the page, and offers "Compare details" after Link (#2441 step 13).
 - fix(admin): Linked songs keeps the chosen "Copy from" song across reloads, names it before copying, and shows the planner's warnings in the preview; the activity-log clean-up re-checks for a restore or pause before each batch (#2441, #2522).
 - feat(apple): people can choose a black-and-white high-contrast app icon on iPhone and iPad (Settings, Appearance) (#2274, D-221).
 - feat(apple): the app icon is in Apple's layered format: one Icon Composer file for iPhone, iPad, Mac and Watch (light, dark, clear and tinted), a layered icon for Apple Vision, and three layers on Apple TV (#2274).
