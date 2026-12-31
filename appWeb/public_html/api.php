@@ -3636,6 +3636,11 @@ if ($action !== null) {
                account on a new site, and an account made by a signed-in administrator.
                Existing accounts are never touched. Status + `reason` word (rule #35). */
             require_once __DIR__ . '/includes/account_signup.php';
+            /* This unlocked count is for the email rule only. Whether an account
+               may be made at all is decided under FOR UPDATE further down. */
+            $countResult = getDbMysqli()->query('SELECT COUNT(*) FROM tblUsers');
+            $userCount = (int)($countResult->fetch_row()[0] ?? 0);
+            $countResult->free();
             $regByAdmin = false;
             if ($regEmail === '' && $userCount > 0) {
                 $regActor   = getAuthenticatedUser();

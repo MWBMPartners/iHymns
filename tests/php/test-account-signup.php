@@ -57,6 +57,8 @@ $write = strpos($reg, 'INSERT INTO tblUsers');
 chk('auth_register asks the rule', $call !== false);
 chk('...before it writes the account', $call !== false && $write !== false && $call < $write);
 chk('the rule is given the account count and the admin flag, nothing else exempts', (bool)preg_match('/accountSignupEmailDecision\(\s*\$userCount\s*,\s*\$regByAdmin\s*,\s*\$regEmail\s*\)/', $reg));
+$count = strpos($reg, '$userCount = ');
+chk('the account count is read in the handler before the rule uses it', $count !== false && $call !== false && $count < $call);
 chk('the admin flag only comes from a signed-in admin or global_admin', (bool)preg_match("/getAuthenticatedUser\(\)[\s\S]{0,200}in_array\(\\\$regActor\['Role'\] \?\? '', \['admin', 'global_admin'\], true\)/", $reg));
 chk('the refusal sends the status the rule gave and the reason word', (bool)preg_match("/'reason'\s*=>\s*\\\$regEmailRule\['reason'\][\s\S]{0,60}\\\$regEmailRule\['status'\]/", $reg));
 
