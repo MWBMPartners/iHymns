@@ -269,6 +269,36 @@ chk('the page still answers', is_string($ch) && str_contains($ch, '{'), substr((
 for ($i = 0; $i < 30 && has($db, $old); $i++) { usleep(100000); }
 chk('the old line was removed by that visit', !has($db, $old));
 
+echo "K. the Settings card: Global Admins only, count, confirm, undo\n";
+$tok = lh_seed($lh);
+$db->query("UPDATE tblUsers SET Role = 'global_admin' WHERE Id = 2");
+/* manage_configuration given to the ordinary admin role too: it still may not see or save this. */
+setRow($db, 'entitlements_overrides', json_encode(['manage_configuration' => ['admin', 'global_admin']]));
+setRow($db, 'activity_log_keep', null);
+setRow($db, 'activity_log_keep_turn', null);
+wipe($db);
+$old = line($db, '400 DAY');
+$page = static fn(string $token, array $o = []): array => lh_page($lh, 'alpha', '/manage/configuration.php', ['cookie' => $token, 'query' => '?topic=security'] + $o);
+$save = ['action' => 'save_activity_log_keep', 'activity_log_keep_choice' => '365'];
+$r = $page($tok['token']);
+chk('an admin with manage_configuration sees the card without the control', $r['status'] === 200 && str_contains($r['raw'], 'id="activity-log-keep"') && !str_contains($r['raw'], 'name="activity_log_keep_choice"'), (string)$r['status']);
+$r = $page($tok['token'], ['post' => $save + ['activity_log_keep_confirm' => '365']]);
+chk('...and saving is refused (403), with nothing stored', $r['status'] === 403 && activityLogKeepRead($db)['state'] === 'never', (string)$r['status']);
+$r = $page($tok['token2']);
+chk('a Global Admin sees the control', $r['status'] === 200 && str_contains($r['raw'], 'name="activity_log_keep_choice"'), (string)$r['status']);
+$r = $page($tok['token2'], ['post' => $save]);
+chk('the first save only shows what would go', str_contains($r['raw'], 'would remove <strong>1</strong>') && activityLogKeepRead($db)['state'] === 'never');
+$r = $page($tok['token2'], ['post' => $save + ['activity_log_keep_confirm' => '365']]);
+$s = activityLogKeepRead($db);
+chk('confirmed: saved, waiting, with an Undo button', $s['days'] === 365 && $s['pending'] && str_contains($r['raw'], 'value="undo_activity_log_keep"'), json_encode($s));
+chk('the change is logged', (int)one($db, "SELECT COUNT(*) FROM tblActivityLog WHERE EntityId = 'activity_log_keep'") === 1);
+$page($tok['token2'], ['post' => ['action' => 'undo_activity_log_keep']]);
+chk('Undo works', activityLogKeepRead($db)['state'] === 'forever' && has($db, $old));
+$r = $page($tok['token2'], ['post' => ['action' => 'save_activity_log_keep', 'activity_log_keep_choice' => 'own', 'activity_log_keep_days' => '10']]);
+chk('10 days is refused', str_contains($r['raw'], 'from 30 to 3650') && activityLogKeepRead($db)['state'] === 'forever');
+$r = lh_page($lh, 'alpha', '/manage/activity-log.php', ['cookie' => $tok['token2']]);
+chk('the activity log page shows the setting', $r['status'] === 200 && str_contains($r['raw'], 'id="keep-time"') && str_contains($r['raw'], 'Nothing is deleted.'), (string)$r['status']);
+
 $db->query("DROP DATABASE IF EXISTS `{$name}`");
 echo $fail === 0 ? "OK\n" : "FAILED: {$fail}\n";
 exit($fail === 0 ? 0 : 1);

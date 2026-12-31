@@ -177,6 +177,7 @@ $saveSetting = static function (mysqli $db, string $key, string $value): void {
  * POST handlers
  * ---------------------------------------------------------------------- */
 $saveSuccess = '';
+$keepPreview = null;   /* #2522 — a shorter log keep time waiting for "yes" */
 $saveError   = '';
 $saveWarning = '';     /* #1304 — non-blocking SSRF heads-up (private/reserved SMTP host) */
 $webhookNewDrainKey = null;   /* #1909 — one-shot: a freshly regenerated drain key, shown ONCE */
@@ -1157,6 +1158,49 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             } catch (\Throwable $e) {
                 error_log('[manage configuration save_live_follow_idle] ' . $e->getMessage());
                 $saveError = 'Save failed: ' . $e->getMessage();
+            }
+        } elseif ($action === 'save_activity_log_keep' || $action === 'undo_activity_log_keep') {
+            /* #2522, D-215 — how long activity-log lines are kept. Global Admins only, whatever
+               manage_configuration has been given to. All rules live in activity_log_keep.php. */
+            require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'activity_log_keep.php';
+            if (($currentUser['role'] ?? '') !== 'global_admin') {
+                $entitlementDenied = true;
+                http_response_code(403);
+                $saveError = 'Only a Global Admin can change how long the activity log is kept.';
+            } else {
+                try {
+                    $byId = (int)($currentUser['Id'] ?? $currentUser['id'] ?? 0);
+                    if ($action === 'undo_activity_log_keep') {
+                        if (activityLogKeepUndo($db, $byId)) {
+                            logActivity('app_setting.update', 'app_setting', ACTIVITY_LOG_KEEP_KEY, ['undo' => true], 'success');
+                            $saveSuccess = 'Undone. The earlier choice is back.';
+                        } else {
+                            $saveError = 'There is nothing waiting to undo.';
+                        }
+                    } else {
+                        $picked = (string)($_POST['activity_log_keep_choice'] ?? '');
+                        $days = filter_var($picked === 'own' ? ($_POST['activity_log_keep_days'] ?? '') : $picked, FILTER_VALIDATE_INT);
+                        if ($days === false || !activityLogKeepValidDays($days)
+                            || ($picked !== 'own' && !isset(ACTIVITY_LOG_KEEP_CHOICES[$days]))) {
+                            $saveError = 'Choose a period, or your own number of days from ' . ACTIVITY_LOG_KEEP_MIN_DAYS . ' to ' . ACTIVITY_LOG_KEEP_MAX_DAYS . '.';
+                        } else {
+                            $keepNow = activityLogKeepRead($db);
+                            if (activityLogKeepIsShorter($days, activityLogKeepInForce($keepNow))
+                                && (string)($_POST['activity_log_keep_confirm'] ?? '') !== (string)$days) {
+                                /* Nothing is saved yet: show what would go and ask. */
+                                $keepPreview = ['days' => $days] + activityLogKeepCount($db, $days);
+                            } else {
+                                $from = activityLogKeepChoose($db, $days, $byId);
+                                logActivity('app_setting.update', 'app_setting', ACTIVITY_LOG_KEEP_KEY, ['days' => $days, 'start' => $from], 'success');
+                                $saveSuccess = $days === 0 ? 'Saved. Activity-log lines are kept for ever.'
+                                    : 'Saved. Activity-log lines are kept for ' . activityLogKeepWords($days) . '.';
+                            }
+                        }
+                    }
+                } catch (\Throwable $e) {
+                    error_log('[manage configuration save_activity_log_keep] ' . $e->getMessage());
+                    $saveError = 'Save failed: ' . $e->getMessage();
+                }
             }
         } elseif ($action === 'save_admin_idle') {
             /* D-105 / #2395 — how long the admin area may sit unused before the
@@ -3384,6 +3428,117 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
         [$adminIdleAmt, $adminIdleUnit] = $adminIdleMin % 1440 === 0 ? [intdiv($adminIdleMin, 1440), 'days']
             : ($adminIdleMin % 60 === 0 ? [intdiv($adminIdleMin, 60), 'hours'] : [$adminIdleMin, 'minutes']);
     ?>
+<?php if (settingsHubShow('activity-log-keep')): /* settings-card:activity-log-keep */ ?>
+    <div class="card bg-body-tertiary border-secondary mb-4" id="activity-log-keep">
+        <div class="card-header admin-card-header">
+            <h2 class="h5 mb-0"><i aria-hidden="true" class="bi bi-calendar-x me-2"></i>Activity log: how long it is kept</h2>
+        </div>
+        <div class="card-body">
+        <?php if (($currentUser['role'] ?? '') !== 'global_admin'): ?>
+            <p class="small text-secondary mb-0">Only a Global Admin can see and change this.</p>
+        <?php else:
+            require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'activity_log_keep.php';
+            $keep = activityLogKeepRead($db);
+            $keepShown = $keepPreview['days'] ?? $keep['days'];
+            $keepOwn = !isset(ACTIVITY_LOG_KEEP_CHOICES[$keepShown]);
+            $keepLast = activityLogKeepLastRun($db);
+            $keepRemaining = null;
+            $keepBlockedWhy = null;
+            try {
+                $keepBlockedWhy = activityLogKeepBlocked($db);
+                if ($keep['state'] === 'period' && !$keep['pending']) {
+                    $keepRemaining = activityLogKeepCount($db, $keep['days'])['remove'];
+                }
+            } catch (\Throwable $e) {
+                error_log('[manage configuration activity-log-keep] ' . $e->getMessage());
+            }
+        ?>
+            <p class="small text-secondary mb-3">
+                The activity log records what happens on the site, including internet addresses. Choose how long
+                lines are kept. Until you choose, nothing is deleted. A shorter period starts 24 hours after you
+                save it, so a mistake can be undone. Licence-usage records for CCLI reports are stored separately
+                and are not affected. Lines that are the only copy of song information are kept, with the person's
+                account, internet address and browser details removed at the chosen age. Backups hold older lines
+                until those backups are removed.
+            </p>
+            <?php if ($keep['state'] === 'unreadable'): ?>
+                <p class="alert alert-warning small" role="alert">The setting could not be read, so nothing is being deleted.</p>
+            <?php elseif ($keep['state'] === 'damaged'): ?>
+                <p class="alert alert-warning small" role="alert">The saved setting is damaged, so nothing is being deleted. Choose again and save.</p>
+            <?php elseif ($keep['state'] === 'never'): ?>
+                <p class="mb-2"><strong>Now:</strong> not chosen yet. Nothing is deleted.</p>
+                <?php if ($keep['old'] !== null && activityLogKeepValidDays((int)$keep['old']) && (int)$keep['old'] > 0): ?>
+                    <p class="small text-secondary">An older setting said <?= (int)$keep['old'] ?> days. It is not used until you choose it here.</p>
+                <?php endif; ?>
+            <?php elseif ($keep['pending']): ?>
+                <p class="mb-2"><strong>Chosen:</strong> <?= htmlspecialchars(activityLogKeepWords($keep['days']), ENT_QUOTES, 'UTF-8') ?>.
+                    Nothing is deleted before <?= ihymnsTimeHtml($keep['start']) ?>.</p>
+                <?php if ($keep['prev'] !== $keep['days']): ?>
+                    <form data-unsaved method="post" class="mb-3">
+                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
+                        <input type="hidden" name="action" value="undo_activity_log_keep">
+                        <button type="submit" class="btn btn-sm btn-outline-warning"><i aria-hidden="true" class="bi bi-arrow-counterclockwise me-1"></i>Undo</button>
+                    </form>
+                <?php endif; ?>
+            <?php else: ?>
+                <p class="mb-2"><strong>Now:</strong> <?= htmlspecialchars(activityLogKeepWords($keep['days']), ENT_QUOTES, 'UTF-8') ?>.</p>
+            <?php endif; ?>
+            <?php if ($keepBlockedWhy === 'no_record_table'): ?>
+                <p class="alert alert-warning small" role="alert">Nothing can be deleted until the &ldquo;Activity-log clean-up record&rdquo; update has been run on the Database Setup page.</p>
+            <?php elseif ($keepBlockedWhy === 'restore'): ?>
+                <p class="alert alert-warning small" role="alert">A database restore left a note, so nothing is being deleted.</p>
+            <?php endif; ?>
+            <p class="small text-secondary">
+                <?php if ($keepLast !== null): ?>Last clean-up: <?= ihymnsTimeHtml($keepLast['at']) ?>, <?= number_format($keepLast['lines']) ?> line(s) removed.<?php else: ?>No clean-up has removed anything yet.<?php endif; ?>
+                <?php if ($keepRemaining !== null): ?> Lines waiting to be removed: <?= number_format($keepRemaining) ?>.<?php endif; ?>
+            </p>
+
+            <?php if ($keepPreview !== null): ?>
+                <div class="alert alert-warning" role="alert">
+                    <p class="mb-2">Keeping lines for <strong><?= htmlspecialchars(activityLogKeepWords($keepPreview['days']), ENT_QUOTES, 'UTF-8') ?></strong>
+                        would remove <strong><?= number_format($keepPreview['remove']) ?></strong> line(s) as things are now,
+                        and keep those from <?= htmlspecialchars($keepPreview['keptFrom'], ENT_QUOTES, 'UTF-8') ?> (UTC) onwards.
+                        <?php if ($keepPreview['blank'] > 0): ?><?= number_format($keepPreview['blank']) ?> older line(s) holding song information would be kept, without personal details.<?php endif; ?>
+                        Nothing is removed for 24 hours. Removed lines cannot be brought back, except from a backup.</p>
+                    <form data-unsaved method="post">
+                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
+                        <input type="hidden" name="action" value="save_activity_log_keep">
+                        <input type="hidden" name="activity_log_keep_choice" value="own">
+                        <input type="hidden" name="activity_log_keep_days" value="<?= (int)$keepPreview['days'] ?>">
+                        <input type="hidden" name="activity_log_keep_confirm" value="<?= (int)$keepPreview['days'] ?>">
+                        <button type="submit" class="btn btn-warning btn-sm">Yes, keep for <?= htmlspecialchars(activityLogKeepWords($keepPreview['days']), ENT_QUOTES, 'UTF-8') ?></button>
+                        <a class="btn btn-outline-secondary btn-sm" href="<?= htmlspecialchars(settingsHubUrl('security', 'activity-log-keep'), ENT_QUOTES, 'UTF-8') ?>">Cancel</a>
+                    </form>
+                </div>
+            <?php endif; ?>
+
+            <form data-unsaved method="post" class="row g-3 admin-form-row">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
+                <input type="hidden" name="action" value="save_activity_log_keep">
+                <div class="col-auto">
+                    <label for="activity_log_keep_choice" class="form-label">Keep lines for</label>
+                    <select name="activity_log_keep_choice" id="activity_log_keep_choice" class="form-select">
+                        <?php foreach (ACTIVITY_LOG_KEEP_CHOICES as $d => $words): ?>
+                            <option value="<?= $d ?>"<?= !$keepOwn && $d === $keepShown ? ' selected' : '' ?>><?= htmlspecialchars($words, ENT_QUOTES, 'UTF-8') ?></option>
+                        <?php endforeach; ?>
+                        <option value="own"<?= $keepOwn ? ' selected' : '' ?>>My own number of days</option>
+                    </select>
+                </div>
+                <div class="col-auto">
+                    <label for="activity_log_keep_days" class="form-label">Own number of days</label>
+                    <input type="number" name="activity_log_keep_days" id="activity_log_keep_days" class="form-control" style="max-width: 8rem;"
+                           min="<?= ACTIVITY_LOG_KEEP_MIN_DAYS ?>" max="<?= ACTIVITY_LOG_KEEP_MAX_DAYS ?>" step="1" value="<?= $keepOwn ? (int)$keepShown : '' ?>">
+                </div>
+                <div class="col-auto">
+                    <span class="form-label admin-label-spacer" aria-hidden="true"></span>
+                    <button type="submit" class="btn btn-primary"><i aria-hidden="true" class="bi bi-save me-1"></i>Save</button>
+                </div>
+            </form>
+        <?php endif; ?>
+        </div>
+    </div>
+<?php endif; /* /settings-card:activity-log-keep */ ?>
+
 <?php if (settingsHubShow('admin-idle')): /* settings-card:admin-idle */ ?>
     <div class="card bg-body-tertiary border-secondary mb-4" id="admin-idle">
         <div class="card-header admin-card-header">

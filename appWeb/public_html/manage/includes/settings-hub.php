@@ -51,6 +51,7 @@ const SETTINGS_HUB_TOPICS = [
         'icon'  => 'bi-shield-check',
         'blurb' => 'Bot protection, how long admins stay signed in, and a sign-in for each device.',
         'cards' => [
+            'activity-log-keep' => ['Activity log: how long it is kept', 'activity-log-keep', 'activity log keep delete retention how long ip address privacy history'],
             'admin-idle'    => ['Admin sign-in length', 'admin-idle', 'idle timeout log out session expire minutes signed in admin'],
             'captcha'       => ['CAPTCHA (bot protection)', 'captcha', 'captcha bot robot spam turnstile recaptcha hcaptcha protection challenge'],
             'device-signin' => ['A sign-in for each device', 'device-signin', 'device sign in each phone key enrol sign out everywhere install'],
@@ -155,6 +156,7 @@ const SETTINGS_HUB_ACTIONS = [
     'save_live_follow_idle' => 'live-follow-idle',
     'save_church_service_extras' => 'church-service-extras',
     'save_admin_idle' => 'admin-idle',
+    'save_activity_log_keep' => 'activity-log-keep', 'undo_activity_log_keep' => 'activity-log-keep',
     'save_pd_publication_threshold' => 'pd-threshold',
     'save_search_visibility' => 'search-visibility',
     'save_pd_scope' => 'pd-scope',

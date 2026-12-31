@@ -22,6 +22,7 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'csv_safe.php'; // ihymns_fputcsv() — CSV formula-injection neutraliser
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'time_display.php'; // #2290 shared <time> element (viewer-local via js/utils/datetime.js)
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'activity_log_retention.php'; // #2401 read-only clean-up dry run
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'activity_log_keep.php'; // #2522 how long lines are kept
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'activity_log_geo.php'; // #1969 API-coverage Batch 5 — shared with api.php's admin_ip_geolocate
 
 requireAuth();
@@ -751,12 +752,10 @@ try {
         <p class="text-secondary small mb-4">
             A record of the important things that happen across the site —
             people signing in, admins adding or changing content, requests
-            from the apps, and errors. Entries are kept until a clean-up runs.
-            The agreed rule is that, after 90 days, account-linked details are
-            blanked and full network addresses are shortened for visitors from
-            regions where the law treats them as personal data, with the reason
-            recorded. That clean-up is a separate job and has not been switched
-            on: it needs a backup and the owner's approval first.
+            from the apps, and errors. How long lines are kept is shown below; a
+            Global Admin chooses it in Settings. A separate 90-day job, which
+            would blank account-linked details and shorten network addresses, has
+            not been switched on.
         </p>
         <p class="text-secondary small mb-4">
             <i aria-hidden="true" class="bi bi-info-circle me-1"></i>All three environments
@@ -764,6 +763,24 @@ try {
             spans them all — use the <strong>Env</strong> column / filter to tell them apart.
             The <strong>When</strong> column shows your <strong>local</strong> time
             (your own time zone, shown beside each time); CSV export is in UTC.
+        </p>
+
+        <?php
+        /* #2522 — the chosen keep time and the last clean-up. */
+        $keep = activityLogKeepRead($db);
+        $keepLast = activityLogKeepLastRun($db);
+        ?>
+        <p class="small mb-3" id="keep-time">
+            <i aria-hidden="true" class="bi bi-calendar-x me-1"></i><strong>Kept:</strong>
+            <?php if ($keep['state'] === 'period'): ?>
+                <?= htmlspecialchars(activityLogKeepWords($keep['days']), ENT_QUOTES, 'UTF-8') ?><?php if ($keep['pending']): ?> (nothing is removed before <?= ihymnsTimeHtml($keep['start']) ?>)<?php endif; ?>.
+            <?php elseif ($keep['state'] === 'unreadable' || $keep['state'] === 'damaged'): ?>
+                the setting could not be read, so nothing is being deleted.
+            <?php else: ?>
+                until a period is chosen. Nothing is deleted.
+            <?php endif; ?>
+            <?php if ($keepLast !== null): ?>Last clean-up: <?= ihymnsTimeHtml($keepLast['at']) ?>, <?= number_format($keepLast['lines']) ?> line(s) removed.<?php endif; ?>
+            <?php if (($currentUser['role'] ?? '') === 'global_admin'): ?><a href="/manage/configuration?topic=security#activity-log-keep">Change</a><?php endif; ?>
         </p>
 
         <?php
