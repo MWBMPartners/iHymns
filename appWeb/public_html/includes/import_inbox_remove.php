@@ -100,12 +100,22 @@ function _importClearPlan(\mysqli $db, int $sourceId): array
         $from = array_map(static fn(array $i): string => IMPORT_CORRECTION_SOURCE . (int)$i['Id'], $items);
         $format = IMPORT_CORRECTION_FORMAT;
         $marks = implode(',', array_fill(0, count($from), '?'));
-        $s = $db->prepare("SELECT d.`Id`, d.`LyricsId` FROM `tblLyricsSourceDocuments` d JOIN `tblLyrics` ly ON ly.`Id` = d.`LyricsId`
-            WHERE d.`Format` = ? AND ly.`Source` IN ({$marks}) ORDER BY d.`Id` FOR UPDATE");
+        /* Found without locking, then each row locked by its id: a locking search would hold every
+           stored correction, other books' too (#2561). The items are locked, so this book gains none. */
+        $s = $db->prepare("SELECT d.`Id` FROM `tblLyricsSourceDocuments` d JOIN `tblLyrics` ly ON ly.`Id` = d.`LyricsId`
+            WHERE d.`Format` = ? AND ly.`Source` IN ({$marks}) ORDER BY d.`Id`");
         $s->bind_param(str_repeat('s', count($from) + 1), $format, ...$from);
         $s->execute();
-        $corrections = $s->get_result()->fetch_all(MYSQLI_ASSOC);
+        $found = array_column($s->get_result()->fetch_all(MYSQLI_ASSOC), 'Id');
         $s->close();
+        $lock = $db->prepare('SELECT `Id`, `LyricsId` FROM `tblLyricsSourceDocuments` WHERE `Id` = ? FOR UPDATE');
+        foreach ($found as $documentId) {
+            $lock->bind_param('i', $documentId);
+            $lock->execute();
+            $row = $lock->get_result()->fetch_assoc();
+            if ($row !== null) { $corrections[] = $row; }
+        }
+        $lock->close();
     }
     $meta = json_decode((string)($source['MetaJson'] ?? ''), true) ?: [];
     $left = array_values(array_filter((array)($meta['filesToRemove'] ?? []), 'is_string'));
@@ -192,8 +202,9 @@ function _importClearRows(\mysqli $db, int $sourceId, array $plan): void
         /* The page rows stay; their link to the picture is cleared by the database. */
         $db->query('DELETE FROM `tblImportFiles` WHERE `Id` IN (' . implode(',', $plan['fileIds']) . ')');
     }
-    if ($plan['documentIds'] !== []) {
-        $db->query('DELETE FROM `tblLyricsSourceDocuments` WHERE `Id` IN (' . implode(',', $plan['documentIds']) . ')');
+    /* One at a time, so only these rows are locked. */
+    foreach ($plan['documentIds'] as $documentId) {
+        $db->query('DELETE FROM `tblLyricsSourceDocuments` WHERE `Id` = ' . (int)$documentId);
     }
     if ($plan['remove'] !== []) {
         $ids = implode(',', $plan['remove']);

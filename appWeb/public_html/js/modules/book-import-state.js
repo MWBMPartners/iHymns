@@ -117,7 +117,7 @@ export function clearSentence(p) {
     const parts = [];
     if (p.pictures) parts.push(`${plural(p.pictures, 'page picture', 'page pictures')} (${(p.pictureBytes / 1048576).toFixed(1)} MB)`);
     if (p.pagesOfWords) parts.push(`the words of ${plural(p.pagesOfWords, 'page', 'pages')}`);
-    if (p.undecidedSongs) parts.push(`${plural(p.undecidedSongs, 'song', 'songs')} nobody has decided on`);
+    if (p.undecidedSongs) parts.push(`${plural(p.undecidedSongs, 'song', 'songs')} nobody has decided on (including any set aside, with the edits saved on them)`);
     if (p.decidedSongs) parts.push(`the words kept for ${plural(p.decidedSongs, 'decided song', 'decided songs')}`);
     if (p.corrections) parts.push(`the proposed words of ${plural(p.corrections, 'correction', 'corrections')}`);
     if (p.filesLeftOver) parts.push(`${plural(p.filesLeftOver, 'picture file', 'picture files')} left over from last time`);

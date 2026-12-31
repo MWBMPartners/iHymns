@@ -73,6 +73,8 @@ const fakeFetch = async (input, init = {}) => {
 /* ------------------------------------------------------------------ the pretend browser */
 let run = 0;
 let went = [];
+let sources = [];
+const dirty = () => sources.filter((src) => src.isDirty()).map((src) => src.id);
 const settle = async () => { for (let i = 0; i < 60; i++) await new Promise((r) => setImmediate(r)); };
 async function open(attributes) {
     let html = container.replace(/data-source=""/, 'data-source="7"');
@@ -87,6 +89,9 @@ async function open(attributes) {
     w.setTimeout = (f) => { setImmediate(f); return 0; };
     w.fetch = globalThis.fetch = fakeFetch;
     went = [];
+    /* The shared "unsaved changes" warning: keep what the screen tells it. */
+    sources = [];
+    w.iHymnsUnsaved = { registerSource: (src) => sources.push(src) };
     /* jsdom cannot navigate: stand in for the one call the script makes. */
     const win = new Proxy(w, { get: (t, k) => (k === 'location' ? { assign: (u) => went.push(u) } : (typeof t[k] === 'function' ? t[k].bind(t) : t[k])) });
     Object.defineProperty(globalThis, 'window', { value: win, configurable: true, writable: true });
@@ -195,7 +200,7 @@ $(doc, '#br-pair-2').value = '';
 answers.admin_import_item_correct = [reply(422, { reason: 'repeated_section', section: 1 })];
 await press(button(doc, 'Send the correction'));
 eq('the pairs are saved before sending', writes().map((c) => c.action), ['admin_import_item_edit', 'admin_import_item_correct']);
-eq('each section carries the one it replaces, or none', writes()[0].body.draft.components.map((c) => c.id), [30, undefined]);
+eq('each section carries the one it replaces, or says it is new', writes()[0].body.draft.components.map((c) => c.id), [30, null]);
 eq('it goes against the matching song', writes()[1].body.songId, 'INV-0001');
 eq('a refusal points at its section', doc.querySelectorAll('.br-section')[1].classList.contains('br-refused'), true);
 
@@ -207,6 +212,60 @@ sent = [];
 await press(button(doc, 'More songs'));
 eq('more songs are asked for after the last one', sent.map((c) => c.query.after), ['5']);
 eq('and added to the list', doc.querySelectorAll('#br-items li').length, 2);
+
+/* ------------------------------------------------------------------ choices made earlier are shown again (#2561) */
+const choose = (doc, sel, value) => { const n = $(doc, sel); n.value = value; n.dispatchEvent(new doc.defaultView.Event('change', { bubbles: true })); };
+const twoSections = (first, second) => {
+    const view = freshItem();
+    view.item.draft.title = 'Plain';
+    view.item.draft.components = [{ type: 'verse', number: 1, lines: ['one'], ...first }, { type: 'chorus', number: 0, lines: ['two'], ...second }];
+    view.match = { songId: 'INV-0001', title: 'Old', number: 1, sections: [{ id: 31, type: 'chorus', number: 0, lines: ['x'] }, { id: 30, type: 'verse', number: 1, lines: ['y'] }] };
+    return view;
+};
+itemView = twoSections({ id: 31 }, { id: null });
+doc = await open({ item: 5 });
+eq('the sections chosen before are chosen again, and "new" stays new', [...doc.querySelectorAll('.br-pair')].map((n) => n.value), ['31', '']);
+itemView = twoSections({ id: null }, { id: 30 });
+doc = await open({ item: 5 });
+eq('a section already chosen is not suggested a second time', [...doc.querySelectorAll('.br-pair')].map((n) => n.value), ['', '30']);
+itemView = twoSections({ id: 999 }, {});
+doc = await open({ item: 5 });
+eq('a choice the song no longer has falls back to the suggestion', [...doc.querySelectorAll('.br-pair')].map((n) => n.value), ['30', '31']);
+
+/* ------------------------------------------------------------------ the unsaved warning covers the note and the choices (#2561) */
+itemView = twoSections({}, {});
+doc = await open({ item: 5 });
+eq('nothing is unsaved on opening', dirty(), []);
+type(doc, '#br-note', 'Not a hymn');
+eq('a typed note is unsaved', dirty(), ['br-extras']);
+type(doc, '#br-note', '');
+eq('an emptied note is not', dirty(), []);
+choose(doc, '#br-pair-2', '');
+eq('a changed section choice is unsaved', dirty(), ['br-extras']);
+sent = [];
+const extras = sources.find((src) => src.id === 'br-extras');
+eq('Save cannot keep it, and says so', [await extras.save(), writes().length, /Send the correction/.test(status(doc))], [false, 0, true]);
+extras.discard();
+eq('throwing it away puts the choice back', [$(doc, '#br-pair-2').value, dirty()], ['31', []]);
+type(doc, '#br-title', 'Changed');
+eq('the song is what Ctrl+S saves when the note is unsaved too', [sources.find((src) => src.id === 'br-item').kind], ['editor']);
+type(doc, '#br-title', 'Plain');
+type(doc, '#br-note', 'Not a hymn');
+await press(button(doc, 'Turn this song down'));
+eq('once answered there is nothing left to warn about', [dirty(), went.length], [[], 1]);
+
+/* ------------------------------------------------------------------ a stored picture that has gone missing (#2561) */
+itemView = freshItem();
+doc = await open({ item: 5 });
+sent = [];
+$(doc, '#br-pages img').dispatchEvent(new doc.defaultView.Event('error'));
+await settle();
+eq('a picture that will not load is fetched again', sent.filter((c) => c.action === 'admin_import_page_picture').map((c) => c.body), [{ sourceId: 7, page: 41 }]);
+eq('and shown afresh, not from the browser\'s memory', $(doc, '#br-pages img').getAttribute('src'), '/manage/import-file?id=8&again=1');
+sent = [];
+$(doc, '#br-pages img').dispatchEvent(new doc.defaultView.Event('error'));
+await settle();
+eq('only once, then it says so', [sent.length, $(doc, '#br-pages img'), /could not be shown/.test($(doc, '#br-pages').textContent)], [0, null, true]);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

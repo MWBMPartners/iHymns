@@ -253,7 +253,7 @@ doc = await open('7');
 let asked = '';
 doc.defaultView.confirm = (text) => { asked = text; return false; };
 await press(button(doc, 'Remove its words and pictures'));
-eq('the counts are shown before anything is removed', [asked.includes('2 page pictures (2.0 MB)'), asked.includes('4 songs nobody has decided on'),
+eq('the counts are shown before anything is removed', [asked.includes('2 page pictures (2.0 MB)'), asked.includes('4 songs nobody has decided on (including any set aside, with the edits saved on them)'),
     asked.includes('1 song already accepted stays in its songbook and is not changed.'), calls('admin_import_clear').length], [true, true, true, 0]);
 eq('and the corrections whose proposed words go', asked.includes('the proposed words of 2 corrections'), true);
 doc.defaultView.confirm = () => true;

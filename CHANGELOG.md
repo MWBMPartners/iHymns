@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- fix(import): on the book review screens a typed note and changed section choices now count as unsaved; section choices made earlier are shown again; a stored page picture that has gone is fetched again; the box before removing a book's words says it includes songs set aside; and removing a book's words no longer locks other books' corrections (#2561).
 - fix(ci): deploys to the main, beta and alpha sites now take turns, so two cannot upload into their shared server folders at once (#2513).
 - fix(apple): a Live Follow or Service Mode poll that answers after Leave no longer updates the screen (#2537).
 - fix(api): updating a work that has no tune name no longer answers 500 (#2548).

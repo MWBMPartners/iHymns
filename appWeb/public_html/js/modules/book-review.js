@@ -41,6 +41,7 @@ const state = {
     sections: [],       // {source, type, number, text, box}
     writers: [],
     tunes: [],
+    picks: [],          // {row, select}: which section of the song we have each one replaces
     page: 0,
     zoom: false,
     busy: false,
@@ -162,6 +163,21 @@ function formNow() {
 const draftNow = () => buildDraft(state.view.item.draft, formNow());
 const isDirty = () => !!state.view && canDecide(state.view.item.state) && state.sections !== null
     && JSON.stringify(draftNow()) !== state.baseline;
+
+/* The reason for turning a song down and the section choices are not part of the draft, so Save
+   does not keep them. They are warned about as a second source (#2561). `row.pairBase` is what a
+   choice showed before the person first changed it. */
+const noteTyped = () => (byId('br-note')?.value.trim() || '') !== '';
+const pairsChanged = () => state.picks.some((p) => p.row.pairBase !== undefined
+    && state.sections.includes(p.row) && p.select.value !== p.row.pairBase);
+const extrasDirty = () => !!state.view && canDecide(state.view.item.state) && (noteTyped() || pairsChanged());
+const keepPairs = () => { for (const p of state.picks) { delete p.row.pairBase; p.select.dataset.was = p.select.value; } };
+const dropExtras = () => { const note = byId('br-note'); if (note) note.value = ''; keepPairs(); };
+
+function discardExtras() {
+    for (const p of state.picks) if (p.row.pairBase !== undefined) p.select.value = p.row.pairBase;
+    dropExtras();
+}
 
 function forgetDeviceDraft() {
     window.clearTimeout(state.timer);
@@ -328,8 +344,16 @@ async function showPage() {
         if (state.view.pages[state.page] !== page || !frame.isConnected) return;   /* moved on meanwhile */
     }
     if (page.fileId === null) { frame.replaceChildren(el('p', { className: 'small' }, 'There is no picture of this page.')); return; }
+    /* The stored file can have gone from the disk: ask for it once more, past the browser's copy. */
+    const picture = el('img', { src: '/manage/import-file?id=' + page.fileId + (page.refetched ? '&again=1' : ''),
+        alt: `Page ${page.page} of the book`, className: 'br-picture' });
+    picture.addEventListener('error', () => {
+        if (state.view.pages[state.page] !== page || !frame.isConnected) return;
+        if (page.canFetch && !page.refetched) { page.refetched = true; page.fileId = null; showPage(); return; }
+        frame.replaceChildren(el('p', { className: 'small' }, 'The picture of this page could not be shown.'));
+    });
     frame.replaceChildren(
-        el('img', { src: '/manage/import-file?id=' + page.fileId, alt: `Page ${page.page} of the book`, className: 'br-picture' }),
+        picture,
         ...page.boxes.map((b) => {
             const mark = el('span', { className: 'br-box', title: b.word, 'aria-hidden': 'true' });
             Object.assign(mark.style, { left: b.left / 100 + '%', top: b.top / 100 + '%', width: b.width / 100 + '%', height: b.height / 100 + '%' });
@@ -387,6 +411,7 @@ function refused(r) {
 /** Leave this song once it has been answered. */
 function moveOn() {
     forgetDeviceDraft();
+    dropExtras();
     state.baseline = JSON.stringify(draftNow());   /* nothing left to warn about */
     window.location.assign(afterAnswer(state.source, state.view.nextWaiting));
 }
@@ -457,6 +482,7 @@ async function reshape(action, extra, said) {
     const r = await post(action, { itemId: state.item, version: state.version, ...extra });
     if (r.status !== 200) { refused(r); return; }
     forgetDeviceDraft();
+    dropExtras();
     state.baseline = JSON.stringify(draftNow());
     say(said);
     const made = r.data.newItemIds?.[0] || r.data.itemId;
@@ -489,29 +515,43 @@ function correctionPanel(match) {
     if (!match || match.sections.length === 0) return null;
     const list = el('div', {});
     let picks = [];
+    /* What was chosen last time, kept on the section itself: an id, '' for "a new section", or
+       undefined when nothing was chosen or the song no longer has that section. */
+    const earlier = (row) => {
+        if (!row.source || !('id' in row.source)) return undefined;
+        if (row.source.id === null) return '';
+        return match.sections.some((s) => s.id === row.source.id) ? String(row.source.id) : undefined;
+    };
     const fill = () => {
-        const suggested = suggestPairs(state.sections.map((s) => ({ type: s.type.value, number: s.number.value })), match.sections);
+        const taken = new Set(state.sections.map((s) => earlier(s)));
+        const suggested = suggestPairs(state.sections.map((s) => ({ type: s.type.value, number: s.number.value })),
+            match.sections.filter((s) => !taken.has(String(s.id))));
         const was = new Map(picks.map((p) => [p.row, p.select.value]));
         picks = state.sections.map((row, i) => {
             const select = el('select', { className: 'form-select form-select-sm br-pair', id: `br-pair-${i + 1}` },
                 el('option', { value: '' }, 'A new section'),
                 ...match.sections.map((s) => el('option', { value: String(s.id) }, `${sectionName(s)}: ${s.lines[0] || ''}`)));
-            select.value = was.has(row) ? was.get(row) : suggested[i];
-            return { row, select };
+            select.value = was.has(row) ? was.get(row) : earlier(row) ?? suggested[i];
+            select.dataset.was = select.value;
+            select.addEventListener('change', () => { row.pairBase ??= select.dataset.was; });
+            return { row, select, suggested: suggested[i] };
         });
+        state.picks = picks;
         list.replaceChildren(...picks.map((p, i) => el('div', { className: 'mb-1' },
             el('label', { className: 'form-label small mb-0', for: `br-pair-${i + 1}` },
                 `Section ${i + 1} (${p.row.type.value} ${p.row.number.value}) replaces`), p.select)));
     };
     const send = () => once(async () => {
         /* The answer is stored in the draft, by the section's own object, never by its place. */
-        for (const { row, select } of picks) {
+        for (const { row, select, suggested } of picks) {
             const source = { ...(row.source || {}) };
-            if (select.value === '') delete source.id;
-            else source.id = Number(select.value);
+            /* "A new section" chosen over a suggestion is remembered as null. */
+            if (select.value !== '') source.id = Number(select.value);
+            else if (suggested !== '' || 'id' in source) source.id = null;
             row.source = Object.keys(source).length > 0 || row.source ? source : null;
         }
         if (isDirty() && !(await save())) return;
+        keepPairs();
         const r = await post('admin_import_item_correct', { itemId: state.item, version: state.version, songId: match.songId });
         if (r.status !== 200) { refused(r); return; }
         say('Sent for approval.');
@@ -530,6 +570,7 @@ function render(draft) {
     const { item, match, songbook, source, switchedOnEarly, previous, next } = state.view;
     const deciding = canDecide(item.state);
     state.sections = [];
+    state.picks = [];
     state.page = 0;
     byId('br-head').replaceChildren(
         el('p', {}, el('a', { href: listAddress('waiting') }, 'Songs from ' + (source.title || 'this book'))),
@@ -615,8 +656,15 @@ async function loadItem() {
  */
 function track() {
     if (state.tracked || !window.iHymnsUnsaved?.registerSource) return;
-    window.iHymnsUnsaved.registerSource({ id: 'br-item', kind: 'page', label: 'This song', hasOnSave: true,
+    /* 'editor': Ctrl/Cmd+S still saves the song when the other source is unsaved too. */
+    window.iHymnsUnsaved.registerSource({ id: 'br-item', kind: 'editor', label: 'This song', hasOnSave: true,
         isDirty, save, discard: () => { forgetDeviceDraft(); state.baseline = JSON.stringify(draftNow()); } });
+    window.iHymnsUnsaved.registerSource({ id: 'br-extras', kind: 'page', label: 'Your note or section choices', hasOnSave: true,
+        isDirty: extrasDirty, discard: discardExtras,
+        save: async () => {
+            say('Save does not keep these. A note is sent with "Turn this song down", and section choices with "Send the correction".');
+            return false;
+        } });
     state.tracked = true;
 }
 

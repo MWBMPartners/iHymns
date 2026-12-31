@@ -61,7 +61,7 @@ $make = static function (string $key, string $abbr, int $n) use ($db, $uid, $lin
     return [$src, $run, $ids];
 };
 [$src, $run, $ids] = $make('alpha', 'INA', 6);
-[$other] = $make('beta', 'INB', 1);
+[$other, , $otherIds] = $make('beta', 'INB', 2);
 [$accepted, $turnedDown, $toSplit, $aside, $correcting, $waiting] = $ids;
 
 $only = (int)importFileStore($db, $src, $picture(10), $uid, ['pageNumber' => 1, 'root' => $root])['body']['fileId'];
@@ -99,11 +99,12 @@ chk('set-up: another correction is sent', importItemSendCorrection($db, $waiting
 $refused = (int)$db->query('SELECT MAX(Id) FROM tblLyricsReviewQueue')->fetch_row()[0];
 $sha = (string)(lyricsQueueGet($db, $refused, $uid)['body']['proposalSha'] ?? '');
 chk('set-up: it is turned down', lyricsQueueDecide($db, $refused, 'rejected', 'no', $uid, ['proposalSha' => $sha])['status'] === 200);
-$otherItem = (int)$db->query("SELECT Id FROM tblImportItems WHERE SourceId = {$other}")->fetch_row()[0];
-$db->query("INSERT INTO tblLyrics (SongId, Source, IsPrimary, Status) VALUES ('{$songId}', 'scan-import:{$otherItem}', 0, 'rejected')");
-$otherLyrics = (int)$db->insert_id;
-$db->query("INSERT INTO tblLyricsSourceDocuments (LyricsId, Format, Source, RawPayload, Sha256)
-    VALUES ({$otherLyrics}, 'import-draft-json', 'scan-import:{$otherItem}', '{\"components\":[]}', REPEAT('c', 64))");
+/* The other book sends one too, against a song of its own. */
+$theirs = importItemAccept($db, $otherIds[0], $version($otherIds[0]), $uid);
+chk('set-up: the other book has a song', $theirs['status'] === 200, json_encode($theirs['body']));
+$sent = importItemSendCorrection($db, $otherIds[1], $version($otherIds[1]), (string)($theirs['body']['songId'] ?? ''), $uid);
+chk('set-up: the other book sends a correction', $sent['status'] === 200, json_encode($sent['body']));
+$otherLyrics = (int)$db->query("SELECT LyricsId FROM tblImportItems WHERE Id = {$otherIds[1]}")->fetch_row()[0];
 
 $songNow = static fn(): string => json_encode([$rows("SELECT * FROM tblSongs WHERE SongId = '{$songId}'"),
     $rows("SELECT l.* FROM tblLyricLines l JOIN tblSongComponents c ON c.Id = l.ComponentId WHERE c.SongId = '{$songId}' ORDER BY l.Id")]);
@@ -142,11 +143,24 @@ chk('a book changed since the preview is left alone', $clear($preview['fingerpri
 $db->query("UPDATE tblImportItems SET State = 'waiting' WHERE Id = {$waiting}");
 
 echo "the clear\n";
-$preview = importSourceClearPreview($db, $src)['body'];
+/* Somebody else is working on the other book's correction: that does not hold this clear up (#2561). */
+$holder = new mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME, (int)DB_PORT);
+$holder->begin_transaction();
+$holder->query("SELECT Id FROM tblLyricsSourceDocuments WHERE LyricsId = {$otherLyrics} FOR UPDATE");
+$holder->query("SELECT Id FROM tblLyrics WHERE Id = {$otherLyrics} FOR UPDATE");
+$db->query('SET SESSION innodb_lock_wait_timeout = 1');
+$looked = static function (callable $work): array {
+    try { return $work(); } catch (\Throwable $e) { return ['status' => 0, 'body' => ['error' => $e->getMessage()]]; }
+};
+$preview = $looked(static fn(): array => importSourceClearPreview($db, $src));
+chk('another book\'s correction is not locked by the look', $preview['status'] === 200, json_encode($preview['body']));
+$preview = $preview['body'];
 /* A file that will not go: its folder cannot be written to. */
 chmod(dirname($onlyPath), 0500);
-$done = $clear($preview['fingerprint']);
+$done = $looked(static fn(): array => $clear((string)($preview['fingerprint'] ?? '')));
 chmod(dirname($onlyPath), 0750);
+$holder->rollback();
+$holder->close();
 chk('it is done', $done['status'] === 200 && $done['body']['pictures'] === 2 && $done['body']['filesNotRemoved'] === 1, json_encode($done['body']));
 chk('page words and picture rows are gone; pages, checks and runs stay', $count('tblImportPageTexts', "PageId IN (SELECT Id FROM tblImportPages WHERE SourceId = {$src})") === 0
     && $count('tblImportFiles', "SourceId = {$src}") === 0 && $count('tblImportPages', "SourceId = {$src}") === 2
@@ -166,7 +180,7 @@ foreach ([$queueId, $refused] as $k) {
     $e = lyricsQueueGet($db, $k, $uid)['body'];
     chk("...so entry {$k} shows no words", $e['proposed'] === null && $e['proposalSha'] === null, json_encode($e['proposed']));
 }
-chk('the other book is untouched', $count('tblImportItems', "SourceId = {$other} AND MachineText <> ''") === 1 && $count('tblImportPageTexts') === 2);
+chk('the other book is untouched', $count('tblImportItems', "SourceId = {$other} AND MachineText <> ''") === 2 && $count('tblImportPageTexts') === 2);
 chk('the picture another book holds stays on disk', is_file($sharedPath));
 chk('a file that would not go is remembered', is_file($onlyPath));
 $again = importSourceClearPreview($db, $src)['body'];
