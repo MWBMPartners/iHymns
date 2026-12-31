@@ -66,6 +66,7 @@ $want = [
     ['sql', $endsInBackslash],
     ['sql', $awkward],
     ['sql', $doubled],
+    ['empty', ''],
     ['sql', $ticks],
     ['sql', 'SELECT 3 - -1, 4/2'],
     ['comment', '-- End of backup'],
