@@ -189,6 +189,8 @@ $db->close();
 echo "the database under test\n";
 chk('every table holds rows (' . count($tables) . ' tables, ' . count($views) . ' views)', count($tables) > 150 && $unfilled === [], json_encode(array_slice($unfilled, 0, 8)));
 
+require_once $repo . '/appWeb/.sql/lib/db-dump.php';
+
 /* ---- fingerprints ---- */
 $ignore = ['tblUsers' => ['DeletionDueAt', 'DeletionReminderSentAt']];   /* a restore moves waiting deletions */
 $fingerprint = static function (bool $signedOut = false) use ($connect, $ignore): array {
@@ -286,6 +288,12 @@ chk('the old file supplies a value for the column the database fills itself', (b
 $made = array_values(array_diff(array_map('basename', glob("{$backups}/*")), [$oldName]));
 chk('backup.php makes a file', $code === 0 && count($made) === 1, $out);
 $newName = $made[0] ?? '';
+$newSql = (string)gzdecode((string)file_get_contents("{$backups}/{$newName}"));
+chk('it is a format 2 file: marked, counted and ended', str_contains($newSql, "\n-- Format: 2\n") && str_contains($newSql, "\n-- Rows: tblUsers 3\n")
+    && str_ends_with($newSql, "-- End of backup\n"));
+chk('it sets UTC and keeps a row numbered 0 as 0', str_contains($newSql, "SET time_zone = '+00:00';") && str_contains($newSql, "SET sql_mode = 'NO_AUTO_VALUE_ON_ZERO';"));
+chk('it leaves out the column the database fills and every view owner', !preg_match('/INSERT INTO `tblLiveFollowJoinCodes` \([^)]*`ActiveCode`/', $newSql) && !str_contains($newSql, 'DEFINER='));
+chk('no part file is left', glob("{$backups}/*.part") === []);
 
 /* ---- restoring ---- */
 foreach (['an old file' => $oldName, "backup.php's file" => $newName] as $label => $file) {
@@ -366,7 +374,6 @@ $c->query('DROP TABLE `zzBig`');
 $c->query('CREATE TABLE `zzBatch` (`v` longtext) ENGINE=InnoDB');
 $c->query("INSERT INTO `zzBatch` VALUES (REPEAT('a', 500000)), (REPEAT('b', 500000))");
 $c->close();
-require_once $repo . '/appWeb/.sql/lib/db-dump.php';
 $had = glob("{$backups}/*");
 [$code, $out] = $run('backup.php', [], ['-d', 'memory_limit=1024M']);
 $fresh = array_values(array_diff(glob("{$backups}/*"), $had));
@@ -376,6 +383,49 @@ foreach ($fresh === [] ? [] : ihymnsDumpPieces(ihymnsDumpChunks($fresh[0])) as [
 }
 chk('two rows that do not fit one batch go in two instructions', count($sizes) === 2 && max($sizes) < 768 * 1024, json_encode($sizes));
 $connect()->query('DROP TABLE `zzBatch`');
+
+/* ---- values that are easy to lose ---- */
+echo "\nexact values through backup.php and back\n";
+$c = $connect();
+$c->query('CREATE TABLE `zzExact` (`id` int PRIMARY KEY, `f` float, `b` varbinary(300), `h` int INVISIBLE DEFAULT 1, `t` timestamp NULL, `twice` int AS (`id` * 2) STORED)');
+$c->query("SET time_zone = '+00:00'");
+$stmt = $c->prepare("INSERT INTO `zzExact` (`id`, `f`, `b`, `h`, `t`) VALUES (?, 0.1234567, ?, 42, '2025-10-26 00:30:00')");
+$id = 1; $bytes = $allBytes . $bs;
+$stmt->bind_param('is', $id, $bytes);
+$stmt->execute();
+$c->query("INSERT INTO `zzExact` (`id`, `b`) VALUES (2, '')");
+$exact = static function () use ($connect): array {
+    $c = $connect();
+    $c->query("SET time_zone = '+00:00'");
+    return $c->query('SELECT `id`, `f` + 0E0, HEX(`b`), `h`, `t`, `twice` FROM `zzExact` ORDER BY `id`')->fetch_all();
+};
+$before = $exact();
+$had = glob("{$backups}/*");
+[$code, $out] = $run('backup.php');
+$fresh = array_values(array_diff(glob("{$backups}/*"), $had));
+$c->query('UPDATE `zzExact` SET `f` = 9, `h` = 9, `b` = NULL, `t` = NULL');
+[$code2, $out2] = $restore(basename($fresh[0] ?? 'none'));
+chk('a FLOAT, binary bytes, a hidden column, a UTC time and an empty value all come back', $code === 0 && $code2 === 0 && $exact() === $before && $before[0][3] === '42',
+    json_encode([$before, $exact()]) . substr($out2, -400));
+chk('binary values are marked as binary', str_contains((string)gzdecode((string)file_get_contents($fresh[0])), "_binary'"));
+$connect()->query('DROP TABLE `zzExact`');
+
+/* ---- a backup that cannot be made ---- */
+echo "\na backup that cannot be made\n";
+$had = glob("{$backups}/*");
+chmod($backups, 0500);
+[$code, $out] = $run('backup.php');
+chmod($backups, 0700);
+chk('exits with 1, says why, and leaves no file', $code === 1 && str_contains($out, 'ERROR:') && glob("{$backups}/*") === $had, $code . ' ' . $out);
+
+/* ---- keeping backups ---- */
+echo "\nwhich backups are kept\n";
+$files = [];
+for ($d = 1; $d <= 10; $d++) { $files["day{$d}"] = strtotime("2025-01-{$d} 12:00:00"); }
+for ($n = 0; $n < 8; $n++) { $files["today{$n}"] = strtotime('2025-01-20 09:00:00') + $n; }
+$prune = ihymnsBackupsToPrune($files);
+sort($prune);
+chk('the 7 newest and the newest of each of the last 7 days', $prune === ['day1', 'day2', 'day3', 'day4', 'today0'], json_encode($prune));
 
 /* ---- on the Setup page the words are HTML ---- */
 echo "\nnames and dates shown on the page\n";
@@ -419,6 +469,8 @@ echo "\nan ordinary database account\n";
 $admin->query("CREATE USER '{$plainUser}'@'%' IDENTIFIED BY 'pw-2375-test'");
 $admin->query("GRANT ALL PRIVILEGES ON `{$dbName}`.* TO '{$plainUser}'@'%'");
 $credentials($plainUser, 'pw-2375-test');
+/* The backups made above have since pushed this one out: put it back. */
+file_put_contents("{$backups}/{$oldName}", gzencode($oldSql));
 $before = $fingerprint();
 [$code, $out] = $restore($oldName);
 /* MySQL will not let an ordinary account remove a view a more powerful one made (here: the test's
