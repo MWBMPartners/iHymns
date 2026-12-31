@@ -275,6 +275,7 @@ CREATE TABLE IF NOT EXISTS tblSongs (
     Title               VARCHAR(500)    NOT NULL,
     NormalizedTitle     VARCHAR(500)    NOT NULL DEFAULT '' COMMENT 'App-maintained fold of Title via ihymns_normalize_title() (Unicode NFKD, strip combining marks, lowercase, fold special letters; iconv//TRANSLIT fallback when ext-intl is absent) for a fast indexed dedup/match pre-filter; the exact compare still runs in PHP. Plain column (not GENERATED) because MySQL cannot reproduce the PHP normalizer. Backfilled on migrate; kept in sync on create/edit (#1066 Theme D)',
     TitleAsTyped        TINYINT(1)      NOT NULL DEFAULT 0 COMMENT '1 = keep this title exactly as typed: it is never put into Title Case (#2544, D-227). Written only through includes/song_title_store.php.',
+    TitleTyped          VARCHAR(500)    NULL DEFAULT NULL COMMENT 'The wording the title was made from, when Title Case changed it; NULL when the title is that wording (#2544, D-232). Written only through includes/song_title_store.php.',
     Subtitle            VARCHAR(500)    NULL DEFAULT NULL COMMENT 'Optional song subtitle (#1741 P1)',
     Disambiguation      VARCHAR(255)    NOT NULL DEFAULT '' COMMENT 'Short parenthetical to distinguish same-named songs (#1741 P1)',
     SongbookAbbr        VARCHAR(10)     NOT NULL COMMENT 'FK to tblSongbooks.Abbreviation; the songbook NAME is read live via JOIN to tblSongbooks.Name (de-normalised SongbookName dropped in WS-E #1013 ph2)',
@@ -3240,6 +3241,7 @@ CREATE TABLE IF NOT EXISTS tblSongAlternativeTitles (
     SongId       VARCHAR(20)  NOT NULL,
     Title        VARCHAR(255) NOT NULL,
     TitleAsTyped TINYINT(1)   NOT NULL DEFAULT 0 COMMENT '1 = keep this title exactly as typed: it is never put into Title Case (#2544, D-227). Written only through includes/song_title_store.php.',
+    TitleTyped   VARCHAR(255) NULL DEFAULT NULL COMMENT 'The wording the title was made from, when Title Case changed it; NULL when the title is that wording (#2544, D-232). Written only through includes/song_title_store.php.',
     Language     VARCHAR(35)  NULL,
     SortOrder    INT UNSIGNED NOT NULL DEFAULT 0,
     Note         VARCHAR(255) NULL,
@@ -3512,6 +3514,7 @@ CREATE TABLE IF NOT EXISTS tblWorks (
     MusicBrainzWorkMBID VARCHAR(50) NULL DEFAULT NULL COMMENT 'MusicBrainz Work MBID (composition identity). Lives on the work, NOT the recording-level identity map, so work-dedup has one home (#1066 Theme D / stress-C2)',
     Title         VARCHAR(255) NOT NULL,
     TitleAsTyped  TINYINT(1)   NOT NULL DEFAULT 0 COMMENT '1 = keep this title exactly as typed: it is never put into Title Case (#2544, D-227). Written only through includes/song_title_store.php.',
+    TitleTyped    VARCHAR(255)  NULL DEFAULT NULL COMMENT 'The wording the title was made from, when Title Case changed it; NULL when the title is that wording (#2544, D-232). Written only through includes/song_title_store.php.',
     Slug          VARCHAR(80)  NOT NULL,
     IlId          VARCHAR(16)  NULL DEFAULT NULL COMMENT 'iLyrics internal id (#1860 §2.2): ILW + 10 zero-padded digits, e.g. ILW0000012345 — sequential catalogue-master identity minted by ilidAllocate() in includes/ilyrics_id.php. Move/rename-stable (never re-keyed). NULL until the Phase-2 backfill/mint-on-create; DORMANT in Phase 1 (no readers).',
     /* Identity + descriptive fields (#1741 P1 §2.2). Ccli is NULL (not '')
