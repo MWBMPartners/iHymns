@@ -1,5 +1,7 @@
 ## [unreleased] — alpha
 
+- fix(ci): deploys on all branches take turns, and none is dropped (#2513).
+
 ## [1.8.0] — 2026-12-24
 
 - change(account): changing your email address now asks you to confirm it is you (your current
