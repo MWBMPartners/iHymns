@@ -255,3 +255,5 @@ machine-detectable:
 | [D-209](209-the-owner-reviews-the-after-launch-ideas.md) | 2026-12-30 | The owner reviews the ideas placed after launch | In force, review owed |
 | [D-210](210-three-large-features-stay-before-launch.md) | 2026-12-30 | Three large features stay before launch | Superseded in part by D-211 (timed lyrics only) |
 | [D-211](211-timed-lyrics-moves-to-after-launch.md) | 2026-12-30 | Lyrics that follow the music in time move to after launch | In force |
+| [D-212](212-debug-output-for-signed-in-administrators-only.md) | 2026-12-30 | Debug output on the test sites is shown to signed-in administrators only | In force |
+| [D-213](213-only-the-setup-page-creates-the-first-account.md) | 2026-12-30 | Public sign-up never creates the first account; only the setup page does | In force |
