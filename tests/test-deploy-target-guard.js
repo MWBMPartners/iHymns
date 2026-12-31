@@ -99,7 +99,7 @@ function deployProblems(yml) {
         for (const [remote, privatePath] of [[value, ''], [good, value]]) {
             const r = run(remote, privatePath);
             if (r.status !== 0) found.push(`a normal folder is refused: ${value}`);
-            if (r.log.includes(value)) found.push('a server folder is printed in the log');
+            if (r.log.replace(/^::add-mask::.*$/gm, '').includes(value)) found.push('a server folder is printed in the log');
         }
     }
     return found;
@@ -118,7 +118,7 @@ function changelogProblems(yml) {
         }
         for (const value of SAFE) {
             const r = run(value, 'x');
-            if (r.status !== 0 || r.log.includes(value)) found.push(`${REF}: a normal folder is refused or printed`);
+            if (r.status !== 0 || r.log.replace(/^::add-mask::.*$/gm, '').includes(value)) found.push(`${REF}: a normal folder is refused or printed`);
         }
         /* With no sign-in details the upload is skipped, as before. */
         if (run('', '').status !== 0) found.push(`${REF}: a skipped upload now fails`);
