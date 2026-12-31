@@ -252,6 +252,15 @@ $db->query("INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, Language)
 $db->query("INSERT INTO tblSongLinks (GroupId, SongId, Note) VALUES (2, 'AA-2', ''), (2, 'CC-1', '')");
 $is('two songs of one songbook are not joined', [422, 'same_songbook'],
     $answer($post('admin_song_link_join', ['song_ids' => ['AA-1', 'AA-2'], 'preview' => false, 'groups' => ['1' => ['AA-1'], '2' => ['AA-2']]])));
+/* The page names the songbook without reading the server's sentence, and names each song (step 13). */
+$is('...and names the songbook', 'AA', $post('admin_song_link_join', ['song_ids' => ['AA-1', 'AA-2']])['data']['songbook'] ?? null);
+$db->query("DELETE FROM tblSongLinks WHERE SongId = 'CC-1'");
+$db->query("INSERT INTO tblSongLinks (GroupId, SongId, Note) VALUES (3, 'CC-1', '')");
+$r = $post('admin_song_link_join', ['song_ids' => ['AA-1', 'CC-1']]);
+$names = $r['data']['songs'] ?? [];
+$row = $db->query("SELECT Title, SongbookAbbr, Number FROM tblSongs WHERE SongId = 'CC-1'")->fetch_assoc();
+$is('a preview names every song it lists', [['AA-1', 'BB-1', 'CC-1'], ['title' => $row['Title'], 'songbook' => $row['SongbookAbbr'], 'number' => (int)$row['Number']]],
+    [array_keys($names), $names['CC-1'] ?? null]);
 
 echo "\nwhen something breaks\n";
 $db->query('ALTER TABLE tblSongAlternativeTitles CHANGE SortOrder zz_sort INT NOT NULL DEFAULT 0');

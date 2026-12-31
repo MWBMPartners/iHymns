@@ -1,21 +1,23 @@
 /**
- * iHymns — the Linked songs screen (/manage/linked-songs, #2441 plan steps 12b to 12d)
+ * iHymns — the Linked songs screen (/manage/linked-songs, #2441 plan steps 12b to 13)
  *
  * Copyright (c) 2026 iHymns. All rights reserved.
  *
  * ELI5: the same hymn can be in several songbooks. This screen shows one set of those linked
  * copies: what differs from the copy you compare against, whether the words and the music are the
  * same, and which differences someone has said are correct. People who may copy choose what to
- * copy, look at a preview, copy, and can undo it from the history. With no song named, it lists the
- * linked songs whose details are out of step.
+ * copy, look at a preview, copy, and can undo it from the history. Two sets that are the same hymn
+ * can be joined, after seeing both. With no song named, it lists the linked songs whose details are
+ * out of step.
  *
  * DETAILED: all data comes from /api (`admin_linked_details` and its `_mark`, `_preview`,
- * `_apply`, `_undo` and
- * `_groups`), the same actions a native app uses (rule #48). Every value is put on the
+ * `_apply`, `_undo` and `_groups`, `admin_song_link_join` and `admin_song_link`), the same actions
+ * a native app uses (rule #48). The one exception is the song search, which is the editor's own
+ * (`song_search`), through the shared search box. Every value is put on the
  * page as TEXT, never as HTML. What to do with a reply is decided in linked-songs-state.js from
  * the status and `reason` (rule #35). Nothing is written without a preview and a press; a copy is
- * never sent again by itself. Joining sets is a later plan step.
- * Plan: docs/plans/linked-details-screens-2441.md, sections 2 to 5 and 9.
+ * never sent again by itself. Sets are joined only after a preview and a yes.
+ * Plan: docs/plans/linked-details-screens-2441.md, sections 2 to 5, 7 and 9.
  */
 
 import { apiFetch } from '../utils/api-client.js';
@@ -28,6 +30,7 @@ import {
     answerSentences, chooserIds, valueLines, knownSource, songName,
     addListPage, listSummary, ACTION_LABELS, openPlan, chosenAction, chosenChoices, choicesDirty, keepTouched, chooseForAll, sizeOf,
     applyBody, warningMessages, confirmBody, previewState, applyState, undoState, undoMessage, batchModel,
+    joinState, linkState, joinSides, joinConfirm, joinBody,
 } from './linked-songs-state.js';
 
 const root = document.getElementById('linked-songs');
@@ -51,6 +54,9 @@ const state = {
     choiceGeneration: 0,    // a preview asked for before a later change is ignored
     previewBox: null,
     selects: new Map(),     // "songId|field" => its "What to do" drop-down
+    members: null,          // every song in the set, when it has too many copies to show at once
+    join: null,             // the song picked from the other set: { id, label }
+    joinGeneration: 0,      // a join preview for an earlier pick is ignored
 };
 
 /* ------------------------------------------------------------------ small builders */
@@ -153,6 +159,7 @@ async function load(after = {}) {
             if (generation !== state.generation) return;
         }
         state.data = data;
+        if (!state.subset) state.members = null;
         /* Ask for this same source from now on: the suggestion can change, the choices must not move to another song. */
         state.source = data.sourceId;
         const dropped = takeStartingChoices(start);
@@ -215,6 +222,8 @@ function renderProblem(result, after = {}) {
     switch (result.kind) {
         case 'too_many':
             renderChooser(result.members);
+            /* A set just joined can be too big to show at once: still say what was done. */
+            if (after.message) say(after.message, { kind: after.kind || 'success', items: after.items || [] });
             return;
         case 'not_linked':
             say('This song is not linked to another.', { ...options, extra: [
@@ -527,7 +536,8 @@ function render() {
         renderAnswers(ids),
         ...(copying && Object.keys(state.open).length ? [renderChooseForAll()] : []),
         ...(copying ? [state.previewBox] : []),
-        renderHistory());
+        renderHistory(),
+        renderJoin());
     drawPreview();
     bootSortableTables();
     armUnsaved();
@@ -771,6 +781,171 @@ function renderHistory() {
             : el('p', { className: 'small mb-0' }, 'No details have been copied between these songs.'));
 }
 
+/* ------------------------------------------------------------------ joining with another set */
+
+/** "Join with another song": pick a song, see both sets, then say yes. */
+function renderJoin() {
+    const input = el('input', { type: 'text', id: 'ls-join-search', className: 'form-control', autocomplete: 'off' });
+    const result = el('div', { id: 'ls-join-result', tabIndex: -1 });
+    const section = el('section', { className: 'card-admin p-3 mb-3' },
+        el('h2', { className: 'h6' }, 'Join with another song'),
+        el('p', { className: 'small' }, 'If another set of linked songs is the same hymn, the two sets can be joined. You see both before anything changes.'),
+        el('label', { className: 'form-label', for: input.id }, 'Find a song in the other set'),
+        input, result);
+    const clear = () => {
+        state.join = null;
+        state.joinGeneration++;
+        result.replaceChildren();
+    };
+    input.addEventListener('input', () => { if (state.join && input.value !== state.join.label) clear(); });
+    const songId = state.data.sourceId;
+    if (window.iHymnsPlaceSearch) {
+        window.iHymnsPlaceSearch.attach(input, {
+            minChars: 2,
+            pickMode: 'value',
+            noun: { singular: 'song', plural: 'songs' },
+            searchUrl: (term) => '/manage/editor/api2?action=song_search&q=' + encodeURIComponent(term) + '&limit=20&exclude=' + encodeURIComponent(songId),
+            parseResults: (d) => (d.songs || []).map((s) => ({
+                id: s.id, display_name: s.title, hint: s.songbook + (s.number ? ' ' + s.number : ''),
+            })),
+            onSelect: (picked) => {
+                state.join = { id: picked.id, label: picked.display_name };
+                input.value = picked.display_name;
+                previewJoin(result);
+            },
+        });
+    } else {
+        input.disabled = true;
+        result.append(el('p', { className: 'small' }, 'The song search could not be loaded. Reload the page.'));
+    }
+    /* The set was read again because the links had changed: show the two sets as they are now. */
+    if (state.join) {
+        input.value = state.join.label;
+        queueMicrotask(() => previewJoin(result, false));
+    }
+    return section;
+}
+
+/** One message about joining, read out, with the focus on it unless something else was just said. */
+function joinSay(box, text, focus = true, ...extra) {
+    box.replaceChildren(el('p', { className: 'small mt-2 mb-2' }, text), ...extra);
+    announce(text);
+    if (focus) box.focus();
+}
+
+/** Is this song already one of the set on screen (also a copy not shown, in a very large set)? */
+function inThisSet(songId) {
+    const wanted = songId.toLowerCase();
+    return [...Object.keys(state.data.songs), ...(state.members || [])].some((id) => id.toLowerCase() === wanted);
+}
+
+const JOIN_PROBLEMS = {
+    not_found: 'That song could not be found. Choose another.',
+    busy: 'Other songs are being linked just now. Nothing was changed. Try again.',
+    signed_out: 'You have been signed out. Nothing was changed.',
+    forbidden: 'You do not have permission to do this.',
+    csrf: 'The page has expired. Reload it and try again.',
+    not_ready: 'This site’s database needs an update first.',
+};
+const sameBook = (lead, data) => `${lead} a song from ${(data && data.songbook) || 'the same songbook'}. Two songs in one songbook cannot be linked.`;
+
+/** Say why a join or a link did not happen. */
+function joinProblem(box, kind, data, lead, focus = true) {
+    const text = kind === 'same_songbook' ? sameBook(lead, data) : (JOIN_PROBLEMS[kind] || 'Nothing was changed. Please try again.');
+    const retry = kind === 'failed' || kind === 'busy' ? [button('Try again', {}, () => previewJoin(box))] : [];
+    joinSay(box, text, focus, ...retry, ...(kind === 'signed_out' ? [signInLink()] : []));
+}
+
+/** Ask what joining would do. Nothing is written. */
+async function previewJoin(box, focus = true) {
+    const picked = state.join;
+    const source = state.data && state.data.sourceId;
+    if (!picked || !source) return;
+    const generation = ++state.joinGeneration;
+    box.replaceChildren(el('p', { className: 'small mt-2' }, 'Looking at both sets'));
+    const songIds = [source, picked.id];
+    const reply = await post('admin_song_link_join', { song_ids: songIds });
+    if (generation !== state.joinGeneration || !box.isConnected) return;
+    const kind = joinState(reply.status, reply.data, true);
+    if (kind === 'ok') {
+        renderJoinPreview(box, songIds, reply.data, focus);
+    } else if (kind === 'not_two_groups') {
+        if (inThisSet(picked.id)) joinSay(box, 'These songs are already linked.', focus);
+        else joinSay(box, 'That song is not linked to anything yet. It can be linked to this set.', focus,
+            button('Link', { id: 'ls-join-link', className: 'btn btn-sm btn-primary', 'aria-label': `Link: ${picked.label}` }, () => linkPicked(box, songIds)));
+    } else {
+        joinProblem(box, kind, reply.data, 'Both sets have', focus);
+    }
+}
+
+/** Both sets in full, then the button that joins them. */
+function renderJoinPreview(box, songIds, preview, focus) {
+    const sides = joinSides(preview, songIds[0]);
+    const removed = new Set(preview.removed || []);
+    const rows = (heading, ids) => [el('h3', { className: 'h6 mt-3 mb-1' }, heading), el('ul', { className: 'small mb-0' }, ...ids.map((id) => {
+        const found = (preview.songs || {})[id];
+        return el('li', {}, (found ? songTitle(found) : id) + (removed.has(id) ? ' (removed)' : ''));
+    }))];
+    box.replaceChildren(
+        ...rows('This set', sides.here), ...rows('The other set', sides.there),
+        button('Join these songs', { id: 'ls-join-go', className: 'btn btn-primary mt-3' }, () => joinNow(box, songIds, preview, sides)));
+    announce(`Both sets are shown: ${sides.here.length} and ${sides.there.length}. Nothing has been joined yet.`);
+    if (focus) box.focus();
+}
+
+/** Join, after asking. A join is never sent again by itself. */
+async function joinNow(box, songIds, preview, sides) {
+    if (state.busy) return;
+    state.busy = true;    // a second press while the question is up does nothing
+    const generation = state.joinGeneration;
+    const yes = await confirmDialog({ title: 'Join these songs?', body: joinConfirm(sides), confirmLabel: 'Join', danger: false });
+    state.busy = false;
+    if (!yes || generation !== state.joinGeneration) return;
+    const release = hold();
+    const reply = await post('admin_song_link_join', joinBody(songIds, preview));
+    const kind = joinState(reply.status, reply.data, false);
+    if (kind === 'joined') {
+        await reloadAfterJoin(`Joined. ${sides.here.length + sides.there.length} songs are now linked.`, 'success');
+    } else if (kind === 'changed' || kind === 'not_two_groups') {
+        /* The set on screen may have changed too: read it again, keeping the pick, which previews again. */
+        state.busy = false;
+        state.subset = null;
+        await load({ message: 'These links changed while you were looking. Here they are now.', kind: 'warning' });
+    } else if (kind === 'unknown') {
+        await reloadAfterJoin('We could not tell whether they were joined. Here are the links as they are now.', 'warning');
+    } else {
+        release();
+        joinProblem(box, kind, reply.data, 'Both sets have');
+    }
+}
+
+/** Link a song that is in no set yet to this one. */
+async function linkPicked(box, songIds) {
+    if (state.busy) return;
+    const release = hold();
+    const reply = await post('admin_song_link', { song_ids: songIds });
+    const kind = linkState(reply.status, reply.data);
+    if (kind === 'linked') {
+        await reloadAfterJoin('Linked. That song is now part of this set.', 'success');
+    } else if (kind === 'other_set') {
+        release();
+        previewJoin(box);
+    } else if (kind === 'unknown') {
+        await reloadAfterJoin('We could not tell whether it was linked. Here are the links as they are now.', 'warning');
+    } else {
+        release();
+        joinProblem(box, kind, reply.data, 'This set already has');
+    }
+}
+
+/** The set has changed: forget the pick and read the whole set again. */
+async function reloadAfterJoin(message, kind) {
+    state.busy = false;
+    state.join = null;
+    state.subset = null;
+    await load({ message, kind });
+}
+
 /* ------------------------------------------------------------------ leaving with choices not copied */
 
 /**
@@ -803,6 +978,7 @@ function armUnsaved() {
 
 function renderChooser(members) {
     quiet();
+    state.members = members;
     if (state.source && !knownSource(state.source, members)) {
         state.source = '';
         setUrl();

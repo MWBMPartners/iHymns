@@ -57,7 +57,8 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_soft_delete.php'; /* songVisi
  * restoring it cannot bring back such a pair.
  *
  * @param list<string> $ids
- * @return array{ok:false,status:int,reason:string,error:string}|null
+ * @return array{ok:false,status:int,reason:string,songbook:string,error:string}|null
+ *   `songbook` names the book, so a screen need not read it out of the sentence.
  */
 function songLinkSameBookRefusal(\mysqli $db, array $ids): ?array
 {
@@ -91,7 +92,7 @@ function songLinkSameBookRefusal(\mysqli $db, array $ids): ?array
         $side = isset($groupOf[$id]) ? 'g' . $groupOf[$id] : $id;   /* already together, or on its own */
         foreach ($byBook[(string)$book] ?? [] as $other => $otherSide) {
             if ($side !== $otherSide) {
-                return ['ok' => false, 'status' => 422, 'reason' => 'same_songbook', 'error' =>
+                return ['ok' => false, 'status' => 422, 'reason' => 'same_songbook', 'songbook' => (string)$book, 'error' =>
                     "Not linked: {$other} and {$id} are in the same songbook ({$book}). Counterparts are the same hymn in different songbooks. "
                     . 'If they are one song, merge them; if not, dismiss the match.'];
             }
@@ -542,6 +543,30 @@ function songLinkRemovedAmong(\mysqli $db, array $ids): array
 }
 
 /**
+ * The title, songbook and number of each song listed, so a person is shown names and not only ids.
+ * A removed song is named too: the lists mark it as removed.
+ *
+ * @param list<string> $ids
+ * @return array<string,array{title:string,songbook:string,number:?int}> In id order.
+ */
+function songLinkNamesOf(\mysqli $db, array $ids): array
+{
+    if ($ids === []) { return []; }
+    /* @deleted-visible: a removed member is still listed in the join preview (#1694).
+       @disabled-visible: admin surface (#1765). */
+    $st = $db->prepare('SELECT SongId, Title, SongbookAbbr, Number FROM tblSongs WHERE SongId IN (' . implode(',', array_fill(0, count($ids), '?')) . ') ORDER BY SongId');
+    $st->bind_param(str_repeat('s', count($ids)), ...$ids);
+    $st->execute();
+    $names = [];
+    foreach ($st->get_result()->fetch_all(MYSQLI_ASSOC) as $row) {
+        $names[(string)$row['SongId']] = ['title' => (string)$row['Title'], 'songbook' => (string)$row['SongbookAbbr'],
+            'number' => $row['Number'] === null ? null : (int)$row['Number']];
+    }
+    $st->close();
+    return $names;
+}
+
+/**
  * Join the groups the chosen songs are in into one (the lowest group number).
  * A song can be in only one group, so the rows are moved, keeping their note,
  * origin and checked mark. Ungrouped chosen songs are added.
@@ -554,7 +579,9 @@ function songLinkRemovedAmong(\mysqli $db, array $ids): array
  * @param list<string> $ids Chosen songs, from at least two groups.
  * @param ?array $shown [group number => its songs] as the preview listed them;
  *   null does not compare (a caller that showed nobody anything).
- * @return array{ok:bool,status?:int,reason?:string,error?:string,preview?:bool,groupId?:int,groups?:array<int,list<string>>,added?:list<string>,removed?:list<string>}
+ * A preview also gives `songs`: the name of each song listed.
+ *
+ * @return array{ok:bool,status?:int,reason?:string,error?:string,songbook?:string,preview?:bool,groupId?:int,groups?:array<int,list<string>>,added?:list<string>,removed?:list<string>,songs?:array<string,array>}
  */
 function songLinkJoinGroups(\mysqli $db, array $ids, ?int $createdBy, bool $preview, ?array $shown = null): array
 {
@@ -607,6 +634,7 @@ function songLinkJoinGroups(\mysqli $db, array $ids, ?int $createdBy, bool $prev
                 'error' => 'The groups are not the ones shown. Nothing was joined. Preview again.'];
         }
         $removed = songLinkRemovedAmong($db, array_merge($added, ...array_values($groups)));
+        $songs = $preview ? songLinkNamesOf($db, array_values(array_unique(array_merge($added, ...array_values($groups))))) : null;
 
         if (!$preview) {
             $upd = $db->prepare("UPDATE tblSongLinks SET GroupId = ? WHERE GroupId IN ($ph)");
@@ -624,5 +652,6 @@ function songLinkJoinGroups(\mysqli $db, array $ids, ?int $createdBy, bool $prev
         songLinkForgetSuggestions($db, array_values(array_unique(array_merge($added, ...array_values($groups)))));
     }
 
-    return ['ok' => true, 'preview' => $preview, 'groupId' => $target, 'groups' => $groups, 'added' => $added, 'removed' => $removed];
+    return ['ok' => true, 'preview' => $preview, 'groupId' => $target, 'groups' => $groups, 'added' => $added, 'removed' => $removed]
+        + ($songs === null ? [] : ['songs' => $songs]);
 }

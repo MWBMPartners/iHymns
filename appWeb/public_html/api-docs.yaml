@@ -19445,12 +19445,13 @@ paths:
                   groups:  { type: object, description: "By old group number: its songs." }
                   added:   { type: array, items: { type: string } }
                   removed: { type: array, items: { type: string }, description: "Removed songs among those listed." }
+                  songs:   { type: object, description: "Preview only. By song id: its title, songbook and number." }
         "400": { description: "`reason: bad_request`" }
         "401": { description: "`reason: signed_out`" }
         "403": { description: "`reason: forbidden`, or `csrf`" }
         "404": { description: "`reason: not_found`" }
         "409": { description: "`reason: not_two_groups` or `changed_since_preview`" }
-        "422": { description: "`reason: same_songbook`" }
+        "422": { description: "`reason: same_songbook`, with `songbook` (its abbreviation)" }
         "500": { description: "`reason: server_error`" }
   /api.php?action=admin_song_unlink:
     post:

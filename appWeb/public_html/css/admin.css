@@ -1316,6 +1316,7 @@ body:has(.navbar-admin) .modal-content.bg-dark {
 ---------------------------------------------------------------------------- */
 .linked-songs .btn,
 .linked-songs .form-select,
+.linked-songs .form-control,
 .linked-songs summary,
 .linked-songs .admin-sort-btn,
 .linked-songs .ls-pick {

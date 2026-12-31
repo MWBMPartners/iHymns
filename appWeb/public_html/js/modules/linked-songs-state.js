@@ -405,3 +405,63 @@ export function listSummary(list, all) {
     if (big > 0) text += ` ${big} ${big === 1 ? 'has' : 'have'} too many copies to check in one go.`;
     return { text, none };
 }
+
+/* ------------------------------------------------------------- joining two sets (plan section 7) */
+
+/**
+ * What the reply to a join request means. A preview writes nothing, so a reply that cannot be read
+ * is a plain failure; after a real join it is "unknown": it may have happened.
+ *
+ * @returns {string} `ok`, `joined`, `same_songbook`, `changed`, `not_two_groups`, `not_found`,
+ *   `busy`, `signed_out`, `csrf`, `forbidden`, `not_ready`, `failed` or `unknown`.
+ */
+export function joinState(status, data, preview) {
+    const unsure = preview ? 'failed' : 'unknown';
+    if (status === 200) return data && data.ok === true && data.preview === preview ? (preview ? 'ok' : 'joined') : unsure;
+    const reason = reasonOf(data);
+    if (COMMON(status, reason)) return COMMON(status, reason);
+    if (status === 422 && reason === 'same_songbook') return 'same_songbook';
+    if (status === 409 && reason === 'changed_since_preview') return 'changed';
+    if (status === 409 && reason === 'not_two_groups') return 'not_two_groups';
+    if (status === 400 || status === 404) return 'not_found';
+    if (status === 503 && reason === 'busy') return 'busy';
+    if (status === 500 && reason === 'server_error') return 'failed';
+    return unsure;
+}
+
+/**
+ * What the reply to "Link" (one song that is in no set yet) means. A 409 means that song is in a
+ * set after all, so the two sets can be joined.
+ */
+export function linkState(status, data) {
+    if (status === 200) return data && data.ok === true ? 'linked' : 'unknown';
+    const reason = reasonOf(data);
+    if (COMMON(status, reason)) return COMMON(status, reason);
+    if (status === 422 && reason === 'same_songbook') return 'same_songbook';
+    if (status === 409) return 'other_set';
+    if (status === 400 || status === 404) return 'not_found';
+    if (status === 503 && reason === 'busy') return 'busy';
+    if (status === 500) return 'failed';
+    return 'unknown';
+}
+
+/** The preview's lists as "this set" (the one holding `sourceId`) and "the other set". */
+export function joinSides(preview, sourceId) {
+    const wanted = String(sourceId).toLowerCase();
+    const out = { here: [], there: [] };
+    for (const songs of Object.values(preview.groups || {})) {
+        out[songs.some((id) => id.toLowerCase() === wanted) ? 'here' : 'there'].push(...songs);
+    }
+    return out;
+}
+
+/** The text of the box that asks before joining. */
+export function joinConfirm(sides) {
+    return `This joins ${plural(sides.here.length, 'song')} with ${plural(sides.there.length, 'song')}. `
+        + 'It cannot be undone in one step; you can unlink songs one at a time.';
+}
+
+/** The request that joins: the same two songs, and the lists the preview showed. */
+export function joinBody(songIds, preview) {
+    return { song_ids: songIds, preview: false, groups: preview.groups };
+}

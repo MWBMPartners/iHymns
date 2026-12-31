@@ -3,14 +3,15 @@
 declare(strict_types=1);
 
 /**
- * iHymns — Admin: Linked songs (#2441, plan steps 12b to 12d)
+ * iHymns — Admin: Linked songs (#2441, plan steps 12b to 13)
  *
  * Copyright (c) 2026 iHymns. All rights reserved.
  *
  * ELI5: the same hymn can be in several songbooks. This page shows one set of those linked
  * copies side by side: what differs, whether the words and music are the same, and which
  * differences are meant to be there. `?song=ID` opens a set; `&source=ID` picks the copy to
- * compare against. With no `song`, the page lists the linked songs that are out of step.
+ * compare against. A set can be joined with another. With no `song`, the page lists the linked
+ * songs that are out of step.
  *
  * DETAILED: a thin page — gate, navigation, headings and empty containers. All data comes from
  * /api and the screen is js/modules/linked-songs.js. Gate: edit_songs, the SAME entitlement the
@@ -36,7 +37,9 @@ $activePage = 'linked-songs';
 $h = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
 $song   = is_string($_GET['song'] ?? null) ? trim($_GET['song']) : '';
 $source = is_string($_GET['source'] ?? null) ? trim($_GET['source']) : '';
-$script = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'js' . DIRECTORY_SEPARATOR . 'modules' . DIRECTORY_SEPARATOR . 'linked-songs.js';
+$modules = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'js' . DIRECTORY_SEPARATOR . 'modules' . DIRECTORY_SEPARATOR;
+$script = $modules . 'linked-songs.js';
+$search = $modules . 'place-search.js';
 
 ?>
 <!DOCTYPE html>
@@ -66,6 +69,8 @@ $script = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'js' . DIRECTORY_SEPARATOR . 
         <div id="ls-body"></div>
     </div>
 
+    <!-- The shared search box, used to find a song in another set. -->
+    <script src="/js/modules/place-search.js?v=<?= (int)filemtime($search) ?>"></script>
     <script type="module" src="/js/modules/linked-songs.js?v=<?= (int)filemtime($script) ?>"></script>
 
     <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-footer.php'; ?>

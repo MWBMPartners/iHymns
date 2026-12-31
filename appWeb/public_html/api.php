@@ -26269,7 +26269,7 @@ if ($action !== null) {
             try {
                 /* The whole list first, so a refusal leaves nothing half linked (D-193). */
                 if (($refusal = songLinkSameBookRefusal($db, $ids)) !== null) {
-                    sendJson(['error' => $refusal['error'], 'reason' => $refusal['reason']], $refusal['status']);
+                    sendJson(['error' => $refusal['error']] + array_intersect_key($refusal, ['reason' => 1, 'songbook' => 1]), $refusal['status']);
                     break;
                 }
                 $userId  = (int)($authUser['Id'] ?? 0) ?: null;
@@ -26288,7 +26288,7 @@ if ($action !== null) {
                 }
                 if ($failure !== null) {
                     sendJson(['error' => $failure['error'], 'song_id' => $failure['songId'], 'linked' => $results]
-                        + array_intersect_key($failure, ['reason' => 1]), $failure['status']);
+                        + array_intersect_key($failure, ['reason' => 1, 'songbook' => 1]), $failure['status']);
                     break;
                 }
                 logActivity('api.admin.song.link', 'song', $ids[0], ['groupId' => $groupId, 'members' => $ids]);
@@ -26860,7 +26860,7 @@ if ($action !== null) {
                 $res = songLinkJoinGroups(getDbMysqli(), $ids, (int)($authUser['Id'] ?? 0) ?: null, $preview, $shown);
                 if (!$res['ok']) {
                     $reason = $res['reason'] ?? [400 => 'bad_request', 404 => 'not_found', 409 => 'not_two_groups'][$res['status']] ?? 'refused';
-                    sendJson(['error' => $res['error'], 'reason' => $reason], (int)$res['status']);
+                    sendJson(['error' => $res['error'], 'reason' => $reason] + array_intersect_key($res, ['songbook' => 1]), (int)$res['status']);
                     break;
                 }
                 if (!$preview) {

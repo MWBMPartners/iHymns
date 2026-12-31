@@ -13,6 +13,7 @@
  */
 import { readFileSync } from 'node:fs';
 import {
+    joinState, linkState, joinSides, joinConfirm, joinBody,
     MAX_OTHERS, readState, writeState, setSummary, cardModel, answerButtons, answerSentences,
     keepChoices, chooserIds, valueLines, knownSource, songName,
     openPlan, chosenAction, chosenChoices, choicesDirty, keepTouched, chooseForAll, sizeOf, applyBody,
@@ -219,6 +220,28 @@ eq('all checked and nothing out of step', listSummary({ rows: [], checked: 3, ne
 eq('no links at all', listSummary({ rows: [], checked: 0, next: null }, false).text, 'No songs are linked yet.');
 eq('matching sets are not counted as out of step', listSummary({ rows: [rowOf([]), rowOf(['tune']), rowOf(['ccli'])], checked: 3, next: null }, true).text,
     'Checked 3 sets of linked songs. 2 are out of step.');
+
+/* ---- joining with another set (step 13) ---- */
+const reason = (r) => ({ ok: false, reason: r });
+const pv = (status, data) => joinState(status, data, true);
+const jn = (status, data) => joinState(status, data, false);
+eq('a preview', pv(200, { ok: true, preview: true }), 'ok');
+eq('a join', jn(200, { ok: true, preview: false }), 'joined');
+eq('a reply that is not what was asked for is not a join', [jn(200, { ok: true, preview: true }), jn(200, null), jn(0, null)], ['unknown', 'unknown', 'unknown']);
+eq('a preview that fails wrote nothing', [pv(0, null), pv(200, null)], ['failed', 'failed']);
+eq('each refusal', [pv(422, reason('same_songbook')), jn(409, reason('changed_since_preview')), pv(409, reason('not_two_groups')),
+    pv(400, reason('bad_request')), pv(404, reason('not_found')), jn(503, reason('busy')), jn(500, reason('server_error'))],
+    ['same_songbook', 'changed', 'not_two_groups', 'not_found', 'not_found', 'busy', 'failed']);
+eq('signed out, refused, expired page', [pv(401, reason('signed_out')), jn(403, reason('forbidden')), jn(403, reason('csrf'))], ['signed_out', 'forbidden', 'csrf']);
+eq('linking one song', [linkState(200, { ok: true }), linkState(422, reason('same_songbook')), linkState(409, {}), linkState(404, {}), linkState(403, {}), linkState(500, {}), linkState(0, null)],
+    ['linked', 'same_songbook', 'other_set', 'not_found', 'forbidden', 'failed', 'unknown']);
+eq('which set is this one, whatever the case of the id', joinSides({ groups: { 1: ['CC-1'], 4: ['aa-1', 'BB-1'] } }, 'AA-1'),
+    { here: ['aa-1', 'BB-1'], there: ['CC-1'] });
+eq('the question says how many, and that there is no one-step undo', joinConfirm({ here: ['a', 'b', 'c'], there: ['d', 'e'] }),
+    'This joins 3 songs with 2 songs. It cannot be undone in one step; you can unlink songs one at a time.');
+eq('one song', joinConfirm({ here: ['a'], there: ['d', 'e'] }).startsWith('This joins 1 song with 2 songs.'), true);
+eq('the request that joins sends back the lists the preview gave', joinBody(['AA-1', 'CC-1'], { groups: { 1: ['AA-1'], 2: ['CC-1'] } }),
+    { song_ids: ['AA-1', 'CC-1'], preview: false, groups: { 1: ['AA-1'], 2: ['CC-1'] } });
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail === 0 ? 0 : 1);

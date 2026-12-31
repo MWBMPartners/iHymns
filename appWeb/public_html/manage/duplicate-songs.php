@@ -449,6 +449,9 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             </p>
         </div>
         <div class="d-flex flex-wrap gap-2">
+            <a class="btn btn-sm btn-outline-primary" href="/manage/linked-songs">
+                <i aria-hidden="true" class="bi bi-link me-1"></i>Linked songs: compare details
+            </a>
             <?php if ($canMerge): ?>
             <button type="button" class="btn btn-sm btn-outline-success dup-autolink-btn"
                     title="List cross-book songs that share an exact ISWC / CCLI / ISRC code, then link the groups you tick. Respects dismissals and existing links; never merges.">
@@ -789,8 +792,20 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             if (sharesABook(form)) { toast(oneBookMessage, false); return; }
             btn.disabled = true;
             postAction({ action: 'link', song_ids: ids.join(',') }).then(function () {
-                toast('Linked ' + ids.length + ' songs as counterparts.', true);
-                var card = btn.closest('.dup-cluster'); if (card) { card.remove(); }
+                /* The card gives way to a line that says what happened and offers the next step (#2441). */
+                var done = document.createElement('div');
+                done.className = 'alert alert-success';
+                done.setAttribute('role', 'status');
+                done.tabIndex = -1;
+                done.appendChild(document.createTextNode('Linked ' + ids.length + ' songs as counterparts. '));
+                var compare = document.createElement('a');
+                compare.className = 'alert-link d-inline-block py-2';
+                compare.href = '/manage/linked-songs?song=' + encodeURIComponent(ids[0]);
+                compare.textContent = 'Compare details';
+                done.appendChild(compare);
+                var card = btn.closest('.dup-cluster');
+                if (card) { card.replaceWith(done); done.focus(); }
+                else { toast('Linked ' + ids.length + ' songs as counterparts.', true); }
             }).catch(function (e) { btn.disabled = false; toast(e.message || 'Link failed.', false); });
         });
     });
