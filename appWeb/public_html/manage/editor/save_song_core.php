@@ -673,8 +673,21 @@ function editorSaveSongCore(): array
             }
             $upsert->execute();
             /* 1 = this transaction inserted the row (an update of an existing one gives 2 or 0). */
-            $songInserted = $upsert->affected_rows === 1;
+            $rowInserted = $upsert->affected_rows === 1;
             $upsert->close();
+            /* #2506: the song was here when this save read it, yet the write made a
+               new row: someone else deleted, merged or moved it meanwhile. Keeping
+               the row would bring the old number back without its words, so undo
+               everything. */
+            if ($prevRow !== null && $rowInserted) {
+                $db->rollback();
+                return ['status' => 409, 'body' => [
+                    'error'  => 'This song was moved, merged or deleted while it was being saved, so nothing was saved. Keep a copy of your changes, then find the song again.',
+                    'reason' => 'song_gone',
+                ]];
+            }
+            /* Only a new song's sections may be read without a lock. */
+            $songInserted = $prevRow === null && $rowInserted;
             if ($titleTick !== null) { songTitleSetAsTyped($db, 'tblSongs', $songId, $titleTick); }
             if ($titleSave !== null) { songTitleSetTyped($db, 'tblSongs', $songId, $titleSave['typed']); }
             /* #2544, D-232: a new language means other capitals, for this title when it

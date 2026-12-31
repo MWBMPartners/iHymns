@@ -101,7 +101,7 @@ chk('the sections of an existing song are still held', $code === 1205, (string)$
 
 /* The other places that make songs are not run here, so their source is read. */
 $src = static fn(string $path): string => (string)file_get_contents($web . $path);
-chk('the old editor save says when it inserted the song', str_contains($src('/manage/editor/save_song_core.php'), '$songInserted = $upsert->affected_rows === 1;')
+chk('the old editor save says when it inserted the song', str_contains($src('/manage/editor/save_song_core.php'), '$songInserted = $prevRow === null && $rowInserted;')
     && str_contains($src('/manage/editor/save_song_core.php'), 'lyricLinesWriteComponents($db, $songId, $writeComps, $songInserted);'));
 chk('lyrics ingest says its song is new', str_contains($src('/includes/lyrics_ingest.php'), '], true);   /* true: inserted above */'));
 chk('the editor\'s first Save says its song is new', str_contains($src('/includes/song_create.php'), "ed2_applySongSnapshot(\$db, \$songId, \$draft['snapshot'], true);"));

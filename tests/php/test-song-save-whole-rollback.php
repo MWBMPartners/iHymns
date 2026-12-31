@@ -58,6 +58,10 @@ declare(strict_types=1);
  *   B2     — a 1020 during the translation-link writes: the same.
  *   B3     — a translation-link write fails AND undoing the link writes fails:
  *            the same.
+ *   C      — (#2506) someone else deletes, merges away or moves the song
+ *            while the save is running: the save answers 409 (`reason:
+ *            song_gone`) and writes nothing, so it does not bring the song
+ *            back under its old number without its words.
  *   After every failing case, the save's own connection has no transaction
  *   left open — the save's error handler rolled back on that path, rather than
  *   merely containing a rollback somewhere.
@@ -603,6 +607,39 @@ try {
     $failingCase('B4 (decision 1): a deadlock while the save writes its activity-log row', 'MISC-0104',
         $payload('MISC-0104', '', [['songId' => 'MISC-0901', 'language' => 'pt']]),
         [], 'the planted deadlock (1213)', static fn(array $d): bool => (int)($d['mysqli_code'] ?? 0) === 1213);
+    /* ------------------------------------------------------------------ Part C
+       #2506: the song the save read is deleted, merged away or moved by someone
+       else (and committed) just before the save writes the row. The statement
+       then inserts a new row, which must not be kept. */
+    echo "\nPart C — a song removed or moved while it is being saved (#2506)\n";
+    if ($isMaria) { $conn->query('SET SESSION innodb_snapshot_isolation = OFF'); }
+    $count = static fn(string $table, string $id): int => (int)$look->query("SELECT COUNT(*) FROM {$table} WHERE SongId = '{$id}'")->fetch_row()[0];
+    foreach ([
+        ['C1: deleted (or merged away), a song with no sections', 'MISC-0201', 201, false, null],
+        ['C2: deleted (or merged away), a song with saved sections', 'MISC-0202', 202, true, null],
+        ['C3: moved to another number, a song with saved sections', 'MISC-0203', 203, true, 'MISC-0293'],
+    ] as [$label, $id, $n, $saveFirst, $movedTo]) {
+        $makeSource($id, $n);
+        $song = $payload($id, '', [['songId' => 'MISC-0901', 'language' => 'pt']]);
+        if ($saveFirst) { $runSave($song); $song['title'] = 'Typed while it was removed'; }
+        $conn->hooks[] = ['/INSERT INTO tblSongs\b/', static function () use ($other, $id, $movedTo): void {
+            $other->query($movedTo === null ? "DELETE FROM tblSongs WHERE SongId = '{$id}'" : "UPDATE tblSongs SET SongId = '{$movedTo}' WHERE SongId = '{$id}'");
+        }];
+        $movedWords = null;
+        $r = $runSave($song);
+        $fired = $conn->hooks === [];
+        $conn->hooks = [];
+        $check("{$label}: the save answers 409, reason song_gone",
+            $fired && $r['status'] === 409 && ($r['body']['reason'] ?? null) === 'song_gone', json_encode($r));
+        $left = [$count('tblSongs', $id), $count('tblSongComponents', $id), $count('tblSongRevisions', $id)];
+        $check('…and no song, section or revision is left under the old number', $left[0] === 0 && $left[1] === 0, json_encode($left));
+        if ($movedTo !== null) {
+            $title = (string)($songRow($movedTo)['Title'] ?? '');
+            $check('…and the moved song keeps the title and sections it had', $title === 'New Title' && $count('tblSongComponents', $movedTo) === 1, $title);
+        }
+        $check('…and leaves no transaction open on its connection', $openTransactions() === 0);
+    }
+
 } finally {
     try { $admin->query("DROP DATABASE IF EXISTS `{$name}`"); } catch (\Throwable $_) {}
     @unlink($logFile);

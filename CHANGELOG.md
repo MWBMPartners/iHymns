@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- fix(songs): two new songs saved or imported at the same moment no longer deadlock, and a song that is moved, merged or deleted while being saved is no longer re-created without its words: the save answers 409 and writes nothing (#2506).
 - fix(search): search no longer fails with "DOUBLE value is out of range" when MySQL's stored row count for the songs table is 0; ordering is unchanged (#1937).
 - fix(import): on **Import a book**, the other buttons work while a book is being read and the songbook picked is kept; a download that keeps arriving damaged ends the reading; page words are kept only after asking the Internet Archive live; Stop then Read no longer ends the new reading; a songbook made but not chosen is listed (#1766).
 - feat(import): a new admin page, **Import a book** (`/manage/book-import`), finds an Internet Archive book, chooses or makes the songbook, records the check and reads the book into the inbox with a progress bar. The old "Scan Import" page is now called "Compare a scan". Songs found cannot be reviewed on screen yet (#1766 step 4b).

@@ -28340,6 +28340,12 @@ paths:
         "405":
           description: POST method required
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: >-
+            Nothing was saved. `reason: song_gone` (#2506): the song was moved,
+            merged or deleted while it was being saved; keep the typed changes.
+            `reason: not_migrated`: `titleAsTyped` without the Title Case card.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "500":
           description: Save failed; details in server log (admin/global_admin callers get error_detail/error_class)
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
