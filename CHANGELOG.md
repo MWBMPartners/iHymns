@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- docs(privacy): the privacy page no longer describes database backups as encrypted.
 - feat(logging): calls to other services and command-line script runs are in the activity log; repeat live-service checks are one line with a count (needs the "Counted activity-log lines" card); lines made while the database is down are kept and added later; the privacy page and admin help say so (#2497 steps 5 to 8).
 - fix(admin): merging duplicate songs now keeps the removed song's licence-usage records, copyright holders, royalty ids, song requests, theme choices, slide timings, Bible references, access restrictions and other records, by moving them to the kept song (#2520).
 - feat(api): linked song details, the backend for its screens (#2441 step 12a): a list of linked songs whose details differ, the words of two copies on request, and 401 for a signed-out caller.
