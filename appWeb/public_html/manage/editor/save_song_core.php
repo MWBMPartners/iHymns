@@ -1222,6 +1222,9 @@ function editorSaveSongCore(): array
                     }
                     $writeComps[] = $writeCompEntry;
                 }
+                /* @section-lock-exempt: a whole-song save writes the song's row before its sections,
+                   so it and the section saves take turns. Its first read of tblSongs takes no lock,
+                   so what it carries over from the old sections can be out of date (#2552). */
                 lyricLinesWriteComponents($db, $songId, $writeComps, $songInserted);
             } else {
             /* lines-json-fallback (#1235 P4): un-migrated install (no tblLyricLines

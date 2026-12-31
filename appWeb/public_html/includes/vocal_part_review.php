@@ -1070,6 +1070,9 @@ function vocalPartReviewAccept(\mysqli $db, string $songId, int $suggestionId, ?
 {
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'lyric_lines_sync.php';   // lyricLinesWriteComponents()
 
+    /* #2552: before anything is read, so an editor's save cannot be overwritten. */
+    lyricLinesLockSongSections($db, $songId);
+
     $row = vocalPartReviewResolveRow($db, $songId, $suggestionId);
     if ($row === null) {
         throw new \RuntimeException('Suggestion not found for this song.');
@@ -1300,6 +1303,9 @@ function vocalPartReviewDismiss(\mysqli $db, string $songId, int $suggestionId, 
 function vocalPartReviewUndo(\mysqli $db, string $songId, int $suggestionId, ?int $userId = null): array
 {
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'lyric_lines_sync.php';
+
+    /* #2552: before anything is read, so an editor's save cannot be overwritten. */
+    lyricLinesLockSongSections($db, $songId);
 
     $row = vocalPartReviewResolveRow($db, $songId, $suggestionId);
     if ($row === null) {

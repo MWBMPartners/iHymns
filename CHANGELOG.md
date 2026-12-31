@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- fix(songs): accepting or undoing a voice-marker suggestion now waits for a save of the same song instead of overwriting it, and restoring a private draft shows the restored language in the language boxes (#2552).
 - fix(access): the access check in the API counts a person's own lyrics licence, "Check a person" no longer calls every ability a level ability, "skip songs already there" keeps numbers such as 2:3 and 23 apart, and an import warning names an unnamed slide group properly (#2448).
 - fix(import): a ChordPro file in another text encoding is refused with a clear message, sent-in lyrics also look at titles that differ only in capitals or punctuation, and book import says when a suggested correction has a different title (#2518).
 - fix(songs): merging two songs no longer leaves the kept song listed as a translation of itself, keeps a public-domain confirmation for words that nobody confirmed, or counts a rejected extra copy as keeping the words (#2508).

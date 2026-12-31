@@ -284,14 +284,7 @@ $r = languageTagRemapLinePath($noCommit, 'de', 'de-CH');
 $kept = (string)$db->query("SELECT `Language` FROM `tblSongComponents` WHERE `SongId` = 'ZZ-20'")->fetch_row()[0];
 chk('a failed commit is not counted', $kept === 'de' && $r['songsTouched'] === 0 && $r['linesUpdated'] === 0, $kept . ' ' . json_encode($r));
 
-/* Every editor path that reads the sections and writes them back takes that lock first. */
-$api2 = (string)file_get_contents($web . '/manage/editor/api2.php');
-foreach (['component_upsert', 'component_delete', 'component_reorder', 'components_replace'] as $action) {
-    $body = substr($api2, (int)strpos($api2, "case '{$action}':"));
-    $lock = strpos($body, 'lyricLinesLockSongSections($db, $songId)');
-    $read = strpos($body, 'ed2_currentComponents($db, $songId)');
-    chk("{$action} locks before it reads", $lock !== false && $read !== false && $lock < $read);
-}
+/* That every writer of sections takes the lock first: tests/php/test-section-lock-order.php. */
 
 exec('rm -rf ' . escapeshellarg(IHYMNS_DATA_SHARE_DIR));
 

@@ -261,6 +261,9 @@ export function mountMetadataTab(container, opts) {
        teardown at all — and so a future version of the module that DOES
        start returning a real detach fn has an obvious place to wire it in. */
     let langPickerDetach = null;
+    /* The booted language boxes, and the tag last shown or queued from them. */
+    let languageBox = null;
+    let lastSavedTag = '';
     /* #1671 F3 — teardown for the "Musical key" fieldset. render() wipes the
        container on every `song`-slice change, so the panel is torn down and
        re-mounted with it; without this its in-flight fetch would resolve into a
@@ -439,6 +442,17 @@ export function mountMetadataTab(container, opts) {
             /* A restored tick is a changed tick: it must go with the language save too (#2553). */
             const song = e.key === 'titleAsTyped' ? store.get('song') : null;
             if (song) { song.TitleAsTyped = e.value; song.titleTickChanged = true; }
+            /* The language has its own boxes, not one `meta-language` input (#2552). */
+            if (e.key === 'language') {
+                const tag = e.value == null ? '' : String(e.value);
+                const current = store.get('song');
+                if (current) { current.Language = tag; }
+                lastSavedTag = tag;
+                if (languageBox) {
+                    languageBox.output.value = tag;   // at once; the names arrive a moment later
+                    languageBox.picker.setTag(tag);
+                }
+            }
             pw.queue(e.key, e.value, (v) => save(e.key, v), { base: e.base, first: e.key === 'language' });
         }
     }
@@ -1800,7 +1814,7 @@ export function mountMetadataTab(container, opts) {
            tune/holder `attach()` calls immediately below, which DO still
            need a live element for their `getBoundingClientRect()`-based
            panel positioning. */
-        bootIetfLanguagePicker(lwrap);
+        languageBox = { picker: bootIetfLanguagePicker(lwrap), output: langTagOutput };
         langPickerDetach = function () { /* see the langPickerDetach declaration above — nothing to detach */ };
 
         /* The module exposes no "tag changed" hook — its own listeners write
@@ -1830,7 +1844,7 @@ export function mountMetadataTab(container, opts) {
                no-op: the field visibly emptied but the stale Language value
                resurrected on reload. Reading `song.Language` matches the
                picker's own seed and is available synchronously. */
-            let lastSavedTag = (song.Language != null ? String(song.Language) : '');
+            lastSavedTag = (song.Language != null ? String(song.Language) : '');
             /* #1851 FIX #5 — one shared handler for both events (factored so
                'input' and 'focusout' can never drift into two different save
                conditions). 'input' catches ordinary typing; 'focusout' is
