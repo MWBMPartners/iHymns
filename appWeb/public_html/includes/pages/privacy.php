@@ -313,7 +313,7 @@ $appUrl = $app["Application"]["Website"]["URL"];
                 We retain <strong>account data</strong> (Section 2.1) only for as long as your
                 account is active. If you delete your account, your account record and synced
                 content are removed from our live database; some entries may persist briefly in
-                encrypted backups before those are rotated.
+                backups before those are rotated.
             </p>
             <p>
                 <strong>Security &amp; rate-limiting data</strong> (Section 2.3), including IP
