@@ -134,6 +134,9 @@ function emptySectionScan(\mysqli $db, ?string $onlySongId = null): array
     if (!lyricLinesMirrorPresent($db)) {
         return $found;
     }
+    /* @lyrics-version-exempt: one query over the whole catalogue, so it cannot ask
+       for one song's version id at a time; it matches `Source = 'ihymns'`, the same
+       rule the shared resolver uses. */
     /* @disabled-visible: a data repair for staff; hidden books are repaired too.
        @deleted-visible: deleted songs can be brought back, so they are repaired too.
        @pd-scope-exempt: staff only (Database setup), never shown to readers. */
