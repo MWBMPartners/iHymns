@@ -276,12 +276,22 @@ jobs:
           else
             TARGET="$SFTP_BETA_PATH"
           fi
-          # Stop before uploading to a folder that is not set: empty, or only
-          # dots, slashes and spaces (#2560). Not checked when there are no
+          # Stop before uploading to a folder that is not set or not usable:
+          # only dots, slashes, spaces and quote marks, the home folder alone,
+          # or with a ".." part (#2560). Not checked when there are no
           # sign-in details, because the upload is then skipped. No folder is
           # printed. Guard: tests/test-deploy-target-guard.js
-          if [[ -n "$SFTP_KEY$SFTP_PASSWORD" && "$TARGET" =~ ^[[:space:]./]*$ ]]; then
-            echo "::error::Changelog not uploaded: the upload folder for this branch is empty, '.' or '/'. Set the branch's folder secret."
+          # True for a folder that must not be uploaded to. Quote marks are dropped
+          # first, so a value made only of them counts as empty.
+          unsafe() {
+            local p="${1//\"/}"
+            p="${p//\'/}"
+            local nothing='^[[:space:]./]*$' home='^[[:space:]]*~[[:space:]./]*$'
+            local up='(^|/)[[:space:]]*\.\.[[:space:]]*(/|$)'
+            [[ "$p" =~ $nothing || "$p" =~ $home || "$p" =~ $up ]]
+          }
+          if [[ -n "$SFTP_KEY$SFTP_PASSWORD" ]] && unsafe "$TARGET"; then
+            echo "::error::Changelog not uploaded: the upload folder for this branch is empty, '.', '/', '~', only quote marks, or has a '..' part. Set the branch's folder secret."
             exit 1 # unsafe target
           fi
           echo "target=$TARGET" >> "$GITHUB_OUTPUT"
