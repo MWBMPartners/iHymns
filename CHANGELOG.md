@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- fix(apple): the App Icon row stays correct with two iPad windows, VoiceOver reads its explanation once, and it says the high-contrast icon works best with the light or dark icon style (#2274). Two Swift tests that failed at random are fixed (#1939, #2354).
 - feat(admin): after a save the song editor says whether linked copies of the song have different details, with a Compare link; the Links tab has "Compare details" (#2441 step 14).
 - feat(admin): the Linked songs page shows which copies are confirmed out of copyright, and confirms words or music for copies already marked, with Undo (#2441 step 14).
 - fix(api): requests signed in by cookie get the same-origin check across actions, for consistency; confirming out of copyright through the API works again, and a signed-out caller gets 401.
