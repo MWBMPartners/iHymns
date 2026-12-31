@@ -38,6 +38,7 @@ let steps = [];
 let lookReply;
 let clearPreview;
 let bookReply = { status: 200, data: {} };
+let offline = [];   /* actions that get no answer at all */
 const freshView = () => ({
     source: { sourceId: 7, kind: 'ia', item: 'mybook', title: '<img src=x onerror=alert(1)>', partLabel: '', creator: 'A', publisher: null,
         published: '1890', url: 'https://archive.org/details/mybook', pages: 3, language: null },
@@ -50,6 +51,7 @@ const fakeFetch = async (input, init = {}) => {
     const action = url.searchParams.get('action');
     const body = init.body ? JSON.parse(init.body) : null;
     sent.push({ action, body, headers: new Headers(init.headers || {}) });
+    if (offline.includes(action)) throw new TypeError('network');
     switch (action) {
         case 'admin_import_source': return reply(200, structuredClone(view));
         case 'admin_import_sources': return reply(200, { sources: [{ sourceId: 7, title: 'Invented Hymns', partLabel: 'Vol. 1', songbook: null, counts: { waiting: 3 }, reading: false, checked: true }] });
@@ -234,6 +236,45 @@ await press($(doc, '#bi-read'));
 await slow.answer();
 await fresh.answer();
 eq('the old asking does not end the new reading', [calls('admin_import_read_next').length, status(doc)], [3, 'The book has been read.']);
+
+/* ------------------------------------------------------------------ recovering from trouble (#2551) */
+view = checkedView();
+doc = await open('7');
+let back = gated(200, { stage: 'download', done: 1, total: 2 });
+let last = gated(200, doneStep);
+steps = [{ status: 502, data: { reason: 'archive_unreachable', error: 'No answer.' } }, back, last];
+await press($(doc, '#bi-read'));
+$(doc, '#bi-songbook').value = '2';
+await press($(doc, '#bi-songbook-use'));
+await back.answer();
+eq('recovering keeps what another button said', status(doc), 'Songbook chosen.');
+await last.answer();
+
+view = checkedView();
+doc = await open('7');
+back = gated(200, { stage: 'download', done: 1, total: 2 });
+last = gated(200, doneStep);
+steps = [{ status: 502, data: { reason: 'archive_unreachable', error: 'No answer.' } }, back, last];
+await press($(doc, '#bi-read'));
+const troubled = status(doc);
+await back.answer();
+eq('recovering clears its own trouble message', [troubled !== '', status(doc)], [true, '']);
+$(doc, '#bi-withdraw-reason').value = 'Wrong ed';
+$(doc, '#bi-withdraw-reason').focus();
+$(doc, '#bi-withdraw-reason').setSelectionRange(3, 3);
+await last.answer();
+eq('the end of a reading leaves the cursor in the reason box',
+    [doc.activeElement?.id, $(doc, '#bi-withdraw-reason').value, $(doc, '#bi-withdraw-reason').selectionStart], ['bi-withdraw-reason', 'Wrong ed', 3]);
+
+view = checkedView();
+doc = await open('7');
+offline = ['admin_import_source_book', 'admin_import_source'];
+$(doc, '#bi-new-name').value = 'Fresh Songs';
+$(doc, '#bi-new-abbr').value = 'FS';
+await press($(doc, '#bi-new-make'));
+eq('a songbook made as the connection dropped is still listed and picked',
+    [$(doc, '#bi-songbook').value, $(doc, '#bi-songbook').selectedOptions[0]?.textContent], ['9', 'Fresh Songs (FS), hidden']);
+offline = [];
 
 /* ------------------------------------------------------------------ made, but not chosen */
 view = checkedView();

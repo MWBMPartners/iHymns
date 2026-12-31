@@ -1102,8 +1102,10 @@ function iaCachedMetadata(\mysqli $db, string $identifier, bool $forceRefresh = 
  *
  * The book is checked FIRST (#1766), as it is NOW: a copy saved while it was
  * open is not served once the Archive has locked it, or when it cannot be
- * checked. `$metadata` must be a live answer (`iaCachedMetadata(..., true)`),
- * passed only to avoid asking twice.
+ * checked. `$metadata` is passed only to avoid asking twice. Left out, the Archive
+ * is asked live here. A book being read into the inbox passes an answer that may be
+ * up to 10 minutes old (the fetch cache's reuse, D-166), and asks live again before
+ * it stores any page words.
  *
  * @return array{text:string,fileName:string,sha256:string,fetchedAt:?string}|null
  */

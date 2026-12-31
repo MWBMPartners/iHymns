@@ -206,6 +206,15 @@ $seen = $toEnd($run, ['partBytes' => 100000]);
 chk('a damaged download starts again once, then says so', $seen[0]['body']['done'] === 0 && $last($seen)['body']['reason'] === 'damaged_download', json_encode($stages($seen)));
 chk('and ends the reading, so it is not fetched for ever', $count('tblImportRuns', "Id = {$run} AND Status = 'failed'") === 1
     && (glob($root . '/reading/' . $run . '.*') ?: []) === []);
+/* The retry marker cannot be written (a folder stands where it goes): one try, and it says so (#2551). */
+$forget();
+$run = $start(31);
+@mkdir($root . '/reading/' . $run . '.retry', 0750, true);
+$seen = $toEnd($run, ['partBytes' => 100000]);
+$why = (string)($last($seen)['body']['error'] ?? '');
+chk('with no retry marker it ends after one damaged download', count($seen) === 1 && $last($seen)['body']['reason'] === 'damaged_download', json_encode($stages($seen)));
+chk('...and does not say it arrived twice', str_contains($why, 'arrived damaged') && !str_contains($why, 'twice'), $why);
+@rmdir($root . '/reading/' . $run . '.retry');
 $fetched = count($state['asked']);
 chk('asked again, nothing more is fetched', $next($run)['body']['reason'] === 'run_closed' && count($state['asked']) === $fetched);
 $state['md5'] = null;

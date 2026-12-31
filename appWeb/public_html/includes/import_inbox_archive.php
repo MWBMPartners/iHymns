@@ -579,9 +579,11 @@ function _importReadDownload(\mysqli $db, string $item, array $metadata, array $
         if ($picked['md5'] !== null && md5_file($part) !== $picked['md5']) {
             @unlink($part);
             $damaged = (int)@file_get_contents($base . '.retry') + 1;
-            /* The reading ends: left open, the page would fetch the whole file again and again. */
+            /* The reading ends: left open, the page would fetch the whole file again and again. It also
+               ends when the count cannot be written, so it says twice only when it was twice. */
             if ($damaged >= IMPORT_DAMAGED_LIMIT || @file_put_contents($base . '.retry', (string)$damaged) === false) {
-                $why = 'The file from the Internet Archive arrived damaged twice. Try reading the book again later.';
+                $why = 'The file from the Internet Archive arrived damaged' . ($damaged >= IMPORT_DAMAGED_LIMIT ? ' twice' : '')
+                    . '. Try reading the book again later.';
                 importRunEnd($db, $runId, 'failed', $why, $userId);
                 _importDropWork(dirname($base), $runId);
                 return importRefusal(502, 'damaged_download', $why);

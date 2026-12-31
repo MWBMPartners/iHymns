@@ -248,7 +248,12 @@ async function makeSongbook() {
     if (chosen.status === 200) return;
     /* It exists all the same: list it and pick it, so "Use this songbook" tries again. */
     await load();
-    byId('bi-songbook').value = String(r.data.id);
+    const list = byId('bi-songbook');
+    /* The connection may still be down, so that load told us nothing: list it from what we know. */
+    if (![...list.options].some((o) => o.value === String(r.data.id))) {
+        list.append(el('option', { value: String(r.data.id) }, `${name} (${abbreviation}), hidden`));
+    }
+    list.value = String(r.data.id);
     say('The songbook was made but not chosen. ' + message(chosen));
 }
 
@@ -282,7 +287,9 @@ async function clearBook() {
 function showCheck() {
     const { check, wordsVisibleToEveryone } = state.view;
     const box = byId('bi-check');
-    const typed = byId('bi-withdraw-reason')?.value || '';   /* kept across a reload */
+    const before = byId('bi-withdraw-reason');
+    const typed = before?.value || '';   /* kept across a reload */
+    const cursor = before && document.activeElement === before ? [before.selectionStart, before.selectionEnd] : null;
     if (check && check.kind === 'checked') {
         const reason = el('input', { type: 'text', className: 'form-control form-control-sm', id: 'bi-withdraw-reason', maxLength: 500, value: typed });
         box.replaceChildren(
@@ -295,6 +302,7 @@ function showCheck() {
                 const yes = await confirmDialog({ title: 'Take back this check?', body: 'No more of this book can be read or accepted until it is checked again.', confirmLabel: 'Take it back' });
                 if (yes) await recordCheck('withdrawn', false, reason.value.trim());
             })));
+        if (cursor) { reason.focus(); reason.setSelectionRange(...cursor); }
         return;
     }
     const tick = el('input', { type: 'checkbox', className: 'form-check-input', id: 'bi-tick' });
@@ -365,7 +373,7 @@ async function readOn(runId) {
     showReading();
     let failures = 0;
     let ending = '';
-    let trouble = false;   /* the reading's own refusal is on screen */
+    let trouble = '';   /* the reading's own refusal, as it was said */
     for (;;) {
         const r = await post('admin_import_read_next', { runId });
         if (chain !== state.chain) return;   /* stopped, perhaps with a new reading since */
@@ -373,11 +381,11 @@ async function readOn(runId) {
         failures = next.failures;
         if (r.status === 200) {
             progress(r.data.stage, r.data.done, r.data.total);
-            if (trouble) say('');   /* leaves what other buttons said */
-            trouble = false;
+            if (trouble !== '' && statusBox.textContent === trouble) say('');   /* leaves what other buttons said */
+            trouble = '';
         } else {
-            say(message(r));
-            trouble = true;
+            trouble = message(r);
+            say(trouble);
         }
         if (next.action === 'done') { ending = 'The book has been read.'; break; }
         if (next.action === 'stop') { ending = message(r); break; }

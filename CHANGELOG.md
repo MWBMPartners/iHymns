@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- fix(import): on **Import a book**, recovering from a failed step no longer clears another button's message, the cursor stays in the reason box when a reading ends, a songbook made as the connection dropped is still listed, and a damaged download is said to have arrived twice only when it did (#2551).
 - fix(import): on the book review screens a typed note and changed section choices now count as unsaved; section choices made earlier are shown again; a stored page picture that has gone is fetched again; the box before removing a book's words says it includes songs set aside; and removing a book's words no longer locks other books' corrections (#2561).
 - fix(ci): deploys to the main, beta and alpha sites now take turns, so two cannot upload into their shared server folders at once (#2513).
 - fix(apple): a Live Follow or Service Mode poll that answers after Leave no longer updates the screen (#2537).
