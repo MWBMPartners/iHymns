@@ -6,7 +6,7 @@
 - fix(admin): the account deletion card says reminder emails also wait after a restore left its note (#2524).
 - test: three database tests now use the port of the test database, and say NOT RUN when they cannot connect (#2517).
 - fix(logging): old left-over files from a stopped request are removed, and the privacy page says what an email's log line holds and that the clean-up leaves its fingerprint (#2530).
-- fix(logging): a flood of refused requests stays one counted line even when the action name or browser text changes; the line keeps the first of each (#2528).
+- fix(logging): refused-for-too-many requests (not the automatic repeat checks, whose failures still get a line each) are counted together: one line for each real API action, one for all made-up names, whatever browser text is sent (#2528).
 - fix(a11y): High contrast mode paints admin cards, chorus boxes and number-pad keys dark, so their white text can be read (#2529).
 - docs: help and wiki pages for Linked songs, including joining sets, confirming out of copyright and the editor line (#2441 step 15).
 - fix(api): the API description page at /manage/api-docs reads the paths again (two entries were written twice, and the check now refuses that); linking songs while signed out answers 401.

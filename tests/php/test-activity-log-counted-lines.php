@@ -134,6 +134,14 @@ chk('that line still names the first action and browser', end($r)['EntityId'] ==
 $call('action=made_up_1', 429, ['ip' => '203.0.113.89']);
 chk('another address has its own refused line', count($rows()) === $before + 2);
 
+$before = count($rows());
+foreach (['search', 'song_detail', 'search', 'song_detail', 'made_up_9'] as $asked) {
+    $call("action={$asked}", 429, ['ip' => '203.0.113.90']);
+}
+$new = array_slice($rows(), $before);
+$seen = array_column($new, 'HitCount', 'EntityId');
+chk('refused real actions each keep their own name and count', count($new) === 3 && (int)($seen['search'] ?? 0) === 2 && (int)($seen['song_detail'] ?? 0) === 2 && (int)($seen['made_up_9'] ?? 0) === 1, json_encode($seen));
+
 /* A new 10 minutes gives a new line: the mark carries the time slot. */
 $mark = static fn(int $slot): string => substr(hash('sha256', implode("\n", ['x', (string)$slot])), 0, 32);
 chk('the slot length is ten minutes', str_contains((string)file_get_contents("$repo/appWeb/public_html/includes/activity_log.php"), 'IHYMNS_COUNTED_SLOT_SECONDS = 600;') && $mark(1) !== $mark(2));

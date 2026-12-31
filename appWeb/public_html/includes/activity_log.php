@@ -1105,6 +1105,25 @@ function activityLogRequestAction(string $source): string
 }
 
 /**
+ * TRUE when `$action` is one the API really serves, read from api.php itself so
+ * there is no second list to keep (#2528). Only asked about a refused request.
+ * An unreadable file answers FALSE, which folds the name with the unknown ones.
+ */
+function activityLogIsApiAction(string $action): bool
+{
+    static $known = null;
+    if ($known === null) {
+        preg_match_all(
+            '/(?:\bcase\s+|\$action\s*===\s*)\'([A-Za-z0-9_-]+)\'/',
+            (string)@file_get_contents(dirname(__DIR__) . '/api.php'),
+            $found
+        );
+        $known = array_flip($found[1]);
+    }
+    return isset($known[$action]);
+}
+
+/**
  * Write the one per-request line (#535). Split out of the shutdown function so a
  * test can run it against a real database (#2401). Never throws.
  *
@@ -1163,8 +1182,11 @@ function activityLogWriteRequestLine(
             $countedBy = implode("\n", $who);
         } elseif (!$isCheck && $statusInt === 429) {
             /* None of those values here: a flood that changes a token or code
-               each time would otherwise be a line each. */
-            $countedBy = (string)$statusInt;
+               each time would otherwise be a line each. A real API action is
+               kept apart, so its name is not lost; there are only so many of
+               them. Made-up names are folded together (#2528). */
+            $countedBy = (string)$statusInt
+                . ($source === 'api' && activityLogIsApiAction($asked) ? "\n" . $asked : '');
         }
 
         logActivity(
