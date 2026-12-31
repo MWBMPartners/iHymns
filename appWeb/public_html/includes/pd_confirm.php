@@ -293,7 +293,7 @@ if (!function_exists('pdConfirmColsReady')) {
             $ids = pdConfirmSongbookPendingIds($db, $abbr);
             $op  = 'confirm';
         } else {
-            $ids = array_values(array_filter(array_map(static fn($v) => trim((string)$v), (array)($in['song_ids'] ?? []))));
+            $ids = array_values(array_filter(array_map(static fn($v) => is_scalar($v) ? trim((string)$v) : '', (array)($in['song_ids'] ?? []))));
             if ($ids === []) {
                 return ['ok' => false, 'http' => 400, 'error' => 'No songs were selected.'];
             }

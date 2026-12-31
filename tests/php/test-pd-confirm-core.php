@@ -121,11 +121,30 @@ if ($dsn === '') {
         $db->query('DROP TRIGGER t_fail');
     }
 
+    /* The limit for one request: confirmation lines neither stop at it nor use it up. */
+    $limitLog = (string)tempnam(sys_get_temp_dir(), 'ihymns-pdconfirm-');
+    $wasLog = (string)ini_set('error_log', $limitLog);
+    for ($i = 1; $i < IHYMNS_LOG_PER_REQUEST_CAP; $i++) { logActivity('t.fill', 'test', (string)$i); }
     $reset();
-    activityLogWriteCount(IHYMNS_LOG_PER_REQUEST_CAP);
+    $r = $run('confirm', []);
+    logActivity('t.last', 'test', 'x');
+    logActivity('t.over', 'test', 'x');
+    logActivity('t.over', 'test', 'y');
+    $has = static fn(string $a): int => (int)$db->query("SELECT COUNT(*) FROM tblActivityLog WHERE Action = '{$a}'")->fetch_row()[0];
+    t('confirmation lines do not use up the limit for one request', $r['ok'] && $logged() === 2 && $has('t.last') === 1);
+    t('past the limit a line is dropped, with one warning', $has('t.over') === 0 && substr_count((string)file_get_contents($limitLog), 'per-request cap reached') === 1);
+    $reset();
     $r = $run('confirm', []);
     t('every change is logged even past the log limit for one request', $r['ok'] && $logged() === 2);
-    activityLogWriteCount(0);
+    ini_set('error_log', $wasLog);
+    @unlink($limitLog);
+
+    $reset();
+    $warned = [];
+    set_error_handler(static function (int $no, string $msg) use (&$warned): bool { $warned[] = $msg; return true; });
+    $r = $run('confirm', ['song_ids' => [['AA-1'], 'BB-1', null]]);
+    restore_error_handler();
+    t('a list inside song_ids raises no warning and is left out', $warned === [] && ($r['changed'] ?? null) === ['BB-1']);
 
     $reset();
     $db->query("UPDATE tblSongs SET IsDeleted = 1 WHERE SongId = 'BB-1'");

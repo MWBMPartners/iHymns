@@ -181,6 +181,8 @@ Long-running operations often have a UI affordance ("Imported X" / "Synced X" / 
 
 When a bulk operation produces N failures, **don't** lump them into a single `tblActivityLog` row that summarises "X failed". Write one structured `Details` row per failure (with a per-request cap to stay under `IHYMNS_LOG_PER_REQUEST_CAP`), plus an `entries_truncated` overflow row when the cap is hit. The full failure list still lives in the operation's job-table column; the per-failure rows make the activity-log viewer's filter/search useful. Reference: `_perBookBump()` in `_bulkImport_processZip()` after #908. Use `EntityId='<jobId>:<entry>'` so the viewer can filter to "all failures from job N" via `EntityId LIKE '<jobId>:%'`.
 
+**Exempt lines.** `logActivity()`'s `$exemptFromCap` lines are written past the limit and do not count towards it. Only two kinds use it: the one line per request (#2497), and the public-domain confirmation lines (`includes/pd_confirm.php`, up to 500 at once), because each confirmation must be logged (D-019) and a change without its line is undone.
+
 ### 13.4 Long-running UI must show *something* within 200ms
 
 A blank screen or "0%" indicator for any duration > 200ms is unacceptable. Three layers required:

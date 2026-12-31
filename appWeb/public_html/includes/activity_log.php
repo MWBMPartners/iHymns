@@ -46,7 +46,8 @@ declare(strict_types=1);
  *   A runaway loop calling `logActivity()` thousands of times
  *   could flood the table. After IHYMNS_LOG_PER_REQUEST_CAP rows
  *   the helper short-circuits silently for the rest of the
- *   request and writes a single warning to error_log.
+ *   request and writes a single warning to error_log. Exempt lines
+ *   (see $exemptFromCap) neither stop at the limit nor use it up.
  *
  * PRIVACY:
  *   Callers are responsible for keeping sensitive data out of
@@ -181,6 +182,17 @@ function activityLogWriteCount(?int $set = null): int
 }
 
 /**
+ * How many lines this request has used of IHYMNS_LOG_PER_REQUEST_CAP: the
+ * lines above less the exempt ones. Exposed for tests.
+ */
+function activityLogCappedCount(?int $set = null): int
+{
+    static $count = 0;
+    if ($set !== null) $count = $set;
+    return $count;
+}
+
+/**
  * Resolve the acting user ID for a log row.
  *
  * Order of precedence:
@@ -232,8 +244,13 @@ function activityLogResolveUserId(?int $userId): ?int
  * @param string  $result      One of 'success' | 'failure' | 'error'.
  * @param int|null $userId     Override acting user (defaults to session/auth).
  * @param int|null $durationMs Wall-clock duration of the logged op.
- * @param bool    $exemptFromCap TRUE for the request line only: it is written
- *                              even after the per-request limit (#2497).
+ * @param bool    $exemptFromCap TRUE: written even after the per-request limit,
+ *                              and not counted towards it. For the request
+ *                              line (#2497) and for the public-domain
+ *                              confirmation lines (includes/pd_confirm.php):
+ *                              up to 500 songs at once, and each confirmation
+ *                              must be logged (D-019) — a change and its line
+ *                              are saved together or not at all.
  * @param string|null $countedBy When set, repeats within 10 minutes by the same
  *                              caller add to one line. The text is what tells
  *                              two counted things apart; it is only hashed.
@@ -267,15 +284,21 @@ function logActivity(
 
     /* Per-request flood cap. A logging-induced infinite loop would
        otherwise drown the table; one warning is enough. */
-    $count = activityLogWriteCount();
-    if ($count >= IHYMNS_LOG_PER_REQUEST_CAP && !$exemptFromCap && !($countedBy !== null && activityLogCountsRepeats())) {
-        if ($count === IHYMNS_LOG_PER_REQUEST_CAP) {
+    $capped = !$exemptFromCap && !($countedBy !== null && activityLogCountsRepeats());
+    if ($capped && activityLogCappedCount() >= IHYMNS_LOG_PER_REQUEST_CAP) {
+        static $warned = false;
+        if (!$warned) {
+            $warned = true;
             error_log('[activity_log] per-request cap reached (' . IHYMNS_LOG_PER_REQUEST_CAP
                 . '); further log calls in this request are dropped.');
-            activityLogWriteCount($count + 1); /* push past cap so the warn fires once */
         }
         return;
     }
+    /* A line was written (or kept): $exempt ones leave the limit untouched. */
+    $written = static function () use ($capped): void {
+        activityLogWriteCount(activityLogWriteCount() + 1);
+        if ($capped) activityLogCappedCount(activityLogCappedCount() + 1);
+    };
 
     /* Validate Result up-front — anything outside the ENUM would
        trigger a strict-mode error on insert. */
@@ -315,6 +338,7 @@ function logActivity(
        as "maybe open". See the main catch at the end for what it decides,
        and dbTransactionIsOpen() (transaction_fatal.php) for how it asks. */
     $transactionOpen = null;
+    $db = null;
     try {
         $db = getDbMysqli();
         $transactionOpen = dbTransactionIsOpen($db);
@@ -457,7 +481,7 @@ function logActivity(
         bindParamSafe('logActivity dynamic INSERT', $stmt, $types, ...$values);
         $stmt->execute();
         $stmt->close();
-        activityLogWriteCount($count + 1);
+        $written();
     } catch (\Throwable $e) {
         /* @lock-check-ignore: the activity log only. */
         /* #2137 review round 7 made this catch pass back every error that ends
@@ -479,10 +503,15 @@ function logActivity(
            tests/php/test-activity-log-outside-transaction.php proves both
            sides against a real database. */
         if (songRelocateIsTransactionFatal($e) && $transactionOpen !== false) { throw $e; }
-        /* #2497 — the database cannot be reached: keep the line in a private file. */
-        if ($e instanceof \mysqli_sql_exception && isDbConnectionFailure($e)) {
+        /* #2497 — the database cannot be reached: keep the line in a private file.
+           #2441 — but not while the caller may have a transaction open: losing
+           the connection undoes it, and a line written later would say the
+           change happened. Keep only when there never was a connection, or the
+           server said no transaction was open. */
+        if ($e instanceof \mysqli_sql_exception && isDbConnectionFailure($e)
+            && ($db === null || $transactionOpen === false)) {
             _activityLogKeepForLater($action, $entityType, $entityId, $detailsJson, $result, $userId, $durationMs);
-            activityLogWriteCount($count + 1);
+            $written();
         }
         /* Logging is best-effort. A failure here must not propagate.
            One error_log so admins can spot a sustained outage. */
@@ -1115,7 +1144,7 @@ function activityLogIsApiAction(string $action): bool
     if ($known === null) {
         preg_match_all(
             '/(?:\bcase\s+|\$action\s*===\s*)\'([A-Za-z0-9_-]+)\'/',
-            (string)@file_get_contents(dirname(__DIR__) . '/api.php'),
+            (string)@file_get_contents(dirname(__DIR__) . DIRECTORY_SEPARATOR . 'api.php'),
             $found
         );
         $known = array_flip($found[1]);

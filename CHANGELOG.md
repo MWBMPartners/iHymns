@@ -1,5 +1,7 @@
 ## [unreleased] — alpha
 
+- chore(deps): glob (used only by the build tools) moved to 15, closing the three open Dependabot warnings (#38, #39, #43).
+- fix(logging): a log line is no longer set aside for later while a change that may be undone is in progress, confirmation lines no longer use up the per-request log limit, and a list sent among the song ids is ignored without a warning (#2441).
 - feat(admin): Database setup has an "Empty copies of sections" card. It counts and lists songs an old merge left with a second, wordless verse or chorus, then backs up the database and removes only exact copies that hold nothing of their own (#2506, D-224).
 - fix(admin): while a database restore runs, the admin pages and the song editor (and its save API) pause with a short notice; Database setup and signing in stay open, and a pause left behind is ignored after two hours (#2524, D-225).
 - fix(a11y): High contrast mode also covers chorus labels, chords, the accent colour, grey and tinted text, pale boxes, highlighted lines, toasts, button icons and the help arrows; the contrast test computes each pair (#2529).
