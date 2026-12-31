@@ -14,6 +14,13 @@
 - A repeat check is counted by naming it in `IHYMNS_COUNTED_CHECKS`. A database outage keeps lines in
   `appWeb/data_share/activity_log/` (`includes/activity_log_pending.php`).
 
+## Song titles follow the song's language (#2544)
+
+- The rule is in `includes/song_title_case.php`; saving goes through `songTitleToSave()` in `includes/song_title_store.php`, which also keeps the typed wording (`TitleTyped`).
+- Any code that writes a `Language` on a song or alternative title must call `songTitlesFollowLanguage()` inside the same transaction, after the write. `tests/php/test-title-language-writers.php` fails otherwise.
+- A remap or bulk write must skip database views: they write through to the table.
+- Plan and decisions: `docs/plans/title-case-song-titles.md` section 9, D-226 to D-233.
+
 ## 📋 Table of Contents
 
 - [Deployment Keys & Secrets](#-deployment-keys--secrets)

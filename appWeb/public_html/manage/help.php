@@ -756,6 +756,18 @@ foreach ($sections as $s) {
                             10&ndash;120 seconds. Even then, only plain text edits are
                             saved automatically.</li>
                     </ul>
+                    <h3 class="h6" id="title-capitals">Titles and capitals</h3>
+                    <p>
+                        Song titles are saved in Title Case, following the song's language. A title with
+                        <strong>no language set</strong> has a capital on every word. When you set or change the
+                        language, the title is adjusted, starting from the wording that was typed. German,
+                        Turkish and Azerbaijani titles are kept as typed; if there is nothing suitable to put
+                        back, you are asked to check the capitals. <strong>Keep my capitals exactly as typed</strong>
+                        stops a title ever being changed. After <em>Apply language to all songs</em> or a
+                        language-tag rename, the changes are listed under <em>Data cleanup</em>, where a whole
+                        batch can be undone.
+                    </p>
+
                     <h3 class="h6">Working with the catalogue</h3>
                     <ul>
                         <li><strong>Filter</strong> by songbook, search by title, or
