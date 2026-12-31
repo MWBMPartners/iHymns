@@ -541,6 +541,8 @@ tags:
       drift on — rule #37 named this the future `admin_publisher_*` API).
       External-link editing is page-only for now, the same scoping
       **Admin — Tunes** already applies to tune external links.
+  - name: Admin — Songs
+    description: Catalogue-wide song upkeep for administrators.
   - name: Admin — Works
     description: |
       Work-registry CRUD + medley composition + extras/membership/links
@@ -16517,6 +16519,144 @@ paths:
   # the "Admin — Works" tag description above for exactly which fields
   # are IN vs page-only. Gated on manage_works.
   # ===========================================================================
+  /api.php?action=admin_title_cleanup:
+    get:
+      operationId: adminTitleCleanupList
+      tags: [Admin — Songs]
+      summary: Stored titles the Title Case rule would change (#2544)
+      description: |
+        Reads only. `counts` by songbook and language, `titles` (old, new, doubt, check; at most 500) and the past `batches`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [admin_title_cleanup] }
+        - name: songbook
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          description: The list
+        "403":
+          description: "The `bulk_edit_songs` entitlement is required."
+        "409":
+          description: "`reason: not_migrated` — the Title Case database card has not been run."
+
+  /api.php?action=admin_title_cleanup_apply:
+    post:
+      operationId: adminTitleCleanupApply
+      tags: [Admin — Songs]
+      summary: Change picked titles of one songbook (or WORKS)
+      description: |
+        `confirm` must repeat `songbook`. Every change is recorded and can be undone.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [admin_title_cleanup_apply] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                songbook: { type: string }
+                confirm: { type: string }
+                items:
+                  type: array
+                  maxItems: 500
+                  items:
+                    type: object
+                    properties:
+                      kind: { type: string, enum: [song, alt, work] }
+                      id: { type: string }
+                      check: { type: string, description: "The `check` value from the list: an edited title no longer matches and is left alone." }
+      responses:
+        "200":
+          description: "`batch`, `changed`, `skipped`"
+        "403":
+          description: "The `bulk_edit_songs` entitlement is required."
+        "409":
+          description: "`reason: not_migrated` — the Title Case database card has not been run."
+        "422":
+          description: "`reason: confirm_mismatch`"
+
+  /api.php?action=admin_title_cleanup_keep:
+    post:
+      operationId: adminTitleCleanupKeep
+      tags: [Admin — Songs]
+      summary: Keep picked titles as they are (sets the tick)
+      description: |
+        The titles are not listed again.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [admin_title_cleanup_keep] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                items:
+                  type: array
+                  maxItems: 500
+                  items:
+                    type: object
+                    properties:
+                      kind: { type: string, enum: [song, alt, work] }
+                      id: { type: string }
+                      check: { type: string, description: "The `check` value from the list: an edited title no longer matches and is left alone." }
+      responses:
+        "200":
+          description: "`kept`"
+        "403":
+          description: "The `bulk_edit_songs` entitlement is required."
+        "409":
+          description: "`reason: not_migrated` — the Title Case database card has not been run."
+
+  /api.php?action=admin_title_cleanup_undo:
+    post:
+      operationId: adminTitleCleanupUndo
+      tags: [Admin — Songs]
+      summary: Undo one batch of title changes
+      description: |
+        A title edited since the batch is left as it is.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [admin_title_cleanup_undo] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                batch: { type: string }
+      responses:
+        "200":
+          description: "`restored`, `leftAlone`"
+        "403":
+          description: "The `bulk_edit_songs` entitlement is required."
+        "409":
+          description: "`reason: not_migrated` — the Title Case database card has not been run."
+        "404":
+          description: "`reason: batch_not_found`"
+
   /api.php?action=admin_work_create:
     post:
       operationId: adminWorkCreate

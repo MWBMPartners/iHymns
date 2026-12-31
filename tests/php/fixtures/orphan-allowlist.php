@@ -55,6 +55,10 @@ return [
      * static scan, and the guard says so in its header.
      * ===================================================================== */
     'actions' => [
+        'admin_title_cleanup'                     => 'the native twin of /manage/data-cleanup (#2544, rule #48); the page calls the same core directly and no app calls it yet',
+        'admin_title_cleanup_apply'               => 'the native twin of /manage/data-cleanup (#2544, rule #48); the page calls the same core directly and no app calls it yet',
+        'admin_title_cleanup_keep'                => 'the native twin of /manage/data-cleanup (#2544, rule #48); the page calls the same core directly and no app calls it yet',
+        'admin_title_cleanup_undo'                => 'the native twin of /manage/data-cleanup (#2544, rule #48); the page calls the same core directly and no app calls it yet',
 
         /* ---------------------------------------------------------------
          * 1a. The admin / org JSON API-parity family — 53 actions (§2.1).

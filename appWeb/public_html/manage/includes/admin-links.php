@@ -71,6 +71,8 @@ $_adminLinks = [
     ['duplicate-songs',      '/manage/duplicate-songs',      'bi-files',             'Find Duplicates',          'edit_songs',                  'Songs'               ],
     /* Linked songs (#2441) — copies of one hymn whose details differ. The same gate as the page. */
     ['linked-songs',         '/manage/linked-songs',         'bi-link',              'Linked songs',             'edit_songs',                  'Songs'               ],
+    /* Data Clean-up (#2295, D-032; first section: titles in Title Case, #2544). The same gate as the page. */
+    ['data-cleanup',         '/manage/data-cleanup',         'bi-type',              'Data Clean-up',            'bulk_edit_songs',             'Songs'               ],
     /* Voice-part suggestions (#2073 commit 15) — the review queue for the
        "WOMEN" / "MEN: You are holy," / "(echo)" style markers the #2073
        commit-14 backfill batch finds sitting in old lyric TEXT. A curator

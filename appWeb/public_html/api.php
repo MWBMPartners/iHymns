@@ -23337,6 +23337,62 @@ if ($action !== null) {
          * ================================================================= */
 
         /* -----------------------------------------------------------------
+         * TITLES IN TITLE CASE: the clean-up of stored titles (#2544, #2295).
+         * The native twin of /manage/data-cleanup; the same core, gate and
+         * checks (includes/title_case_cleanup.php).
+         * GET  admin_title_cleanup        ?songbook= (optional)
+         * POST admin_title_cleanup_apply  { songbook, confirm, items: [{kind,id,check}] }
+         * POST admin_title_cleanup_keep   { items }
+         * POST admin_title_cleanup_undo   { batch }
+         * ----------------------------------------------------------------- */
+        case 'admin_title_cleanup':
+        case 'admin_title_cleanup_apply':
+        case 'admin_title_cleanup_keep':
+        case 'admin_title_cleanup_undo': {
+            $isRead = $action === 'admin_title_cleanup';
+            if (!$isRead && $_SERVER['REQUEST_METHOD'] !== 'POST') {
+                sendJson(['error' => 'POST method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('bulk_edit_songs', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'You do not have permission to tidy titles.'], 403);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'title_case_cleanup.php';
+            $db = getDbMysqli();
+            if ($isRead) {
+                if (!titleCleanupReady($db)) {
+                    sendJson(['error' => 'Run the "Title Case song titles" card on Database setup first.', 'reason' => 'not_migrated'], 409);
+                    break;
+                }
+                $songbook = trim((string)($_GET['songbook'] ?? ''));
+                $list = titleCleanupList($db, $songbook !== '' ? $songbook : null);
+                sendJson([
+                    'ok' => true,
+                    'counts' => titleCleanupCounts($list),
+                    'total' => count($list),
+                    'titles' => array_slice($list, 0, TITLE_CLEANUP_MAX_ITEMS),
+                    'batches' => titleCleanupBatches($db),
+                ]);
+                break;
+            }
+            $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            $userId = (int)($authUser['Id'] ?? 0) ?: null;
+            if ($action === 'admin_title_cleanup_apply') {
+                $r = titleCleanupApply($db, $body['items'] ?? null, (string)($body['songbook'] ?? ''), (string)($body['confirm'] ?? ''), $userId);
+            } elseif ($action === 'admin_title_cleanup_keep') {
+                $r = titleCleanupKeep($db, $body['items'] ?? null);
+            } else {
+                $r = titleCleanupUndo($db, (string)($body['batch'] ?? ''));
+            }
+            $status = $r['status'];
+            unset($r['status']);
+            sendJson($r, $status);
+            break;
+        }
+
+        /* -----------------------------------------------------------------
          * Admin: create a new Work registry row
          * POST body: { title (required), slug?, iswc?, notes?, parent_id? }
          * ----------------------------------------------------------------- */

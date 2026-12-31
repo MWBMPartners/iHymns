@@ -636,6 +636,12 @@ $MAPPING = [
         'disconnect_fallbacks' => 'api:admin_data_health_fix',
     ],
 
+    'data-cleanup.php' => [
+        'title_apply' => 'api:admin_title_cleanup_apply',
+        'title_keep'  => 'api:admin_title_cleanup_keep',
+        'title_undo'  => 'api:admin_title_cleanup_undo',
+    ],
+
     'deleted-songs.php' => [
         'purge'   => 'api:admin_song_purge',
         'restore' => 'api:admin_song_restore',
