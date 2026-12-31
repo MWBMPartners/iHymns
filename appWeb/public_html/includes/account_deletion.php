@@ -833,6 +833,10 @@ function accountDeletionPurgeOne(\mysqli $db, int $userId, ?string $expectedDue 
         }
     }
 
+    /* #2491: note it outside the database, so a restore of an older backup erases it again. */
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'account_erasure_record.php';
+    accountErasureRemember($db, $userId);
+
     /* After the commit: withdraw Apple's permission, then say it is done. Neither can undo the erasure. */
     $revoke = 'skipped_no_link';
     if ($appleRow) {
