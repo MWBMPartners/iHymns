@@ -22,6 +22,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'import_inbox_archive.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'import_inbox_read.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'import_inbox_split.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'lyrics_review_queue.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'import_inbox_remove.php';
 
 /**
  * @param array<string,mixed> $query the address's own values
@@ -83,6 +84,11 @@ function importApi(\mysqli $db, string $action, array $query, array $body, int $
         case 'admin_import_item_correct':
             return $text($body, 'songId') !== ''
                 ? importItemSendCorrection($db, $itemId, $version, $text($body, 'songId'), $userId) : $bad;
+        case 'admin_import_clear_preview':
+            return $number($query, 'source') > 0 ? importSourceClearPreview($db, $number($query, 'source')) : $bad;
+        case 'admin_import_clear':
+            return $number($body, 'sourceId') > 0 && $text($body, 'fingerprint') !== ''
+                ? importSourceClear($db, $number($body, 'sourceId'), $text($body, 'fingerprint'), $userId) : $bad;
         case 'admin_import_search':
             return importArchiveSearch($db, $text($query, 'q'), max(1, $number($query, 'page')));
         case 'admin_import_look':

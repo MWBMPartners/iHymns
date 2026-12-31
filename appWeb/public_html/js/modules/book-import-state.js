@@ -110,5 +110,24 @@ export function searchRow(book) {
     return { action: book.sourceId ? 'open' : 'add', note: '' };
 }
 
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+/** What removing a withdrawn book's words would take, from the server's preview. '' = nothing left. */
+export function clearSentence(p) {
+    const parts = [];
+    if (p.pictures) parts.push(`${plural(p.pictures, 'page picture', 'page pictures')} (${(p.pictureBytes / 1048576).toFixed(1)} MB)`);
+    if (p.pagesOfWords) parts.push(`the words of ${plural(p.pagesOfWords, 'page', 'pages')}`);
+    if (p.undecidedSongs) parts.push(`${plural(p.undecidedSongs, 'song', 'songs')} nobody has decided on`);
+    if (p.decidedSongs) parts.push(`the words kept for ${plural(p.decidedSongs, 'decided song', 'decided songs')}`);
+    if (p.filesLeftOver) parts.push(`${plural(p.filesLeftOver, 'picture file', 'picture files')} left over from last time`);
+    return parts.length === 0 ? '' : 'This removes ' + parts.join(', ') + '. It cannot be undone.';
+}
+
+export function keptSentence(songIds) {
+    const n = (songIds || []).length;
+    if (n === 0) return 'No songs from this book are in a songbook.';
+    return `${plural(n, 'song', 'songs')} already accepted ${n === 1 ? 'stays in its' : 'stay in their'} songbook and ${n === 1 ? 'is' : 'are'} not changed.`;
+}
+
 export const openRun = (runs) => (runs || []).find((r) => r.status === 'queued' || r.status === 'running') || null;
 export const lastFinished = (runs) => (runs || []).find((r) => r.status === 'finished') || null;

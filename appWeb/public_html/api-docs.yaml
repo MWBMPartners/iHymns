@@ -19871,7 +19871,7 @@ paths:
         "403": { description: "`reason: forbidden` (or `csrf` for a cookie without the same-origin header)" }
         "404": { description: "`reason: no_item`" }
         "405": { description: "POST required" }
-        "409": { description: "`reason: already_decided`, `changed_elsewhere` (with `version`) or `not_migrated`" }
+        "409": { description: "`reason: already_decided`, `changed_elsewhere` (with `version`), `words_removed` or `not_migrated`" }
         "422": { description: "`reason: bad_request`" }
         "500": { description: "`reason: server_error`" }
   /api.php?action=admin_import_item_split:
@@ -19970,6 +19970,59 @@ paths:
         "405": { description: "POST required" }
         "409": { description: "`reason: already_decided`, `changed_elsewhere`, `not_checked`, `no_songbook`, `source_closed`, `not_migrated`, or `no_change` (with `existingSongId`)" }
         "422": { description: "`reason: bad_request`, `no_title`, `no_words`, `no_song`, `bad_draft`, `unknown_section` or `repeated_section` (with `section`)" }
+        "500": { description: "`reason: server_error`" }
+  /api.php?action=admin_import_clear_preview:
+    get:
+      operationId: adminImportClearPreview
+      tags: [Admin — Book import]
+      summary: What removing a withdrawn book's words and pictures would take
+      description: |
+        Changes nothing. Only for a book whose check has been taken back.
+        Needs `import_scanned_books` (Admins and Global Admins).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: action, in: query, required: true, schema: { type: string, enum: [admin_import_clear_preview] } }
+        - { name: source, in: query, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: "sourceId, pictures, pictureBytes, pagesOfWords, undecidedSongs, decidedSongs, filesLeftOver, songsKept (song ids), and `fingerprint` (send it back to remove them)." }
+        "401": { description: "`reason: signed_out`" }
+        "403": { description: "`reason: forbidden` (or `csrf` for a cookie without the same-origin header)" }
+        "404": { description: "`reason: no_source`" }
+        "405": { description: "GET required" }
+        "409": { description: "`reason: still_checked`, `answer_in_queue`, `reading` or `not_migrated`" }
+        "422": { description: "`reason: bad_request`" }
+        "500": { description: "`reason: server_error`" }
+  /api.php?action=admin_import_clear:
+    post:
+      operationId: adminImportClear
+      tags: [Admin — Book import]
+      summary: Remove a withdrawn book's page words, page pictures and undecided songs
+      description: |
+        Items that became or corrected a song keep their state, song and date; their words are removed. Songs in a songbook are not changed. Cannot be undone.
+        Needs `import_scanned_books` (Admins and Global Admins).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: action, in: query, required: true, schema: { type: string, enum: [admin_import_clear] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sourceId, fingerprint]
+              properties:
+                sourceId: { type: integer }
+                fingerprint: { type: string, description: "From admin_import_clear_preview." }
+      responses:
+        "200": { description: "sourceId, pictures, pictureBytes, pagesOfWords, undecidedSongs, decidedSongs, filesLeftOver, songsKept (song ids), and filesNotRemoved (picture files the disk kept; the next call tries again)." }
+        "401": { description: "`reason: signed_out`" }
+        "403": { description: "`reason: forbidden` (or `csrf` for a cookie without the same-origin header)" }
+        "404": { description: "`reason: no_source`" }
+        "405": { description: "POST required" }
+        "409": { description: "`reason: still_checked`, `answer_in_queue`, `reading`, `changed_elsewhere` or `not_migrated`" }
+        "422": { description: "`reason: bad_request`" }
         "500": { description: "`reason: server_error`" }
   /api.php?action=admin_lyrics_queue:
     get:

@@ -225,7 +225,8 @@ $wordTables = ['tblImportRuns', 'tblImportFiles', 'tblImportPages', 'tblImportPa
     'tblLyrics', 'tblLyricsReviewQueue', 'tblLyricsSourceDocuments'];
 $accepting = ['songCreateFromDraft', 'ed2_persistComponents'];
 $notWords = ['_importMove' => 'changes only an item\'s state (turn down, set aside, already there, reopen)',
-    'importRunEnd' => 'closes a run as failed or stopped; records why and stores no words from the book'];
+    'importRunEnd' => 'closes a run as failed or stopped; records why and stores no words from the book',
+    '_importClearRows' => 'removes a withdrawn book\'s words and pictures; it must work once the check is taken back'];
 
 $body = [];
 foreach ($inbox as $rel) {

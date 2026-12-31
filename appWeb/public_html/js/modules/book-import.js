@@ -22,7 +22,7 @@ import { bootSortableTables } from './admin-table-sort.js';
 import { bootIetfLanguagePicker } from './ietf-language-picker.js';
 import {
     typedKind, readState, message, nextRead, progressText, percent, droppedSentence, countSentences,
-    acceptedCount, searchRow, openRun, lastFinished,
+    acceptedCount, searchRow, openRun, lastFinished, clearSentence, keptSentence,
 } from './book-import-state.js';
 
 const root = document.getElementById('book-import');
@@ -264,6 +264,21 @@ async function recordCheck(kind, ticked, reason) {
         : `The check was taken back. ${already} ${already === 1 ? 'song' : 'songs'} from this book had already been accepted. Taking the check back does not remove ${already === 1 ? 'it' : 'them'}.`);
 }
 
+/** After the check is taken back: show what would go, then remove it. */
+async function clearBook() {
+    const look = await get('admin_import_clear_preview', { source: String(state.source) });
+    if (look.status !== 200) { say(message(look)); return; }
+    const what = clearSentence(look.data);
+    if (what === '') { say('There is nothing left to remove. ' + keptSentence(look.data.songsKept)); return; }
+    const yes = await confirmDialog({ title: 'Remove the words and pictures?', body: what + ' ' + keptSentence(look.data.songsKept), confirmLabel: 'Remove them' });
+    if (!yes) return;
+    const done = await post('admin_import_clear', { sourceId: state.source, fingerprint: look.data.fingerprint });
+    if (done.status !== 200) { say(message(done)); return; }
+    await load();
+    say('Removed. ' + keptSentence(done.data.songsKept)
+        + (done.data.filesNotRemoved ? ' Some picture files could not be removed from the disk. Press the button again later.' : ''));
+}
+
 function showCheck() {
     const { check, wordsVisibleToEveryone } = state.view;
     const box = byId('bi-check');
@@ -293,7 +308,9 @@ function showCheck() {
             'Everyone who visits the website will be able to read the songs you accept, once the songbook is switched on. A church\'s song licence does not necessarily cover publishing words on a website.') : '',
         el('div', { className: 'form-check' }, tick,
             el('label', { className: 'form-check-label', for: 'bi-tick' }, 'I have checked that we may publish the words in this book on this website.')),
-        record);
+        record,
+        check ? el('p', { className: 'small mt-3 mb-1' }, 'If we may not publish this book, you can remove what was read from it. Songs already accepted are not touched.') : '',
+        check ? button('Remove its words and pictures', 'btn-outline-danger', () => once(clearBook)) : '');
 }
 
 function showReading() {

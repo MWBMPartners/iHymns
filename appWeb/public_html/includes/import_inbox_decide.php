@@ -387,6 +387,10 @@ function _importMove(\mysqli $db, int $itemId, int $version, array $from, string
             $from = [...$from, 'correction_sent'];
         }
         if (($no = _importRefuseUnless($item, $version, $from)) !== null) { return $no; }
+        /* A withdrawn book can have its words removed (import_inbox_remove.php): nothing is left to decide. */
+        if ($to === 'waiting' && (string)($item['MachineText'] ?? '') === '' && ($item['DraftJson'] ?? null) === null) {
+            return importRefusal(409, 'words_removed', 'The words of this song were removed from the inbox. Read the book again.');
+        }
         if ($songId !== null) {
             if ($abbr === null) { return importRefusal(409, 'no_songbook', 'Choose the songbook first.'); }
             /* @disabled-visible: staff import; the book is usually still hidden.

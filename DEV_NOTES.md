@@ -538,6 +538,10 @@ Proposed corrections are answered on `/manage/lyrics-review` (step 5b: `admin_ly
 - `import_inbox_decide.php` / `import_inbox_split.php`: the only way out (accept, edit, turn down, split, join, send
   a correction). A new song is saved by `songCreateFromDraft()`; nothing is marked public domain.
 - `lyrics_review_queue.php`: corrections change nothing until approved (`review_lyrics_queue`, D-185).
+- `import_inbox_remove.php` (step 5c): removes a withdrawn book's words and pictures. Database first, in one
+  transaction; the picture files still to remove are listed in the source's `MetaJson.filesToRemove` there, so a
+  failed removal is taken up next time. A picture file another source also holds is left. musicxml files and the
+  proposals kept by the review list are not touched.
 
 **Finding and reading a book (step 4, `import_inbox_archive.php`, `import_inbox_read.php`, `import_inbox_api.php`).**
 

@@ -125,7 +125,7 @@ preg_match_all("/case '(admin_import_\w+)':/", (string)file_get_contents("$repo/
 $actions = $m[1];
 chk('the actions are found in api.php (' . count($actions) . ')', count($actions) >= 11);
 $reads = ['admin_import_search', 'admin_import_look', 'admin_import_sources', 'admin_import_source',
-    'admin_import_items', 'admin_import_item'];
+    'admin_import_items', 'admin_import_item', 'admin_import_clear_preview'];
 foreach ($actions as $action) {
     $isRead = in_array($action, $reads, true);
     $call = static fn(?string $role): array => $isRead ? $get($action, '', $role) : $post($action, [], $role);

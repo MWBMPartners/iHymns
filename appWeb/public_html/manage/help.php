@@ -1191,6 +1191,9 @@ foreach ($sections as $s) {
                         <li><strong>Decide, one song at a time:</strong> <strong>Accept as a new song</strong> adds it to the songbook. Or <strong>Set aside</strong> (decide later), <strong>Already there</strong>, or <strong>Turn down</strong> with a reason. There is no button that accepts them all.</li>
                     </ol>
                     <p>
+                        <strong>If we may not publish a book after all:</strong> take the check back, then press <strong>Remove its words and pictures</strong>. It shows what would go and asks first. Songs already accepted stay in their songbook and are not changed. It cannot be undone.
+                    </p>
+                    <p>
                         Writers and tune names read from the page are saved only if you tick <strong>This name is right</strong>. Lines that have chords or notes are changed in the song editor after accepting. If someone switches the songbook on before the import is finished, songs cannot be accepted until it is switched off again.
                     </p>
                 </section>

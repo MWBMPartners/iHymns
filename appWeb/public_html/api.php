@@ -26858,9 +26858,11 @@ if ($action !== null) {
         case 'admin_import_item_reopen':
         case 'admin_import_item_split':
         case 'admin_import_item_join':
-        case 'admin_import_item_correct': {
+        case 'admin_import_item_correct':
+        case 'admin_import_clear_preview':
+        case 'admin_import_clear': {
             $biMethod = in_array($action, ['admin_import_search', 'admin_import_look', 'admin_import_sources', 'admin_import_source',
-                'admin_import_items', 'admin_import_item'], true) ? 'GET' : 'POST';
+                'admin_import_items', 'admin_import_item', 'admin_import_clear_preview'], true) ? 'GET' : 'POST';
             if ($_SERVER['REQUEST_METHOD'] !== $biMethod) {
                 sendJson(['error' => $biMethod . ' method required.'], 405);
                 break;

@@ -36,6 +36,7 @@ let sent = [];
 let view;
 let steps = [];
 let lookReply;
+let clearPreview;
 let bookReply = { status: 200, data: {} };
 const freshView = () => ({
     source: { sourceId: 7, kind: 'ia', item: 'mybook', title: '<img src=x onerror=alert(1)>', partLabel: '', creator: 'A', publisher: null,
@@ -53,6 +54,8 @@ const fakeFetch = async (input, init = {}) => {
         case 'admin_import_source': return reply(200, structuredClone(view));
         case 'admin_import_sources': return reply(200, { sources: [{ sourceId: 7, title: 'Invented Hymns', partLabel: 'Vol. 1', songbook: null, counts: { waiting: 3 }, reading: false, checked: true }] });
         case 'admin_import_look': return lookReply;
+        case 'admin_import_clear_preview': return reply(clearPreview.status, clearPreview.data);
+        case 'admin_import_clear': return reply(200, { songsKept: ['INV-0001'], filesNotRemoved: 0 });
         case 'admin_import_search': return reply(200, { total: 1, page: 1, books: [{ item: 'lent', title: 'Lent Hymns', lendingOnly: true, sourceId: null }] });
         case 'admin_import_check':
             view.check = { kind: body.kind, madeBy: 'Curator', madeAt: '2026-12-31 10:00:00', evidenceText: '', reason: body.reason };
@@ -242,6 +245,32 @@ await press($(doc, '#bi-new-make'));
 eq('a songbook that was made but not chosen is in the list and picked',
     [$(doc, '#bi-songbook').value, status(doc)], ['9', 'The songbook was made but not chosen. Someone else changed this book.']);
 bookReply = { status: 200, data: {} };
+
+/* ------------------------------------------------------------------ removing a withdrawn book's words */
+view = Object.assign(freshView(), { check: { kind: 'withdrawn', madeBy: 'Curator', madeAt: '2026-12-31 10:00:00', evidenceText: '', reason: 'wrong' } });
+clearPreview = { status: 200, data: { fingerprint: 'f'.repeat(64), songsKept: ['INV-0001'], pictures: 2, pictureBytes: 2097152, pagesOfWords: 3, undecidedSongs: 4, decidedSongs: 1, filesLeftOver: 0 } };
+doc = await open('7');
+let asked = '';
+doc.defaultView.confirm = (text) => { asked = text; return false; };
+await press(button(doc, 'Remove its words and pictures'));
+eq('the counts are shown before anything is removed', [asked.includes('2 page pictures (2.0 MB)'), asked.includes('4 songs nobody has decided on'),
+    asked.includes('1 song already accepted stays in its songbook and is not changed.'), calls('admin_import_clear').length], [true, true, true, 0]);
+doc.defaultView.confirm = () => true;
+await press(button(doc, 'Remove its words and pictures'));
+eq('saying yes removes what was shown', calls('admin_import_clear')[0]?.body, { sourceId: 7, fingerprint: 'f'.repeat(64) });
+eq('and says the accepted song stays', status(doc), 'Removed. 1 song already accepted stays in its songbook and is not changed.');
+
+clearPreview = { status: 409, data: { reason: 'reading', error: 'The book is still being read. Press Stop first.' } };
+await press(button(doc, 'Remove its words and pictures'));
+eq('a refusal is said and nothing is sent', [status(doc), calls('admin_import_clear').length], ['The book is still being read. Press Stop first.', 1]);
+
+clearPreview = { status: 200, data: { fingerprint: 'e'.repeat(64), songsKept: [], pictures: 0, pictureBytes: 0, pagesOfWords: 0, undecidedSongs: 0, decidedSongs: 0, filesLeftOver: 0 } };
+await press(button(doc, 'Remove its words and pictures'));
+eq('with nothing left it says so', [status(doc), calls('admin_import_clear').length], ['There is nothing left to remove. No songs from this book are in a songbook.', 1]);
+
+view = checkedView();
+doc = await open('7');
+eq('there is no such button while the book is checked', button(doc, 'Remove its words and pictures') === undefined || button(doc, 'Remove its words and pictures') === null, true);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
