@@ -47,12 +47,10 @@ These are enforced conventions; new code must follow them (see
   helper client-side; no `innerHTML = userInput`.
 - **Authentication** — Bearer token (`tblApiTokens`, SHA-256-hashed) with a
   `SameSite=Lax`, `HttpOnly`, `Secure` cookie fallback (`ihymns_auth`). The
-  `manage/*` admin area adopts the API-token session. **First-admin
-  registration is race-safe** (#1388) — both registration paths (password and
-  magic-link) count existing users and insert the first account as
-  `global_admin` inside one transaction with `SELECT … FOR UPDATE`, closing a
-  TOCTOU where two registrations racing on a virgin install could otherwise
-  both read zero users and both become the top-privilege account.
+  `manage/*` admin area adopts the API-token session. **The first account
+  is made only by `/manage/setup`.** While there are no accounts, sign-up,
+  email sign-in and Apple sign-in refuse with 503 and create nothing; the count
+  is taken with `SELECT … FOR UPDATE` in the same transaction as the insert.
 - **Authorization** — role hierarchy (`user` < `editor` < `admin` <
   `global_admin`) plus a fine-grained **entitlement** system
   (`includes/entitlements.php`, `userHasEntitlement()`); sensitive routes call
