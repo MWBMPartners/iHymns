@@ -40,10 +40,11 @@ function ihymnsRestoreMarkerSet(\mysqli $db): string
 /**
  * Remove a note. Pass this run's name when the database is only back as it was
  * (which may itself be what an earlier cut-off run left), or null after a
- * restore that loaded a whole backup, which removes every note. Never throws: a
- * note left behind only matters when there are no accounts.
+ * restore that loaded a whole backup, which removes every note. Never throws.
+ * Returns false when it could not do so: a note left behind holds the daily
+ * account deletion run.
  */
-function ihymnsRestoreMarkerClear(\mysqli $db, ?string $token): void
+function ihymnsRestoreMarkerClear(\mysqli $db, ?string $token): bool
 {
     try {
         if ($token !== null) {
@@ -52,12 +53,14 @@ function ihymnsRestoreMarkerClear(\mysqli $db, ?string $token): void
             $stmt->execute();
             $stmt->close();
             if ((int)$db->query('SELECT COUNT(*) FROM `' . IHYMNS_RESTORE_MARKER_TABLE . '`')->fetch_row()[0] > 0) {
-                return;
+                return true;   /* another run's note stays */
             }
         }
         $db->query('DROP TABLE IF EXISTS `' . IHYMNS_RESTORE_MARKER_TABLE . '`');
+        return true;
     } catch (\Throwable $e) {
         error_log('[restore] the "restore in progress" note could not be removed: ' . $e->getMessage());
+        return false;
     }
 }
 
