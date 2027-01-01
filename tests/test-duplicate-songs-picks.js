@@ -221,7 +221,7 @@ async function press(selector, ticked, keep, yes = false) {
     check('"Do not merge" (or closing the dialog) sends no merge', (await mergeArriving('stay')).posts.length === 0);
 
     /* 4d. D-237 — chords that would be deleted are listed and asked about before anything is merged. */
-    async function mergeChords(accept) {
+    async function mergeChords(accept, answer = { reason: 'chords_lost', chordsLost: ['G - one lantern'] }, flag = 'confirmChordsLost') {
         const seen = { asked: [], posts: [] };
         let click = null;
         const ticked = ['A-1', 'B-1'].map((value) => ({ value, dataset: { book: value.split('-')[0] } }));
@@ -240,8 +240,8 @@ async function press(selector, ticked, keep, yes = false) {
                 const sent = new URLSearchParams(String(o.body));
                 if (sent.get('action') === 'merge_preview') { return nothingArriving(); }
                 seen.posts.push(sent);
-                const ok = sent.get('confirmChordsLost') === '1';
-                return Promise.resolve({ ok, json: () => Promise.resolve(ok ? { success: true } : { error: 'no', reason: 'chords_lost', chordsLost: ['G - one lantern'] }) });
+                const ok = sent.get(flag) === '1';
+                return Promise.resolve({ ok, json: () => Promise.resolve(ok ? { success: true } : { error: 'no', ...answer }) });
             },
             URLSearchParams,
             setTimeout: () => {},
@@ -255,6 +255,11 @@ async function press(selector, ticked, keep, yes = false) {
     const chYes = await mergeChords(true);
     check('saying yes sends confirmChordsLost and nothing else', chYes.posts.length === 2 && chYes.posts[1].get('confirmChordsLost') === '1'
         && !chYes.posts[1].has('confirmWordsLost'));
+
+    const lostNo = await mergeChords(false, { reason: 'words_lost', lost: ['Presenter note: softly'] }, 'confirmWordsLost');
+    check('notes and parts that would be deleted are listed and named', lostNo.asked.length === 2
+        && /^Merging would delete words, notes or singing parts\./.test(lostNo.asked[1])
+        && /singing parts would be deleted:\nPresenter note: softly/.test(lostNo.asked[1]) && lostNo.posts.length === 1);
 
     /* 5. #2441 step 6 — Auto-link lists first, ticks nothing, then sends the ticked groups. */
     const made = [];

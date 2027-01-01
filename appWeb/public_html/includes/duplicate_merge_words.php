@@ -201,35 +201,140 @@ function duplicateMergeVersions(\mysqli $db, string $songId): array
     return $out;
 }
 
+/** " (on "the line")", so the same mark on another line is not taken for the same one. */
+function duplicateMergeOnLine(?string $line): string
+{
+    $line = trim((string)$line);
+    return $line === '' ? ' (on a line with no words)' : " (on \"{$line}\")";
+}
+
 /**
- * Translations and annotations of these lyrics versions.
+ * Everything attached to the lines of these lyrics versions that is lost when they are deleted:
+ * translations, annotations, presenter notes, singing parts, rounds and word timings. A table an
+ * older install does not have is skipped.
  *
  * @param list<int> $lyricsIds
- * @return list<array{0:string,1:string}> [label, text]
+ * @return list<array{key:string, entry:string, sum:?string, unit:int}> `key` says whether another
+ *         version holds the same thing. `entry` is what the person is shown. Where `sum` is set the
+ *         items are only counted (one count per `unit`), not shown one by one.
  */
 function duplicateMergeLineExtras(\mysqli $db, array $lyricsIds): array
 {
     if ($lyricsIds === []) { return []; }
     $in = implode(',', array_map('intval', $lyricsIds));
+    $rows = static fn(string $sql): array => $db->query($sql)->fetch_all(MYSQLI_ASSOC);
+    $has = static fn(string ...$tables): bool => array_filter($tables, static fn(string $t): bool => !duplicateMergeTableExists($db, $t)) === [];
     $out = [];
+    $add = static function (string $entry, array $same, ?string $sum = null, int $unit = 0) use (&$out): void {
+        $out[] = ['key' => implode('|', array_map('duplicateMergeNorm', $same)), 'entry' => $entry, 'sum' => $sum, 'unit' => $unit];
+    };
+
     foreach ([['tblLyricLineTranslations', 'Text', 'Translation'], ['tblLyricLineAnnotations', 'Body', 'Note on a line']] as [$table, $column, $label]) {
-        if (!duplicateMergeTableExists($db, $table)) { continue; }
-        foreach ($db->query("SELECT `{$column}` FROM `{$table}` WHERE `LyricsId` IN ({$in}) ORDER BY `Id`")->fetch_all(MYSQLI_NUM) as [$text]) {
-            $out[] = [$label, trim((string)$text)];
+        if (!$has($table)) { continue; }
+        foreach ($rows("SELECT `{$column}` AS `t` FROM `{$table}` WHERE `LyricsId` IN ({$in}) ORDER BY `Id`") as $r) {
+            $text = trim((string)$r['t']);
+            if ($text !== '') { $add("{$label}: {$text}", [$label, $text]); }
+        }
+    }
+
+    foreach ($rows("SELECT `LineText`, `Note` FROM `tblLyricLines` WHERE `LyricsId` IN ({$in}) ORDER BY `SortOrder`, `Id`") as $r) {
+        $note = trim((string)$r['Note']);
+        if ($note !== '') { $add("Presenter note: {$note}" . duplicateMergeOnLine($r['LineText']), ['note', $note, $r['LineText']]); }
+    }
+
+    /* A singing part's name, as the editor shows it. */
+    $names = [];
+    if ($has('tblVocalParts')) {
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'vocal_parts.php';
+        $singers = $has('tblMusicians');
+        foreach ($rows("SELECT * FROM `tblVocalParts` WHERE `LyricsId` IN ({$in})") as $p) {
+            $singer = null;
+            if ($singers && (int)($p['MusicianId'] ?? 0) > 0) {
+                $singer = $rows('SELECT `Name` FROM `tblMusicians` WHERE `Id` = ' . (int)$p['MusicianId'])[0]['Name'] ?? null;
+            }
+            $names[(int)$p['Id']] = vocalPartsDisplayLabel($p, $singer);
+        }
+    }
+    $name = static fn(array $r): string => ($names[(int)$r['VocalPartId']] ?? 'Part') . ((int)$r['IsBackground'] === 1 ? ', echo' : '');
+
+    if ($has('tblVocalParts', 'tblLyricLineVocalParts')) {
+        foreach ($rows("SELECT m.`VocalPartId`, m.`IsBackground`, l.`LineText` FROM `tblLyricLineVocalParts` m
+            JOIN `tblLyricLines` l ON l.`Id` = m.`LineId` WHERE l.`LyricsId` IN ({$in}) ORDER BY l.`SortOrder`, l.`Id`, m.`SortOrder`") as $r) {
+            $add('Singing part: ' . $name($r) . duplicateMergeOnLine($r['LineText']), ['part', $name($r), $r['LineText']]);
+        }
+    }
+    if ($has('tblVocalParts', 'tblLyricLineVocalSpans')) {
+        foreach ($rows("SELECT m.`VocalPartId`, m.`IsBackground`, m.`StartOffset`, m.`EndOffset`, l.`LineText` FROM `tblLyricLineVocalSpans` m
+            JOIN `tblLyricLines` l ON l.`Id` = m.`LineId` WHERE l.`LyricsId` IN ({$in}) ORDER BY l.`SortOrder`, l.`Id`, m.`StartOffset`") as $r) {
+            /* Offsets count characters, not bytes. */
+            $words = mb_substr((string)$r['LineText'], (int)$r['StartOffset'], (int)$r['EndOffset'] - (int)$r['StartOffset'], 'UTF-8');
+            $add('Singing part: ' . $name($r) . " on \"{$words}\"" . duplicateMergeOnLine($r['LineText']),
+                ['span', $name($r), (string)$r['StartOffset'], $words, $r['LineText']]);
+        }
+    }
+    if ($has('tblLyricRounds')) {
+        foreach ($rows("SELECT r.`Kind`, r.`Label`, r.`TimesThrough`, r.`EndingMode`, s.`LineText` AS `first`, e.`LineText` AS `last`,
+                c.`LineText` AS `coda` FROM `tblLyricRounds` r JOIN `tblLyricLines` s ON s.`Id` = r.`StartLineId`
+            LEFT JOIN `tblLyricLines` e ON e.`Id` = r.`EndLineId` LEFT JOIN `tblLyricLines` c ON c.`Id` = r.`CodaStartLineId`
+            WHERE r.`LyricsId` IN ({$in}) ORDER BY r.`SortOrder`, r.`Id`") as $r) {
+            $entry = ucfirst(str_replace('-', ' ', (string)$r['Kind']))
+                . (trim((string)$r['Label']) !== '' ? ' "' . trim((string)$r['Label']) . '"' : '')
+                . ': ' . (int)$r['TimesThrough'] . " times through, from \"{$r['first']}\""
+                . ($r['last'] !== null ? " to \"{$r['last']}\"" : '')
+                . ($r['coda'] !== null ? ", ending from \"{$r['coda']}\"" : '');
+            $add($entry, ['round', $entry, (string)$r['EndingMode']]);
+        }
+    }
+    if ($has('tblLyricWords')) {
+        $timed = [];
+        foreach ($rows("SELECT w.`LineId`, w.`WordText`, w.`StartTimeMs`, w.`EndTimeMs`, l.`LineText` FROM `tblLyricWords` w
+            JOIN `tblLyricLines` l ON l.`Id` = w.`LineId` WHERE l.`LyricsId` IN ({$in}) ORDER BY l.`SortOrder`, l.`Id`, w.`SortOrder`, w.`Id`") as $r) {
+            $timed[(int)$r['LineId']] ??= ['timing', (string)$r['LineText']];
+            array_push($timed[(int)$r['LineId']], (string)$r['WordText'], (string)$r['StartTimeMs'], (string)$r['EndTimeMs']);
+        }
+        foreach ($timed as $lineId => $same) { $add('', $same, 'Word timings on %d line', $lineId); }
+    }
+    if ($has('tblVocalParts', 'tblLyricWords', 'tblLyricWordVocalParts')) {
+        foreach ($rows("SELECT m.`VocalPartId`, m.`IsBackground`, w.`Id` AS `word`, w.`SortOrder` AS `at`, w.`WordText`, l.`LineText`
+            FROM `tblLyricWordVocalParts` m JOIN `tblLyricWords` w ON w.`Id` = m.`WordId` JOIN `tblLyricLines` l ON l.`Id` = w.`LineId`
+            WHERE l.`LyricsId` IN ({$in}) ORDER BY l.`SortOrder`, l.`Id`, w.`SortOrder`, m.`SortOrder`") as $r) {
+            $add('', ['wordpart', $name($r), (string)$r['at'], (string)$r['WordText'], (string)$r['LineText']], 'Singing parts on %d word', (int)$r['word']);
         }
     }
     return $out;
 }
 
 /**
+ * The entries of `$dropped` that `$held` has no match for. Each held item matches one dropped
+ * item, so a mark made on two lines with the same words is not covered by one.
+ *
+ * @return list<string>
+ */
+function duplicateMergeExtrasLost(array $dropped, array $held): array
+{
+    $have = array_count_values(array_column($held, 'key'));
+    $lost = [];
+    $counted = [];
+    foreach ($dropped as $x) {
+        if (($have[$x['key']] ?? 0) > 0) { $have[$x['key']]--; continue; }
+        if ($x['sum'] === null) { $lost[] = $x['entry']; } else { $counted[$x['sum']][$x['unit']] = true; }
+    }
+    foreach ($counted as $sum => $units) {
+        $lost[] = sprintf($sum, count($units)) . (count($units) === 1 ? '' : 's');
+    }
+    return $lost;
+}
+
+/**
  * What merging $duplicate into $survivor would do to the words. Changes nothing.
  *
  * @return array{moveIn:bool, move:list<int>, moveMain:int, remove:list<int>, lost:list<string>,
- *         chordsOnto:array<int,mixed>, chordsFrom:int, chordsLost:list<string>}
+ *         chordsOnto:array<int,mixed>, chordsFrom:int, chordsLost:list<string>, keepCopy:bool}
  *   `chordsOnto`: kept line id => the chords it takes from lyrics version `chordsFrom` (D-237).
  *   `chordsLost`: chords that would be deleted, each with its line.
+ *   `keepCopy`: a kept-song version with content is replaced, so a history copy is needed first.
  *   `moveIn`: the kept song has no words and takes the other song's.
- *   `lost`: the lines (and translations, line notes) that would be deleted.
+ *   `lost`: the words, notes, singing parts and the like that would be deleted.
  * @throws \RuntimeException when this install cannot read lines.
  */
 function duplicateMergeWordsPlan(\mysqli $db, string $survivor, string $duplicate): array
@@ -259,6 +364,15 @@ function duplicateMergeWordsPlan(\mysqli $db, string $survivor, string $duplicat
         }
     }
 
+    /* A version of the kept song that makes way has no words, but its empty lines can still carry
+       chords, notes or singing parts: list those too, and keep a copy of the song first. */
+    $keepCopy = false;
+    foreach ($kept as $k) {
+        if (!in_array($k['id'], $plan['remove'], true)) { continue; }
+        $dropped[] = $k;
+        $keepCopy = $keepCopy || $k['content'] || duplicateMergeLineExtras($db, [$k['id']]) !== [];
+    }
+
     /* Everything the kept song will hold afterwards. */
     $heldLines = [];
     $heldIds = [];
@@ -283,18 +397,15 @@ function duplicateMergeWordsPlan(\mysqli $db, string $survivor, string $duplicat
             if (!$isHeld($line)) { $plan['lost'][$line] = $line; }
         }
     }
-    $haveExtras = [];
-    foreach (duplicateMergeLineExtras($db, $heldIds) as [, $text]) { $haveExtras[duplicateMergeNorm($text)] = true; }
-    foreach (duplicateMergeLineExtras($db, array_column($dropped, 'id')) as [$label, $text]) {
-        if ($text !== '' && !isset($haveExtras[duplicateMergeNorm($text)])) { $plan['lost']["{$label}: {$text}"] = "{$label}: {$text}"; }
-    }
-    $plan['lost'] = array_values($plan['lost']);
+    $extras = duplicateMergeExtrasLost(duplicateMergeLineExtras($db, array_column($dropped, 'id')), duplicateMergeLineExtras($db, $heldIds));
+    $plan['lost'] = array_values(array_unique(array_merge(array_values($plan['lost']), $extras)));
 
     $stay = array_values(array_filter($kept, static fn(array $k): bool => !in_array($k['id'], $plan['remove'], true)));
     $main = $going['ihymns'] ?? null;
     if ($main !== null && in_array($main['id'], $plan['move'], true)) { $main = null; }
     $chords = duplicateMergeChordsPlan($db, $survivor, $stay, $dropped, $kept['ihymns'] ?? null, $main);
-    return $plan + ['chordsOnto' => $chords['onto'], 'chordsFrom' => $chords['from'], 'chordsLost' => $chords['lost']];
+    return $plan + ['chordsOnto' => $chords['onto'], 'chordsFrom' => $chords['from'], 'chordsLost' => $chords['lost'],
+        'keepCopy' => $keepCopy];
 }
 
 /**

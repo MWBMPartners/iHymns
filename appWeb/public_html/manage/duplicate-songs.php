@@ -813,10 +813,10 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                         }
                         var ask = res.reason === 'words_differ'
                             ? 'The words of ' + nameOf(dups[i]) + ' and ' + nameOf(survivor) + ' are different. '
-                            : nameOf(dups[i]) + (res.reason === 'chords_lost' ? ' has chords that cannot be moved to ' + nameOf(survivor) + '. '
-                                : ' has words that ' + nameOf(survivor) + ' does not. ');
+                            : (res.reason === 'chords_lost' ? 'Merging would delete these chords. '
+                                : 'Merging would delete words, notes or singing parts. ');
                         ask += 'Merging deletes ' + nameOf(dups[i]) + ' and cannot be undone.';
-                        if (res.lost.length) { ask += '\n\nThese words would be deleted:\n' + res.lost.join('\n'); }
+                        if (res.lost.length) { ask += '\n\nThese words, notes or singing parts would be deleted:\n' + res.lost.join('\n'); }
                         if (res.chordsLost.length) { ask += '\n\nThese chords would be deleted:\n' + res.chordsLost.join('\n'); }
                         if (!(await window.iHymnsConfirm.confirm({ body: ask + '\n\nMerge them anyway?', confirmLabel: 'Merge anyway' }))) { declined = true; break; }
                         if (res.reason === 'words_differ') { yesDifferent = true; }

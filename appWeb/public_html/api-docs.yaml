@@ -19188,10 +19188,12 @@ paths:
         row, its own stays; some of what differs is written to the activity
         log (`song.merge_not_kept`). Results worked out from the duplicate
         (quality findings, match keys) and answers about it are dropped.
-        A survivor with no words takes the duplicate's words. If any words
-        would be deleted, the answer is `409` with `reason: words_lost` and
-        the lines in `lost` (a `words_differ` answer carries `lost` too);
-        send `confirmWordsLost: true` to accept that.
+        A survivor with no words takes the duplicate's words. If any words,
+        notes, singing parts, rounds or word timings would be deleted, from
+        either song, the answer is `409` with `reason: words_lost` and they
+        are listed in `lost` (word timings and parts on single words as a
+        count; a `words_differ` answer carries `lost` too); send
+        `confirmWordsLost: true` to accept that.
         Chords that only the duplicate has move onto the survivor's lines when
         both have exactly the same lines in the same sections and the survivor
         has no chords; the survivor's line ids are kept. Otherwise the chords
@@ -19228,7 +19230,7 @@ paths:
                 duplicate_id: { type: string, description: The SongId that is merged away and deleted. }
                 force:        { type: boolean, default: false, description: "Required to override the #1218 same-official-songbook guard." }
                 confirmDifferent: { type: boolean, default: false, description: "Required to merge two songs whose words are different." }
-                confirmWordsLost: { type: boolean, default: false, description: "Required when merging would delete words the survivor does not have." }
+                confirmWordsLost: { type: boolean, default: false, description: "Required when merging would delete words, notes or singing parts." }
                 confirmChordsLost: { type: boolean, default: false, description: "Required when merging would delete chords that cannot be moved to the survivor." }
                 preview: { type: boolean, default: false, description: "Change nothing; list the files and chords that would come under the survivor's music public-domain confirmation." }
                 arrivingPublicDomain: { type: string, enum: ["yes", "no"], default: "no", description: "Are the arriving files and chords public domain too? Only with arrivingShown." }
@@ -19258,7 +19260,7 @@ paths:
         "403":
           description: "The manage_duplicate_songs entitlement is required (and confirm_public_domain for arrivingPublicDomain: yes)"
         "409":
-          description: "Same-official-songbook pair (retry with `force:true` if certain), `reason: same_songbook`, or `reason: words_differ` (retry with `confirmDifferent:true` if certain), or `reason: words_lost` (retry with `confirmWordsLost:true`); `lost` lists the words that would be deleted; or `reason: chords_lost` (retry with `confirmChordsLost:true`), with `chordsLost` listing the chords that would be deleted; or `reason: arriving_changed`, with the current list in `arriving`"
+          description: "Same-official-songbook pair (retry with `force:true` if certain), `reason: same_songbook`, or `reason: words_differ` (retry with `confirmDifferent:true` if certain), or `reason: words_lost` (retry with `confirmWordsLost:true`); `lost` lists the words, notes or singing parts that would be deleted; or `reason: chords_lost` (retry with `confirmChordsLost:true`), with `chordsLost` listing the chords that would be deleted; or `reason: arriving_changed`, with the current list in `arriving`"
         "500":
           description: "Merge failed, or `reason: words_unchecked`; nothing was changed"
 

@@ -183,8 +183,9 @@ const DUPLICATE_SONG_MERGE_LEFT = [
  * nothing is merged (#2441 step 5, D-188). The words alone are compared, so a
  * recorded translation asks too.
  *
- * A kept song with no words takes the merged song's. Any words that would be
- * deleted are listed in `lost` and need `$confirmWordsLost` (#2441).
+ * A kept song with no words takes the merged song's. Any words, notes, singing
+ * parts, rounds or word timings that would be deleted, from either song, are
+ * listed in `lost` and need `$confirmWordsLost` (#2441, #2508).
  *
  * Chords only the merged song has move across when that is certain; otherwise those that
  * would be deleted are listed in `chordsLost` and need `$confirmChordsLost` (#2508, D-237).
@@ -334,13 +335,13 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
     if ($plan['lost'] !== [] && !$confirmWordsLost) {
         $db->rollback();
         return ['ok' => false, 'status' => 409, 'reason' => 'words_lost',
-            'error' => "Not merged: {$duplicate} has words that {$survivor} does not, and merging would delete them.",
+            'error' => 'Not merged: merging would delete words, notes or singing parts.',
             'lost' => $plan['lost'], 'chordsLost' => $plan['chordsLost']];
     }
     if ($plan['chordsLost'] !== [] && !$confirmChordsLost) {
         $db->rollback();
         return ['ok' => false, 'status' => 409, 'reason' => 'chords_lost',
-            'error' => "Not merged: {$duplicate} has chords that would be deleted by merging.",
+            'error' => 'Not merged: merging would delete these chords.',
             'chordsLost' => $plan['chordsLost']];
     }
     /* D-236 — a yes covers only what was shown. */
@@ -352,6 +353,8 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
     }
 
     try {
+        /* #2508 — part of the kept song is about to be replaced: keep a copy of it first. */
+        if ($plan['keepCopy']) { ed2_touchRevision($db, $survivor, $userId, 'before-merge', true, true); }
         /* #2520 — first, so the history copy is of the song as it was. */
         $ccli = duplicateMergeCcli($db, $survivor, $duplicate, $userId);
         /* D-237 — chords are about to be added to the kept song's lines: keep a copy of it as it was. */

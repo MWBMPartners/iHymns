@@ -26281,7 +26281,7 @@ if ($action !== null) {
            the survivor's music public-domain confirmation (D-236). No answer = "no".
            A 409 `chords_lost` lists, in `chordsLost`, chords that cannot be moved and would be
            deleted; confirmChordsLost accepts that (D-237).
-           A 409 `words_differ` / `words_lost` lists the words in `lost`;
+           A 409 `words_differ` / `words_lost` lists the words, notes or singing parts in `lost`;
            confirmDifferent / confirmWordsLost accept them (#2441).
            force=1 is the #1218 §2 type-to-confirm escape hatch for a
            same-official-songbook pair — the confirm ceremony itself lives
