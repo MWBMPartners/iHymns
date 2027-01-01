@@ -1,5 +1,6 @@
 ## [Unreleased]
 
+- fix(admin): the buttons and confirmation boxes on the Users, Organisations, Venues and other admin pages pass values safely, so names with apostrophes work.
 - fix(ci): deploys on all branches take turns, and none is dropped (#2513).
 - fix(admin): merging duplicate songs gives a kept song with no CCLI number the removed song's, so its usage records stay in the CCLI report, and works on installs without the request-correction card (#2520).
 - docs(privacy): the privacy page no longer describes database backups as encrypted.

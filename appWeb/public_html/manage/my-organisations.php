@@ -773,7 +773,7 @@ $csrf = csrfToken();
                                     </td>
                                     <td class="text-end">
                                         <form method="POST" class="d-inline"
-                                              onsubmit="return confirm('Remove <?= htmlspecialchars($m['Username'], ENT_QUOTES) ?> from this organisation?');">
+                                              data-v0="<?= htmlspecialchars($m['Username'], ENT_QUOTES) ?>" onsubmit="return confirm('Remove ' + this.dataset.v0 + ' from this organisation?');">
                                             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                             <input type="hidden" name="action" value="member_remove">
                                             <input type="hidden" name="org_id"  value="<?= $orgId ?>">
@@ -882,7 +882,7 @@ $csrf = csrfToken();
                                     <td colspan="3"></td>
                                     <td class="text-end">
                                         <form method="POST" class="d-inline"
-                                              onsubmit="return confirm('Remove the <?= htmlspecialchars($l['LicenceType'], ENT_QUOTES) ?> licence row?');">
+                                              data-v0="<?= htmlspecialchars($l['LicenceType'], ENT_QUOTES) ?>" onsubmit="return confirm('Remove the ' + this.dataset.v0 + ' licence row?');">
                                             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                             <input type="hidden" name="action" value="licence_remove">
                                             <input type="hidden" name="org_id"     value="<?= $orgId ?>">

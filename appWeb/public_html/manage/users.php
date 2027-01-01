@@ -527,18 +527,26 @@ function canManage(array $target, array $actor): bool {
                                 <?php if ($manageable): ?>
                                     <!-- Edit Profile -->
                                     <button class="btn btn-outline-info" title="Edit profile"
-                                            onclick="openEditModal(<?= (int)$u['id'] ?>, '<?= htmlspecialchars($u['display_name'], ENT_QUOTES) ?>', '<?= htmlspecialchars($u['email'] ?? '', ENT_QUOTES) ?>')">
+                                            data-user-id="<?= (int)$u['id'] ?>"
+                                            data-display-name="<?= htmlspecialchars($u['display_name'], ENT_QUOTES) ?>"
+                                            data-email="<?= htmlspecialchars($u['email'] ?? '', ENT_QUOTES) ?>"
+                                            onclick="openEditModal(+this.dataset.userId, this.dataset.displayName, this.dataset.email)">
                                         <i class="bi bi-pencil"></i>
                                     </button>
                                     <!-- Rename (change username) -->
                                     <button class="btn btn-outline-info" title="Rename user"
-                                            onclick="openRenameModal(<?= (int)$u['id'] ?>, '<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>')">
+                                            data-user-id="<?= (int)$u['id'] ?>"
+                                            data-username="<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>"
+                                            onclick="openRenameModal(+this.dataset.userId, this.dataset.username)">
                                         <i class="bi bi-at"></i>
                                     </button>
                                     <!-- Change Role (not for self) -->
                                     <?php if (!$isSelf): ?>
                                     <button class="btn btn-outline-warning" title="Change role"
-                                            onclick="openRoleModal(<?= (int)$u['id'] ?>, '<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>', '<?= htmlspecialchars((string)$u['role'], ENT_QUOTES) ?>')">
+                                            data-user-id="<?= (int)$u['id'] ?>"
+                                            data-username="<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>"
+                                            data-role="<?= htmlspecialchars((string)$u['role'], ENT_QUOTES) ?>"
+                                            onclick="openRoleModal(+this.dataset.userId, this.dataset.username, this.dataset.role)">
                                         <i class="bi bi-shield"></i>
                                     </button>
                                     <?php endif; ?>
@@ -547,13 +555,18 @@ function canManage(array $target, array $actor): bool {
                                     <button type="button" class="btn btn-outline-info"
                                             title="Change access tier"
                                             aria-label="Change access tier for <?= htmlspecialchars($u['username'], ENT_QUOTES) ?>"
-                                            onclick="openTierModal(<?= (int)$u['id'] ?>, '<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>', '<?= htmlspecialchars((string)($u['access_tier'] ?? ''), ENT_QUOTES) ?>')">
+                                            data-user-id="<?= (int)$u['id'] ?>"
+                                            data-username="<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>"
+                                            data-tier="<?= htmlspecialchars((string)($u['access_tier'] ?? ''), ENT_QUOTES) ?>"
+                                            onclick="openTierModal(+this.dataset.userId, this.dataset.username, this.dataset.tier)">
                                         <i class="bi bi-stars" aria-hidden="true"></i>
                                     </button>
                                     <?php endif; ?>
                                     <!-- Reset Password -->
                                     <button class="btn btn-outline-secondary" title="Reset password"
-                                            onclick="openPasswordModal(<?= (int)$u['id'] ?>, '<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>')">
+                                            data-user-id="<?= (int)$u['id'] ?>"
+                                            data-username="<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>"
+                                            onclick="openPasswordModal(+this.dataset.userId, this.dataset.username)">
                                         <i class="bi bi-key"></i>
                                     </button>
                                     <!-- Disable / Enable (not for self).
@@ -563,7 +576,7 @@ function canManage(array $target, array $actor): bool {
                                          server will refuse is the promise-the-server-won't-keep
                                          shape this codebase keeps removing. -->
                                     <?php if (!$isSelf && $uState !== 'deleted'): ?>
-                                    <form method="POST" class="d-inline" onsubmit="return confirm('<?= $u['is_active'] ? 'Disable' : 'Enable' ?> user <?= htmlspecialchars($u['username'], ENT_QUOTES) ?>?<?= $u['is_active'] ? ' They will be signed out everywhere and cannot sign in until re-enabled. Nothing is deleted.' : '' ?>')">
+                                    <form method="POST" class="d-inline" data-v0="<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>" onsubmit="return confirm('<?= $u['is_active'] ? 'Disable' : 'Enable' ?> user ' + this.dataset.v0 + '?<?= $u['is_active'] ? ' They will be signed out everywhere and cannot sign in until re-enabled. Nothing is deleted.' : '' ?>')">
                                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                         <input type="hidden" name="action" value="toggle_active">
                                         <input type="hidden" name="user_id" value="<?= (int)$u['id'] ?>">
@@ -583,7 +596,7 @@ function canManage(array $target, array $actor): bool {
                                          never the gate. -->
                                     <?php if (!$isSelf && $uState !== 'deleted'): ?>
                                     <form method="POST" class="d-inline"
-                                          onsubmit="return confirm('Erase account <?= htmlspecialchars($u['username'], ENT_QUOTES) ?>?\n\nThis anonymises the account and deletes its private data (set lists, favourites, tokens, subscriptions). Content it already published stays visible but locked. It CANNOT be undone — to switch the account off reversibly, use Disable instead.')">
+                                          data-v0="<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>" onsubmit="return confirm('Erase account ' + this.dataset.v0 + '?\n\nThis anonymises the account and deletes its private data (set lists, favourites, tokens, subscriptions). Content it already published stays visible but locked. It CANNOT be undone — to switch the account off reversibly, use Disable instead.')">
                                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                         <input type="hidden" name="action" value="delete">
                                         <input type="hidden" name="user_id" value="<?= (int)$u['id'] ?>">

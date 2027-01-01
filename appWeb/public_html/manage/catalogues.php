@@ -657,7 +657,8 @@ if ($hasSchema && !empty($catalogues)) {
                                         <i class="bi bi-music-note-list"></i>
                                     </button>
                                     <form method="POST" class="d-inline"
-                                          onsubmit="return confirm('Delete collection \'<?= htmlspecialchars($c['Title'], ENT_QUOTES) ?>\'? This unlinks every member song; the songs themselves are NOT deleted.');">
+                                          data-name="<?= htmlspecialchars($c['Title'], ENT_QUOTES) ?>"
+                                          onsubmit="return confirm('Delete collection \'' + this.dataset.name + '\'? This unlinks every member song; the songs themselves are NOT deleted.');">
                                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                         <input type="hidden" name="action" value="delete">
                                         <input type="hidden" name="id"     value="<?= (int)$c['Id'] ?>">

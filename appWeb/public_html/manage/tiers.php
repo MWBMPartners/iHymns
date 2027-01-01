@@ -374,7 +374,8 @@ $tierTableCols = 3 + count(tierCapsEffective()) + 2;
                                     </button>
                                     <?php if ((int)$t['UserCount'] === 0): ?>
                                         <form method="POST" class="d-inline"
-                                              onsubmit="return confirm('Delete tier <?= htmlspecialchars($t['Name'], ENT_QUOTES) ?>?')">
+                                              data-name="<?= htmlspecialchars($t['Name'], ENT_QUOTES) ?>"
+                                              onsubmit="return confirm('Delete tier ' + this.dataset.name + '?')">
                                             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                             <input type="hidden" name="action" value="delete">
                                             <input type="hidden" name="id" value="<?= (int)$t['Id'] ?>">
