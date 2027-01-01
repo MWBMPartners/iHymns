@@ -49,14 +49,15 @@ General rule: **EXACT and S lacks it = copy. TWIN and S lacks it = ask. NONE, or
 | Section source work | EXACT, S blank | Section TWIN | S has one |
 | Named running orders | EXACT, same number of sections, S has no order of that name. Move; clear `IsDefault` if S has any order | none (numbers mean nothing on other sections) | Otherwise |
 | Main running order (`ArrangementJson`) | never automatic | EXACT, S has none (it changes what people see) | Otherwise |
-| Chords | D-237 as built, and the two `OriginalKey` values do not conflict | EXACT with conflicting keys; or S has no chords and every chorded line is a TWIN | S has any chords (mixing could mix keys) |
+| Chords | D-237 as built, and S names no key or both name the same key | EXACT, S names a key and D names another or none; or S has no chords and every chorded line is a TWIN | S has any chords (mixing could mix keys) |
 | Key, tempo | Blank in S. Exception in next column | Key when S already has chords | S has a value |
 | Time signature | S has no `tblSongKeys` row: move the row | S says 4/4 (the default, so cannot tell) and D differs | S says anything else |
 | CCLI | As today (`duplicateMergeCcli`) | none | S has one |
 | First published year, tune, ISWC, origin city, copyright wording and years; D's own title as another title | `linkedDetailsPlan()` says `fill` or `add` with `tick` true | `fill` or `add` offered, `tick` false | S has a value, or nothing offered |
 | Song language | EXACT and S is `und`. Use the editor's language path so the title rule (D-232) runs | S is `und`, not EXACT | S has one |
 | Genre | S blank | none | S has one |
-| Subtitle, rights licence keys | none | S blank | S has one |
+| Subtitle | none | S blank | S has one |
+| Licence needed for the words, and for the music (two details) | none | S blank, and the key is a live licence type | S has a different one, or the key is no longer a licence type |
 | UPC | S has no UPC and no ISRC | none | Otherwise |
 | Number, main title slot, disambiguation, public ids, availability, explicit flag, public-domain flags and confirmations | never | never | Always (they identify D, or only a person may set them) |
 | Source documents | EXACT, S version has none | none | Otherwise |
@@ -141,7 +142,73 @@ General rule: **EXACT and S lacks it = copy. TWIN and S lacks it = ask. NONE, or
 
 **Tests:** new `test-duplicate-merge-details-db.php`, with one EXACT, one TWIN, one NONE and one "S has its own" case per table row. Add traps: a repeated chorus line, reordered verses, one changed comma, and two sections sharing a type and number. Re-run the nothing-lost test.
 
+### Commit 2b: fixes from the independent check (before commit 3)
+
+Build: Sonnet, medium. Review: Opus. Nothing here needs an owner decision.
+
+**The two faults, both in `lyricsIngest_resolveSong()`**
+
+- **B1:** a code stored only in `tblSongExternalIds` moves to S, so D is no longer found by that code. A re-send of D's words then overwrites S's different words.
+- **B2:** D's words never change. After one accepted correction of S they differ, so every later correction is refused, even when both copies were the same at the merge.
+
+**Record the answer at merge time, in `tblSongRedirects.Note` on D's own row.** The column exists, nothing reads it for merges, and it is written in the merge's transaction. So no database change is needed (rules 19 and 20 do not come into play). Do not use the activity log: it is best effort.
+
+- Value: JSON `{"words":["applemusic-ttml"]}`. It lists, in lower case, each `Source` where S held words before the merge and D's were not the same. D having none from that source counts as not the same.
+- Not listed: the same words on both, or S had none (D's version then moves to S).
+- No such source: `{"words":[]}`. If the JSON passes 255 characters: `{"words":"*"}`, meaning every source.
+- An empty or unreadable note means `*`. This covers merges made by b3bfc6c2 to 720469cd (unreleased, test sites only): differing words are refused, never overwritten. No backfill.
+
+**Functions**
+
+1. `inc/duplicate_merge_words.php`, new `duplicateMergeWordsNote(\mysqli $db, string $survivor, string $duplicate): string`. Compare `lyricsIngest_sourceWords()` of both songs for each of S's sources (load `lyrics_ingest.php` inside the function).
+2. `duplicateSongMergeExecute()`: call it just before `duplicateMergeWordsApply()`. Pass the result as the last argument of the `songRedirectWrite($db, $duplicate, ...)` call. The public-id row needs no note.
+3. `inc/song_redirects.php`, two new functions:
+   - `songRedirectWordsDiffer(\mysqli $db, string $from, string $source): bool` follows the chain from `$from` and returns true if any hop lists the source or `*`. Hops with reason `move` or `rename` are the same song and count as no difference. A `delete` hop counts as `*`. Stop at 16 hops, or on a loop, with true.
+   - `songRedirectMergedCopies(\mysqli $db, string $kept): list<string>` walks `NewSongId` backwards from `$kept` (keep a list of ids already seen). It returns the ids that are songs with `IsDeleted = 1` and `DeletedReason = 'merged'`.
+4. `lyricsIngest_followMerge()`: return null only if S's words from this source are not empty, differ from the words sent, **and** `songRedirectWordsDiffer()` is true.
+5. `lyricsIngest_mergedCopyClash()`: drop the `$mergedIds` argument and use `songRedirectMergedCopies($kept)` (fixes B1). Return true if a copy holds words from this source **and** `songRedirectWordsDiffer()` is true for it. Remove the `$theirs !== $mine` test (fixes B2). Keep the early "S has none, or the same words were sent" return.
+6. The refusal message names the kept song's id. Status stays 422.
+7. `songPurge()`: before `songRedirectRepoint()`, set `Note = ''` on the `merge` rows that point at the purged song. Their chain loses a step, so it becomes "not known".
+
+**Restore:** nothing to add. `songRestore()` already removes D's row, and a new merge writes a fresh note. **Chains:** each merge notes its own step and every step is checked, so A into B (same) into C (different) is refused for A and B.
+
+**Accepted limit (add an issue):** if D has no words from a source, S has some, and a code that came from D is used for D's first send from that source, S's words are replaced. Once moved, the code does not say which song it came from. Refusing here would bring B2 back.
+
+**Smaller fixes**
+
+- **Wrong key:** `duplicateMergeKeysClash()` uses `LEFT JOIN` for D. It is true when S names a key and D's is different or blank. Those chords stay and are listed, with the reason "the song you keep says key A".
+- **Copied chords not reported:** in `duplicateMergeDetailsPlan()`, when `$words['chordsOnto']` is not empty, call `$say('copy', 'Chords', count(...))`.
+- **Licence keys:** in `inc/song_editor_core.php` (already on the allow-list of `test-gating-pipeline-structure.php`; do not widen that list) add `ed2_songRightsFacts(\mysqli $db, array $songIds): array`. It returns `[id => ['lyrics' => ?string, 'music' => ?string]]`, and nulls where `ed2_rightsColsPresent()` says a column is missing. The merge uses only those two short names. If D has a key and S's differs or is blank, list "Licence needed for the words: KEY" or "Licence needed for the music: KEY" as staying.
+
+**Tests**
+
+- **Fix the gap in `test-duplicate-merge-hide-db.php`:** it sets `tblSongs.Isrc` directly, so the merge blanks S's code and the "kept first" cases never reach the clash check. Set codes with a helper that also calls `songExternalIdMirrorIsrc()`, and assert S still has the code after the merge. Then make `lyricsIngest_mergedCopyClash()` return false and see the test fail; say so in the commit.
+- **Add there, each with both id orders, writing through `lyricsIngest_writeToDb()` and checking S's stored words:**
+  - B1: D's second code only in the store; D's words sent unchanged, then corrected. Both refused, S unchanged.
+  - B2: same words on both; three corrections in a row, each sent twice. All accepted.
+  - S had no words from the source; D's moved; two corrections by code and two by D's id. All accepted.
+  - Different words: S's own words accepted, a correction by code refused, a correction by S's id accepted.
+  - Chains: same then same accepted; same then different, and different then same, refused for A.
+  - Restore D, make the words the same, merge again: corrections accepted.
+  - Blank note: refused. Purge the middle song of a chain: refused for the first.
+  - Note too long: stored as `*`, within 255 characters.
+- **`test-duplicate-merge-details-db.php`:** S names a key and D has chords but no key: chords stay and are listed. Chords copied: "Chords" is in `detailsCopied`. Licence keys: D only, both the same, both different, and columns missing.
+- **`test-duplicate-merge-chords.php`:** change any case that expects chords to move under S's key when D names none.
+
 ### Commit 3: ask, with bulk accept
+
+Two questions need more than "copy it". "Copy all" answers both (D-238; D-239 excludes only different words and copyright):
+
+- **Chords when S names a key.** Show both keys.
+  - D names another key: a yes copies the chords **and** sets S's key to D's in the same step. The question says so: "sets the key to G (now A)". Never copy only the chords.
+  - D names no key: the question says "the copy does not say its key; they will be shown as key A". A yes copies the chords and leaves the key.
+  - D-236's arriving list already counts them as if accepted.
+- **Licence keys.** One question each for words and for music, only when S is blank and the key is in `licenceTypeKeys()`. The question says a yes adds a licence requirement to the kept song, which has no effect until that rule is switched on.
+  - Write with a new `ed2_songRightsFactApply(\mysqli $db, string $songId, string $part, string $key)` in `song_editor_core.php`, with one fixed statement each for `lyrics` and `music`. `ed2_songSharedFieldApply()` does not accept these fields.
+  - Check the key again inside the merge, and log `admin.song.rights_set` after the commit.
+  - Different keys: S's stays and D's is listed.
+- **Tests for these:** yes and no for each; chords and key change together or not at all; a retired licence key is listed, not asked; the containment test still passes unchanged.
+
 
 1. Server lists and 409 as in section 4, for page and API. Apply accepted questions.
 2. Screen as in section 4.
@@ -170,5 +237,6 @@ Planner's recommendation: **no**. "Copy all" covers details only. The first guar
 
 ## 8. Not checked
 
+- Whether renaming a songbook re-keys a hidden merged song and replaces its forwarding row (and so its note).
 - Whether the bulk songbook importer (`inc/song_importers.php`, near line 1501) can write into a hidden merged song. It matches hidden songs on purpose today.
 - How each app shows a favourite for a merged-away song.
