@@ -576,7 +576,7 @@ function canManage(array $target, array $actor): bool {
                                          server will refuse is the promise-the-server-won't-keep
                                          shape this codebase keeps removing. -->
                                     <?php if (!$isSelf && $uState !== 'deleted'): ?>
-                                    <form method="POST" class="d-inline" onsubmit="return confirm('<?= $u['is_active'] ? 'Disable' : 'Enable' ?> user <?= htmlspecialchars($u['username'], ENT_QUOTES) ?>?<?= $u['is_active'] ? ' They will be signed out everywhere and cannot sign in until re-enabled. Nothing is deleted.' : '' ?>')">
+                                    <form method="POST" class="d-inline" data-v0="<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>" onsubmit="return confirm('<?= $u['is_active'] ? 'Disable' : 'Enable' ?> user ' + this.dataset.v0 + '?<?= $u['is_active'] ? ' They will be signed out everywhere and cannot sign in until re-enabled. Nothing is deleted.' : '' ?>')">
                                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                         <input type="hidden" name="action" value="toggle_active">
                                         <input type="hidden" name="user_id" value="<?= (int)$u['id'] ?>">
@@ -596,7 +596,7 @@ function canManage(array $target, array $actor): bool {
                                          never the gate. -->
                                     <?php if (!$isSelf && $uState !== 'deleted'): ?>
                                     <form method="POST" class="d-inline"
-                                          onsubmit="return confirm('Erase account <?= htmlspecialchars($u['username'], ENT_QUOTES) ?>?\n\nThis anonymises the account and deletes its private data (set lists, favourites, tokens, subscriptions). Content it already published stays visible but locked. It CANNOT be undone — to switch the account off reversibly, use Disable instead.')">
+                                          data-v0="<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>" onsubmit="return confirm('Erase account ' + this.dataset.v0 + '?\n\nThis anonymises the account and deletes its private data (set lists, favourites, tokens, subscriptions). Content it already published stays visible but locked. It CANNOT be undone — to switch the account off reversibly, use Disable instead.')">
                                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                         <input type="hidden" name="action" value="delete">
                                         <input type="hidden" name="user_id" value="<?= (int)$u['id'] ?>">

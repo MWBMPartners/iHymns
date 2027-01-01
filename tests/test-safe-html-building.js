@@ -39,8 +39,6 @@ const TAG = /<\/?[a-zA-Z]/;
 /* Places the rule flags that are correct, by file and value, with the reason.
    The count is exact: a new one fails, and so does a stale entry. */
 const ALLOWED = {
-    'appWeb/public_html/js/modules/integration-connect-wizard.js :: portal.url':
-        { count: 1, why: 'a fixed https address from includes/integration_registry.php' },
     'appWeb/public_html/js/modules/pwa.js :: meta.name':
         { count: 1, why: 'a store name from the fixed NATIVE_STORE_META map in the same file' },
     'appWeb/public_html/manage/editor/v2/external-ids-panel.js :: row.url':

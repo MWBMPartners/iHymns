@@ -686,7 +686,7 @@ $rulesActuallyLive   = $contentGatingOn && $featureRulesFlagOn;
                                         </button>
                                         <?php if ($ruleCount === 0): ?>
                                             <form method="POST" class="d-inline"
-                                                  onsubmit="return confirm('Delete capability <?= htmlspecialchars((string)$c['CapKey'], ENT_QUOTES) ?>? This cannot be undone.')">
+                                                  data-name="<?= htmlspecialchars((string)$c['CapKey'], ENT_QUOTES) ?>" onsubmit="return confirm('Delete capability ' + this.dataset.name + '? This cannot be undone.')">
                                                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                                 <input type="hidden" name="action" value="delete">
                                                 <input type="hidden" name="id" value="<?= $rowId ?>">
