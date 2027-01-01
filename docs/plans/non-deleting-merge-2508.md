@@ -235,7 +235,7 @@ Build: Sonnet, medium. Review: Opus, this commit only. No database change. It re
 5. `lyricsIngest_mergedCopyClash()` keeps its first test, then returns `songMergeClash()`. Both refusal messages take the song number from `songMergeKept()`, not `songRedirectResolve()`.
 6. `songPurge()`:
    - Leave the purged song's own mark alone, whichever address choice was made.
-   - Replace the `Note = ''` update. When there is a target, and before `songRedirectRepoint()`, rewrite each mark pointing at the purged song. If the target is the song it was merged into, add its own `words` and `none` to theirs. For any other target set both lists to `"*"`.
+   - Replace the `Note = ''` update. When there is a target, and before `songRedirectRepoint()`, rewrite each mark pointing at the purged song. If the target is the song it was merged into, add its own `words` and `none` to theirs. For any other target, which was never merged with those copies, set `words` to `[]` and `none` to `"*"`: `words: "*"` would refuse that song's own corrections by recording code for ever, while `none: "*"` still refuses words sent for a hidden copy.
 7. `songRestore()` of a merged song, in the same transaction:
    - Read the mark first, then delete it with the two address rows.
    - If `id` in the mark is not the song's present number, the old number's row still opens S. Point it at the restored song with reason `rename`, but only if it has reason `merge`, still leads to the kept song, and no song has that number now.

@@ -409,9 +409,11 @@ function songMergeKept(\mysqli $db, string $songId, string $source): array
 
 /**
  * A song that is about to be purged to $target has marks pointing at it (D-243). If
- * $target is the song it was itself merged into, what it saw is added to them; for any
- * other song nothing is known, so they become "every source". Call before the marks
- * are repointed. The purged song's own mark is left alone.
+ * $target is the song it was itself merged into, what it saw is added to them. Any other
+ * song was never merged with these copies: `words` is emptied, or that song's own
+ * corrections by recording code would be refused for ever, and `none` becomes "every
+ * source", so words sent for a hidden copy still count as different. Call before the
+ * marks are repointed. The purged song's own mark is left alone.
  */
 function songMergeMarksPurging(\mysqli $db, string $purged, string $target, bool $wasMergedIntoTarget): void
 {
@@ -429,7 +431,8 @@ function songMergeMarksPurging(\mysqli $db, string $purged, string $target, bool
     $st = $db->prepare('UPDATE tblSongRedirects SET Note = ? WHERE OldSongId = ?');
     foreach ($marks as $key => $note) {
         $was = json_decode($note, true);
-        $new = songMergeMarkNote((string)($was['id'] ?? ''), $join($was['words'] ?? null, $own['words'] ?? null),
+        $new = songMergeMarkNote((string)($was['id'] ?? ''),
+            $wasMergedIntoTarget ? $join($was['words'] ?? null, $own['words'] ?? null) : [],
             $join($was['none'] ?? null, $own['none'] ?? null));
         $key = (string)$key;
         $st->bind_param('ss', $new, $key);

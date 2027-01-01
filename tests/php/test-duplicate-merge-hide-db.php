@@ -485,6 +485,27 @@ $r = songPurge($db, $k, 1, $other);
 $r = $deliver(['songId' => $d], ['after the kept song was purged']);
 chk('kept song purged to another song: refused', $refused($r, $other) && $stored($other) === $mine, json_encode([$r, $stored($other)]));
 
+/* The song purged to never had the copy merged into it: its own corrections go on. */
+$own = static function (string $target, string $what) use ($setCode, $deliver, $stored, $accepted, &$n): void {
+    $code = 'GBHHH26' . str_pad((string)++$n, 5, '0', STR_PAD_LEFT);
+    $setCode($target, $code);
+    $r = $deliver(['isrc' => $code], ['its own correction']);
+    chk("{$what}: the target's own code is still accepted", $accepted($r, $target, ['its own correction']), json_encode([$r, $stored($target)]));
+};
+[$k, $d, , $tag] = $pair($same, $theirs);
+$merge($k, $d);
+$other = "D{$tag}-3";
+$song($other, 'Basalt');
+$deliver(['songId' => $other], $mine);
+songSoftDelete($db, $k, 1, 'duplicate', '');
+songPurge($db, $k, 1, $other);
+$own($other, 'kept song purged to another song');
+[$a, $b, $c] = $chain($theirs, $same, $same);
+$song('ECC-901', 'Quartz apart');
+$deliver(['songId' => 'ECC-901'], $mine);
+songPurge($db, $b, 1, 'ECC-901');
+$own('ECC-901', 'chain, middle purged to another song');
+
 /* A into B into C: the middle one purged. */
 $middle = static function (array $wa, array $wb, array $wc, ?string $to) use ($chain, $db, $deliver): array {
     [$a, $b, $c] = $chain($wa, $wb, $wc);
