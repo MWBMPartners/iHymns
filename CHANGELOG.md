@@ -1,5 +1,8 @@
 ## [unreleased] — alpha
 
+- fix(musicians): saving a musician changes only what you changed, so stored information is no longer lost; anything that cannot be saved as typed is refused in plain words, and Work notes and series descriptions keep their line breaks (#2582).
+- fix(api): the musician update actions change only what they are sent, and `[]` removes a list (#2582).
+- fix(web): musician, song, songbook and work pages show only web addresses as links (#2582).
 - fix(admin): the buttons and confirmation boxes on the Users, Organisations, Venues and other admin pages pass values safely, so names with apostrophes work.
 - fix(ci): deploys on all branches take turns, and none is dropped (#2513).
 - fix(admin): merging duplicate songs gives a kept song with no CCLI number the removed song's, so its usage records stay in the CCLI report, and works on installs without the request-correction card (#2520).
