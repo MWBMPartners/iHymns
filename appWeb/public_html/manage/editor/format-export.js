@@ -260,6 +260,13 @@
         }).join('');
 
         var x = '<?xml version="1.0" encoding="UTF-8"?>\n<song>\n';
+        /* #2574 — an empty line inside a section is written as a line holding
+           one space, which our importer would otherwise read as the end of the
+           section. This comment (ignored by other programs) tells it not to;
+           files without it are read as they always were. */
+        if (rows.some(function (row) { return !row.tag && row.text.trim() === ''; })) {
+            x += '<!-- ihymns:keeps-empty-lines -->\n';
+        }
         x += '  <title>' + escapeXml(song.title) + '</title>\n';
         if (authors.length) { x += '  <author>' + escapeXml(authors.join(', ')) + '</author>\n'; }
         if (song.copyright)  { x += '  <copyright>' + escapeXml(song.copyright) + '</copyright>\n'; }
@@ -1343,6 +1350,8 @@
         },
         _internal: {
             escapeXml: escapeXml, baseFilename: baseFilename, buildZip: buildZip, download: download,
+            /* #2574 — for tests/test-opensong-empty-lines.js. */
+            buildOpenSong: buildOpenSong,
             /* #2071 — exposed so tests/test-openlyrics-export-parts.js can
                exercise the OpenLyrics part=/repeat= pieces directly (the
                PHP<->JS lockstep diff against IHYMNS_VOCAL_PART_KINDS, and

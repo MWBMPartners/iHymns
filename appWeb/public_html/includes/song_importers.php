@@ -3033,7 +3033,12 @@ function _bulkImport_parseOpenSong(string $body, string $abbrev, string $songboo
         return [null, 'could not determine song number'];
     }
 
-    $components = _bulkImport_parseOpenSongLyrics((string)($xml->lyrics ?? ''));
+    /* #2574 — our own export marks a file whose one-space lines are empty
+       lines inside a section (format-export.js buildOpenSong). */
+    $components = _bulkImport_parseOpenSongLyrics(
+        (string)($xml->lyrics ?? ''),
+        str_contains($body, '<!-- ihymns:keeps-empty-lines -->')
+    );
     if (empty($components)) {
         return [null, 'no lyric components found in <lyrics>'];
     }
@@ -3081,7 +3086,7 @@ function _bulkImport_parseOpenSong(string $body, string $abbrev, string $songboo
  * Parse the body of an OpenSong <lyrics> block into the same
  * components[] shape produced by _bulkImport_parseTxt().
  */
-function _bulkImport_parseOpenSongLyrics(string $lyrics): array
+function _bulkImport_parseOpenSongLyrics(string $lyrics, bool $keepEmptyLines = false): array
 {
     $lyrics = str_replace(["\r\n", "\r"], "\n", $lyrics);
     $lines  = explode("\n", $lyrics);
@@ -3134,6 +3139,13 @@ function _bulkImport_parseOpenSongLyrics(string $lyrics): array
             if ($marker['label'] !== null) {
                 $current['label'] = $marker['label'];
             }
+            continue;
+        }
+
+        /* #2574 — in our own files a line starting with a space is a lyric
+           line even when empty. */
+        if ($keepEmptyLines && $current !== null && $trim === '' && str_starts_with($rawLine, ' ')) {
+            $current['lines'][] = '';
             continue;
         }
 
