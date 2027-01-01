@@ -109,6 +109,8 @@ if ($db === null) {
             Language VARCHAR(35) NOT NULL DEFAULT 'en',
             UNIQUE KEY uniq_PublicId (PublicId)
         )");
+        $db->query('CREATE TABLE tblSongbooks (Abbreviation VARCHAR(10) NOT NULL PRIMARY KEY)');
+        $db->query("INSERT INTO tblSongbooks VALUES ('Misc')");
         require_once $web . '/includes/song_create.php';
         songInsertNewRow($db, 'MISC-0001', 'New Song', 'new song', 'MISC');
         $row = $db->query("SELECT Language, PublicId FROM tblSongs WHERE SongId = 'MISC-0001'")->fetch_assoc();

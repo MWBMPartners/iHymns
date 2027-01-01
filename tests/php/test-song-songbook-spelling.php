@@ -11,11 +11,11 @@ declare(strict_types=1);
  *
  * Runs the real songInsertNewRow() against a throwaway database.
  *
- *   IHYMNS_TEST_DB_DSN="host=127.0.0.1;port=43811;user=root;pass=" php tests/php/test-song-songbook-spelling.php
+ *   IHYMNS_TEST_DSN="host=127.0.0.1;port=43811;user=root;pass=" php tests/php/test-song-songbook-spelling.php
  */
 
-$dsn = (string)getenv('IHYMNS_TEST_DB_DSN');
-if ($dsn === '') { echo "SKIP: IHYMNS_TEST_DB_DSN is not set.\n"; exit(0); }
+$dsn = (string)getenv('IHYMNS_TEST_DSN');
+if ($dsn === '') { echo "SKIP: IHYMNS_TEST_DSN is not set.\n"; exit(0); }
 $cfg = [];
 foreach (explode(';', $dsn) as $pair) { [$k, $v] = array_pad(explode('=', $pair, 2), 2, ''); $cfg[$k] = $v; }
 

@@ -62,6 +62,8 @@ function songbookAbbrAsStored(\mysqli $db, string $abbr): string
     /* ELI5: a songbook may be written "Misc". Typing or sending "MISC" still
        finds it (the database ignores capitals), so a new song must be stored with
        the songbook's own spelling, or it shows up as a second, unknown book. */
+    /* @disabled-visible: song creation (#1765) — a publicly disabled book is
+       still a valid place for an admin to create a song. */
     $stmt = $db->prepare('SELECT Abbreviation FROM tblSongbooks WHERE Abbreviation = ? LIMIT 1');
     $stmt->bind_param('s', $abbr);
     $stmt->execute();
