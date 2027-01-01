@@ -154,6 +154,55 @@ foreach (['1', '0'] as $released) {
             ok($r['status'] === 403 && str_contains($r['raw'], 'songs_not_allowed'), 'the same for EasyWorship');
         }
 
+        /* #2570 — a whole Collection as EasyWorship. The list is the server's own. */
+        lyricLinesWriteComponents($db, 'CP-1', [['type' => 'verse', 'number' => 1, 'lines' => ['free words', 'second line', 'third line']]]);
+        $db->query("INSERT INTO tblCatalogues (Id, Slug, Title) VALUES (5, 'christmas', 'Christmas'), (6, 'empty', 'Empty')");
+        $db->query("INSERT INTO tblCatalogueSongs (CatalogueId, SongId, SortOrder) VALUES (5, 'CP-2', 1), (5, 'CP-1', 2), (5, 'CP-3', 3)");
+        /* The EasyWorship file with its reply headers, which say how many songs went in. */
+        $col = static function (string $who, string $q) use ($ctx): array {
+            $headers = [];
+            $ch = curl_init($ctx['servers']['production'] . '/manage/editor/api2.php?action=easyworship_export' . $q);
+            curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 30, CURLOPT_COOKIE => 'ihymns_auth=' . $who,
+                CURLOPT_HEADERFUNCTION => static function ($c, string $line) use (&$headers): int {
+                    [$k, $v] = array_pad(explode(':', $line, 2), 2, '');
+                    $headers[strtolower(trim($k))] = trim($v);
+                    return strlen($line);
+                }]);
+            $raw = (string)curl_exec($ch);
+            return ['status' => (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE), 'raw' => $raw, 'headers' => $headers];
+        };
+        $count = static fn(array $r): array => [$r['headers']['x-song-count'] ?? null, $r['headers']['x-left-out-count'] ?? null];
+        $r = $col($admin, '&catalogue_id=5');
+        ok($r['status'] === 200 && $count($r) === ['3', '0'] && str_contains($r['raw'], 'private words') && str_contains($r['raw'], 'free words'),
+            'Collection: an admin gets all the songs: ' . $r['status'] . ' ' . json_encode($count($r)));
+        ok(str_contains($r['headers']['content-disposition'] ?? '', 'Christmas Songs.db'), 'Collection: the file is named after it');
+        $r = $col($editor, '&catalogue_id=5');
+        ok($r['status'] === 403 && str_contains($r['raw'], 'manage_songbooks') && !str_contains($r['raw'], 'words'), 'Collection: a plain editor is refused: ' . substr($r['raw'], 0, 120));
+        $db->query("INSERT INTO tblAppSettings (SettingKey, SettingValue) VALUES ('entitlements_overrides', '{\"manage_songbooks\":[\"editor\",\"admin\",\"global_admin\"]}')");
+        $r = $col($editor, '&catalogue_id=5');
+        if ($released === '1') {
+            ok($r['status'] === 200 && $count($r) === ['1', '2'] && str_contains($r['raw'], 'free words') && !str_contains($r['raw'], 'private words'),
+                'Collection: an editor given manage_songbooks gets only what they may export: ' . $r['status'] . ' ' . json_encode($count($r)));
+        } else {
+            ok($r['status'] === 200 && $count($r) === ['3', '0'], 'Collection: unchanged for that editor while the rule is off: ' . json_encode($count($r)));
+        }
+        $whole = $col($admin, '&catalogue_id=5')['raw'];
+        $two = $col($admin, '&catalogue_id=5&maxLinesPerSlide=2')['raw'];
+        ok(str_contains($two, 'free words\\par second line\\par\\par third line') && !str_contains($whole, 'second line\\par\\par third line'),
+            'Collection: 2 lines per slide changes the file');
+        ok($col($admin, '&catalogue_id=999')['status'] === 404 && $col($admin, '&catalogue_id=6')['status'] === 404, 'Collection: unknown or empty is 404');
+        foreach (['&catalogue_id=0', '&catalogue_id=5x', '&catalogue_id=', '&catalogue_id[]=5'] as $bad) {
+            ok($col($admin, $bad)['status'] === 400, "Collection: a bad id is refused: $bad");
+        }
+        $db->query("DELETE FROM tblAppSettings WHERE SettingKey = 'entitlements_overrides'");
+        /* A song that cannot be had never reaches the file, even for an admin, and is counted. */
+        require_once $ctx['repo'] . '/appWeb/public_html/includes/songbook_export_bundle.php';
+        $GLOBALS['_mysqliConnection'] = $db;   /* loading the library above may have cleared the test's connection */
+        $gone = [];
+        $got = [];
+        foreach (editorCollectionSongPages(['CP-1', 'NOPE-1', 'CP-2'], $gone) as $page) { array_push($got, ...array_column($page, 'id')); }
+        ok($got === ['CP-1', 'CP-2'] && array_column($gone, 'id') === ['NOPE-1'], 'Collection: a missing song is dropped and counted: ' . json_encode([$got, $gone]));
+
         /* #2569 — the real action reads the number and the leftover choice, and refuses others. */
         if ($released === '1') {
             lyricLinesWriteComponents($db, 'CP-1', [['type' => 'verse', 'number' => 1, 'lines' => ['l1', 'l2', 'l3', 'l4', 'l5']]]);

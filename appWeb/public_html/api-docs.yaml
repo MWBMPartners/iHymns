@@ -25828,12 +25828,16 @@ paths:
     get:
       operationId: editorEasyworshipExport
       tags: [Editor API v2]
-      summary: Stream an EasyWorship Songs.db for one song or a whole songbook (#1059/#1678)
+      summary: Stream an EasyWorship Songs.db for one song, a songbook or a Collection (#1059/#1678/#2570)
       description: |
         GET, editor role only. Binary response — streams
         `application/x-sqlite3` and exits rather than returning JSON on
-        success. Exactly one of `id` (a single song) or `abbr` (a whole
-        songbook) selects the source; `id` wins if both are given.
+        success. One of `id` (a single song), `abbr` (a whole songbook) or
+        `catalogue_id` (a Collection, in the order its page shows) selects the
+        source; `catalogue_id` wins, then `id`. A Collection also needs the
+        `manage_songbooks` entitlement. A caller who is not an administrator
+        gets only the songs they may export; `X-Left-Out-Count` carries how
+        many were left out.
       parameters:
         - name: action
           in: query
@@ -25847,6 +25851,10 @@ paths:
           in: query
           schema: { type: string, example: MP }
           description: A songbook abbreviation — exports every song in it.
+        - name: catalogue_id
+          in: query
+          schema: { type: integer, minimum: 1 }
+          description: A Collection's id. Needs the `manage_songbooks` entitlement.
         - name: maxLinesPerSlide
           in: query
           schema: { type: integer, default: 0, minimum: 0, maximum: 20 }
@@ -25862,9 +25870,20 @@ paths:
           description: maxLinesPerSlide or slideLeftover is not one of the allowed values
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "200":
-          description: "EasyWorship Songs.db (application/x-sqlite3), Content-Disposition attachment; X-Song-Count header carries the exported count"
+          description: "EasyWorship Songs.db (application/x-sqlite3), Content-Disposition attachment; X-Song-Count header carries the exported count, X-Left-Out-Count how many were left out"
+        "400":
+          description: catalogue_id is not a positive whole number
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: >-
+            None of the songs may be exported by this account (`reason: songs_not_allowed`), or a
+            Collection was asked for without the `manage_songbooks` entitlement
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "404":
-          description: No songs found for the given id/abbr
+          description: No songs found for the given id/abbr/catalogue_id, or no such Collection
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "503":
+          description: Collections registry not migrated on this environment yet
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "500":
           description: Export failed

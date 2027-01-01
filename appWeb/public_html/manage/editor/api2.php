@@ -36,7 +36,7 @@ declare(strict_types=1);
  *                               (#1679 A2 — the move target list cannot come
  *                               from the song index, or a new book is unreachable)
  *   POST export_songs {ids:[<=50]} | {abbr} -> { ok, checked, songs, kept, leftOut, wordsOnly, musicKeys, restricted } (#2439)
- *   GET  easyworship_export?id=<SongId>|abbr=<BOOK>[&maxLinesPerSlide=N][&slideLeftover=strict|even|join] -> streams an EasyWorship Songs.db (#1059/#1678)
+ *   GET  easyworship_export?id=<SongId>|abbr=<BOOK>|catalogue_id=<Collection>[&maxLinesPerSlide=N][&slideLeftover=strict|even|join] -> streams an EasyWorship Songs.db (#1059/#1678; a Collection also needs manage_songbooks, #2570)
  *   POST bulk_verify            { songIds:[...], verified? }  -> { ok, count, verified }
  *   POST bulk_tag_attach        { songIds:[...], name }       -> { ok, tag, attached, count }
  *   POST bulk_move   { songIds:[...], targetAbbr }  -> { ok, moved:[{oldId,newId}], failed:[{id,error,status}] }
@@ -5758,6 +5758,15 @@ try {
         $abbr     = strtoupper(trim((string)($_GET['abbr'] ?? '')));
         $oneId    = trim((string)($_GET['id'] ?? ''));
         require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'org_export_defaults.php';
+        /* #2570 — a whole Collection. Collections are managed by the people with manage_songbooks (D-242),
+           so this route needs that as well as this file's editor role. */
+        $rawCatalogue = $_GET['catalogue_id'] ?? null;
+        if ($rawCatalogue !== null) {
+            ed2_requireEntitlement('manage_songbooks');
+            if (!is_string($rawCatalogue) || preg_match('/^[1-9]\d{0,9}$/', $rawCatalogue) !== 1) {
+                ed2_respond(['ok' => false, 'error' => 'A valid Collection id is required.'], 400);
+            }
+        }
         /* #2569 — lines per slide, and what happens to a leftover line (D-241). */
         $rawMax   = $_GET['maxLinesPerSlide'] ?? '0';
         $leftover = $_GET['slideLeftover'] ?? 'strict';
@@ -5773,7 +5782,24 @@ try {
             $songData = SongData::forAdmin();
             $songs    = [];
             $stem     = 'EasyWorship';
-            if ($oneId !== '') {
+            /* Songs a Collection lists but that could not be read; counted with the ones left out. */
+            $leftOut  = [];
+            if ($rawCatalogue !== null) {
+                require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'catalogue_admin.php';
+                require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'songbook_export_bundle.php';
+                if (!catalogueAdminTableExists($db)) {
+                    ed2_respond(['ok' => false, 'error' => 'Collections registry is not available on this environment yet.'], 503);
+                }
+                $collection = catalogueAdminFetch($db, (int)$rawCatalogue);
+                if ($collection === null) {
+                    ed2_respond(['ok' => false, 'error' => 'That Collection could not be found.'], 404);
+                }
+                if (function_exists('set_time_limit')) { @set_time_limit(300); }
+                $stem = $collection['title'];
+                /* The list is the server's own, never one the browser sends. */
+                $ids = array_column(catalogueAdminVisibleSongs($db, $collection['id']), 'id');
+                foreach (editorCollectionSongPages($ids, $leftOut) as $page) { array_push($songs, ...$page); }
+            } elseif ($oneId !== '') {
                 $one = $songData->getSongById($oneId);
                 if ($one !== null) { $songs = [$one]; $stem = (string)($one['title'] ?? $oneId); }
             } elseif ($abbr !== '') {
@@ -5781,11 +5807,10 @@ try {
                 $stem  = $abbr;
             }
             if (empty($songs)) {
-                ed2_respond(['ok' => false, 'error' => 'No songs found to export (pass ?abbr=<songbook> or ?id=<SongId>).'], 404);
+                ed2_respond(['ok' => false, 'error' => 'No songs found to export (pass ?abbr=<songbook>, ?id=<SongId> or ?catalogue_id=<Collection>).'], 404);
             }
             /* #2439 — only admins may export every song. */
             require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'songbook_export_bundle.php';
-            $leftOut = [];
             $allowed = [];
             foreach (editorExportAllowedPages(array_chunk($songs, EDITOR_EXPORT_PAGE_SIZE), editorExportViewer($currentUser), $leftOut) as $page) {
                 array_push($allowed, ...$page);

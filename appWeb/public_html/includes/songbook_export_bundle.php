@@ -192,6 +192,28 @@ function editorExportRemovedParts(array $before, array $after): array
     return array_values($removed);
 }
 
+/**
+ * The songs of a Collection (#2570), 50 at a time, as they are read for any export. A song that has gone
+ * or cannot be read is left out and added to $leftOut, so no place-holder ever reaches a file (an admin's
+ * songs are not checked any further, so this is their only filter).
+ *
+ * @param list<string> $ids in the order the file should hold them
+ * @return Generator<int,array<int,array>>
+ */
+function editorCollectionSongPages(array $ids, array &$leftOut): Generator
+{
+    $songData = SongData::forAdmin();
+    foreach (array_chunk($ids, EXPORT_MAX_SONGS_PER_REQUEST) as $chunk) {
+        $page = [];
+        foreach (exportLoadSongs($songData, getDbMysqli(), $chunk) as $song) {
+            if (!empty($song['exportMissing']))        { $leftOut[] = ['id' => $song['id'], 'reason' => 'not_available']; }
+            elseif (!empty($song['exportUnreadable'])) { $leftOut[] = ['id' => $song['id'], 'reason' => 'check_failed']; }
+            else                                       { $page[] = $song; }
+        }
+        if ($page !== []) { yield $page; }
+    }
+}
+
 /** `leftOut` in the shape every export reply uses. */
 function editorExportLeftOut(array $leftOut): array
 {
