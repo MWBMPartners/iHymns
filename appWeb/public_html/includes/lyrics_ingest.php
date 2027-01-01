@@ -1159,11 +1159,14 @@ function lyricsIngest_earlierSentSong(\mysqli $db, array $songIds): ?string
         return null;
     }
     try {
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_soft_delete.php';
+        /* An install without the removal column has no removed songs. */
+        $removed = songSoftDeleteReady($db) ? 's.IsDeleted' : '0';
         $marks = implode(',', array_fill(0, count($songIds), '?'));
         /* @deleted-visible: identity resolver — see lyricsIngest_resolveSong().
            @disabled-visible: identity resolver — the same song, whatever its book. */
         $st = $db->prepare(
-            "SELECT s.*, l.Details AS SentDetails
+            "SELECT s.SongId, {$removed} AS IsDeleted, l.Details AS SentDetails
                FROM tblSongs s
                JOIN tblActivityLog l ON l.EntityType = 'song' AND l.EntityId = s.SongId
               WHERE s.SongId IN ($marks) AND s.Verified = 0
@@ -1175,7 +1178,7 @@ function lyricsIngest_earlierSentSong(\mysqli $db, array $songIds): ?string
         $res = $st->get_result();
         while ($r = $res->fetch_assoc()) {
             if ((json_decode((string)$r['SentDetails'], true)['created'] ?? null) === true) {
-                $made[] = [(int)($r['IsDeleted'] ?? 0), strlen((string)$r['SongId']), (string)$r['SongId']];
+                $made[] = [(int)$r['IsDeleted'], strlen((string)$r['SongId']), (string)$r['SongId']];
             }
         }
         $st->close();
@@ -1196,8 +1199,9 @@ function lyricsIngest_earlierSentSong(\mysqli $db, array $songIds): ?string
  * A title match alone never attaches (D-190): the existing song must also have
  * the same words. Otherwise a separate, unverified song is created and
  * `notAttachedReason` says why: 'words_differ', 'no_words', 'words_unreadable'
- * or 'several_songs'. When several songs tie, the unverified one an earlier send
- * made is used again rather than making another (#2567).
+ * or 'several_songs'. When several songs tie and the artist picks none, the
+ * unverified one an earlier send made is used again rather than making another,
+ * unless it names artists and the send's is not among them (#2567).
  *
  * @return array{songId:string, matched:bool, created:bool, notAttachedReason?:?string}
  * @throws \RuntimeException on an explicit-but-missing songId, or no title to match/create.
@@ -1353,31 +1357,42 @@ function lyricsIngest_resolveSong(\mysqli $db, array $payload, string $lyricsTex
             /* Artist tiebreak — pick the one whose artist intersects the
                payload's; if still ambiguous, create rather than guess wrong
                (the duplicate-songs page surfaces them for a human). */
-            $artist = trim((string)($payload['artist'] ?? ''));
-            if ($artist !== '') {
-                $artistNorm   = ihymns_normalize_title($artist);
-                $placeholders = implode(',', array_fill(0, count($same), '?'));
-                $types        = str_repeat('s', count($same));
+            $artistNorm = ihymns_normalize_title(trim((string)($payload['artist'] ?? '')));
+            /* For each of these songs that names artists: is the send's artist one? */
+            $artistsOf = static function (array $ids) use ($db, $artistNorm): array {
+                if ($artistNorm === '') { return []; }
+                $placeholders = implode(',', array_fill(0, count($ids), '?'));
                 $st = $db->prepare("SELECT SongId, Name FROM tblSongArtists WHERE SongId IN ($placeholders)");
-                $st->bind_param($types, ...$same);
+                $st->bind_param(str_repeat('s', count($ids)), ...$ids);
                 $st->execute();
                 $res = $st->get_result();
-                $artistHit = [];
+                $named = [];
                 while ($r = $res->fetch_assoc()) {
-                    $n = ihymns_normalize_title((string)$r['Name']);
-                    if ($n !== '' && ($n === $artistNorm || str_contains($artistNorm, $n) || str_contains($n, $artistNorm))) {
-                        $artistHit[(string)$r['SongId']] = true;
-                    }
+                    if (trim((string)$r['Name']) === '') { continue; }
+                    $id = (string)$r['SongId'];
+                    $n  = ihymns_normalize_title((string)$r['Name']);
+                    $named[$id] = ($named[$id] ?? false)
+                        || ($n !== '' && (str_contains($artistNorm, $n) || str_contains($n, $artistNorm)));
                 }
                 $st->close();
-                if (count($artistHit) === 1) {
-                    return ['songId' => array_key_first($artistHit), 'matched' => true, 'created' => false];
-                }
+                return $named;
+            };
+            $hit = array_keys($artistsOf($same), true, true);
+            if (count($hit) === 1) {
+                return ['songId' => (string)$hit[0], 'matched' => true, 'created' => false];
             }
             /* Ambiguous. An earlier send may already have made its own song for these words
                (#2567); it can be beyond the exact titles, so look wider first. */
             $widen();
-            $earlier = lyricsIngest_earlierSentSong($db, $same);
+            $named = $artistsOf($same);
+            $hit   = array_keys($named, true, true);
+            if (count($hit) === 1) {
+                return ['songId' => (string)$hit[0], 'matched' => true, 'created' => false];
+            }
+            /* Never another artist's song: one naming artists, none of them the send's. */
+            $earlier = lyricsIngest_earlierSentSong($db, array_values(array_filter(
+                $same, static fn(string $id): bool => $named[$id] ?? true
+            )));
             if ($earlier !== null) {
                 return ['songId' => $earlier, 'matched' => true, 'created' => false];
             }

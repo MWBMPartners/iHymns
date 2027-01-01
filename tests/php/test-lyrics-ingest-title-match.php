@@ -262,6 +262,48 @@ $db->query("UPDATE tblSongs SET CreatedAt = CURRENT_TIMESTAMP + INTERVAL 1 DAY W
 [, $r] = ingest(['title' => 'Lanterns', 'ttml' => ttml($w)]);
 chk('a record older than the song does not count', ($r['songId'] ?? '') !== $mine && ($r['created'] ?? null) === true);
 
+/* Two named artists who disagree: each settles on a song of their own. */
+$w = ['Rope and tide'];
+seed('Quay-1', 'Quayside', $w, 'Ann Archer');
+seed('Quay-2', 'Quayside', $w, 'Ben Baker');
+$n = one('SELECT COUNT(*) FROM tblSongs');
+$cat = thrice('Quayside', $w, ['artist' => 'Cat Cole']);
+chk('a third artist: one song made in three sends', oneMade($cat, $n));
+$n = one('SELECT COUNT(*) FROM tblSongs');
+$dan = thrice('Quayside', $w, ['artist' => 'Dan Dyer']);
+chk("a fourth artist does not get the third artist's song: one of their own", oneMade($dan, $n) && $dan[0]['songId'] !== $cat[0]['songId']);
+[, $r] = ingest(['title' => 'Quayside', 'artist' => 'Cat Cole', 'ttml' => ttml($w)]);
+chk('and the third artist still lands on theirs', ($r['songId'] ?? '') === $cat[0]['songId']);
+/* An earlier song that names no artist is open to a send that does. */
+seed('Moor-1', 'Moorland', $w);
+seed('Moor-2', 'Moorland', $w);
+[, $first] = ingest(['title' => 'Moorland', 'ttml' => ttml($w)]);
+[, $r] = ingest(['title' => 'Moorland', 'artist' => 'Cat Cole', 'ttml' => ttml($w)]);
+chk('an earlier song naming no artist is reused', ($r['songId'] ?? '') === ($first['songId'] ?? '-') && ($r['created'] ?? null) === false);
+
+/* The artist can be on a song only the wider search finds. */
+seed('Bell-1', 'Harbour Bell', $w, 'Ann Archer');
+seed('Bell-2', 'Harbour Bell', $w, 'Ben Baker');
+seed('Bell-3', 'Harbour bell!', $w, 'Cat Cole');
+$n = one('SELECT COUNT(*) FROM tblSongs');
+[, $r] = ingest(['title' => 'Harbour Bell', 'artist' => 'Cat Cole', 'ttml' => ttml($w)]);
+chk('the artist also picks among the wider titles', ($r['songId'] ?? '') === 'Bell-3' && one('SELECT COUNT(*) FROM tblSongs') === $n);
+
+/* A removed earlier-sent song: reused, stays removed, and a visible one comes first. */
+$w = ['Smoke above the chimneys'];
+seed('Hearth-1', 'Hearth', $w);
+seed('Hearth-2', 'Hearth', $w);
+$send = static fn(): string => (string)(ingest(['title' => 'Hearth', 'ttml' => ttml(['Smoke above the chimneys'])])[1]['songId'] ?? '');
+$older = $send();
+$db->query("UPDATE tblSongs SET Verified = 1 WHERE SongId = '{$older}'");
+$newer = $send();
+$db->query("UPDATE tblSongs SET Verified = 0, IsDeleted = 1 WHERE SongId = '{$older}'");
+$n = one('SELECT COUNT(*) FROM tblSongs');
+chk('a visible earlier-sent song is preferred to an older removed one', $newer !== $older && $send() === $newer);
+$db->query("UPDATE tblSongs SET IsDeleted = 1 WHERE SongId = '{$newer}'");
+chk('a removed one is reused, none made', $send() === $older && one('SELECT COUNT(*) FROM tblSongs') === $n);
+chk('and stays removed', one("SELECT IsDeleted FROM tblSongs WHERE SongId = '{$older}'") === '1');
+
 echo "\n7. words that cannot be read\n";
 $bare = $name . '_bare';
 $db->query("CREATE DATABASE `{$bare}`");
