@@ -20,7 +20,7 @@ extension AppRootViewModel {
     }
 
     /// Takes one song off the person's history on every device. Returns nil when it worked, otherwise the sentence to show.
-    func removeFromHistory(_ songId: SongID) async -> String? {
+    func removeFromHistory(_ songId: SongID, onRejected: (@MainActor () -> Void)? = nil) async -> String? {
         let session = syncMonitor.sessionNumber
         do {
             _ = try await apiClient.songHistoryRemove(songId: songId)
@@ -31,12 +31,14 @@ extension AppRootViewModel {
             return nil
         } catch {
             if session == syncMonitor.sessionNumber { await noteSyncFailure(error) }
-            return HistoryControlsMessages.removeFailure(AccountRefusal(error))
+            let refusal = AccountRefusal(error)
+            if refusal.status == 401 { onRejected?() }
+            return HistoryControlsMessages.removeFailure(refusal)
         }
     }
 
     /// Clears the person's whole history on every device. Returns nil when it worked, otherwise the sentence to show.
-    func clearViewingHistory() async -> String? {
+    func clearViewingHistory(onRejected: (@MainActor () -> Void)? = nil) async -> String? {
         let session = syncMonitor.sessionNumber
         do {
             _ = try await apiClient.songHistoryClear()
@@ -47,7 +49,9 @@ extension AppRootViewModel {
             return nil
         } catch {
             if session == syncMonitor.sessionNumber { await noteSyncFailure(error) }
-            return HistoryControlsMessages.clearFailure(AccountRefusal(error))
+            let refusal = AccountRefusal(error)
+            if refusal.status == 401 { onRejected?() }
+            return HistoryControlsMessages.clearFailure(refusal)
         }
     }
 }

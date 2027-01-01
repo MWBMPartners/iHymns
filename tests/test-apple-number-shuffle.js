@@ -82,6 +82,14 @@ function routeFaults(files) {
     return /Task \{[^}]*?Task\.sleep\([^}]*?\.show\(\.song\(/s.test(body) ? [] : ['openInPlace shows the song without waiting'];
 }
 
+/** My Library's shelves stay alive, so each one holding its own loaded list empties it when what may be seen changes. */
+function shelfFaults(files) {
+    return ['ViewingHistoryView.swift'].filter((name) => {
+        const text = [...files].find(([p]) => p.endsWith(`/IHFeatures/${name}`))?.[1] ?? '';
+        return !/publisher\(for:\s*\.ihContentScopeDidReset\)\) \{ _ in\s*(view)?[mM]odel\.reset\(\)/.test(text);
+    });
+}
+
 assert.ok(sources.size > 100, 'found the Swift sources');
 assert.deepStrictEqual(serverPicks(sources), []);
 assert.deepStrictEqual(shakeFaults(sources), []);
@@ -89,6 +97,7 @@ assert.deepStrictEqual(buttonFaults(sources), []);
 assert.deepStrictEqual(directSelections(sources), []);
 assert.deepStrictEqual(tabFaults(sources), []);
 assert.deepStrictEqual(routeFaults(sources), []);
+assert.deepStrictEqual(shelfFaults(sources), []);
 
 // Each rule must be able to fail.
 const broken = (suffix, change) =>
@@ -103,5 +112,7 @@ assert.strictEqual(directSelections(broken('/LiveStatusBanner.swift', (s) => `${
 assert.deepStrictEqual(tabFaults(broken('/AdaptiveTabShell.swift', (s) => s.replace('TabPlan(saved:', 'TabPlan(x:'))), ['AdaptiveTabShell.swift']);
 
 assert.strictEqual(routeFaults(broken('/RootContainerView.swift', (s) => s.replace('Task.sleep(', 'skip('))).length, 1);
+
+assert.deepStrictEqual(shelfFaults(broken('/ViewingHistoryView.swift', (s) => s.replace('model.reset()', 'skip()'))), ['ViewingHistoryView.swift']);
 
 console.log('Apple number, shuffle and shake rules: passed.');
