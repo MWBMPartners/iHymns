@@ -280,3 +280,4 @@ machine-detectable:
 | [D-234](234-one-deploy-queue-on-all-four-branches-and-old-logs-removed.md) | 2026-12-31 | One deploy queue on all four branches, and 21 old deploy logs removed | In force |
 | [D-235](235-release-the-upload-folder-check-and-leave-the-upload-sign-in.md) | 2026-12-31 | Upload folder check to four branches; upload sign-in left as it is | In force |
 | [D-236](236-merge-asks-about-files-arriving-on-a-song-with-confirmed-music.md) | 2027-01-01 | Merge asks about files arriving on a song with confirmed music | In force |
+| [D-237](237-a-merge-moves-chords-only-when-certain.md) | 2027-01-01 | Merge moves chords only when certain, otherwise asks | In force |
