@@ -49,9 +49,9 @@ foreach ($cases as [$in, $want]) {
 $src = (string)file_get_contents(dirname(__DIR__, 2) . '/appWeb/public_html/manage/musicians.php');
 $must = [
     'name="musicbrainz_mbid"'                                   => 1,   /* the form field */
-    "musicianMbidFromInput((string)(\$_POST['musicbrainz_mbid']" => 2,   /* create + update both validate */
-    'musicianMbidClashName($db, $mbid,'                          => 2,   /* create + update both check for a clash */
-    'musicianSaveMbid($db,'                                      => 2,   /* create + update both save */
+    "musicianMbidFromInput((string)(\$_POST['musicbrainz_mbid']" => 1,   /* create; update is checked in the shared core below */
+    'musicianMbidClashName($db, $mbid,'                          => 1,   /* create */
+    'musicianSaveMbid($db,'                                      => 1,   /* create */
     "['musicbrainz_mbid'] = \$r['MusicBrainzArtistMBID']"        => 1,   /* list read → payload */
     "'musicbrainz_mbid' => \$p['musicbrainz_mbid']"              => 1,   /* payload → drawer */
     "person.musicbrainz_mbid"                                    => 1,   /* drawer pre-fill */
@@ -61,10 +61,17 @@ foreach ($must as $needle => $times) {
     if ($n !== $times) { $failures[] = "manage/musicians.php: expected {$times} of «{$needle}», found {$n}"; }
 }
 
+/* The update goes through includes/musician_update.php: it must validate, check and save too. */
+$core = (string)file_get_contents(dirname(__DIR__, 2) . '/appWeb/public_html/includes/musician_update.php');
+foreach (['musicianMbidFromInput(', 'musicianMbidClashName($db, $mbid, $id)', "\$changes['MusicBrainzArtistMBID']"] as $needle) {
+    if (!str_contains($core, $needle)) { $failures[] = "includes/musician_update.php: missing «{$needle}»"; }
+}
+if (!str_contains($src, 'musicianUpdateFromInput($db, $id, $_POST)')) { $failures[] = 'manage/musicians.php: the update does not use the shared core'; }
+
 if ($failures) {
     fwrite(STDERR, "FAIL: MusicBrainz artist ID field (#2285):\n\n");
     foreach ($failures as $f) { fwrite(STDERR, "  - {$f}\n"); }
     exit(1);
 }
-echo 'PASS: MusicBrainz artist ID field — ' . count($cases) . " parsing cases and 7 wiring checks passed (source scan; no database used).\n";
+echo 'PASS: MusicBrainz artist ID field — ' . count($cases) . " parsing cases and the wiring checks passed (source scan; no database used).\n";
 exit(0);

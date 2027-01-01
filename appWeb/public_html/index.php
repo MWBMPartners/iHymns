@@ -792,10 +792,12 @@ try {
                     } catch (\Throwable $_e) { /* legacy table missing */ }
                 }
                 if (!empty($personLinks)) {
+                    require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'external_link_helpers.php';
+                    /* Only web addresses are offered to search engines. */
                     $personSameAs = array_values(array_filter(array_map(
-                        static fn($l) => (string)($l['Url'] ?? $l['url'] ?? ''),
+                        static fn($l) => trim((string)($l['Url'] ?? $l['url'] ?? '')),
                         $personLinks
-                    )));
+                    ), static fn(string $u): bool => externalLinkRowUsable(1, $u)));
                     if (!empty($personSameAs)) {
                         $personJsonLd['sameAs'] = $personSameAs;
                     }

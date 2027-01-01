@@ -506,11 +506,12 @@ class MusicianLinkAddressException extends \InvalidArgumentException {}
  * @return list<array{type_id:int,url:string,label:?string,sort_order:int}>
  * @throws MusicianLinkAddressException
  */
-function normaliseMusicianLinks(\mysqli $db, mixed $raw): array
+function normaliseMusicianLinks(\mysqli $db, mixed $raw, array $keepTypeIds = []): array
 {
     if (!is_array($raw)) return [];
     $out = [];
     $refused = [];
+    $untyped = [];
     foreach ($raw as $i => $row) {
         if (!is_array($row)) continue;
         $url = musTrimmed($row['url'] ?? ''); // #trim
@@ -518,7 +519,13 @@ function normaliseMusicianLinks(\mysqli $db, mixed $raw): array
         /* The type is checked separately below, so 1 stands in for it here. */
         if (!externalLinkRowUsable(1, $url)) { $refused[] = $url; continue; }
         $typeId = resolveMusicianLinkTypeId($db, $row['type_id'] ?? null, $row['type'] ?? null);
-        if ($typeId === null) continue;
+        /* A stored link's own type stays usable ($keepTypeIds, by row key) even
+           when that type is switched off or no longer offered for people. */
+        if ($typeId === null && isset($keepTypeIds[$i])
+            && in_array((int)($row['type_id'] ?? 0), [0, $keepTypeIds[$i]], true)) {
+            $typeId = $keepTypeIds[$i];
+        }
+        if ($typeId === null) { $untyped[] = $url; continue; }
         $out[] = [
             'type_id'    => $typeId,
             'url'        => $url,
@@ -530,6 +537,11 @@ function normaliseMusicianLinks(\mysqli $db, mixed $raw): array
         throw new MusicianLinkAddressException(
             'Nothing was saved. Links must start with http:// or https:// (and be 2,048 characters at most). '
             . 'Correct or remove: ' . implode(', ', $refused)
+        );
+    }
+    if ($untyped !== []) {
+        throw new MusicianLinkAddressException(
+            'Nothing was saved. Choose a type for each of these links, or remove them: ' . implode(', ', $untyped)
         );
     }
     return $out;
@@ -592,6 +604,52 @@ function normaliseMusicianIsni(mixed $raw): array
         if ($raw_id === '') continue;
         $out[] = [
             'number'    => canonicaliseIsni($raw_id),
+            'name_used' => musTrimmed($row['name_used'] ?? '') ?: null, // #trim
+            'notes'     => musTrimmed($row['notes']     ?? '') ?: null, // #trim
+        ];
+    }
+    return $out;
+}
+
+/**
+ * Normalise the generic "Other identifiers" sub-form (#1348): only the kinds in
+ * the identifier registry, with a value that passes that kind's check.
+ *
+ * @return list<array{type:string,value:string,name_used:?string,notes:?string}>
+ */
+function normaliseMusicianOtherId(mixed $raw): array
+{
+    if (!is_array($raw)) return [];
+    /* #1367 — the allow-list is now DERIVED from the central authority-control
+       identifier registry (creditIdentifierPickable()), not three hard-coded
+       slugs. Adding a provider there flows through here automatically, with no
+       schema change (IdentifierType is VARCHAR; rule #20). */
+    $allowed = array_keys(creditIdentifierPickable());
+    $out = [];
+    foreach ($raw as $row) {
+        if (!is_array($row)) continue;
+        /* Lowercase + trim (#trim, musTrimmed() — shared helper, see
+           includes/musician_helpers.php) the type, then gate on the
+           allow-list so a hand-crafted POST can't smuggle an unrecognised
+           IdentifierType. */
+        $type = strtolower(musTrimmed($row['type'] ?? ''));
+        if (!in_array($type, $allowed, true)) continue;
+        /* Skip rows with no identifier value — an empty row is just an
+           unfilled template the curator left behind (rejected silently,
+           never validated). */
+        $value = musTrimmed($row['value'] ?? ''); // #trim
+        if ($value === '') continue;
+        /* #1367 — the curator may have pasted the full authority URL into the
+           value box; fold it back to the bare id BEFORE validation so both
+           paste shapes (bare id OR URL) round-trip identically. */
+        $value = creditIdentifierNormalise($type, $value);
+        /* Reject a malformed value (would render a dead chip link) rather than
+           storing it. Lenient: the empty case already short-circuited above,
+           so this only fires on a genuinely non-empty-but-wrong value. */
+        if (!creditIdentifierValidate($type, $value)) continue;
+        $out[] = [
+            'type'      => $type,
+            'value'     => $value,
             'name_used' => musTrimmed($row['name_used'] ?? '') ?: null, // #trim
             'notes'     => musTrimmed($row['notes']     ?? '') ?: null, // #trim
         ];
