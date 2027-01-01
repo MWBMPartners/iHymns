@@ -69,6 +69,22 @@ U.rebaseline(f);
 ok('rebaseline accepts JS-filled values as the new clean state', src.isDirty() === false);
 src.discard();
 
+/* ---- a field called "id" (#2570) ----
+ * In a browser `form.id` is then that FIELD, not the id attribute. jsdom does not do this, so say it here. */
+setBody('<form data-unsaved method="post"><input type="hidden" name="id" value="5"><input name="title" value="A"></form>'
+    + '<form data-unsaved method="post"><input name="title" value="B"></form>');
+for (const form of doc.querySelectorAll('form')) {
+    const field = form.querySelector('[name=id]');
+    if (field) Object.defineProperty(form, 'id', { get: () => field });
+}
+let threw = '';
+let disarmShadow = () => {};
+try { disarmShadow = U.armDocument(doc, window, { storage: null }); } catch (e) { threw = e.message; }
+ok('a form with a field called "id" is armed without an error', threw === '', threw);
+doc.querySelector('form [name=title]').value = 'changed';
+ok('and its changes are noticed', U.anyDirty() === true);
+disarmShadow();
+
 /* ---- beforeunload ---- */
 setBody('<form id="f" data-unsaved method="post"><input name="title" value="A"><button type="submit" name="act" value="save">Save</button></form>');
 const disarm = U.armDocument(doc, window, { storage: null });

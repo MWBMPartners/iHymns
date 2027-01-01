@@ -364,9 +364,10 @@ function pageScripts(phpAbs, depth = 0, visitedPhp = new Set()) {
         if (/type\s*=\s*["']module["']/.test(attrs)) {
             const body = sm[2];
             for (const m of body.matchAll(/import\s*(?:[\w{},*\s]+from\s*)?['"]([^'"]+)['"]/g)) {
-                if (!m[1].startsWith('.')) continue;
-                const abs = resolve(dirname(phpAbs), m[1]);
-                if (existsSync(abs)) { scripts.add(abs); for (const c of importClosure(abs)) scripts.add(c); }
+                /* Relative, or from the site root ('/js/…', how admin-footer.php
+                   imports unsaved-changes.js), resolved as a script src is. */
+                const abs = m[1].startsWith('.') ? resolve(dirname(phpAbs), m[1]) : resolveScriptSrc(m[1], phpAbs);
+                if (abs && existsSync(abs)) { scripts.add(abs); for (const c of importClosure(abs)) scripts.add(c); }
             }
         }
     }

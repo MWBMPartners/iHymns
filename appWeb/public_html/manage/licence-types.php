@@ -322,7 +322,11 @@ $coverageKinds = LICENCE_COVERAGE_KINDS; // slug => human label
             document.getElementById('lt-number').checked = false;
             document.getElementById('lt-enabled').checked = true;
             document.querySelectorAll('.lt-cover').forEach(function (cb) { cb.checked = false; });
+            accept();
         }
+
+        /* Filled by script, so take this as the "nothing changed yet" state (#2570). */
+        function accept() { if (window.iHymnsUnsaved) { window.iHymnsUnsaved.rebaseline(form); } }
 
         document.querySelectorAll('.lt-edit').forEach(function (btn) {
             btn.addEventListener('click', function () {
@@ -346,6 +350,7 @@ $coverageKinds = LICENCE_COVERAGE_KINDS; // slug => human label
                 document.querySelectorAll('.lt-cover').forEach(function (cb) {
                     cb.checked = covered.indexOf(cb.value) !== -1;
                 });
+                accept();
                 form.scrollIntoView({ behavior: 'smooth', block: 'start' });
             });
         });

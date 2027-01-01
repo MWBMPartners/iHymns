@@ -524,7 +524,13 @@ $tierTableCols = 3 + count(tierCapsEffective()) + 2;
                 const caps = (t && t._caps) ? t._caps : t;
                 cb.checked = Number(caps[col]) === 1;
             });
-            new bootstrap.Modal(document.getElementById('editTierModal')).show();
+            /* Filled by script, so take this as the "nothing changed yet" state; closing gives up
+               anything typed (#2570, js/modules/unsaved-changes.js). */
+            const popUp = document.getElementById('editTierModal');
+            const accept = () => window.iHymnsUnsaved?.rebaseline(popUp.querySelector('form'));
+            accept();
+            popUp.addEventListener('hidden.bs.modal', accept, { once: true });
+            new bootstrap.Modal(popUp).show();
         }
     </script>
 

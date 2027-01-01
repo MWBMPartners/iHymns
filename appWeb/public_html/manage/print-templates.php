@@ -1096,6 +1096,13 @@ if ($hasSchema) {
         });
 
         // ---- open / close the editor ----
+        /* Both forms here are filled by script: take what is in them now as the
+           "nothing changed yet" state (#2570, js/modules/unsaved-changes.js). */
+        function acceptEditor() {
+            ['#pt-form', '#pt-layout-form'].forEach((id) => {
+                if ($(id)) { window.iHymnsUnsaved?.rebaseline($(id)); }
+            });
+        }
         function openEditor(tpl) {
             working = tpl
                 ? {
@@ -1123,12 +1130,17 @@ if ($hasSchema) {
             renderBlocks();
             refreshLayoutSection(tpl);
             renderPreview();
+            /* Filled by script, so take this as the "nothing changed yet" state (#2570). */
+            acceptEditor();
             editorEl.classList.remove('d-none');
             editorEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
 
         $('#pt-new').addEventListener('click', () => openEditor(null));
-        $('#pt-cancel').addEventListener('click', () => editorEl.classList.add('d-none'));
+        $('#pt-cancel').addEventListener('click', () => {
+            editorEl.classList.add('d-none');
+            acceptEditor();   /* what was typed is given up */
+        });
         document.querySelectorAll('.pt-edit').forEach((btn) => {
             btn.addEventListener('click', () => {
                 const id = btn.getAttribute('data-id');

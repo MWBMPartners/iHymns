@@ -79,7 +79,9 @@ export function rebaseline(form) { baselines.set(form, formSnapshot(form)); }
  */
 export function trackForm(form, opts = {}) {
     rebaseline(form);
-    const id = opts.id || form.id || 'form-' + (++formCounter);
+    /* The attribute, not `form.id`: a form with a field named "id" gives that FIELD back for `form.id` (#2570).
+       https://developer.mozilla.org/en-US/docs/Web/API/HTMLFormElement/elements#issues_with_naming_elements */
+    const id = opts.id || form.getAttribute('id') || 'form-' + (++formCounter);
     const src = {
         id,
         kind: 'form',

@@ -977,7 +977,13 @@ if ($hasSchema) {
             });
             document.getElementById('edit-members-empty-row').style.display =
                 (row.members || []).length === 0 ? '' : 'none';
-            new bootstrap.Modal(document.getElementById('seriesEditModal')).show();
+            /* Filled by script, so take this as the "nothing changed yet" state; closing gives up
+               anything typed (#2570, js/modules/unsaved-changes.js). */
+            const popUp = document.getElementById('seriesEditModal');
+            const accept = () => window.iHymnsUnsaved?.rebaseline(popUp.querySelector('form'));
+            accept();
+            popUp.addEventListener('hidden.bs.modal', accept, { once: true });
+            new bootstrap.Modal(popUp).show();
         }
 
         function openSeriesDeleteModal(row) {
