@@ -278,8 +278,15 @@ public struct RootContainerView: View {
         navigationState.isPresentingKeyboardShortcutsHelp = false
         navigationState.isPresentingNumberEntry = false
         navigationState.sheetSection = nil
-        let section = navigationState.selectedSection.hasListAndSongSplit ? navigationState.selectedSection : .search
-        navigationState.show(.song(songId), in: section)
+        // A moment later on purpose (#2580). This runs inside an `.onChange`, part of a view update, and
+        // iPhone's split view can miss a move to its song column made there or straight after: the route
+        // was recorded and the tab bar went, but no song appeared. Waiting one turn of the main actor was
+        // enough for most routes but not for Shuffle on the Number tab, so this waits for a drawn frame.
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(100))
+            let section = navigationState.selectedSection.hasListAndSongSplit ? navigationState.selectedSection : .search
+            navigationState.show(.song(songId), in: section)
+        }
         return true
         #else
         return false

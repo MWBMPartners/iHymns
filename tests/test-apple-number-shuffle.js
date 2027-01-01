@@ -72,12 +72,23 @@ function tabFaults(files) {
     return faults;
 }
 
+/**
+ * A link routed to a song is handled inside `.onChange`, part of a view update, where iPhone's split view can
+ * miss the move to its song column (seen on a simulator: no song, no tab bar). So the route waits first.
+ */
+function routeFaults(files) {
+    const text = [...files].find(([p]) => p.endsWith('/IHFeatures/RootContainerView.swift'))?.[1] ?? '';
+    const body = text.slice(text.indexOf('func openInPlace('), text.indexOf('var liveStatusBanner'));
+    return /Task \{[^}]*?Task\.sleep\([^}]*?\.show\(\.song\(/s.test(body) ? [] : ['openInPlace shows the song without waiting'];
+}
+
 assert.ok(sources.size > 100, 'found the Swift sources');
 assert.deepStrictEqual(serverPicks(sources), []);
 assert.deepStrictEqual(shakeFaults(sources), []);
 assert.deepStrictEqual(buttonFaults(sources), []);
 assert.deepStrictEqual(directSelections(sources), []);
 assert.deepStrictEqual(tabFaults(sources), []);
+assert.deepStrictEqual(routeFaults(sources), []);
 
 // Each rule must be able to fail.
 const broken = (suffix, change) =>
@@ -90,5 +101,7 @@ assert.deepStrictEqual(buttonFaults(broken('/HomeView.swift', (s) => s.replace('
 assert.strictEqual(directSelections(broken('/LiveStatusBanner.swift', (s) => `${s}\nnavigationState.selectedSection = .live`)).length, 1);
 
 assert.deepStrictEqual(tabFaults(broken('/AdaptiveTabShell.swift', (s) => s.replace('TabPlan(saved:', 'TabPlan(x:'))), ['AdaptiveTabShell.swift']);
+
+assert.strictEqual(routeFaults(broken('/RootContainerView.swift', (s) => s.replace('Task.sleep(', 'skip('))).length, 1);
 
 console.log('Apple number, shuffle and shake rules: passed.');
