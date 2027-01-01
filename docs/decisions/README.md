@@ -293,3 +293,4 @@ machine-detectable:
 | [D-247](247-the-library-tab-is-called-my-library.md) | 2027-01-01 | The Library tab in the Apple apps is called "My Library" | In force |
 | [D-248](248-a-release-is-each-approved-move-to-a-site.md) | 2027-01-01 | A release is each approved move of work up to a site | In force |
 | [D-249](249-delete-buttons-are-outlined-beside-burgundy.md) | 2027-01-01 | Delete buttons are outlined beside burgundy main buttons | In force |
+| [D-250](250-the-musician-link-check-goes-live-with-the-data-fix.md) | 2027-01-01 | The public musician page link check goes live with the musician data fix | In force |

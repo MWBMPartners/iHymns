@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- fix(import): Compare a scan reads large word-position files in parts, trying the server that last answered first, and two songs with the same title and first line get a row each (#2546, #2458).
 - fix(service): a change to the order, round step or a clear made from an out-of-date leader screen is refused (409 `state_moved`) instead of overwriting another leader's change; `service_broadcast` takes an optional `expectedRevision` (#2436).
 - fix(api): saving a musician with a link that is not http or https answers 400 with a clear message.
 - fix(admin): the Musicians pages show song titles and link addresses as text; musician links must be http or https.
