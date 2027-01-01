@@ -84,7 +84,7 @@ function routeFaults(files) {
 
 /** My Library's shelves stay alive, so each one holding its own loaded list empties it when what may be seen changes. */
 function shelfFaults(files) {
-    return ['ViewingHistoryView.swift'].filter((name) => {
+    return ['ViewingHistoryView.swift', 'OfflineStorageView.swift'].filter((name) => {
         const text = [...files].find(([p]) => p.endsWith(`/IHFeatures/${name}`))?.[1] ?? '';
         return !/publisher\(for:\s*\.ihContentScopeDidReset\)\) \{ _ in\s*(view)?[mM]odel\.reset\(\)/.test(text);
     });
@@ -114,5 +114,8 @@ assert.deepStrictEqual(tabFaults(broken('/AdaptiveTabShell.swift', (s) => s.repl
 assert.strictEqual(routeFaults(broken('/RootContainerView.swift', (s) => s.replace('Task.sleep(', 'skip('))).length, 1);
 
 assert.deepStrictEqual(shelfFaults(broken('/ViewingHistoryView.swift', (s) => s.replace('model.reset()', 'skip()'))), ['ViewingHistoryView.swift']);
+
+assert.deepStrictEqual(shelfFaults(broken('/OfflineStorageView.swift', (s) => s.replace('viewModel.reset()', 'skip()'))), ['OfflineStorageView.swift']);
+assert.ok(!/loadIfNeeded/.test([...sources].find(([p]) => p.endsWith('/OfflineStorageView.swift'))[1]), 'Saved reloads every time it appears');
 
 console.log('Apple number, shuffle and shake rules: passed.');

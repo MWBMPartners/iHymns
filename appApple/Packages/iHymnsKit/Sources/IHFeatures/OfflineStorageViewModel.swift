@@ -62,7 +62,7 @@ public final class OfflineStorageViewModel {
     /// screen visit — same one-shot-guard shape as
     /// `AppRootViewModel.hasLoadedFavoritesFromCache`.
     @ObservationIgnored
-    private var hasLoaded = false
+    private var generation = 0
 
     private let rootViewModel: AppRootViewModel
 
@@ -70,22 +70,27 @@ public final class OfflineStorageViewModel {
         self.rootViewModel = rootViewModel
     }
 
-    /// Loads `savedSongs`/`totalBytes`, but only once per screen visit —
-    /// safe to call from `OfflineStorageView`'s `.task {}` on every
-    /// re-appearance.
-    public func loadIfNeeded() async {
-        guard !hasLoaded else { return }
-        hasLoaded = true
-        await refresh()
-    }
-
     /// Re-reads `savedSongs`/`totalBytes` from the cache regardless of
     /// `hasLoaded` — called after every mutation below (and available for a
     /// future manual pull-to-refresh).
     public func refresh() async {
-        savedSongs = (try? await rootViewModel.allSavedSongs()) ?? []
-        totalBytes = (try? await rootViewModel.totalSavedSongBytes()) ?? 0
-        totalMediaBytes = (try? await rootViewModel.totalCachedMediaBytes()) ?? 0
+        generation += 1
+        let asked = generation
+        let songs = (try? await rootViewModel.allSavedSongs()) ?? []
+        let bytes = (try? await rootViewModel.totalSavedSongBytes()) ?? 0
+        let mediaBytes = (try? await rootViewModel.totalCachedMediaBytes()) ?? 0
+        guard asked == generation else { return } // a later refresh or a reset has replaced this one
+        savedSongs = songs
+        totalBytes = bytes
+        totalMediaBytes = mediaBytes
+    }
+
+    /// Empties what is shown straight away, when the songs this person may see change.
+    func reset() {
+        generation += 1
+        savedSongs = []
+        totalBytes = 0
+        totalMediaBytes = 0
     }
 
     /// Removes one saved song (swipe-to-delete) AND any media cached

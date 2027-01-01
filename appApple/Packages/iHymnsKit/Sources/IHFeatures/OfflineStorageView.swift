@@ -40,7 +40,12 @@ public struct OfflineStorageView: View {
     public var body: some View {
         content
             .navigationTitle(shelfTitle ?? "Storage & Offline")
-            .task { await viewModel.loadIfNeeded() }
+            // Every time it appears, not once: as a shelf of My Library this screen stays alive (#2580).
+            .task { await viewModel.refresh() }
+            .onReceive(NotificationCenter.default.publisher(for: .ihContentScopeDidReset)) { _ in
+                viewModel.reset()
+                Task { await viewModel.refresh() }
+            }
             .alert("Remove All Downloads?", isPresented: $isPresentingRemoveAllConfirmation) {
                 Button("Cancel", role: .cancel) {}
                 Button("Remove All", role: .destructive) {

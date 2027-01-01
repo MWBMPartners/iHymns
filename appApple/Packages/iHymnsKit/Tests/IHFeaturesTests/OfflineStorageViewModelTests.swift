@@ -108,7 +108,7 @@ struct OfflineStorageViewModelTests {
     func startsAtZero() async throws {
         let rootViewModel = try await makeViewModel()
         let viewModel = await OfflineStorageViewModel(rootViewModel: rootViewModel)
-        await viewModel.loadIfNeeded()
+        await viewModel.refresh()
 
         #expect(await viewModel.totalMediaBytes == 0)
         #expect(await viewModel.mediaSizeDisplay == ByteCountFormatter.string(fromByteCount: 0, countStyle: .file))
@@ -122,7 +122,7 @@ struct OfflineStorageViewModelTests {
         _ = try await rootViewModel.offlineStore.cacheMedia(songId: songId, asset: Self.makeAsset(id: 1), data: Data(repeating: 0, count: 100))
 
         let viewModel = await OfflineStorageViewModel(rootViewModel: rootViewModel)
-        await viewModel.loadIfNeeded()
+        await viewModel.refresh()
 
         let lyricsBytes = try await rootViewModel.totalSavedSongBytes()
         #expect(await viewModel.totalMediaBytes == 100)
@@ -137,7 +137,7 @@ struct OfflineStorageViewModelTests {
         _ = try await rootViewModel.offlineStore.cacheMedia(songId: songId, asset: Self.makeAsset(id: 1), data: Data([1, 2, 3]))
 
         let viewModel = await OfflineStorageViewModel(rootViewModel: rootViewModel)
-        await viewModel.loadIfNeeded()
+        await viewModel.refresh()
         await viewModel.remove(songId)
 
         #expect(try await rootViewModel.offlineStore.isSongSaved(songId) == false)
@@ -156,7 +156,7 @@ struct OfflineStorageViewModelTests {
         _ = try await rootViewModel.offlineStore.cacheMedia(songId: songTwo, asset: Self.makeAsset(id: 1), data: Data([2]))
 
         let viewModel = await OfflineStorageViewModel(rootViewModel: rootViewModel)
-        await viewModel.loadIfNeeded()
+        await viewModel.refresh()
         await viewModel.removeAll()
 
         #expect(await viewModel.savedSongs.isEmpty)
