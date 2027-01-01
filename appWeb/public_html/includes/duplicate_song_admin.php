@@ -425,6 +425,7 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
             'details' => duplicateMergeDetailsPublic($details['copy'], $details['ask'], duplicateMergeStayEitherWay($details, $plan))];
     }
     $holds = duplicateMergeHolds($detailsShown ?? [], $detailsCopy, $keys);
+    $holds['holders'] = $holds['holders'] || $details['holdersStay'];
     $details = duplicateMergeDetailsChoose($details, array_values(array_intersect($detailsCopy, $detailsShown ?? [], $keys)));
     /* Rows that stay are listed by name, unless the question's own line already says so. */
     $stayTables = [];
@@ -433,7 +434,10 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
         if (!$holds[$what] || $line === '') { continue; }
         $stayTables[] = $table;
         if ($what === 'holders') {
-            if (!in_array($line, $details['stay'], true)) { $details['stay'] = [...duplicateMergeUnstay($details['stay'], [$heading]), $line]; }
+            /* A line that already starts with the holders may go on to give the wording and years. */
+            if (array_filter($details['stay'], static fn(string $s): bool => str_starts_with($s, $line)) === []) {
+                $details['stay'] = [...duplicateMergeUnstay($details['stay'], [$heading]), $line];
+            }
         } elseif (duplicateMergeUnstay($details['stay'], [$heading]) === $details['stay']) {
             $details['stay'][] = $line;
         }

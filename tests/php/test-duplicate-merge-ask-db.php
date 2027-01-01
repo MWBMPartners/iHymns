@@ -238,6 +238,7 @@ foreach ([false, true] as $yes) {
     $labels = implode(' / ', array_column($r['details']['ask'] ?? [], 'label'));
     chk('the copyright question names the holders', str_contains($labels, 'Alpha Music') && str_contains($labels, 'Beta Press'), $labels);
     chk('the titles question names the title', str_contains($labels, 'Lantern song'), $labels);
+    chk('and the wording a yes would copy', str_contains($labels, 'Copyright 1901 Alpha'), $labels);
     $r = $merge($a, $b, $keysFor($r), $yes ? $keysFor($r) : []);
     $state = json_encode([$titles($a), $titles($b), $holders($a), $holders($b), $r]);
     if ($yes) {
@@ -248,6 +249,35 @@ foreach ([false, true] as $yes) {
         chk('and both are listed by name', $listed($r, 'Copyright (holders: Alpha Music, Beta Press)') && $listed($r, 'Alternative titles: Lantern song'), $state);
     }
 }
+/* A yes also copies the years, so the question says them. */
+[$a, $b] = $rightsPair(['CopyrightYears' => '1887']);
+$labels = implode(' / ', array_column($merge($a, $b)['details']['ask'] ?? [], 'label'));
+chk('the copyright question names the years a yes would copy', str_contains($labels, 'Alpha Music') && str_contains($labels, '1887'), $labels);
+
+/* The kept song has copyright of its own: nothing about holders moves or is written. */
+require_once $web . '/includes/copyright_display.php';
+$shownLine = static function (string $song) use ($db, $value): string {
+    $names = array_column($db->query("SELECT p.Name FROM tblSongCopyrightHolders h JOIN tblPublishers p ON p.Id = h.PublisherId
+        WHERE h.SongId = '{$song}' ORDER BY h.SortOrder, h.Id")->fetch_all(MYSQLI_ASSOC), 'Name');
+    return ihymns_copyright_statement((string)$value($song, 'CopyrightYears'), (string)$value($song, 'CopyrightHolder'), (string)$value($song, 'Copyright'), $names);
+};
+$own = static fn(string $song): array => [$holders($song), (string)$value($song, 'CopyrightHolder'), $value($song, 'CopyrightHolderId'), $shownLine($song)];
+foreach (['wording only' => [['Copyright' => 'Our own wording'], false], 'years only' => [['CopyrightYears' => '1950'], false],
+    'its own holder' => [[], true]] as $what => [$keptSong, $keptHolder]) {
+    [$a, $b] = $pair($two(), $two(), $keptSong, ['Copyright' => 'Copyright 1901 Alpha', 'CopyrightYears' => '1901']);
+    $holder($b, 0);
+    if ($keptHolder) { $holder($a, 1); }
+    $before = $own($a);
+    $preview = duplicateMergePreview($db, $a, $b, 1);
+    $stay = implode(' / ', array_column($preview['details']['stay'], 'label'));
+    chk("{$what}: the preview lists the holders, wording and years as staying", str_contains($stay, 'Copyright (holders: Alpha Music)')
+        && str_contains($stay, 'Copyright 1901 Alpha') && str_contains($stay, '1901') && substr_count($stay, 'Copyright (holders') === 1, $stay);
+    $r = $merge($a, $b, []);
+    chk("{$what}: the kept song's holders and shown line do not change", $r['ok'] && $own($a) === $before, json_encode([$before, $own($a), $r]));
+    chk("{$what}: the other holder stays on the hidden copy and is listed once", $holders($b) === 1 && $listed($r, 'Copyright (holders: Alpha Music)')
+        && count(array_filter($r['leftOnRemoved'] ?? [], static fn(string $c): bool => str_starts_with($c, 'Copyright'))) === 1, json_encode($r));
+}
+
 /* Nothing asked about them: they move, as before. */
 [$a, $b] = $pair($two(), $two());
 $alt($b, 'Wicker lantern');

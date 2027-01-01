@@ -98,7 +98,7 @@ General rule: **EXACT and S lacks it = copy. TWIN and S lacks it = ask. NONE, or
 3. **Before any write:** save a `before-merge` history copy of both songs with `ed2_touchRevision(..., true, true)`.
 4. **Replace every DELETE** in `duplicate_song_admin.php` and `duplicate_merge_*.php`:
    - Generic tables: keep `UPDATE IGNORE`, drop the DELETE. Leftovers stay on D. Credits and home entry as in findings 4 and 5; revisions go to `DUPLICATE_SONG_MERGE_LEFT`.
-   - External ids, royalties, holders, Bible references, themes, cues: same. Keep filling blanks and `notKept`.
+   - External ids, royalties, holders, Bible references, themes, cues: same. Keep filling blanks and `notKept`. Exception: when "Copyright" is listed as staying on D (S has copyright of its own that differs: wording, years or holder), D's holder rows stay too: no move, no blank-filling, no write to S's `CopyrightHolder` or `CopyrightHolderId`.
    - Translation link between S and D: do not re-point it.
    - Suggestion and dismissed pairs: work out the sorted pair first; update only if it is free and not S with S. This replaces `duplicateMergeResortPairs()`.
 5. **Swap in `duplicateMergeWordsApply()`:**

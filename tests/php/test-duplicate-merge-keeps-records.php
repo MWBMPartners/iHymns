@@ -69,7 +69,7 @@ foreach (['AA-1', 'BB-1'] as $id) { $song($id); }
 $db->query("INSERT INTO tblPublishers (Id, Name, Slug) VALUES (1, 'One', 'one'), (2, 'Two', 'two'), (3, 'Three', 'three')");
 $db->query("INSERT INTO tblSongUsageEvents (SongId, UsedAt, UsageContext, Quantity) VALUES ('AA-1', '2026-01-01', 'printed', 40), ('AA-1', '2026-02-01', 'projected', 1), ('BB-1', '2026-03-01', 'printed', 2)");
 $db->query("INSERT INTO tblSongCopyrightHolders (SongId, PublisherId, Role, SortOrder, Note, ValidFrom) VALUES
-    ('AA-1', 1, 'holder', 0, 'from removed', '2001-01-01'), ('AA-1', 2, 'holder', 1, 'removed differs', NULL), ('AA-1', 3, 'holder', 2, NULL, NULL),
+    ('AA-1', 1, 'holder', 0, 'from removed', '2001-01-01'), ('AA-1', 2, 'holder', 1, 'removed differs', NULL),
     ('BB-1', 1, 'holder', 0, NULL, NULL), ('BB-1', 2, 'holder', 1, 'kept note', NULL)");
 $db->query("INSERT INTO tblSongRoyaltyIds (SongId, Authority, AuthorityId, Note) VALUES
     ('AA-1', 'PRS', 'P-removed', NULL), ('AA-1', 'MCPS', 'M-same', 'removed note'), ('AA-1', 'HFA', 'H-1', NULL), ('BB-1', 'PRS', 'P-kept', NULL), ('BB-1', 'MCPS', 'M-same', NULL)");
@@ -79,8 +79,8 @@ echo "merge a song that has records\n";
 $r = duplicateSongMergeExecute($db, 'BB-1', 'AA-1', false, 7001);
 chk('merged', $r['ok'], json_encode($r));
 $is('every licence-usage record is now the kept song\'s', [['BB-1', '3', '43']], array_map(static fn($x) => array_map('strval', $x), $all('SELECT SongId, COUNT(*), SUM(Quantity) FROM tblSongUsageEvents GROUP BY SongId')));
-$is('copyright holders: the kept rows stay, blanks are filled, the rest move to the end',
-    [['BB-1', '1', 'from removed', '2001-01-01', '0'], ['BB-1', '2', 'kept note', null, '1'], ['BB-1', '3', null, null, '4']],
+$is('copyright holders, the same on both: the kept rows stay and their blanks are filled',
+    [['BB-1', '1', 'from removed', '2001-01-01', '0'], ['BB-1', '2', 'kept note', null, '1']],
     array_map(static fn($x) => array_map(static fn($v) => $v === null ? null : (string)$v, $x), $all("SELECT SongId, PublisherId, Note, ValidFrom, SortOrder FROM tblSongCopyrightHolders WHERE SongId = 'BB-1' ORDER BY PublisherId")));
 $is('the clashing holder rows stay on the hidden copy', [['1'], ['2']], array_map(static fn($x) => array_map('strval', $x), $all("SELECT PublisherId FROM tblSongCopyrightHolders WHERE SongId = 'AA-1' ORDER BY PublisherId")));
 $is('royalty numbers: the kept one wins, the others move', [['BB-1', 'HFA', 'H-1', null], ['BB-1', 'MCPS', 'M-same', 'removed note'], ['BB-1', 'PRS', 'P-kept', null]],

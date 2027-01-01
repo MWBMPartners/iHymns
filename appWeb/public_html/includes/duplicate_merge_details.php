@@ -57,7 +57,8 @@ const DUPLICATE_MERGE_LINKED_FIELDS = ['tune', 'firstPublishedYear', 'iswc', 'or
  * @param array<string,mixed> $words from duplicateMergeWordsPlan()
  * @return array{copy:list<string>, ask:list<array{key:string,kind:string,label:string,why:string}>,
  *         stay:list<string>, asks:array<string,array<string,mixed>>, run:list<\Closure>, late:list<\Closure>,
- *         held:array{titles:string,holders:string}}
+ *         held:array{titles:string,holders:string}, holdersStay:bool}
+ *   `holdersStay`: the kept song has copyright of its own, so the other copy's holders stay.
  *   `held`: how the other copy's own title and copyright holder rows are listed when they are
  *   not to move ('' = it has none). `copy` and `stay` are lines a person can read. `ask` is one question for each kind of
  *   detail; `asks` holds what a yes to each does, by the question's key.
@@ -65,7 +66,7 @@ const DUPLICATE_MERGE_LINKED_FIELDS = ['tune', 'firstPublishedYear', 'iswc', 'or
 function duplicateMergeDetailsPlan(\mysqli $db, string $survivor, string $duplicate, array $words, ?int $userId): array
 {
     $out = ['copy' => [], 'ask' => [], 'stay' => [], 'asks' => [], 'run' => [], 'late' => [],
-        'held' => duplicateMergeHeld($db, $duplicate)];
+        'held' => duplicateMergeHeld($db, $duplicate), 'holdersStay' => false];
     /* Text of a kind => how many times, so "Translation" is listed once with a count. */
     $count = ['copy' => [], 'stay' => []];
     $say = static function (string $to, string $what, int $n = 1) use (&$count): void {
@@ -581,7 +582,7 @@ function duplicateMergeDetailsPlan(\mysqli $db, string $survivor, string $duplic
         }
     }
 
-    duplicateMergeLinkedPlan($db, $survivor, $duplicate, $userId, $say, $out['late'], $ask, $out['held']);
+    duplicateMergeLinkedPlan($db, $survivor, $duplicate, $userId, $say, $out['late'], $ask, $out['held'], $out['holdersStay']);
 
     foreach ($count as $to => $list) {
         foreach ($list as $what => $n) { $out[$to][] = $n > 1 ? "{$what} ({$n})" : (string)$what; }
@@ -793,8 +794,11 @@ function duplicateMergeKeyPlan(\mysqli $db, string $survivor, string $duplicate,
  * linked songs (linkedDetailsPlan(): offered, and ticked). No second rule here.
  */
 function duplicateMergeLinkedPlan(\mysqli $db, string $survivor, string $duplicate, ?int $userId, \Closure $say, array &$later, \Closure $ask,
-    array $held): void
+    array $held, bool &$holdersStay): void
 {
+    /* A copyright line that names the holder rows, and the wording and years beside them. */
+    $withHolders = static fn(array $value): string => $held['holders']
+        . duplicateMergeValueText('copyright', ['holders' => []] + $value);
     $loaded = linkedDetailsLoad($db, [$survivor, $duplicate]);
     $source = $loaded['songs'][$duplicate] ?? null;
     $target = $loaded['songs'][$survivor] ?? null;
@@ -809,7 +813,11 @@ function duplicateMergeLinkedPlan(\mysqli $db, string $survivor, string $duplica
         $offer = isset($r['offers']['fill']) ? 'fill' : (isset($r['offers']['add']) ? 'add' : null);
         if (!$sure && $offer === null) {
             if (!linkedDetailsBlank($key, $source['values'][$key]) && !linkedDetailsSameValue($key, $source, $target)) {
-                $say('stay', $field['label'] . duplicateMergeValueText($key, $source['values'][$key]));
+                /* The kept song's own copyright is listed as staying, so no holder row may move:
+                   its shown line puts holders ahead of the wording. */
+                if ($key === 'copyright') { $holdersStay = true; }
+                $say('stay', $key === 'copyright' && $held['holders'] !== '' ? $withHolders($source['values'][$key])
+                    : $field['label'] . duplicateMergeValueText($key, $source['values'][$key]));
             }
             continue;
         }
@@ -829,7 +837,7 @@ function duplicateMergeLinkedPlan(\mysqli $db, string $survivor, string $duplica
             $say('copy', $field['label']);
         } else {
             /* The question names what it decides: the holders and titles too, as their rows follow the answer. */
-            $name = $key === 'copyright' && $held['holders'] !== '' ? $held['holders'] : $field['label'] . duplicateMergeValueText($key,
+            $name = $key === 'copyright' && $held['holders'] !== '' ? $withHolders($after) : $field['label'] . duplicateMergeValueText($key,
                 $key === 'altTitles' ? array_slice($after, count($r['before'])) : $after);
             $ask("field_{$key}", $name, $r['warning'] ?? 'the two songs may not share this detail',
                 $key === 'copyright' ? [$after, $held['holders']] : $after, ['late' => [$step]]);
