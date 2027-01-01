@@ -13,3 +13,5 @@
 **Supersedes:** Nothing.
 
 **Related:** D-236.
+
+**Superseded by:** D-238 (in part: nothing is deleted now, so a merge no longer asks before deleting chords; moving them when certain still holds)
