@@ -186,6 +186,9 @@ const DUPLICATE_SONG_MERGE_LEFT = [
  * A kept song with no words takes the merged song's. Any words that would be
  * deleted are listed in `lost` and need `$confirmWordsLost` (#2441).
  *
+ * Chords only the merged song has move across when that is certain; otherwise those that
+ * would be deleted are listed in `chordsLost` and need `$confirmChordsLost` (#2508, D-237).
+ *
  * Every validation step returns the SAME status/error text the page always
  * returned, so a caller can relay `$verdict['status']`/`$verdict['error']`
  * verbatim (rule #35 — status is the contract).
@@ -203,7 +206,7 @@ const DUPLICATE_SONG_MERGE_LEFT = [
  * files and chords are public domain too, and these are the keys they were shown
  * (includes/duplicate_merge_music.php). If more is arriving, 409 `arriving_changed`.
  */
-function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplicate, bool $force, ?int $userId, bool $confirmDifferent = false, bool $confirmWordsLost = false, ?array $arrivingPublicDomain = null): array
+function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplicate, bool $force, ?int $userId, bool $confirmDifferent = false, bool $confirmWordsLost = false, ?array $arrivingPublicDomain = null, bool $confirmChordsLost = false): array
 {
     /* @disabled-visible: admin surface (#1765) — this whole curator merge
        workflow (the page it was extracted from, manage/duplicate-songs.php,
@@ -325,13 +328,20 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
     if ($words === 'different' && !$confirmDifferent) {
         $db->rollback();
         return ['ok' => false, 'status' => 409, 'reason' => 'words_differ',
-            'error' => "Not merged: {$survivor} and {$duplicate} have different words.", 'lost' => $plan['lost']];
+            'error' => "Not merged: {$survivor} and {$duplicate} have different words.", 'lost' => $plan['lost'],
+            'chordsLost' => $plan['chordsLost']];
     }
     if ($plan['lost'] !== [] && !$confirmWordsLost) {
         $db->rollback();
         return ['ok' => false, 'status' => 409, 'reason' => 'words_lost',
             'error' => "Not merged: {$duplicate} has words that {$survivor} does not, and merging would delete them.",
-            'lost' => $plan['lost']];
+            'lost' => $plan['lost'], 'chordsLost' => $plan['chordsLost']];
+    }
+    if ($plan['chordsLost'] !== [] && !$confirmChordsLost) {
+        $db->rollback();
+        return ['ok' => false, 'status' => 409, 'reason' => 'chords_lost',
+            'error' => "Not merged: {$duplicate} has chords that would be deleted by merging.",
+            'chordsLost' => $plan['chordsLost']];
     }
     /* D-236 — a yes covers only what was shown. */
     if ($arrivingPublicDomain !== null
@@ -344,6 +354,11 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
     try {
         /* #2520 — first, so the history copy is of the song as it was. */
         $ccli = duplicateMergeCcli($db, $survivor, $duplicate, $userId);
+        /* D-237 — chords are about to be added to the kept song's lines: keep a copy of it as it was. */
+        if ($plan['chordsOnto'] !== []
+            && duplicateMergeRows($db, 'SELECT 1 FROM `tblSongRevisions` WHERE `SongId` = ? LIMIT 1', 's', $survivor) === []) {
+            ed2_touchRevision($db, $survivor, null, 'baseline', true, true);
+        }
         $unconfirmed = duplicateMergeWordsApply($db, $survivor, $duplicate, $plan);
         /* D-236 — no yes: they still move, but the music is no longer confirmed. */
         $musicUnconfirmed = $arriving !== [] && $arrivingPublicDomain === null
@@ -485,7 +500,7 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
            leaving a count that disagrees with the songs). */
         require_once __DIR__ . DIRECTORY_SEPARATOR . 'songbook_count.php';
         songbookRecomputeSongCount($db, ...$bookAbbrs);
-        if ($ccli['carried']) { ed2_touchRevision($db, $survivor, $userId, 'merge', true, true); }
+        if ($ccli['carried'] || $plan['chordsOnto'] !== []) { ed2_touchRevision($db, $survivor, $userId, 'merge', true, true); }
 
         $db->commit();
         /* The kept song may now have audio or sheet music it did not have. Never throws. */

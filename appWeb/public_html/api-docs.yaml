@@ -19190,6 +19190,13 @@ paths:
         would be deleted, the answer is `409` with `reason: words_lost` and
         the lines in `lost` (a `words_differ` answer carries `lost` too);
         send `confirmWordsLost: true` to accept that.
+        Chords that only the duplicate has move onto the survivor's lines when
+        both have exactly the same lines in the same sections and the survivor
+        has no chords; the survivor's line ids are kept. Otherwise the chords
+        that would be deleted are listed in `chordsLost` with `409`,
+        `reason: chords_lost` (a `words_differ` or `words_lost` answer carries
+        `chordsLost` too); send `confirmChordsLost: true` to accept that.
+        Nothing is changed until then.
         When the survivor's MUSIC is confirmed as public domain, media and
         chords moving onto it would come under that confirmation. Send
         `preview: true` first (nothing is changed) to get the list. Then send
@@ -19220,6 +19227,7 @@ paths:
                 force:        { type: boolean, default: false, description: "Required to override the #1218 same-official-songbook guard." }
                 confirmDifferent: { type: boolean, default: false, description: "Required to merge two songs whose words are different." }
                 confirmWordsLost: { type: boolean, default: false, description: "Required when merging would delete words the survivor does not have." }
+                confirmChordsLost: { type: boolean, default: false, description: "Required when merging would delete chords that cannot be moved to the survivor." }
                 preview: { type: boolean, default: false, description: "Change nothing; list the files and chords that would come under the survivor's music public-domain confirmation." }
                 arrivingPublicDomain: { type: string, enum: ["yes", "no"], default: "no", description: "Are the arriving files and chords public domain too? Only with arrivingShown." }
                 arrivingShown: { type: array, items: { type: string }, description: "The keys from the preview that the yes covers." }
@@ -19238,6 +19246,7 @@ paths:
                   musicConfirmationRemoved: { type: boolean, description: "Present (true) only when the merge removed the survivor's music public-domain confirmation." }
                   preview:        { type: boolean, description: "Present on a preview answer only." }
                   musicConfirmed: { type: boolean, description: "Preview only: the survivor's music is confirmed public domain." }
+                  removedMusicConfirmed: { type: boolean, description: "Preview only, when musicConfirmed: the duplicate's music is confirmed public domain too." }
                   arriving:
                     type: array
                     description: "Preview only: what would arrive under that confirmation."
@@ -19247,7 +19256,7 @@ paths:
         "403":
           description: "The manage_duplicate_songs entitlement is required (and confirm_public_domain for arrivingPublicDomain: yes)"
         "409":
-          description: "Same-official-songbook pair (retry with `force:true` if certain), `reason: same_songbook`, or `reason: words_differ` (retry with `confirmDifferent:true` if certain), or `reason: words_lost` (retry with `confirmWordsLost:true`); `lost` lists the words that would be deleted; or `reason: arriving_changed`, with the current list in `arriving`"
+          description: "Same-official-songbook pair (retry with `force:true` if certain), `reason: same_songbook`, or `reason: words_differ` (retry with `confirmDifferent:true` if certain), or `reason: words_lost` (retry with `confirmWordsLost:true`); `lost` lists the words that would be deleted; or `reason: chords_lost` (retry with `confirmChordsLost:true`), with `chordsLost` listing the chords that would be deleted; or `reason: arriving_changed`, with the current list in `arriving`"
         "500":
           description: "Merge failed, or `reason: words_unchecked`; nothing was changed"
 

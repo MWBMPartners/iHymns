@@ -141,10 +141,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             echo json_encode(['error' => 'Saying music is public domain needs the confirm_public_domain entitlement. Nothing was changed.']);
             exit;
         }
-        $verdict = duplicateSongMergeExecute($db, $survivor, $duplicate, $force, $mergeBy, $confirmDifferent, $confirmWordsLost, $arrivingYes);
+        /* D-237 — yes, the chords that cannot be moved may be deleted. */
+        $confirmChordsLost = ($_POST['confirmChordsLost'] ?? '') === '1';
+        $verdict = duplicateSongMergeExecute($db, $survivor, $duplicate, $force, $mergeBy, $confirmDifferent, $confirmWordsLost, $arrivingYes, $confirmChordsLost);
         if (!$verdict['ok']) {
             http_response_code($verdict['status']);
-            echo json_encode(['error' => $verdict['error']] + array_intersect_key($verdict, ['reason' => 1, 'lost' => 1, 'arriving' => 1]));
+            echo json_encode(['error' => $verdict['error']] + array_intersect_key($verdict, ['reason' => 1, 'lost' => 1, 'chordsLost' => 1, 'arriving' => 1]));
             exit;
         }
 
@@ -745,12 +747,15 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             }
             /* D-236 — the person's answer about arriving files and chords: null = not asked,
                { yes: false }, or { yes: true, keys: what they were shown }. */
-            async function askArriving(dup, items) {
+            /* `theirs`: the removed copy's music was confirmed too. */
+            async function askArriving(dup, items, theirs) {
                 var choices = [{ id: 'no', label: 'No, or not sure', primary: true }, { id: 'stay', label: 'Do not merge' }];
                 if (CAN_CONFIRM) { choices.unshift({ id: 'yes', label: 'Yes, these too' }); }
                 var choice = await window.iHymnsConfirm.choose({
                     title: 'Are these out of copyright too?',
-                    body: 'The music of ' + nameOf(survivor) + ' is confirmed as out of copyright, so anyone can get it. Merging ' + nameOf(dup) + ' moves these onto it:\n\n'
+                    body: 'The music of ' + nameOf(survivor) + ' is confirmed as out of copyright, so anyone can get it. '
+                        + (theirs ? 'The music of ' + nameOf(dup) + ' was confirmed as out of copyright too. ' : '')
+                        + 'Merging ' + nameOf(dup) + ' moves these onto it:\n\n'
                         + items.map(function (a) { return a.label; }).join('\n')
                         + '\n\nIf you answer no, they still move, but the music confirmation is removed until someone confirms it again.',
                     choices: choices
@@ -762,16 +767,19 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 var r = await send({ action: 'merge_preview', survivor_id: survivor, duplicate_id: dup, csrf_token: CSRF });
                 var j = await r.json();
                 if (!r.ok || !j.success) { throw new Error(j.error || 'Merge failed'); }
-                return j.arriving.length ? askArriving(dup, j.arriving) : null;
+                theirMusic = !!j.removedMusicConfirmed;
+                return j.arriving.length ? askArriving(dup, j.arriving, theirMusic) : null;
             }
-            function mergeOne(dup, confirmDifferent, confirmWordsLost, answer) {
+            var theirMusic = false;
+            function mergeOne(dup, confirmDifferent, confirmWordsLost, confirmChordsLost, answer) {
                 var params = { action: 'merge', survivor_id: survivor, duplicate_id: dup, csrf_token: CSRF };
                 if (answer && answer.yes) { params.arrivingPublicDomain = 'yes'; params.arrivingShown = answer.keys.join(','); }
                 if (force) { params.force = '1'; }
                 if (confirmDifferent) { params.confirmDifferent = '1'; }
                 if (confirmWordsLost) { params.confirmWordsLost = '1'; }
+                if (confirmChordsLost) { params.confirmChordsLost = '1'; }
                 return send(params)
-                    .then(function (r) { return r.json().then(function (j) { return { ok: r.ok && !!j.success, reason: j.reason, error: j.error, lost: j.lost || [], arriving: j.arriving || [], unconfirmed: !!j.wordsConfirmationRemoved, musicUnconfirmed: !!j.musicConfirmationRemoved }; }); });
+                    .then(function (r) { return r.json().then(function (j) { return { ok: r.ok && !!j.success, reason: j.reason, error: j.error, lost: j.lost || [], chordsLost: j.chordsLost || [], arriving: j.arriving || [], unconfirmed: !!j.wordsConfirmationRemoved, musicUnconfirmed: !!j.musicConfirmationRemoved }; }); });
             }
             var merged = 0, left = 0, unconfirmed = false, wordsGone = false, musicGone = false;
             /* #2508 — stays on the page: a toast or a reload would take it away. */
@@ -790,27 +798,31 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 for (var i = 0; i < dups.length; i++) {
                     var answer = await arrivingFor(dups[i]);
                     if (answer === false) { left++; continue; }
-                    var res = await mergeOne(dups[i], false, false, answer);
+                    var res = await mergeOne(dups[i], false, false, false, answer);
                     /* Different words, or words that would be deleted: ask once more, naming
                        both songs and listing the words (#2441). */
-                    var yesDifferent = false, yesLost = false, declined = false;
-                    while (!res.ok && (res.reason === 'arriving_changed' || (res.reason === 'words_differ' && !yesDifferent) || (res.reason === 'words_lost' && !yesLost))) {
+                    var yesDifferent = false, yesLost = false, yesChords = false, declined = false;
+                    while (!res.ok && (res.reason === 'arriving_changed' || (res.reason === 'words_differ' && !yesDifferent) || (res.reason === 'words_lost' && !yesLost)
+                        || (res.reason === 'chords_lost' && !yesChords))) {
                         /* D-236 — more arrived after they answered: ask again with the new list. */
                         if (res.reason === 'arriving_changed') {
-                            answer = await askArriving(dups[i], res.arriving);
+                            answer = await askArriving(dups[i], res.arriving, theirMusic);
                             if (answer === false) { declined = true; break; }
-                            res = await mergeOne(dups[i], yesDifferent, yesLost, answer);
+                            res = await mergeOne(dups[i], yesDifferent, yesLost, yesChords, answer);
                             continue;
                         }
                         var ask = res.reason === 'words_differ'
                             ? 'The words of ' + nameOf(dups[i]) + ' and ' + nameOf(survivor) + ' are different. '
-                            : nameOf(dups[i]) + ' has words that ' + nameOf(survivor) + ' does not. ';
+                            : nameOf(dups[i]) + (res.reason === 'chords_lost' ? ' has chords that cannot be moved to ' + nameOf(survivor) + '. '
+                                : ' has words that ' + nameOf(survivor) + ' does not. ');
                         ask += 'Merging deletes ' + nameOf(dups[i]) + ' and cannot be undone.';
                         if (res.lost.length) { ask += '\n\nThese words would be deleted:\n' + res.lost.join('\n'); }
+                        if (res.chordsLost.length) { ask += '\n\nThese chords would be deleted:\n' + res.chordsLost.join('\n'); }
                         if (!(await window.iHymnsConfirm.confirm({ body: ask + '\n\nMerge them anyway?', confirmLabel: 'Merge anyway' }))) { declined = true; break; }
                         if (res.reason === 'words_differ') { yesDifferent = true; }
                         if (res.reason === 'words_lost' || res.lost.length) { yesLost = true; }
-                        res = await mergeOne(dups[i], yesDifferent, yesLost, answer);
+                        if (res.chordsLost.length) { yesChords = true; }
+                        res = await mergeOne(dups[i], yesDifferent, yesLost, yesChords, answer);
                     }
                     if (declined) { left++; continue; }
                     if (!res.ok) { throw new Error(res.error || 'Merge failed'); }

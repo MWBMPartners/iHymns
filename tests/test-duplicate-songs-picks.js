@@ -180,7 +180,7 @@ async function press(selector, ticked, keep, yes = false) {
     }
 
     /* 4c. D-236 — files or chords arriving on confirmed music are asked about with the shared dialog. */
-    async function mergeArriving(choice) {
+    async function mergeArriving(choice, theirs = false) {
         const seen = { posts: [], dialogs: [] };
         let click = null;
         const ticked = ['A-1', 'B-1'].map((value) => ({ value, dataset: { book: value.split('-')[0] } }));
@@ -198,7 +198,7 @@ async function press(selector, ticked, keep, yes = false) {
             fetch: (_url, o) => {
                 const sent = new URLSearchParams(String(o.body));
                 if (sent.get('action') === 'merge_preview') {
-                    return Promise.resolve({ ok: true, json: () => Promise.resolve({ success: true, arriving: [{ key: 'file:7', label: 'Audio: x.mp3' }, { key: 'chords:3:ab', label: 'Chords on 2 lines' }] }) });
+                    return Promise.resolve({ ok: true, json: () => Promise.resolve({ success: true, removedMusicConfirmed: theirs, arriving: [{ key: 'file:7', label: 'Audio: x.mp3' }, { key: 'chords:3:ab', label: 'Chords on 2 lines' }] }) });
                 }
                 seen.posts.push(sent);
                 return Promise.resolve({ ok: true, json: () => Promise.resolve({ success: true }) });
@@ -214,9 +214,47 @@ async function press(selector, ticked, keep, yes = false) {
         && arrYes.dialogs[0].body.includes('Audio: x.mp3') && arrYes.dialogs[0].body.includes('Chords on 2 lines'));
     check('yes sends the keys that were shown', arrYes.posts.length === 1 && arrYes.posts[0].get('arrivingPublicDomain') === 'yes'
         && arrYes.posts[0].get('arrivingShown') === 'file:7,chords:3:ab');
+    check('nothing is said about the removed copy\'s music when it was not confirmed', !/confirmed as out of copyright too/.test(arrYes.dialogs[0].body));
+    check('a confirmed removed copy is said in the dialog', /The music of B-1 was confirmed as out of copyright too\./.test((await mergeArriving('stay', true)).dialogs[0].body));
     const arrNo = await mergeArriving('no');
     check('no merges without a yes', arrNo.posts.length === 1 && !arrNo.posts[0].has('arrivingPublicDomain'));
     check('"Do not merge" (or closing the dialog) sends no merge', (await mergeArriving('stay')).posts.length === 0);
+
+    /* 4d. D-237 — chords that would be deleted are listed and asked about before anything is merged. */
+    async function mergeChords(accept) {
+        const seen = { asked: [], posts: [] };
+        let click = null;
+        const ticked = ['A-1', 'B-1'].map((value) => ({ value, dataset: { book: value.split('-')[0] } }));
+        const form = {
+            querySelectorAll: (s) => (s === '.dup-pick:checked' ? ticked : []),
+            querySelector: () => ({ value: 'A-1' }),
+        };
+        const button = { dataset: {}, closest: (s) => (s === '.dup-form' ? form : { remove: () => {} }), addEventListener: (_e, fn) => { click = fn; } };
+        vm.runInNewContext(script, {
+            window: {
+                iHymnsToast: { show: () => {} },
+                iHymnsConfirm: { confirm: (o) => { seen.asked.push(o.body); return Promise.resolve(seen.asked.length === 1 || accept); } },
+            },
+            document: { querySelectorAll: (s) => (s === '.dup-merge-btn' ? [button] : []), querySelector: () => null },
+            fetch: (_url, o) => {
+                const sent = new URLSearchParams(String(o.body));
+                if (sent.get('action') === 'merge_preview') { return nothingArriving(); }
+                seen.posts.push(sent);
+                const ok = sent.get('confirmChordsLost') === '1';
+                return Promise.resolve({ ok, json: () => Promise.resolve(ok ? { success: true } : { error: 'no', reason: 'chords_lost', chordsLost: ['G - one lantern'] }) });
+            },
+            URLSearchParams,
+            setTimeout: () => {},
+        });
+        await click();
+        return seen;
+    }
+    const chNo = await mergeChords(false);
+    check('the chords that would be deleted are listed', chNo.asked.length === 2 && /chords would be deleted:\nG - one lantern/.test(chNo.asked[1]));
+    check('saying no to losing chords merges nothing', chNo.posts.length === 1 && !chNo.posts[0].has('confirmChordsLost'));
+    const chYes = await mergeChords(true);
+    check('saying yes sends confirmChordsLost and nothing else', chYes.posts.length === 2 && chYes.posts[1].get('confirmChordsLost') === '1'
+        && !chYes.posts[1].has('confirmWordsLost'));
 
     /* 5. #2441 step 6 — Auto-link lists first, ticks nothing, then sends the ticked groups. */
     const made = [];

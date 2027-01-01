@@ -12,7 +12,8 @@ declare(strict_types=1);
  * those are free too. This file lists what is arriving.
  *
  * DETAILED: arriving = every tblSongMedia row of the song being removed, and the
- * chords on lines that move with the words (duplicateMergeWordsPlan()'s `move`).
+ * chords on lines that move with the words (duplicateMergeWordsPlan()'s `move`) or
+ * onto the kept lines (`chordsFrom`, D-237).
  * Each item has a `key`, so a "yes" covers only what the person was shown: a new
  * file, or changed chords, has a key they never saw. Changes nothing. Call it
  * inside the merge's transaction for the decision; outside it only as a preview.
@@ -40,7 +41,7 @@ function duplicateMergeMusicConfirmed(\mysqli $db, string $songId): bool
 }
 
 /**
- * @param array{move:list<int>} $plan from duplicateMergeWordsPlan()
+ * @param array{move:list<int>,chordsFrom:int} $plan from duplicateMergeWordsPlan()
  * @return list<array{key:string,label:string}> files and chords that would reach the kept song
  */
 function duplicateMergeArriving(\mysqli $db, string $duplicate, array $plan): array
@@ -60,14 +61,13 @@ function duplicateMergeArriving(\mysqli $db, string $duplicate, array $plan): ar
         $st->close();
     }
     $st = $db->prepare('SELECT ChordsJson FROM tblLyricLines WHERE LyricsId = ? ORDER BY SortOrder, Id FOR UPDATE');
-    foreach ($plan['move'] as $lyricsId) {
+    foreach (array_filter(array_merge($plan['move'], [$plan['chordsFrom']])) as $lyricsId) {
         $lyricsId = (int)$lyricsId;
         $st->bind_param('i', $lyricsId);
         $st->execute();
         $chords = [];
         foreach ($st->get_result()->fetch_all(MYSQLI_NUM) as [$json]) {
-            $json = trim((string)$json);
-            if (!in_array($json, ['', 'null', '[]', '""'], true)) { $chords[] = $json; }
+            if (($cell = duplicateMergeChordCell($json)) !== null) { $chords[] = $cell; }
         }
         if ($chords !== []) {
             $n = count($chords);
@@ -84,7 +84,9 @@ function duplicateMergeArriving(\mysqli $db, string $duplicate, array $plan): ar
 /**
  * What the merge screen asks about before it merges.
  *
- * @return array{musicConfirmed:bool, arriving:list<array{key:string,label:string}>}
+ * `removedMusicConfirmed`: the song being removed had its music confirmed too.
+ *
+ * @return array{musicConfirmed:bool, arriving:list<array{key:string,label:string}>, removedMusicConfirmed?:bool}
  */
 function duplicateMergeArrivingPreview(\mysqli $db, string $survivor, string $duplicate): array
 {
@@ -92,5 +94,6 @@ function duplicateMergeArrivingPreview(\mysqli $db, string $survivor, string $du
         return ['musicConfirmed' => false, 'arriving' => []];
     }
     return ['musicConfirmed' => true,
+        'removedMusicConfirmed' => duplicateMergeMusicConfirmed($db, $duplicate),
         'arriving' => duplicateMergeArriving($db, $duplicate, duplicateMergeWordsPlan($db, $survivor, $duplicate))];
 }

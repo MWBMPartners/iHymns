@@ -13,6 +13,10 @@ declare(strict_types=1);
  * would go with it. If the song being kept has none, the words move across.
  * If any words would be lost, the person is shown them and asked first.
  *
+ * Chords (#2508, D-237): chords held only by the song being removed move onto the
+ * kept lines when both have exactly the same lines in the same sections and the
+ * kept song has no chords; every other chord that would go is listed, and asked about.
+ *
  * DETAILED: a song holds one `tblLyrics` row for each source, unique on
  * (SongId, Source). A plain re-point cannot move a row the kept song already
  * has, even an empty one, and deleting what did not move takes its lines,
@@ -55,11 +59,112 @@ function duplicateMergeTableExists(\mysqli $db, string $table): bool
     return $yes;
 }
 
+/** A line's stored chords, or null when it holds none. */
+function duplicateMergeChordCell(?string $json): ?string
+{
+    $json = trim((string)$json);
+    return in_array($json, ['', 'null', '[]', '""'], true) ? null : $json;
+}
+
+function duplicateMergeHasChords(array $version): bool
+{
+    return array_filter(array_column($version['rows'], 'chords'), 'is_string') !== [];
+}
+
+/**
+ * The lines exactly as stored, section by section: equal for two versions only when
+ * every section holds the same lines in the same order. With `$chords`, their chords too.
+ */
+function duplicateMergeShape(array $version, bool $chords = false): array
+{
+    $out = [];
+    $at = -1;
+    $section = null;
+    foreach ($version['rows'] as $r) {
+        if ($r['section'] !== $section) { $section = $r['section']; $at++; }
+        $out[$at][] = $chords ? [$r['text'], $r['chords']] : $r['text'];
+    }
+    return $out;
+}
+
+/**
+ * #2508, D-237 — the chords of the removed song: which can move, and which would be deleted.
+ *
+ * Chords move only for the words the song shows, and only when nothing has to be guessed:
+ * both have exactly the same lines in the same sections, and the kept song has no chords at
+ * all. Lines are then the same line by their place in two identical lists, never by likeness
+ * (rule #51). Anything else is listed, unless a version that stays already holds exactly the
+ * same lines with exactly the same chords.
+ *
+ * @param list<array<string,mixed>> $kept    the kept song's versions that stay
+ * @param list<array<string,mixed>> $dropped the removed song's versions that will be deleted
+ * @param ?array<string,mixed> $mainKept the kept song's shown words
+ * @param ?array<string,mixed> $mainGone the removed song's shown words, when they will be deleted
+ * @return array{onto:array<int,mixed>, from:int, lost:list<string>} `onto`: kept line id => chords
+ */
+function duplicateMergeChordsPlan(\mysqli $db, string $survivor, array $kept, array $dropped, ?array $mainKept, ?array $mainGone): array
+{
+    $plan = ['onto' => [], 'from' => 0, 'lost' => []];
+
+    if ($mainKept !== null && $mainGone !== null && duplicateMergeHasChords($mainGone)
+        && array_filter($kept, 'duplicateMergeHasChords') === []
+        && duplicateMergeShape($mainKept) === duplicateMergeShape($mainGone)) {
+        /* A line outside the song's sections would be lost by writing the sections back. */
+        $st = $db->prepare('SELECT Id FROM tblSongComponents WHERE SongId = ?');
+        $st->bind_param('s', $survivor);
+        $st->execute();
+        $sections = array_map('intval', array_column($st->get_result()->fetch_all(MYSQLI_NUM), 0));
+        $st->close();
+        if (array_diff(array_column($mainKept['rows'], 'section'), $sections) === []) {
+            foreach ($mainGone['rows'] as $i => $r) {
+                if ($r['chords'] !== null) { $plan['onto'][$mainKept['rows'][$i]['id']] = json_decode($r['chords'], true); }
+            }
+            $plan['from'] = $mainGone['id'];
+        }
+    }
+
+    $held = array_map(static fn(array $k): array => duplicateMergeShape($k, true), array_values(array_filter($kept, static fn(array $k): bool => !$k['rejected'])));
+    foreach ($dropped as $d) {
+        if ($d['id'] === $plan['from'] || !duplicateMergeHasChords($d) || in_array(duplicateMergeShape($d, true), $held, true)) { continue; }
+        foreach ($d['rows'] as $r) {
+            if ($r['chords'] === null) { continue; }
+            $cell = json_decode($r['chords'], true);
+            $chords = is_array($cell) ? implode(' ', array_filter($cell, 'is_string')) : (is_string($cell) ? $cell : $r['chords']);
+            $line = trim($r['text']);
+            $entry = ($chords !== '' ? $chords : $r['chords']) . ' - ' . ($line !== '' ? $line : '(a line with no words)');
+            $plan['lost'][$entry] = $entry;
+        }
+    }
+    $plan['lost'] = array_values($plan['lost']);
+    return $plan;
+}
+
+/**
+ * Put the moved chords on the kept song's lines, through the one writer of lines. The
+ * sections go back with their ids and the same words, so every line keeps its identity.
+ *
+ * @param array<int,mixed> $onto kept line id => chords
+ */
+function duplicateMergeChordsApply(\mysqli $db, string $survivor, array $onto): void
+{
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'lyric_lines_sync.php';
+    $sections = [];
+    foreach (lyricLinesEditableComponents($db, $survivor) as $c) {
+        $chords = array_map(static fn(int $id): mixed => $onto[$id] ?? null, $c['lineIds']);
+        /* `notes`, the section name and its work are left out, which keeps what is stored. */
+        $sections[] = ['id' => $c['id'], 'type' => $c['type'], 'number' => $c['number'], 'language' => $c['language'],
+            'languages' => $c['languages'], 'lines' => $c['lines'], 'chords' => $chords];
+    }
+    lyricLinesWriteComponents($db, $survivor, $sections);
+}
+
 /**
  * Every lyrics version of a song.
  *
- * @return array<string, array{id:int, rejected:bool, lines:list<string>, text:bool, content:bool}> keyed by lower-case Source.
- *         `text` = some line has words; `content` = words, chords or a note.
+ * @return array<string, array{id:int, rejected:bool, lines:list<string>, text:bool, content:bool,
+ *         rows:list<array{id:int, section:int, text:string, chords:?string}>}> keyed by lower-case Source.
+ *         `text` = some line has words; `content` = words, chords or a note. `rows` = every line
+ *         as stored, blank ones too.
  */
 function duplicateMergeVersions(\mysqli $db, string $songId): array
 {
@@ -71,15 +176,17 @@ function duplicateMergeVersions(\mysqli $db, string $songId): array
     $st->close();
 
     $out = [];
-    $lines = $db->prepare('SELECT LineText, ChordsJson, Note FROM tblLyricLines WHERE LyricsId = ? ORDER BY SortOrder, Id');
+    $lines = $db->prepare('SELECT Id, ComponentId, LineText, ChordsJson, Note FROM tblLyricLines WHERE LyricsId = ? ORDER BY SortOrder, Id');
     foreach ($rows as $r) {
         $id = (int)$r['Id'];
         $lines->bind_param('i', $id);
         $lines->execute();
         /* Nobody is shown a rejected extra copy (#2508). The song's own words are shown whatever it says. */
         $rejected = $r['Status'] === 'rejected' && mb_strtolower((string)$r['Source']) !== 'ihymns';
-        $v = ['id' => $id, 'rejected' => $rejected, 'lines' => [], 'text' => false, 'content' => false];
+        $v = ['id' => $id, 'rejected' => $rejected, 'lines' => [], 'text' => false, 'content' => false, 'rows' => []];
         foreach ($lines->get_result()->fetch_all(MYSQLI_ASSOC) as $l) {
+            $v['rows'][] = ['id' => (int)$l['Id'], 'section' => (int)$l['ComponentId'], 'text' => (string)$l['LineText'],
+                'chords' => duplicateMergeChordCell($l['ChordsJson'])];
             if (trim((string)$l['LineText']) !== '') {
                 $v['lines'][] = trim((string)$l['LineText']);
                 $v['text'] = $v['content'] = true;
@@ -117,7 +224,10 @@ function duplicateMergeLineExtras(\mysqli $db, array $lyricsIds): array
 /**
  * What merging $duplicate into $survivor would do to the words. Changes nothing.
  *
- * @return array{moveIn:bool, move:list<int>, moveMain:int, remove:list<int>, lost:list<string>}
+ * @return array{moveIn:bool, move:list<int>, moveMain:int, remove:list<int>, lost:list<string>,
+ *         chordsOnto:array<int,mixed>, chordsFrom:int, chordsLost:list<string>}
+ *   `chordsOnto`: kept line id => the chords it takes from lyrics version `chordsFrom` (D-237).
+ *   `chordsLost`: chords that would be deleted, each with its line.
  *   `moveIn`: the kept song has no words and takes the other song's.
  *   `lost`: the lines (and translations, line notes) that would be deleted.
  * @throws \RuntimeException when this install cannot read lines.
@@ -179,7 +289,12 @@ function duplicateMergeWordsPlan(\mysqli $db, string $survivor, string $duplicat
         if ($text !== '' && !isset($haveExtras[duplicateMergeNorm($text)])) { $plan['lost']["{$label}: {$text}"] = "{$label}: {$text}"; }
     }
     $plan['lost'] = array_values($plan['lost']);
-    return $plan;
+
+    $stay = array_values(array_filter($kept, static fn(array $k): bool => !in_array($k['id'], $plan['remove'], true)));
+    $main = $going['ihymns'] ?? null;
+    if ($main !== null && in_array($main['id'], $plan['move'], true)) { $main = null; }
+    $chords = duplicateMergeChordsPlan($db, $survivor, $stay, $dropped, $kept['ihymns'] ?? null, $main);
+    return $plan + ['chordsOnto' => $chords['onto'], 'chordsFrom' => $chords['from'], 'chordsLost' => $chords['lost']];
 }
 
 /**
@@ -221,6 +336,7 @@ function duplicateMergeWordsApply(\mysqli $db, string $survivor, string $duplica
         $st->execute();
         $st->close();
     }
+    if ($plan['chordsOnto'] !== []) { duplicateMergeChordsApply($db, $survivor, $plan['chordsOnto']); }
     if ($keptBefore === null) { return false; }
 
     /* #2508 — a public-domain confirmation was about the words that were there. Words arriving

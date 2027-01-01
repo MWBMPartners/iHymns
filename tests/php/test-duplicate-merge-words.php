@@ -136,7 +136,7 @@ chk('a song without words merges as before', $r['ok'] && !$there('BBB-5'), json_
 $api = (string)file_get_contents($web . '/api.php');
 $case = substr($api, (int)strpos($api, "case 'admin_song_merge':"), 5000);
 chk('admin_song_merge passes the confirmation on', str_contains($case, "\$body['confirmDifferent']")
-    && preg_match('/duplicateSongMergeExecute\(\$db, \$survivor, \$duplicate, \$force, \$userId, \$confirmDifferent, \$confirmWordsLost, \$arrivingYes\)/', $case) === 1
+    && preg_match('/duplicateSongMergeExecute\(\$db, \$survivor, \$duplicate, \$force, \$userId, \$confirmDifferent, \$confirmWordsLost, \$arrivingYes, \$confirmChordsLost\)/', $case) === 1
     && str_contains($case, "\$body['confirmWordsLost']")
     && str_contains($case, "'reason' => 1, 'lost' => 1"));
 
