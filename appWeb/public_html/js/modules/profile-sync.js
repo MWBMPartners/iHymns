@@ -47,7 +47,7 @@ import {
     STORAGE_PROFILE_OUTBOX, STORAGE_PROFILE_CURSOR, STORAGE_PROFILE_SCHEMA,
     EVT_AUTH_CHANGED, EVT_PROFILE_APPLIED, EVT_PROFILE_ACTIVE_CHANGED, ACCOUNT_WRITES_OFF_REASON,
     STORAGE_SEARCH_HISTORY, STORAGE_SYNC_SEARCH_HISTORY, STORAGE_PP7_ALBUM, STORAGE_PP7_ALBUM_UNSENT,
-    STORAGE_LINES_PER_SLIDE, STORAGE_LINES_PER_SLIDE_UNSENT, STORAGE_LINES_PER_SLIDE_MOVED,
+    STORAGE_LINES_PER_SLIDE, STORAGE_LINES_PER_SLIDE_UNSENT,
 } from '../constants.js';
 import { apiFetch } from '../utils/api-client.js';
 import { createPullGate } from '../utils/pull-gate.js';
@@ -218,12 +218,8 @@ export class ProfileSync {
         if (ids.length === 0) { try { this.storage.removeItem(STORAGE_PROFILE_OUTBOX); } catch (_e) { /* nothing */ } return; }
         this._writeJson(STORAGE_PROFILE_OUTBOX, ob);
     }
-    /** How many changes are waiting to be sent (a carried-over number still waiting for its check is one). */
-    pendingCount() { return Object.keys(this.getOutbox().items).length + (this._hasMoved() ? 1 : 0); }
-
-    _hasMoved() {
-        try { return this.storage.getItem(STORAGE_LINES_PER_SLIDE_MOVED) !== null; } catch (_e) { return false; }
-    }
+    /** How many changes are waiting to be sent. */
+    pendingCount() { return Object.keys(this.getOutbox().items).length; }
 
     _getCursorRecord() {
         const uid = this._uid();
@@ -333,7 +329,6 @@ export class ProfileSync {
     async flushNow() {
         if (this.isActive() && (await this.ensureSchema())) {
             this._queueFromElsewhere();
-            if (this._hasMoved()) await this.pull().catch(() => false);
         }
         if (this.pendingCount() === 0) return true;
         if (this._pushTimer) { this._clearTimer(this._pushTimer); this._pushTimer = null; }
@@ -490,7 +485,6 @@ export class ProfileSync {
         /* The first read of this person on this device is a FULL read from 0 (whatever the saved cursor says), because the
            claim below needs to know everything the account has ever held. */
         const needFull = !rec0.claimed;
-        const moved = this._hasMoved();   /* asked before this read, so a full read's `seen` can answer for it */
         let from = needFull ? 0 : rec0.cursor;
         const seen = new Set();
         for (let page = 0; page < MAX_PAGES; page++) {
@@ -507,44 +501,10 @@ export class ProfileSync {
             if (Number.isInteger(j.cursor)) from = j.cursor;
             if (!j.more) {
                 if (needFull) this._claimMissing(seen);
-                if (moved) await this._settleMoved(needFull ? seen : null, uid);
                 return true;
             }
         }
         return false;   /* more pages than we will follow in one go: the rest is read next time */
-    }
-
-    /**
-     * The lines per slide carried over from the editor's old number (#2569) is sent only if the account has never held
-     * a value or a removal for it; otherwise the account's wins. A device that has already had its first read does not
-     * see old items again, so this looks through the whole account for that one setting. `seen` is what a full read
-     * just returned (its values are already applied). On any failure the mark stays, to be settled next time.
-     */
-    async _settleMoved(seen, uid) {
-        const hit = this.providers.forStorageKey(STORAGE_LINES_PER_SLIDE);
-        if (!hit) return;
-        const section = hit.provider.entry.section;
-        const id = idOf(section, hit.item);
-        let held = seen ? seen.has(id) : false;
-        let from = 0;
-        for (let page = 0; !seen && !held; page++) {
-            if (page >= MAX_PAGES) return;
-            let j;
-            try {
-                const res = await apiFetch(this._url('&cursor=' + from), { auth: true });
-                if (!res.ok) return;
-                j = await res.json();
-            } catch (_e) { return; }
-            if (this._uid() !== uid) return;
-            const found = (j.changes || []).find((c) => idOf(c.section, c.key) === id);
-            if (found) { held = true; this._applyReply({ changes: [found] }); }
-            if (!j.more) break;
-            from = j.cursor;
-        }
-        if (!this._hasMoved()) return;   /* the person chose while we were reading: that choice is already on its way */
-        try { this.storage.removeItem(STORAGE_LINES_PER_SLIDE_MOVED); } catch (_e) { return; }
-        const r = hit.provider.read(hit.item);
-        if (!held && r.state === 'value') { this._enqueue(section, hit.item, 'set', r.value); this.schedulePush(0); }
     }
 
     /** Pull, and push anything waiting. Used at sign-in and after a long absence. */

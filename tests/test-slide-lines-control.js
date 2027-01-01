@@ -2,8 +2,8 @@
  * tests/test-slide-lines-control.js — the "Lines per slide" box (#2569)
  *
  * ELI5: the box shows the number that will be used and where it comes from,
- * a change counts for this download only until "Make this my usual", and two
- * churches that disagree are asked about, never guessed.
+ * a change lasts until the page is left unless "Make this my usual" keeps it,
+ * and two churches that disagree are asked about, never guessed.
  *
  * The real module in a real (jsdom) page.
  *
@@ -66,7 +66,7 @@ await test('the church is followed and named', async () => {
     assert.deepEqual(await ui.slideLinesFor(box.menu), { lines: 2, leftover: 'strict', note: '2 lines per slide, from Hope Church.' });
 });
 
-await test('a change is for this download only, until made the usual; whole section beats the church', async () => {
+await test('a change is just this time, until made the usual; whole section beats the church', async () => {
     const box = await mount([org(1, 'Hope Church', 2)]);
     box.pick('0');
     assert.equal(box.source.textContent, 'Just this time');
@@ -99,25 +99,11 @@ await test('two churches that differ are asked about, and the one followed is re
     assert.equal((await ui.slideLinesFor(box.menu)).lines, 4);
 });
 
-await test('a saved number above 8 is shown; the editor\'s old number is moved over once, and 0 is not set', async () => {
-    localStorage.setItem(rules.OLD_KEY, '12');
+await test('a saved number above 8 is shown as an extra choice', async () => {
+    localStorage.setItem(rules.KEY, JSON.stringify({ mode: 'own', lines: 12 }));
     const box = await mount([]);
     assert.equal(box.select.value, '12');
     assert.ok(box.texts().includes('12 lines'));
-    assert.equal(localStorage.getItem(rules.OLD_KEY), null);
-    assert.deepEqual(told, [], 'not sent like a choice: the account may hold a newer number');
-    assert.equal(localStorage.getItem(rules.MOVED_KEY), '1', 'the sync settles it after reading the account');
-    localStorage.clear();
-    delete window.iHymnsApp;
-    localStorage.setItem(rules.OLD_KEY, '3');
-    rules.readSaved();
-    assert.equal(localStorage.getItem(rules.MOVED_KEY), '1', 'the same with no sync on the page');
-    assert.equal(localStorage.getItem(rules.UNSENT_KEY), null);
-    window.iHymnsApp = { syncStorage: (k) => told.push(k) };
-    localStorage.clear();
-    localStorage.setItem(rules.OLD_KEY, '0');
-    assert.equal(rules.readSaved(), null);
-    assert.equal(localStorage.getItem(rules.KEY), null);
 });
 
 await test('a saved number is used without asking about churches; an unreadable church is said', async () => {

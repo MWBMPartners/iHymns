@@ -101,6 +101,21 @@ test('OpenSong: no || before a different singing group unless that section comes
     assert.equal(words2([turns, { type: 'verse', number: 1, lines: ['e'] }]), '[V1]\n a\n b||\n[WOMEN]\n c\n d\n[V1]\n e\n');
 });
 
+test('OpenSong: a wordless line with a chord or note never leaves a lone || (it came back as words)', () => {
+    for (const carried of [{ chords: [null, null, 'C', null] }, { notes: [null, null, 'hold', null] }]) {
+        const part = { type: 'verse', number: 1, lines: ['a', 'b', '', 'c'], ...carried };
+        for (const n of [1, 2, 3]) {
+            const words2 = formats.openSong.build({ ...song, components: [part] }, { maxLinesPerSlide: n })
+                .match(/<lyrics>([\s\S]*)<\/lyrics>/)[1];
+            assert.ok(!/^\s*\|\|$/m.test(words2), n + ': ' + JSON.stringify(words2));
+            assert.deepEqual(words(php('os', words2)), [['a', 'b', 'c']], String(n));
+        }
+    }
+    /* A last slide with no words leaves no break behind the one before it. */
+    const tail = { type: 'verse', number: 1, lines: ['a', 'b', ''], chords: [null, null, 'C'] };
+    assert.match(formats.openSong.build({ ...song, components: [tail] }, two), /<lyrics>\[V1\]\n a\n b\n<\/lyrics>/);
+});
+
 test('Proclaim: an empty line between slides, the group named again, and nothing changed with no number', () => {
     assert.equal(formats.proclaim.build(song, two),
         'T\n\nVerse 1\nl1\nl2\n\nl3\n\nl4\nl5\n\nChorus 1\nc1\nWOMEN\nc2\n\nWOMEN\nc3\nc4\n');

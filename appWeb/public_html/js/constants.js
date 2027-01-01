@@ -35,14 +35,13 @@ export const STORAGE_PP7_ALBUM = 'ihymns_pp7_album';
 /* Set when the Album choice was saved on a page with no account sync (the
    editors), so the next page that has it sends the choice on. */
 export const STORAGE_PP7_ALBUM_UNSENT = 'ihymns_pp7_album_unsent';
-/* The person's usual lines per slide (#2569), its "not sent yet" mark, and the
-   number the song editor kept before (moved over once). manage/editor/
-   slide-lines.js is a classic script and spells the same keys itself
-   (tests/test-slide-lines-sync.js). */
+/* The person's usual lines per slide (#2569) and its "not sent yet" mark.
+   manage/editor/slide-lines.js is a classic script and spells the same keys
+   itself (tests/test-slide-lines-sync.js). _OLD is the number the song editor
+   kept before: nothing reads it (D-244), it is listed so sign-out clears it. */
 export const STORAGE_LINES_PER_SLIDE = 'ihymns_lines_per_slide';
 export const STORAGE_LINES_PER_SLIDE_UNSENT = 'ihymns_lines_per_slide_unsent';
 export const STORAGE_LINES_PER_SLIDE_OLD = 'ihymns_export_lines_per_slide';
-export const STORAGE_LINES_PER_SLIDE_MOVED = 'ihymns_lines_per_slide_moved';
 export const STORAGE_OWNER_ID       = 'ihymns_owner_id';
 
 /* Per-device flag: set once the local recently-viewed history has been

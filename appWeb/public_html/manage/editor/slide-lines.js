@@ -149,11 +149,6 @@
     /* The twins of STORAGE_LINES_PER_SLIDE(_UNSENT) in js/constants.js. */
     var KEY = 'ihymns_lines_per_slide';
     var UNSENT_KEY = 'ihymns_lines_per_slide_unsent';
-    /* The number the song editor remembered before this setting existed. */
-    var OLD_KEY = 'ihymns_export_lines_per_slide';
-    /* Says the usual was carried over from that number and the account has not
-       been asked yet: it is sent only if the account never held this setting. */
-    var MOVED_KEY = 'ihymns_lines_per_slide_moved';
     var thisPage;   /* for when storage is blocked: the choice lasts this page */
     var listeners = [];
 
@@ -165,22 +160,12 @@
         } catch (e) { thisPage = choice; }
     }
 
-    /* The saved choice, or null for not set. The older editor number is moved
-       over once; its 0 was only the starting value, so it means not set. */
+    /* The saved choice, or null for not set. */
     function readSaved() {
         if (thisPage !== undefined) return thisPage;
         try {
             var saved = global.localStorage.getItem(KEY);
-            if (saved !== null) return normalise(JSON.parse(saved));
-            var old = global.localStorage.getItem(OLD_KEY);
-            if (old === null) return null;
-            global.localStorage.removeItem(OLD_KEY);
-            var n = count(Math.min(parseInt(old, 10), LIMITS.max));
-            if (!n) return null;
-            store({ mode: 'own', lines: n });
-            /* Not a choice to send: the sync reads the account first. */
-            global.localStorage.setItem(MOVED_KEY, '1');
-            return { mode: 'own', lines: n };
+            return saved === null ? null : normalise(JSON.parse(saved));
         } catch (e) { return null; /* storage blocked or damaged: nothing saved */ }
     }
 
@@ -199,8 +184,6 @@
         var next = choice ? normalise(choice) : null;
         if (choice && !next) return null;
         store(next);
-        /* A real choice replaces a carried-over number. */
-        try { global.localStorage.removeItem(MOVED_KEY); } catch (e) { /* storage blocked: nothing was marked */ }
         tellSync();
         listeners.slice().forEach(function (fn) {
             if (fn() === false) listeners.splice(listeners.indexOf(fn), 1);
@@ -212,7 +195,7 @@
     function onUsualChange(fn) { listeners.push(fn); }
 
     var api = { LIMITS: LIMITS, LEFTOVERS: LEFTOVERS, slideSizes: slideSizes, count: count, normalise: normalise, churchesFrom: churchesFrom,
-        resolve: resolve, slideRanges: slideRanges, KEY: KEY, UNSENT_KEY: UNSENT_KEY, OLD_KEY: OLD_KEY, MOVED_KEY: MOVED_KEY,
+        resolve: resolve, slideRanges: slideRanges, KEY: KEY, UNSENT_KEY: UNSENT_KEY,
         readSaved: readSaved, saveUsual: saveUsual, onUsualChange: onUsualChange };
 
     global.iHymnsSlideLines = api;

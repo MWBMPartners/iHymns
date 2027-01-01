@@ -211,6 +211,7 @@
            {text, cut} for a lyric line. Whether a cut needs its `||` depends on
            what comes after it, so the rows are written out afterwards. */
         var rows = [];
+        var splitting = maxLinesOf(options) > 0;
         (song.components || []).forEach(function (comp) {
             rows.push({ tag: openSongMarker(comp) });
             var lines = comp.lines || [];
@@ -222,6 +223,18 @@
                in our importer and is skipped by others). With no number and no
                voices the output is the lines and nothing else. */
             var slides = slidePieces(comp, options);
+            /* When splitting, a line with no words is not written, even if a
+               chord or note kept it on the slide: this file carries neither,
+               so it would be a lone `||`, which comes back as words. */
+            if (splitting) {
+                slides = slides.map(function (pieces) {
+                    return pieces.map(function (piece) {
+                        return { part: piece.part, indexes: piece.indexes.filter(function (i) {
+                            return String(lines[i] == null ? '' : lines[i]).trim() !== '';
+                        }) };
+                    }).filter(function (piece) { return piece.indexes.length > 0; });
+                }).filter(function (pieces) { return pieces.length > 0; });
+            }
             slides.forEach(function (pieces, s) {
                 pieces.forEach(function (piece, p) {
                     var marker = piece.part ? markerKeyword(piece.part, groupOrdinalOf) : null;

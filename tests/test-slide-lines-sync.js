@@ -40,10 +40,9 @@ const test = async (name, fn) => { store.clear(); await fn(); passed++; console.
 
 await test('the entry follows the account, stays out of the shared cookie and uses the keys the code spells', () => {
     assert.equal(entry.legacyWebKey, C.STORAGE_LINES_PER_SLIDE);
-    assert.deepEqual([rules.KEY, rules.UNSENT_KEY, rules.OLD_KEY],
-        [C.STORAGE_LINES_PER_SLIDE, C.STORAGE_LINES_PER_SLIDE_UNSENT, C.STORAGE_LINES_PER_SLIDE_OLD]);
+    assert.deepEqual([rules.KEY, rules.UNSENT_KEY], [C.STORAGE_LINES_PER_SLIDE, C.STORAGE_LINES_PER_SLIDE_UNSENT]);
     assert.deepEqual([entry.scope, entry.sync, entry.cookie, entry.platforms], ['account', 'profile_sync', false, ['web']]);
-    for (const k of [rules.KEY, rules.UNSENT_KEY, rules.OLD_KEY]) { assert.ok(PERSONAL_DATA_KEYS.includes(k), k); }
+    for (const k of [rules.KEY, rules.UNSENT_KEY, C.STORAGE_LINES_PER_SLIDE_OLD]) { assert.ok(PERSONAL_DATA_KEYS.includes(k), k); }
 });
 
 await test('the account takes every choice the rules make, and hands it back unchanged', () => {
@@ -91,92 +90,30 @@ await test('a save tells the sync; without one it leaves a mark that is sent lat
     assert.equal(queued(sync).op, 'delete');
 });
 
-/* The number the editor kept before this setting existed. It is only a carry-over:
-   it must never replace anything the account holds, or has ever removed. */
-const ID = { section: 'export', key: 'linesPerSlide' };
-const account = (changes) => {
-    globalThis.fetch = async (url, init = {}) => {
-        const from = Number(new URL(url, 'https://ihymns.test').searchParams.get('cursor') || 0);
-        const body = init.method === 'POST' ? { changes: [], cursor: 9, more: false }
-            : { changes: changes.filter((c) => c.version > from), cursor: 9, more: false };
-        return new Response(JSON.stringify(body), { status: 200 });
-    };
-};
-const held = (value) => [{ ...ID, value, deleted: false, version: 3 }];
-const FOUR = { mode: 'own', lines: 4 };
-const TWO = { mode: 'own', lines: 2 };
-const usualHere = () => JSON.parse(store.get(C.STORAGE_LINES_PER_SLIDE) ?? 'null');
+/* The number the song editor kept before this setting existed is not carried
+   over (D-244): it is never used and never sent. Sign-out still clears it. */
 /* A device that has already had its first read of this person. */
 const readBefore = () => store.set(C.STORAGE_PROFILE_CURSOR, JSON.stringify({ uid: '5', cursor: 9, claimed: true }));
-const oldNumber = () => store.set(C.STORAGE_LINES_PER_SLIDE_OLD, '2');
 
-for (const [when, publicPage] of [['the editor is opened', false], ['a public page draws the box before the account is read', true]]) {
-    await test('old editor number: ' + when + ', the account\'s newer number wins', async () => {
-        readBefore(); oldNumber(); account(held(FOUR));
-        const sync = makeSync();
-        if (publicPage) { globalThis.iHymnsApp = { syncStorage: (k) => sync.recordLocalChange(k) }; }
-        assert.deepEqual(rules.readSaved(), TWO, 'used at once on this device');
-        delete globalThis.iHymnsApp;
-        assert.equal(queued(sync), undefined, 'not queued before the account is read');
-        assert.equal(await sync.syncNow(), true);
-        assert.equal(queued(sync), undefined);
-        assert.deepEqual(usualHere(), FOUR);
-        assert.equal(store.has(C.STORAGE_LINES_PER_SLIDE_MOVED), false);
-    });
-}
-
-await test('old editor number: a new device takes the account\'s number', async () => {
-    oldNumber(); account(held(FOUR)); rules.readSaved();
-    const sync = makeSync();
-    await sync.syncNow();
-    assert.equal(queued(sync), undefined);
-    assert.deepEqual(usualHere(), FOUR);
-});
-
-await test('old editor number: moved after the account was read, the next read still does not send it', async () => {
-    readBefore(); oldNumber(); account(held(FOUR));
-    const sync = makeSync();
-    await sync.syncNow();
-    rules.readSaved();
-    await sync.syncNow();
-    assert.equal(queued(sync), undefined);
-    assert.deepEqual(usualHere(), FOUR);
-});
-
-await test('old editor number: a removal on the account wins too', async () => {
-    readBefore(); oldNumber(); account([{ ...ID, value: null, deleted: true, version: 3 }]); rules.readSaved();
-    const sync = makeSync();
-    await sync.syncNow();
-    assert.equal(queued(sync), undefined);
-    assert.equal(usualHere(), null);
-});
-
-for (const [device, prepare] of [['a device read before', readBefore], ['a new device', () => {}]]) {
-    await test('old editor number: ' + device + ' sends it when the account never held one', async () => {
-        prepare(); oldNumber(); account([]); rules.readSaved();
+await test('the old editor number is ignored and never sent', async () => {
+    for (const prepare of [readBefore, () => {}]) {
+        store.clear(); prepare();
+        store.set(C.STORAGE_LINES_PER_SLIDE_OLD, '2');
         const sent = [];
-        const answer = globalThis.fetch;
-        globalThis.fetch = (url, init = {}) => {
+        globalThis.fetch = async (url, init = {}) => {
             if (init.method === 'POST') sent.push(...JSON.parse(init.body).changes);
-            return answer(url, init);
+            return new Response(JSON.stringify({ changes: [], cursor: 9, more: false }), { status: 200 });
         };
         const sync = makeSync();
-        await sync.syncNow();
-        await sync.flushNow();
-        assert.deepEqual(sent, [{ ...ID, op: 'set', value: TWO }]);
-        assert.deepEqual(usualHere(), TWO);
-        assert.equal(store.has(C.STORAGE_LINES_PER_SLIDE_MOVED), false);
-    });
-}
-
-await test('old editor number: it counts as not sent while the account cannot be read, and a real choice replaces it', async () => {
-    readBefore(); oldNumber(); rules.readSaved();
-    globalThis.fetch = async () => { throw new Error('offline'); };
-    const sync = makeSync();
-    assert.equal(await sync.flushNow(), false);
-    assert.equal(sync.pendingCount(), 1);
-    rules.saveUsual(FOUR);
-    assert.equal(store.has(C.STORAGE_LINES_PER_SLIDE_MOVED), false);
+        globalThis.iHymnsApp = { syncStorage: (k) => sync.recordLocalChange(k) };
+        assert.equal(rules.readSaved(), null, 'not used on this device');
+        delete globalThis.iHymnsApp;
+        assert.equal(await sync.syncNow(), true);
+        assert.equal(await sync.flushNow(), true);
+        assert.equal(sync.pendingCount(), 0);
+        assert.deepEqual(sent, []);
+        assert.equal(store.has(C.STORAGE_LINES_PER_SLIDE), false);
+    }
 });
 
 console.log('\n' + passed + ' checks passed.');

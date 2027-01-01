@@ -48,7 +48,7 @@ import {
     STORAGE_SETLISTS_UNSENT, STORAGE_FAVORITES_UNSENT, STORAGE_CUSTOM_TAGS_UNSENT, STORAGE_SERVICE_MODE,
     STORAGE_SET_ASIDE_LOCAL, STORAGE_MERGE_ASK_PENDING, STORAGE_PAUSE_HISTORY, STORAGE_HISTORY_OPS_UNSENT,
     STORAGE_RESET_HELP_ASKED, STORAGE_PP7_ALBUM, STORAGE_PP7_ALBUM_UNSENT,
-    STORAGE_LINES_PER_SLIDE, STORAGE_LINES_PER_SLIDE_UNSENT, STORAGE_LINES_PER_SLIDE_OLD, STORAGE_LINES_PER_SLIDE_MOVED,
+    STORAGE_LINES_PER_SLIDE, STORAGE_LINES_PER_SLIDE_UNSENT, STORAGE_LINES_PER_SLIDE_OLD,
 } from '../constants.js';
 
 /** The personal-content keys that belong to ONE person. Stashed, cleared, restored. */
@@ -70,8 +70,8 @@ export const PERSONAL_DATA_KEYS = Object.freeze([
     STORAGE_RESET_HELP_ASKED,
     /* #2486: the ProPresenter Album choice (it can hold the person's own words and their church), and its "not sent yet" mark. */
     STORAGE_PP7_ALBUM, STORAGE_PP7_ALBUM_UNSENT,
-    /* #2569: the usual lines per slide (it can name their church), its "not sent yet" mark and the editor's older number. */
-    STORAGE_LINES_PER_SLIDE, STORAGE_LINES_PER_SLIDE_UNSENT, STORAGE_LINES_PER_SLIDE_OLD, STORAGE_LINES_PER_SLIDE_MOVED,
+    /* #2569: the usual lines per slide (it can name their church), its "not sent yet" mark, and the song editor's old number (no longer read, D-244). */
+    STORAGE_LINES_PER_SLIDE, STORAGE_LINES_PER_SLIDE_UNSENT, STORAGE_LINES_PER_SLIDE_OLD,
     /* PR 2c review: the "has edits the account has not seen" marks. They describe the lists above, so they travel and clear with them. */
     STORAGE_SETLISTS_UNSENT, STORAGE_FAVORITES_UNSENT, STORAGE_CUSTOM_TAGS_UNSENT,
     /* #2305 (W2a): the service being run (which own set list, which slot). Names a person's own list, so it is cleared with the rest. */
