@@ -280,7 +280,7 @@ export function bootSongMediaEditor(root) {
         const rows = mediaByKind[kind] || [];
         const rowsHtml = rows.length
             ? rows.map(rowMarkup).join('')
-            : `<div class="text-muted small fst-italic py-2">No ${meta.label.toLowerCase()} uploaded yet.</div>`;
+            : `<div class="text-muted small fst-italic py-2">No ${escapeHtml(meta.label.toLowerCase())} uploaded yet.</div>`;
         const capMb = (meta.sizeCap / (1024 * 1024)).toFixed(meta.sizeCap < 1024 * 1024 * 5 ? 1 : 0);
         return `
             <div class="form-section song-media-block" data-kind="${kind}">

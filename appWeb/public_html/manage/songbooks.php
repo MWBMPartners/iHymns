@@ -3249,10 +3249,10 @@ $ietfPickerVer    = is_file($_ietfPickerPath) ? (string)filemtime($_ietfPickerPa
                                      bespoke. Fully reversible: clicking again flips it
                                      back (see the 'toggle_disable' case). -->
                                 <form method="POST" class="d-inline"
-                                      onsubmit="return confirm('<?= $rIsDisabled
-                                          ? 'Re-enable ' . htmlspecialchars($r['Abbreviation'], ENT_QUOTES) . '? It will become visible to the public again.'
-                                          : 'Disable ' . htmlspecialchars($r['Abbreviation'], ENT_QUOTES) . '? It will disappear from every public page until re-enabled. It stays visible and editable here.'
-                                      ?>');">
+                                      data-question="<?= htmlspecialchars($rIsDisabled
+                                          ? 'Re-enable ' . $r['Abbreviation'] . '? It will become visible to the public again.'
+                                          : 'Disable ' . $r['Abbreviation'] . '? It will disappear from every public page until re-enabled. It stays visible and editable here.', ENT_QUOTES) ?>"
+                                      onsubmit="return confirm(this.dataset.question);">
                                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                     <input type="hidden" name="action" value="toggle_disable">
                                     <input type="hidden" name="id" value="<?= (int)$r['Id'] ?>">

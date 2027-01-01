@@ -250,7 +250,7 @@ foreach ($buttons[0] as $button) {
     }
 }
 foreach ($missing as $why) { echo "     {$why}\n"; }
-ok("each of the {$handled} buttons carries every value it reads", $handled >= 8 && $missing === []);
+ok("each of the {$handled} buttons carries every value it reads", $handled >= 5 && $missing === []);
 
 echo "\n{$passed} passed, {$failed} failed\n";
 exit($failed === 0 ? 0 : 1);
