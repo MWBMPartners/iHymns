@@ -494,9 +494,9 @@ if ($hasSchema && !empty($catalogues)) {
                 <div class="col-md-2">
                     <label class="form-label small mb-0" for="create-cat-visibility">Visibility</label>
                     <select name="visibility" id="create-cat-visibility" class="form-select form-select-sm">
-                        <option value="public">Public</option>
-                        <option value="curated">Curated only</option>
-                        <option value="admin_only">Admin only</option>
+                        <?php foreach (CATALOGUE_ADMIN_VISIBILITY_LABELS as $v => $label): ?>
+                            <option value="<?= $v ?>"><?= $label ?></option>
+                        <?php endforeach; ?>
                     </select>
                 </div>
                 <div class="col-md-3">
@@ -574,7 +574,7 @@ if ($hasSchema && !empty($catalogues)) {
                                 <td><code class="small"><?= htmlspecialchars($c['Slug']) ?></code></td>
                                 <td data-sort-value="<?= htmlspecialchars($c['Visibility'], ENT_QUOTES) ?>">
                                     <span class="badge bg-body-secondary text-body-emphasis">
-                                        <?= htmlspecialchars($c['Visibility']) ?>
+                                        <?= htmlspecialchars(CATALOGUE_ADMIN_VISIBILITY_LABELS[$c['Visibility']] ?? $c['Visibility']) ?>
                                     </span>
                                 </td>
                                 <td class="text-end"><?= (int)$c['SongCount'] ?></td>
@@ -638,8 +638,8 @@ if ($hasSchema && !empty($catalogues)) {
                                         <div class="col-md-2">
                                             <label class="form-label small mb-0" for="edit-cat-visibility-<?= (int)$c['Id'] ?>">Visibility</label>
                                             <select name="visibility" id="edit-cat-visibility-<?= (int)$c['Id'] ?>" class="form-select form-select-sm">
-                                                <?php foreach (['public','curated','admin_only'] as $v): ?>
-                                                    <option value="<?= $v ?>" <?= $c['Visibility'] === $v ? 'selected' : '' ?>><?= $v ?></option>
+                                                <?php foreach (CATALOGUE_ADMIN_VISIBILITY_LABELS as $v => $label): ?>
+                                                    <option value="<?= $v ?>" <?= $c['Visibility'] === $v ? 'selected' : '' ?>><?= $label ?></option>
                                                 <?php endforeach; ?>
                                             </select>
                                         </div>

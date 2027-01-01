@@ -71,6 +71,13 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'ilyrics_id.php';
  * tblCatalogueSongs, `s` is tblSongs. */
 const CATALOGUE_ADMIN_MEMBER_ORDER_SQL = '`cs`.`SortOrder` ASC, `s`.`Title` ASC, `s`.`SongId` ASC';
 
+/** Who sees a Collection: the stored word => what a person reads. */
+const CATALOGUE_ADMIN_VISIBILITY_LABELS = [
+    'public'     => 'Public',
+    'curated'    => 'Curated only',
+    'admin_only' => 'Admin only',
+];
+
 /** URL-safe lowercase slug from free text; non-ASCII dropped (routing key,
  * not a display field). Identical to the pre-extraction page-local $slugFor. */
 function catalogueAdminSlugify(string $name): string

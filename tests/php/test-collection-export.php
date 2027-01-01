@@ -53,6 +53,17 @@ try {
         ok($get($admin, $bad)['status'] === 400, "a bad id is refused: '$bad'");
     }
 
+    /* The Collections page says who sees a Collection in words, never the stored code. */
+    $db->query("UPDATE tblCatalogues SET Visibility = 'curated' WHERE Id = 5");
+    $db->query("UPDATE tblCatalogues SET Visibility = 'admin_only' WHERE Id = 6");
+    $page = lh_page($ctx, 'production', '/manage/catalogues.php', ['cookie' => $admin]);
+    $html = $page['raw'];
+    $text = trim((string)preg_replace('/\s+/', ' ', strip_tags((string)preg_replace('#<script\b.*?</script>#s', '', $html))));
+    ok($page['status'] === 200 && str_contains($text, 'Christmas') && str_contains($text, 'Curated only') && str_contains($text, 'Admin only'),
+        'the page shows the visibility in words (' . $page['status'] . ')');
+    ok(!preg_match('/\b(curated|admin_only)\b/', $text), 'and never the stored code');
+    ok(str_contains($html, '<option value="admin_only" selected>Admin only</option>'), 'the edit box stores the code and shows the words');
+
     /* Titles of songs must not be kept by a shared cache. */
     $ch = curl_init($ctx['servers']['production'] . '/api.php?action=admin_catalogue_songs&id=5');
     curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_HEADER => true, CURLOPT_TIMEOUT => 20,
