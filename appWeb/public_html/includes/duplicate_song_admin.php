@@ -419,6 +419,8 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
         /* D-238 — what is certain enough to copy, decided before anything moves. */
         $details = duplicateMergeDetailsPlan($db, $survivor, $duplicate, $plan, $userId);
         $ccli = duplicateMergeCcli($db, $survivor, $duplicate, $userId);   /* #2520 */
+        /* Which words differ, before any of them move: for words sent again later. */
+        $wordsNote = duplicateMergeWordsNote($db, $survivor, $duplicate);
         $unconfirmed = duplicateMergeWordsApply($db, $survivor, $duplicate, $plan);
         duplicateMergeDetailsApply($db, $details);
         /* Anything swapped ONTO the hidden copy has not been confirmed there. */
@@ -521,7 +523,7 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
 
         /* #1343 — keep the duplicate's permalink alive. Earlier redirects AT the duplicate are
            left as they are: they are followed through it, and restoring it then works again. */
-        songRedirectWrite($db, $duplicate, $survivor, 'merge', $userId);
+        songRedirectWrite($db, $duplicate, $survivor, 'merge', $userId, $wordsNote);
         /* #1343-B — also keep the duplicate's opaque PublicId permalink
            alive (a shared /song/<PublicId> must survive the merge). */
         if (songPublicId_columnReady($db)) {

@@ -1195,9 +1195,10 @@ function lyricsIngest_earlierSentSong(\mysqli $db, array $songIds): ?string
  * Words sent for a copy that was merged away go to the song it was merged into
  * (#2508). Any other song comes back as it is.
  *
- * Null = do not follow: the kept song already holds a version from the same
- * source with different words, which this send must not replace. (The send then
- * makes or finds another song, so nothing is written over or hidden.)
+ * Null = do not follow: the kept song holds a version from the same source with
+ * words other than these, and the two copies differed when they were merged, so this
+ * send must not replace them. (By id or code the send is refused; by title it makes
+ * or finds another song. Either way nothing is written over or hidden.)
  */
 function lyricsIngest_followMerge(\mysqli $db, string $songId, array $payload, string $lyricsText): ?string
 {
@@ -1222,7 +1223,14 @@ function lyricsIngest_followMerge(\mysqli $db, string $songId, array $payload, s
         return $songId;
     }
     $words = lyricsIngest_sourceWords($db, $into, $payload);
-    return $words !== '' && $words !== lyricsIngest_wordsKey($lyricsText) ? null : $into;
+    return $words !== '' && $words !== lyricsIngest_wordsKey($lyricsText)
+        && songRedirectWordsDiffer($db, $songId, lyricsIngest_sourceName($payload)) ? null : $into;
+}
+
+/** The source a send is filed under. */
+function lyricsIngest_sourceName(array $payload): string
+{
+    return trim((string)($payload['source'] ?? '')) ?: 'applemusic-ttml';
 }
 
 /**
@@ -1236,7 +1244,7 @@ function lyricsIngest_sourceWords(\mysqli $db, string $songId, array $payload): 
     if (!lyricLinesMirrorPresent($db)) {
         return '';
     }
-    $source = trim((string)($payload['source'] ?? '')) ?: 'applemusic-ttml';
+    $source = lyricsIngest_sourceName($payload);
     /* @deleted-visible: identity resolver. @disabled-visible: identity resolver. */
     $st = $db->prepare('SELECT l.LineText FROM tblLyrics y JOIN tblLyricLines l ON l.LyricsId = y.Id
         WHERE y.SongId = ? AND y.Source = ? ORDER BY l.SortOrder, l.Id');
@@ -1249,22 +1257,21 @@ function lyricsIngest_sourceWords(\mysqli $db, string $songId, array $payload): 
 
 /**
  * Would this send write a merged copy's words over the kept song's different words?
- * (#2508) True when one of these merged copies went into $kept, both hold words from
- * this source that differ, and the words sent are not the kept song's: the code alone
- * cannot say which of the two is being corrected.
- *
- * @param list<string> $mergedIds merged copies that carry the same recording code
+ * (#2508) True when a copy that went into $kept differed from it at that merge and
+ * still holds words from this source, and the words sent are not the kept song's: a
+ * recording code cannot say which of the two is being corrected. Every merged copy is
+ * asked, because a merge moves codes to the kept song.
  */
-function lyricsIngest_mergedCopyClash(\mysqli $db, string $kept, array $mergedIds, array $payload, string $lyricsText): bool
+function lyricsIngest_mergedCopyClash(\mysqli $db, string $kept, array $payload, string $lyricsText): bool
 {
     $mine = lyricsIngest_sourceWords($db, $kept, $payload);
     if ($mine === '' || $mine === lyricsIngest_wordsKey($lyricsText)) {
         return false;
     }
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_redirects.php';
-    foreach ($mergedIds as $id) {
-        $theirs = lyricsIngest_sourceWords($db, $id, $payload);
-        if ($theirs !== '' && $theirs !== $mine && songRedirectResolve($db, $id)['target'] === $kept) {
+    foreach (songRedirectMergedCopies($db, $kept) as $id) {
+        if (lyricsIngest_sourceWords($db, $id, $payload) !== ''
+            && songRedirectWordsDiffer($db, $id, lyricsIngest_sourceName($payload))) {
             return true;
         }
     }
@@ -1319,7 +1326,8 @@ function lyricsIngest_resolveSong(\mysqli $db, array $payload, string $lyricsTex
         }
         $followed = lyricsIngest_followMerge($db, $songId, $payload, $lyricsText);
         if ($followed === null) {
-            throw new \RuntimeException("song '$songId' was merged into another song that has different words from this source; nothing was written");
+            $into = (string)songRedirectResolve($db, $songId)['target'];
+            throw new \RuntimeException("song '$songId' was merged into $into, which has different words from this source; nothing was written. Send to $into to change them");
         }
         return ['songId' => $followed, 'matched' => true, 'created' => false];
     }
@@ -1378,8 +1386,9 @@ function lyricsIngest_resolveSong(\mysqli $db, array $payload, string $lyricsTex
             /* Refused, never passed on to the title match: that could make a new song on
                every send, or write over other words. */
             $followed = lyricsIngest_followMerge($db, $first, $payload, $lyricsText);
-            if ($followed === null || lyricsIngest_mergedCopyClash($db, $followed, $merged, $payload, $lyricsText)) {
-                throw new \RuntimeException("this recording code belongs to a song that was merged, and the two copies have different words from this source; nothing was written. Send to the song's id instead");
+            if ($followed === null || lyricsIngest_mergedCopyClash($db, $followed, $payload, $lyricsText)) {
+                $into = $followed ?? (string)songRedirectResolve($db, $first)['target'];
+                throw new \RuntimeException("this recording code belongs to a song that was merged into $into, and the copies have different words from this source; nothing was written. Send to $into to change them");
             }
             return ['songId' => $followed, 'matched' => true, 'created' => false];
         }

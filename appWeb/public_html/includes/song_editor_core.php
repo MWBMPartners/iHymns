@@ -321,6 +321,34 @@ function ed2_rightsColsPresent(\mysqli $db): array {
 }
 
 /**
+ * The licence each song names for its words and for its music (#2508). Null where it
+ * names none, or this install does not have the column. Kept here so the merge can
+ * use the two short names: the columns are named only by the rights surfaces
+ * (test-gating-pipeline-structure.php).
+ *
+ * @param list<string> $songIds
+ * @return array<string, array{lyrics:?string, music:?string}> by SongId
+ */
+function ed2_songRightsFacts(\mysqli $db, array $songIds): array {
+    if ($songIds === []) { return []; }
+    $cols = ed2_rightsColsPresent($db);
+    $select = ($cols['LyricsRightsLicenceKey'] ? 'LyricsRightsLicenceKey' : 'NULL') . ' AS lyrics, '
+        . ($cols['MusicRightsLicenceKey'] ? 'MusicRightsLicenceKey' : 'NULL') . ' AS music';
+    $marks = implode(',', array_fill(0, count($songIds), '?'));
+    /* @deleted-visible: a merge reads both songs whatever their state.
+       @disabled-visible: the same, whatever their songbook. */
+    $st = $db->prepare("SELECT SongId, {$select} FROM tblSongs WHERE SongId IN ({$marks})");
+    $st->bind_param(str_repeat('s', count($songIds)), ...$songIds);
+    $st->execute();
+    $out = [];
+    foreach ($st->get_result()->fetch_all(MYSQLI_ASSOC) as $r) {
+        $out[(string)$r['SongId']] = ['lyrics' => $r['lyrics'], 'music' => $r['music']];
+    }
+    $st->close();
+    return $out;
+}
+
+/**
  * Memoised probe: does `tblSongs.TuneId` exist on this install (#1090 tune-
  * registry migration)? A dedicated, SELF-CONTAINED probe — rather than
  * reaching for `includes/places.php`'s generic `placeColumnExists()` — so

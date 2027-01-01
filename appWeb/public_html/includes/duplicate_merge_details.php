@@ -381,6 +381,7 @@ function duplicateMergeDetailsPlan(\mysqli $db, string $survivor, string $duplic
         }
     }
 
+    if ($words['chordsOnto'] !== []) { $say('copy', 'Chords', count($words['chordsOnto'])); }
     duplicateMergeKeyPlan($db, $survivor, $duplicate, array_filter($kept, 'duplicateMergeHasChords') !== [], $say, $out['run'], $run);
 
     /* Song values. */
@@ -392,8 +393,12 @@ function duplicateMergeDetailsPlan(\mysqli $db, string $survivor, string $duplic
             $say('stay', 'Genre');
         }
     }
-    /* The two rights-licence columns are dormant and locked to their management screens
-       (test-gating-pipeline-structure.php), so a merge neither reads nor lists them. */
+    /* The licence needed for the words and for the music: listed, never copied yet. */
+    $licences = ed2_songRightsFacts($db, [$survivor, $duplicate]);
+    foreach (['lyrics' => 'words', 'music' => 'music'] as $part => $of) {
+        $key = $licences[$duplicate][$part] ?? null;
+        if (!$blank($key) && $key !== ($licences[$survivor][$part] ?? null)) { $say('stay', "Licence needed for the {$of}: {$key}"); }
+    }
     if (!$blank($d['Subtitle']) && (string)$d['Subtitle'] !== (string)$s['Subtitle']) {
         $say($blank($s['Subtitle']) ? 'ask' : 'stay', 'Subtitle');
     }

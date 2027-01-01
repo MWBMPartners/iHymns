@@ -139,11 +139,13 @@ $db->query("UPDATE tblSongs SET Isrc = 'GBAAA2600001' WHERE SongId = 'BBB-4'");
 chk('sent by a recording code still on the copy: the kept song', $resolve(['isrc' => 'GBAAA2600001'], $text)['songId'] === 'AAA-4');
 $r = $resolve(['title' => 'Copper kettle'], $text);
 chk('sent by title: the kept song, once', $r['songId'] === 'AAA-4' && $r['created'] === false, json_encode($r));
-$db->query("INSERT INTO tblLyrics (SongId, Source) VALUES ('AAA-4', 'applemusic-ttml')");
+$song('AAA-12', 'Iron kettle'); $song('BBB-12', 'Iron kettle');
+$db->query("INSERT INTO tblLyrics (SongId, Source) VALUES ('AAA-12', 'applemusic-ttml')");
 $lyrics = (int)$db->insert_id;
 $db->query("INSERT INTO tblLyricLines (LyricsId, SortOrder, LineText) VALUES ({$lyrics}, 0, 'quite other words')");
-try { $r = $resolve(['songId' => 'BBB-4'], $text); } catch (\RuntimeException $e) { $r = ['error' => $e->getMessage()]; }
-chk('the kept song has other words from this source: nothing is written over them', str_contains($r['error'] ?? '', 'merged'), json_encode($r));
+$merge('AAA-12', 'BBB-12');
+try { $r = $resolve(['songId' => 'BBB-12'], $text); } catch (\RuntimeException $e) { $r = ['error' => $e->getMessage()]; }
+chk('the kept song had other words from this source: nothing is written over them', str_contains($r['error'] ?? '', 'merged into AAA-12'), json_encode($r));
 
 /* A confirmation does not stay behind on a copy whose words left. */
 $song('AAA-5', 'Tin whistle', []); $song('BBB-5', 'Tin whistle');
@@ -170,12 +172,19 @@ $count = static fn(): int => (int)$one('SELECT COUNT(*) FROM tblSongs');
 $send = static function (array $p, string $t) use ($resolve): array {
     try { return $resolve($p + ['source' => 'applemusic-ttml'], $t); } catch (\RuntimeException $e) { return ['error' => $e->getMessage()]; }
 };
+/* A code set as the site sets it: the column and its row in the code store. */
+$setCode = static function (string $id, string $isrc) use ($db): void {
+    $db->query("UPDATE tblSongs SET Isrc = '{$isrc}' WHERE SongId = '{$id}'");
+    songExternalIdMirrorIsrc($db, $id, $isrc);
+};
 foreach (['kept first' => ['AAA-7', 'BBB-7', 'GBAAA2600007'], 'hidden first' => ['BBB-8', 'AAA-8', 'GBAAA2600008']] as $order => [$k, $d, $code]) {
     $title = "Slate {$code}";
     $song($k, $title); $song($d, $title);
     $version($k, 'the kept words'); $version($d, 'the copy words');
-    $db->query("UPDATE tblSongs SET Isrc = '{$code}' WHERE SongId IN ('{$k}', '{$d}')");
+    $setCode($k, $code);
+    $setCode($d, $code);
     $merge($k, $d);
+    chk("{$order}: the kept song still has the code after the merge", $one("SELECT Isrc FROM tblSongs WHERE SongId = '{$k}'") === $code);
     $n = $count();
     $r = $send(['isrc' => $code, 'title' => $title], 'the copy words corrected');
     chk("{$order}: corrected words of the copy are refused, no song made", str_contains($r['error'] ?? '', 'merged') && $count() === $n, json_encode($r));
@@ -221,6 +230,136 @@ $db->query("INSERT INTO tblContentRestrictions (EntityType, EntityId, Restrictio
 $merge('AAA-10', 'BBB-10');
 $have = $db->query("SELECT Priority FROM tblContentRestrictions WHERE EntityId = 'AAA-10' ORDER BY Priority")->fetch_all(MYSQLI_NUM);
 chk('a rule the kept song already has is not added again; a different one is', array_column($have, 0) == [0, 5], json_encode($have));
+
+/* Words sent again, written the way the API writes them, and then read back from the kept song. */
+$ttml = static fn(array $lines): string => '<tt xmlns="http://www.w3.org/ns/ttml"><body><div>'
+    . implode('', array_map(static fn(string $l): string => '<p>' . htmlspecialchars($l, ENT_XML1) . '</p>', $lines)) . '</div></body></tt>';
+$deliver = static function (array $p, array $lines) use ($db, $ttml): array {
+    $p += ['source' => 'applemusic-ttml'];
+    try {
+        $r = lyricsIngest_resolveSong($db, $p, implode("\n", $lines));
+        lyricsIngest_writeToDb($db, $r['songId'], lyricsIngest_parseTtml($ttml($lines)), ['source' => $p['source']]);
+        return $r;
+    } catch (\RuntimeException $e) { return ['error' => $e->getMessage()]; }
+};
+$stored = static fn(string $id): array => array_column($db->query("SELECT l.LineText FROM tblLyrics y JOIN tblLyricLines l ON l.LyricsId = y.Id
+    WHERE y.SongId = '{$id}' AND y.Source = 'applemusic-ttml' ORDER BY l.SortOrder, l.Id")->fetch_all(MYSQLI_ASSOC), 'LineText');
+$refused = static fn(array $r, string $kept): bool => str_contains($r['error'] ?? '', 'merged into ' . $kept);
+$accepted = static fn(array $r, string $kept, array $lines): bool => ($r['songId'] ?? '') === $kept && $stored($kept) === $lines;
+$n = 0;
+/* Two songs, the first kept; each order of ids. Each line list is that song's words from the source (null = none). */
+$two = static function (bool $keptFirst, ?array $kw, ?array $dw) use ($song, $version, $deliver, &$n): array {
+    $n++;
+    $ids = $keptFirst ? ["EAA-{$n}", "EBB-{$n}"] : ["EBB-{$n}", "EAA-{$n}"];
+    foreach ($ids as $i => $id) {
+        $song($id, "Quartz number {$n}");
+        $words = $i === 0 ? $kw : $dw;
+        if ($words !== null) { $deliver(['songId' => $id], $words); }
+    }
+    return $ids;
+};
+$mine = ['the kept words'];
+$theirs = ['the copy words'];
+$same = ['words on both'];
+foreach (['kept first' => true, 'hidden first' => false] as $order => $first) {
+    /* B1: the copy's second code is only in the code store, and moves to the kept song. */
+    [$k, $d] = $two($first, $mine, $theirs);
+    $extra = 'GBBBB26' . str_pad((string)$n, 5, '0', STR_PAD_LEFT);
+    $db->query("INSERT INTO tblSongExternalIds (SongId, IdScope, IdType, IdValue) VALUES ('{$d}', 'recording', 'isrc', '{$extra}')");
+    $merge($k, $d);
+    chk("B1 {$order}: the code moved to the kept song", $one("SELECT SongId FROM tblSongExternalIds WHERE IdValue = '{$extra}'") === $k);
+    $r = $deliver(['isrc' => $extra], $theirs);
+    chk("B1 {$order}: the copy's words, sent by its code, are refused", $refused($r, $k) && $stored($k) === $mine, json_encode([$r, $stored($k)]));
+    $r = $deliver(['isrc' => $extra], ['the copy words corrected']);
+    chk("B1 {$order}: and so is a correction of them", $refused($r, $k) && $stored($k) === $mine, json_encode([$r, $stored($k)]));
+
+    /* B2: the same words on both: corrections go on being accepted. */
+    [$k, $d] = $two($first, $same, $same);
+    $code = 'GBCCC26' . str_pad((string)$n, 5, '0', STR_PAD_LEFT);
+    $setCode($k, $code);
+    $setCode($d, $code);
+    $merge($k, $d);
+    foreach ([1, 2, 3] as $i) {
+        $lines = ["correction {$i} of the words"];
+        foreach (['code' => ['isrc' => $code], 'the copy\'s id' => ['songId' => $d]] as $how => $p) {
+            $r = $deliver($p, $lines);
+            chk("B2 {$order}: correction {$i} by {$how} is accepted", $accepted($r, $k, $lines), json_encode([$r, $stored($k)]));
+        }
+    }
+
+    /* The kept song had no words from the source: the copy's moved to it. */
+    [$k, $d] = $two($first, null, $theirs);
+    $code = 'GBDDD26' . str_pad((string)$n, 5, '0', STR_PAD_LEFT);
+    $setCode($d, $code);
+    $merge($k, $d);
+    foreach ([['isrc' => $code], ['isrc' => $code], ['songId' => $d], ['songId' => $d]] as $i => $p) {
+        $lines = ["moved words, correction {$i}"];
+        $r = $deliver($p, $lines);
+        chk("{$order}, words moved: correction {$i} is accepted", $accepted($r, $k, $lines), json_encode([$r, $stored($k)]));
+    }
+
+    /* Different words. */
+    [$k, $d] = $two($first, $mine, $theirs);
+    $code = 'GBEEE26' . str_pad((string)$n, 5, '0', STR_PAD_LEFT);
+    $setCode($k, $code);
+    $setCode($d, $code);
+    $merge($k, $d);
+    $r = $deliver(['isrc' => $code], $mine);
+    chk("{$order}, different words: the kept song's own are accepted", $accepted($r, $k, $mine), json_encode($r));
+    $r = $deliver(['isrc' => $code], ['a correction by code']);
+    chk("{$order}, different words: a correction by code is refused", $refused($r, $k) && $stored($k) === $mine, json_encode([$r, $stored($k)]));
+    $r = $deliver(['songId' => $k], ['a correction by the kept id']);
+    chk("{$order}, different words: a correction by the kept id is accepted", $accepted($r, $k, ['a correction by the kept id']), json_encode($r));
+
+    /* Restored, made the same and merged again: a new answer is recorded. */
+    songRestore($db, $d, 1);
+    $deliver(['songId' => $d], $same);
+    $deliver(['songId' => $k], $same);
+    $merge($k, $d);
+    $r = $deliver(['songId' => $d], ['corrected after the second merge']);
+    chk("{$order}, merged again with the same words: accepted", $accepted($r, $k, ['corrected after the second merge']), json_encode($r));
+
+    /* An earlier merge wrote no note: not known, so refused. */
+    [$k, $d] = $two($first, $same, $same);
+    $merge($k, $d);
+    $db->query("UPDATE tblSongRedirects SET Note = '' WHERE OldSongId = '{$d}'");
+    $r = $deliver(['songId' => $d], ['a correction with no note']);
+    chk("{$order}, blank note: refused", $refused($r, $k) && $stored($k) === $same, json_encode([$r, $stored($k)]));
+}
+
+/* Chains: A into B, then B into C. */
+$chain = static function (array $a, array $b, array $c) use ($two, $song, $deliver, $merge, &$n): array {
+    [$sb, $sa] = $two(true, $b, $a);
+    $sc = "ECC-{$n}";
+    $song($sc, "Quartz number {$n}");
+    $deliver(['songId' => $sc], $c);
+    $merge($sb, $sa);
+    $merge($sc, $sb);
+    return [$sa, $sb, $sc];
+};
+[$a, $b, $c] = $chain($same, $same, $same);
+$r = $deliver(['songId' => $a], ['chain correction']);
+chk('chain, same then same: accepted', $accepted($r, $c, ['chain correction']), json_encode($r));
+foreach (['same then different' => [$same, $same, $mine], 'different then same' => [$theirs, $mine, $mine]] as $how => [$wa, $wb, $wc]) {
+    [$a, $b, $c] = $chain($wa, $wb, $wc);
+    $r = $deliver(['songId' => $a], ['chain correction']);
+    chk("chain, {$how}: refused for the first", $refused($r, $c) && $stored($c) === $wc, json_encode([$r, $stored($c)]));
+}
+[$a, $b, $c] = $chain($same, $same, $same);
+songPurge($db, $b, 1, null);
+$r = $deliver(['songId' => $a], ['correction after a purge']);
+chk('purging the middle of a chain: refused for the first', $refused($r, $c) && $stored($c) === $same, json_encode([$r, $stored($c)]));
+
+/* Too many sources to name in the note: every source counts. */
+[$k, $d] = $two(true, null, null);
+foreach (['x', 'y', 'z'] as $l) {
+    $name = str_repeat($l, 90);
+    $db->query("INSERT INTO tblLyrics (SongId, Source) VALUES ('{$k}', '{$name}')");
+    $db->query("INSERT INTO tblLyricLines (LyricsId, SortOrder, LineText) VALUES ({$db->insert_id}, 0, 'long source words')");
+}
+$merge($k, $d);
+$note = (string)$one("SELECT Note FROM tblSongRedirects WHERE OldSongId = '{$d}'");
+chk('a note too long for the column is stored as every source', $note === '{"words":"*"}' && strlen($note) <= 255, $note);
 
 $db->query('DROP DATABASE `' . DB_NAME . '`');
 echo "\n{$pass} passed, {$fail} failed\n";

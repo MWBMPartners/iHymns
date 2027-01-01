@@ -251,6 +251,73 @@ function songRedirectWrite(\mysqli $db, string $oldId, ?string $newId, string $r
 }
 
 /**
+ * Could words sent for $from be about something other than what the song it leads to
+ * holds? (#2508) A merge records on the removed song's own row which sources held
+ * different words at the time: `{"words":["applemusic-ttml"]}`, `"*"` for every source.
+ * True when any step of the chain lists $source. A step with no readable answer, a
+ * deletion, or a chain that cannot be followed counts as yes: the caller must not write.
+ */
+function songRedirectWordsDiffer(\mysqli $db, string $from, string $source): bool
+{
+    if ($from === '' || !songRedirectsTableReady($db)) { return false; }
+    $source = mb_strtolower($source, 'UTF-8');
+    $st = $db->prepare('SELECT NewSongId, Reason, Note FROM tblSongRedirects WHERE OldSongId = ? LIMIT 1');
+    $cur = $from;
+    $seen = [];
+    for ($hop = 0; $hop < 16; $hop++) {
+        if (isset($seen[$cur])) { break; }
+        $seen[$cur] = true;
+        $st->bind_param('s', $cur);
+        $st->execute();
+        $row = $st->get_result()->fetch_assoc();
+        if ($row === null) { $st->close(); return false; }   /* the end of the chain */
+        if ($row['NewSongId'] === null || $row['Reason'] === 'delete') { break; }
+        if ($row['Reason'] !== 'move' && $row['Reason'] !== 'rename') {   /* those are the same song */
+            $words = json_decode((string)$row['Note'], true)['words'] ?? null;
+            if (!is_array($words) || in_array($source, $words, true)) { break; }
+        }
+        $cur = (string)$row['NewSongId'];
+    }
+    $st->close();
+    return true;
+}
+
+/**
+ * Every merged copy that leads to $kept, through any number of merges (#2508).
+ *
+ * @return list<string>
+ */
+function songRedirectMergedCopies(\mysqli $db, string $kept): array
+{
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_soft_delete.php';
+    if ($kept === '' || !songRedirectsTableReady($db) || !songSoftDeleteReady($db)) { return []; }
+    $back = $db->prepare('SELECT OldSongId FROM tblSongRedirects WHERE NewSongId = ?');
+    /* @deleted-visible: merged copies are what is asked for.
+       @disabled-visible: identity resolver — the same song, whatever its book. */
+    $merged = $db->prepare("SELECT 1 FROM tblSongs WHERE SongId = ? AND IsDeleted = 1 AND DeletedReason = 'merged' LIMIT 1");
+    $seen = [$kept => true];
+    $todo = [$kept];
+    $out = [];
+    while ($todo !== []) {
+        $next = array_shift($todo);
+        $back->bind_param('s', $next);
+        $back->execute();
+        foreach (array_column($back->get_result()->fetch_all(MYSQLI_ASSOC), 'OldSongId') as $old) {
+            $old = (string)$old;
+            if (isset($seen[$old])) { continue; }
+            $seen[$old] = true;
+            $todo[] = $old;
+            $merged->bind_param('s', $old);
+            $merged->execute();
+            if ($merged->get_result()->fetch_row() !== null) { $out[] = $old; }
+        }
+    }
+    $back->close();
+    $merged->close();
+    return $out;
+}
+
+/**
  * Repoint every redirect that currently targets $from so it targets $to instead
  * (used by merge: before deleting the duplicate, forward its inbound redirects to
  * the survivor so chains survive). No-op if the table isn't migrated.

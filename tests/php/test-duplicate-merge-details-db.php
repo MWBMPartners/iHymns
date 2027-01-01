@@ -41,6 +41,16 @@ define('DB_PASS', $o['pass']); define('DB_NAME', 'ihymns_t2508_details'); define
 $_SERVER = ['HTTP_HOST' => 'example.test', 'SCRIPT_FILENAME' => 'test'] + $_SERVER;
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 $db = new mysqli(DB_HOST, DB_USER, DB_PASS, '', (int)DB_PORT);
+/* Child run: one merge on the database as the parent left it, answered as JSON. */
+if (str_starts_with((string)($argv[1] ?? ''), '--merge=')) {
+    $db->select_db(DB_NAME);
+    require_once $web . '/includes/db_mysql.php';
+    require_once $web . '/includes/duplicate_song_admin.php';
+    require_once $web . '/manage/includes/auth.php';
+    [$a, $b] = explode(',', substr($argv[1], 8));
+    echo json_encode(duplicateSongMergeExecute($db, $a, $b, true, 1, true, true, null, true));
+    exit;
+}
 $db->query('DROP DATABASE IF EXISTS `' . DB_NAME . '`');
 $db->query('CREATE DATABASE `' . DB_NAME . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
 $db->select_db(DB_NAME);
@@ -256,6 +266,7 @@ $keyOf = static fn(string $song): string => (string)$one("SELECT CONCAT(Original
 $keys($a, 'C');
 $keys($b, 'G', 90);
 $r = $merge($a, $b);
+chk('the chords that will not move say why', array_filter($r['leftOnRemoved'] ?? [], static fn(string $c): bool => str_contains($c, 'the song you keep says key C')) !== [], json_encode($r));
 chk('different keys: the chords stay and are listed', $r['ok'] && $line($a, 'ChordsJson') === null && $listed($r, 'G') && $listed($r, 'Key'), json_encode($r));
 chk('and the tempo the kept song lacks is copied, its key unchanged', $keyOf($a) === 'C/90', $keyOf($a));
 [$a, $b] = $pair($two(), $two($chords[0]));
@@ -267,6 +278,31 @@ $keys($b, 'F', 90);
 $r = $merge($a, $b);
 chk('the kept song has chords and no key: the key is not guessed', $r['ok'] && $keyOf($a) === '/90' && $keyOf($b) === 'F/90' && $listed($r, 'Key'), json_encode($r));
 
+[$a, $b] = $pair($two(), $two($chords[0]));
+$keys($a, 'A');
+$r = $merge($a, $b);
+chk('the kept song names a key and the copy none: the chords stay and are listed', $r['ok'] && $line($a, 'ChordsJson') === null
+    && $listed($r, 'G - ') && !$copied($r, 'Chords'), json_encode($r));
+[$a, $b] = $pair($two(), $two($chords[0]));
+$keys($a, 'A');
+$keys($b, 'A');
+$r = $merge($a, $b);
+chk('the same key: the chords are copied and the result says so', $r['ok'] && $line($a, 'ChordsJson') !== null && $copied($r, 'Chords (2)'), json_encode($r));
+
+/* The licence needed for the words and for the music: listed, never copied yet. */
+$need = static fn(string $song, ?string $words, ?string $music) => $db->query("UPDATE tblSongs SET LyricsRightsLicenceKey = "
+    . ($words === null ? 'NULL' : "'{$words}'") . ", MusicRightsLicenceKey = " . ($music === null ? 'NULL' : "'{$music}'") . " WHERE SongId = '{$song}'");
+$licence = static fn(array $r): array => array_values(array_filter($r['leftOnRemoved'] ?? [], static fn(string $c): bool => str_starts_with($c, 'Licence needed')));
+foreach (['only the copy names one' => [[null, null], ['ccli', 'mrl'], ['Licence needed for the words: ccli', 'Licence needed for the music: mrl']],
+    'both the same' => [['ccli', 'mrl'], ['ccli', 'mrl'], []],
+    'both different' => [['ccli', 'mrl'], ['onelicense', 'mrl'], ['Licence needed for the words: onelicense']]] as $name => [$kw, $gw, $want]) {
+    [$a, $b] = $pair($two(), $two());
+    $need($a, ...$kw);
+    $need($b, ...$gw);
+    $r = $merge($a, $b);
+    chk("licence, {$name}", $r['ok'] && $licence($r) === $want
+        && (string)$value($a, 'LyricsRightsLicenceKey') === (string)$kw[0] && (string)$value($a, 'MusicRightsLicenceKey') === (string)$kw[1], json_encode($r));
+}
 /* The song's own values. */
 [$a, $b] = $pair($two(), $two(), [], ['Genre' => 'Carol', 'Upc' => '123456789012', 'Subtitle' => 'A song', 'Language' => 'en']);
 $r = $merge($a, $b);
@@ -303,6 +339,12 @@ chk('an alternative title arrives once', $r['ok'] && (int)$one("SELECT COUNT(*) 
 $r = $merge($a, $b);
 chk('a year of its own is kept and the other listed', $r['ok'] && (string)$value($a, 'FirstPublishedYear') === '1901'
     && $listed($r, 'First published year'), json_encode($r));
+
+/* Columns missing: asked in a second process, because the answer is remembered. */
+[$a, $b] = $pair($two(), $two());
+$db->query('ALTER TABLE tblSongs DROP COLUMN LyricsRightsLicenceKey, DROP COLUMN MusicRightsLicenceKey');
+$r = json_decode((string)shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' ' . escapeshellarg("--merge={$a},{$b}") . ' 2>/dev/null'), true) ?: [];
+chk('licence columns missing: the merge still works and lists none', ($r['ok'] ?? false) === true && $licence($r) === [], json_encode($r));
 
 $db->query('DROP DATABASE `' . DB_NAME . '`');
 echo "\n{$pass} passed, {$fail} failed\n";

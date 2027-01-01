@@ -88,12 +88,35 @@ function duplicateMergeShape(array $version, bool $chords = false): array
     return $out;
 }
 
-/** Both songs name an original key, and the keys differ: their chords must not be mixed. */
+/**
+ * #2508 — what a merge records about the words, on the removed song's redirect row
+ * (`tblSongRedirects.Note`), so words sent again later are not written over different
+ * ones: the sources where the kept song holds words and the removed song's are not the
+ * same, having none included. Read by songRedirectWordsDiffer(). Call before the words move.
+ */
+function duplicateMergeWordsNote(\mysqli $db, string $survivor, string $duplicate): string
+{
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'lyrics_ingest.php';
+    $differ = [];
+    foreach (duplicateMergeVersions($db, $survivor) as $source => $version) {
+        $payload = ['source' => (string)$source];
+        $kept = lyricsIngest_sourceWords($db, $survivor, $payload);
+        if ($kept !== '' && $kept !== lyricsIngest_sourceWords($db, $duplicate, $payload)) { $differ[] = (string)$source; }
+    }
+    $note = (string)json_encode(['words' => $differ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    /* The column holds 255 characters; a cut-off list would read as "none listed". */
+    return mb_strlen($note, 'UTF-8') > 255 ? '{"words":"*"}' : $note;
+}
+
+/**
+ * The kept song names an original key and the removed one names another, or none: its
+ * chords must not be shown under that key.
+ */
 function duplicateMergeKeysClash(\mysqli $db, string $survivor, string $duplicate): bool
 {
     if (!duplicateMergeTableExists($db, 'tblSongKeys')) { return false; }
-    $st = $db->prepare("SELECT 1 FROM tblSongKeys s JOIN tblSongKeys d ON d.SongId = ?
-        WHERE s.SongId = ? AND TRIM(s.OriginalKey) <> '' AND TRIM(d.OriginalKey) <> '' AND TRIM(s.OriginalKey) <> TRIM(d.OriginalKey)");
+    $st = $db->prepare("SELECT 1 FROM tblSongKeys s LEFT JOIN tblSongKeys d ON d.SongId = ?
+        WHERE s.SongId = ? AND TRIM(s.OriginalKey) <> '' AND TRIM(COALESCE(d.OriginalKey, '')) <> TRIM(s.OriginalKey)");
     $st->bind_param('ss', $duplicate, $survivor);
     $st->execute();
     $clash = $st->get_result()->fetch_row() !== null;
@@ -120,10 +143,20 @@ function duplicateMergeChordsPlan(\mysqli $db, string $survivor, string $duplica
 {
     $plan = ['onto' => [], 'from' => 0, 'lost' => []];
 
-    if ($mainKept !== null && $mainGone !== null && duplicateMergeHasChords($mainGone)
+    $would = $mainKept !== null && $mainGone !== null && duplicateMergeHasChords($mainGone)
         && array_filter($kept, 'duplicateMergeHasChords') === []
-        && !duplicateMergeKeysClash($db, $survivor, $duplicate)
-        && duplicateMergeShape($mainKept) === duplicateMergeShape($mainGone)) {
+        && duplicateMergeShape($mainKept) === duplicateMergeShape($mainGone);
+    /* The only thing in the way is the key: the list says so. */
+    $keyed = 0;
+    $why = '';
+    if ($would && duplicateMergeKeysClash($db, $survivor, $duplicate)) {
+        $st = $db->prepare('SELECT TRIM(OriginalKey) FROM tblSongKeys WHERE SongId = ?');
+        $st->bind_param('s', $survivor);
+        $st->execute();
+        $why = ' (the song you keep says key ' . (string)($st->get_result()->fetch_row()[0] ?? '') . ')';
+        $st->close();
+        $keyed = $mainGone['id'];
+    } elseif ($would) {
         /* A line outside the song's sections would be lost by writing the sections back. */
         $st = $db->prepare('SELECT Id FROM tblSongComponents WHERE SongId = ?');
         $st->bind_param('s', $survivor);
@@ -146,7 +179,8 @@ function duplicateMergeChordsPlan(\mysqli $db, string $survivor, string $duplica
             $cell = json_decode($r['chords'], true);
             $chords = is_array($cell) ? implode(' ', array_filter($cell, 'is_string')) : (is_string($cell) ? $cell : $r['chords']);
             $line = trim($r['text']);
-            $entry = ($chords !== '' ? $chords : $r['chords']) . ' - ' . ($line !== '' ? $line : '(a line with no words)');
+            $entry = ($chords !== '' ? $chords : $r['chords']) . ' - ' . ($line !== '' ? $line : '(a line with no words)')
+                . ($d['id'] === $keyed ? $why : '');
             $plan['lost'][$entry] = $entry;
         }
     }

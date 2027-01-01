@@ -850,6 +850,12 @@ function songPurge(\mysqli $db, string $songId, ?int $userId, ?string $redirectT
            redirects to the new target BEFORE the delete — the FK ON DELETE
            SET NULL cascade would otherwise strand the chain. */
         if ($target !== null) {
+            /* #2508 — a merged copy's chain loses a step here, and with it what that
+               merge recorded about the words: blank means "not known". */
+            $st = $db->prepare("UPDATE tblSongRedirects SET Note = '' WHERE NewSongId = ? AND Reason = 'merge'");
+            $st->bind_param('s', $songId);
+            $st->execute();
+            $st->close();
             songRedirectRepoint($db, $songId, $target);
         }
 
