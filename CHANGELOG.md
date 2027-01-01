@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- fix(import): re-sent lyrics naming an artist no longer join an earlier sent song that names only other artists, and the artist can now pick a song found by the wider title search (#2567).
 - fix(import): when several songs tie on title and words, re-sending lyrics now joins the unverified song an earlier send made instead of making another (#2567); "skip songs already there" keeps numbers apart across any punctuation ("119:1-8" and "119:18", "1-2" and "12", "2.3" and "23"), a thousands comma aside (#2448).
 - fix(admin): merging songs no longer deletes the removed copy's chords without saying so. They move when both copies have exactly the same lines in the same sections and the kept one has no chords; otherwise they are listed and the merge waits for a yes. `admin_song_merge` gains `confirmChordsLost` and `reason: chords_lost`. The music question also says when the removed copy's music was confirmed too (#2508, D-237).
 - feat(admin): merging songs now asks before files or chords come under a music public-domain confirmation. Yes keeps it; no, or no answer, moves them and removes it. `admin_song_merge` gains `preview`, `arrivingPublicDomain` and `arrivingShown`. A merge also refreshes the kept song's audio and sheet-music marks (#2508, D-236).

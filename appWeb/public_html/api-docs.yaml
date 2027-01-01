@@ -1880,7 +1880,9 @@ paths:
         compared in order, so a song whose stored text writes a chorus once does
         not match lyrics that repeat it. In every other case a separate song is
         created (`Verified=0`, public) and `notAttachedReason` says why. A match
-        by `songId` or `isrc` is not affected.
+        by `songId` or `isrc` is not affected. When several songs tie and `artist`
+        picks none, the unverified song an earlier send made is used again, unless it
+        names artists and `artist` is none of them.
 
         **`source`** must be at most 100 plain ASCII characters and may not be
         `ihymns` (in any capitalisation, with or without surrounding spaces).
