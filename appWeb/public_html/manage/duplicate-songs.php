@@ -158,7 +158,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             } catch (\Throwable $_e) { /* audit best-effort */ }
         }
         echo activityLogJsonEncode(['success' => true, 'survivorId' => $verdict['survivorId'], 'mergedFrom' => $verdict['mergedFrom']]
-            + array_intersect_key($verdict, ['wordsConfirmationRemoved' => 1, 'musicConfirmationRemoved' => 1, 'leftOnRemoved' => 1]));
+            + array_intersect_key($verdict, ['wordsConfirmationRemoved' => 1, 'musicConfirmationRemoved' => 1, 'leftOnRemoved' => 1,
+                'detailsCopied' => 1]));
         exit;
     }
 
@@ -776,16 +777,19 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 if (force) { params.force = '1'; }
                 if (confirmDifferent) { params.confirmDifferent = '1'; }
                 return send(params)
-                    .then(function (r) { return r.json().then(function (j) { return { ok: r.ok && !!j.success, reason: j.reason, error: j.error, lost: j.lost || [], chordsLost: j.chordsLost || [], stayed: j.leftOnRemoved || [], arriving: j.arriving || [], unconfirmed: !!j.wordsConfirmationRemoved, musicUnconfirmed: !!j.musicConfirmationRemoved }; }); });
+                    .then(function (r) { return r.json().then(function (j) { return { ok: r.ok && !!j.success, reason: j.reason, error: j.error, lost: j.lost || [], chordsLost: j.chordsLost || [], stayed: j.leftOnRemoved || [], copied: j.detailsCopied || [], arriving: j.arriving || [], unconfirmed: !!j.wordsConfirmationRemoved, musicUnconfirmed: !!j.musicConfirmationRemoved }; }); });
             }
-            var merged = 0, left = 0, unconfirmed = false, wordsGone = false, musicGone = false, stayed = [];
+            var merged = 0, left = 0, unconfirmed = false, wordsGone = false, musicGone = false, stayed = [], copied = [];
             /* #2508 — what did not move is still on the removed copy. It stays on the page. */
             function sayStayed(before) {
                 var note = document.createElement('div');
                 note.className = 'alert alert-info';
                 note.setAttribute('role', 'status');
                 note.style.whiteSpace = 'pre-line';
-                note.textContent = 'These did not move to ' + survivor + '. They are still on the removed copy, in Deleted songs:\n' + stayed.join('\n');
+                note.textContent = [
+                    copied.length ? 'Also copied to ' + survivor + ':\n' + copied.join('\n') : '',
+                    stayed.length ? 'These did not move to ' + survivor + '. They are still on the removed copy, in Deleted songs:\n' + stayed.join('\n') : ''
+                ].filter(Boolean).join('\n\n');
                 before.parentNode.insertBefore(note, before);
             }
             /* #2508 — stays on the page: a toast or a reload would take it away. */
@@ -827,13 +831,14 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                     if (!res.ok) { throw new Error(res.error || 'Merge failed'); }
                     merged++;
                     stayed = stayed.concat(res.stayed);
+                    copied = copied.concat(res.copied);
                     if (res.unconfirmed) { unconfirmed = true; wordsGone = true; }
                     if (res.musicUnconfirmed) { unconfirmed = true; musicGone = true; }
                 }
             } catch (e) {
                 btn.disabled = false;
                 if (unconfirmed) { sayUnconfirmed(btn.closest('.dup-cluster') || form); }
-                if (stayed.length) { sayStayed(btn.closest('.dup-cluster') || form); }
+                if (stayed.length || copied.length) { sayStayed(btn.closest('.dup-cluster') || form); }
                 toast(e.message || 'Merge failed.', false);
                 return;
             }
@@ -841,14 +846,14 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 toast('Merged into ' + survivor + '.', true);
                 var card = btn.closest('.dup-cluster');
                 if (unconfirmed) { sayUnconfirmed(card || form); }
-                if (stayed.length) { sayStayed(card || form); }
+                if (stayed.length || copied.length) { sayStayed(card || form); }
                 if (card) { card.remove(); }
                 return;
             }
             if (!merged) { btn.disabled = false; return; }
-            if (unconfirmed || stayed.length) {
+            if (unconfirmed || stayed.length || copied.length) {
                 var here = btn.closest('.dup-cluster') || form;
-                if (stayed.length) { sayStayed(here); }
+                if (stayed.length || copied.length) { sayStayed(here); }
                 var note;
                 if (unconfirmed) {
                     note = sayUnconfirmed(here);

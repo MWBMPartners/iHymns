@@ -19195,6 +19195,14 @@ paths:
         move when both have exactly the same lines in the same sections and
         the survivor has no chords. Words, notes, singing parts, rounds, word
         timings and chords that did not move are listed in `leftOnRemoved`.
+        Where the two copies have exactly the same lines in the same sections,
+        details the survivor lacks are copied to it (line and word timings,
+        presenter notes, translations, notes on lines, singing parts and
+        rounds, section names and languages, slide styles, named running
+        orders), as are song details that are safe to take (such as the key,
+        genre, first published year and tune). They are listed in
+        `detailsCopied`. Anything doubtful stays on the hidden copy and is
+        listed in `leftOnRemoved`.
         When the survivor's MUSIC is confirmed as public domain, media and
         chords moving onto it would come under that confirmation. Send
         `preview: true` first (nothing is changed) to get the list. Then send
@@ -19240,7 +19248,8 @@ paths:
                   ok:          { type: boolean, example: true }
                   survivorId:  { type: string }
                   mergedFrom:  { type: string }
-                  leftOnRemoved: { type: array, items: { type: string }, description: "Present when words, notes, singing parts or chords did not move; they are still on the hidden copy." }
+                  leftOnRemoved: { type: array, items: { type: string }, description: "Present when something did not move, such as words, notes, singing parts or chords; it is still on the hidden copy." }
+                  detailsCopied: { type: array, items: { type: string }, description: "Present when details were copied to the survivor, by kind." }
                   wordsConfirmationRemoved: { type: boolean, description: "Present (true) only when the merge removed the survivor's words public-domain confirmation; confirm them again if they are public domain." }
                   musicConfirmationRemoved: { type: boolean, description: "Present (true) only when the merge removed the survivor's music public-domain confirmation." }
                   preview:        { type: boolean, description: "Present on a preview answer only." }

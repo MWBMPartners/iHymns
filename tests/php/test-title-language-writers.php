@@ -30,6 +30,7 @@ $expected = [
     'appWeb/public_html/includes/song_title_store.php'   => [2, 0, 'writes titles and the tick only (the column names are built, never Language)'],
     'appWeb/.sql/migrate-derive-rights-facts.php'        => [1, 0, 'writes the two rights-facts columns only'],
     'appWeb/.sql/revert-derive-rights-facts.php'         => [1, 0, 'writes the two rights-facts columns only'],
+    'appWeb/public_html/includes/duplicate_merge_details.php' => [1, 1, ''],
     'appWeb/public_html/includes/language_tag_audit.php' => [1, 2, ''],
     'appWeb/public_html/manage/editor/save_song_core.php'=> [2, 1, ''],
     /* api2: the alternative-title copy (a duplicate keeps its source's language), the

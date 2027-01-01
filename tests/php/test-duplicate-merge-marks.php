@@ -128,13 +128,25 @@ $marks = [
         },
         'Singing parts on 1 word'],
 ];
+/* Does this song's shown version now carry the mark? */
+$holds = static fn(string $song, string $entry): bool => in_array($entry, duplicateMergeExtrasLost(duplicateMergeLineExtras($db,
+    array_map('intval', array_column($db->query("SELECT Id FROM tblLyrics WHERE SongId = '{$song}'")->fetch_all(MYSQLI_NUM), 0))), []), true);
+/* The same words but for one more verse on the copy to remove: no line is certain. */
+$differs = static fn(): array => $pair($two(), array_merge($two(), [$sec(['nine new words arrive here'], null, 'verse', 3)]));
+
 foreach ($marks as $name => [$mark, $entry]) {
     [$a, $b] = $same();
     $mark($line($b, $v1[0]));
-    $id = $line($b, $v1[0]);
     $r = $merge($a, $b);
-    chk("{$name} only on the removed copy: merged, listed, and the line stays on the hidden copy", $r['ok'] && in_array($entry, $r['leftOnRemoved'] ?? [], true)
-        && !$there($b) && $line($b, $v1[0]) === $id, json_encode($r));
+    chk("{$name} only on the removed copy, same words: copied to the kept song, not listed", $r['ok'] && !$there($b)
+        && !in_array($entry, $r['leftOnRemoved'] ?? [], true) && $holds($a, $entry) && ($r['detailsCopied'] ?? []) !== [], json_encode($r));
+
+    [$a, $b] = $differs();
+    $mark($line($b, $v1[0]));
+    $id = $line($b, $v1[0]);
+    $r = $merge($a, $b, false, true);
+    chk("{$name} only on the removed copy, words differ: listed, and the line stays on the hidden copy", $r['ok']
+        && in_array($entry, $r['leftOnRemoved'] ?? [], true) && !$holds($a, $entry) && !$there($b) && $line($b, $v1[0]) === $id, json_encode($r));
 
     [$a, $b] = $same();
     $mark($line($a, $v1[0]));
@@ -142,11 +154,15 @@ foreach ($marks as $name => [$mark, $entry]) {
     $r = $merge($a, $b);
     chk("{$name} on the same line of both: nothing listed", $r['ok'] && !isset($r['leftOnRemoved']), json_encode($r));
 
+    /* A presenter note belongs to its own line. Parts, rounds and word timings come as
+       a whole or not at all: never mixed with the kept song's own. */
     [$a, $b] = $same();
     $mark($line($a, $v1[1]));
     $mark($line($b, $v1[0]));
     $r = $merge($a, $b);
-    chk("{$name} on another line of the kept copy: listed", $r['ok'] && in_array($entry, $r['leftOnRemoved'] ?? [], true), json_encode($r));
+    $copied = $name === 'a presenter note';
+    chk("{$name} on another line of the kept copy: " . ($copied ? 'copied' : 'listed'), $r['ok']
+        && in_array($entry, $r['leftOnRemoved'] ?? [], true) === !$copied && (!$copied || $holds($a, $entry)), json_encode($r));
 }
 
 /* The kept copy's own words are empty lines that still carry something: it is replaced, so it is listed. */

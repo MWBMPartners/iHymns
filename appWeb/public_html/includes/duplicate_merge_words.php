@@ -88,6 +88,19 @@ function duplicateMergeShape(array $version, bool $chords = false): array
     return $out;
 }
 
+/** Both songs name an original key, and the keys differ: their chords must not be mixed. */
+function duplicateMergeKeysClash(\mysqli $db, string $survivor, string $duplicate): bool
+{
+    if (!duplicateMergeTableExists($db, 'tblSongKeys')) { return false; }
+    $st = $db->prepare("SELECT 1 FROM tblSongKeys s JOIN tblSongKeys d ON d.SongId = ?
+        WHERE s.SongId = ? AND TRIM(s.OriginalKey) <> '' AND TRIM(d.OriginalKey) <> '' AND TRIM(s.OriginalKey) <> TRIM(d.OriginalKey)");
+    $st->bind_param('ss', $duplicate, $survivor);
+    $st->execute();
+    $clash = $st->get_result()->fetch_row() !== null;
+    $st->close();
+    return $clash;
+}
+
 /**
  * #2508, D-237 — the chords of the removed song: which can move, and which would be deleted.
  *
@@ -103,12 +116,13 @@ function duplicateMergeShape(array $version, bool $chords = false): array
  * @param ?array<string,mixed> $mainGone the removed song's shown words, when they will be deleted
  * @return array{onto:array<int,mixed>, from:int, lost:list<string>} `onto`: kept line id => chords
  */
-function duplicateMergeChordsPlan(\mysqli $db, string $survivor, array $kept, array $dropped, ?array $mainKept, ?array $mainGone): array
+function duplicateMergeChordsPlan(\mysqli $db, string $survivor, string $duplicate, array $kept, array $dropped, ?array $mainKept, ?array $mainGone): array
 {
     $plan = ['onto' => [], 'from' => 0, 'lost' => []];
 
     if ($mainKept !== null && $mainGone !== null && duplicateMergeHasChords($mainGone)
         && array_filter($kept, 'duplicateMergeHasChords') === []
+        && !duplicateMergeKeysClash($db, $survivor, $duplicate)
         && duplicateMergeShape($mainKept) === duplicateMergeShape($mainGone)) {
         /* A line outside the song's sections would be lost by writing the sections back. */
         $st = $db->prepare('SELECT Id FROM tblSongComponents WHERE SongId = ?');
@@ -138,25 +152,6 @@ function duplicateMergeChordsPlan(\mysqli $db, string $survivor, array $kept, ar
     }
     $plan['lost'] = array_values($plan['lost']);
     return $plan;
-}
-
-/**
- * Put the moved chords on the kept song's lines, through the one writer of lines. The
- * sections go back with their ids and the same words, so every line keeps its identity.
- *
- * @param array<int,mixed> $onto kept line id => chords
- */
-function duplicateMergeChordsApply(\mysqli $db, string $survivor, array $onto): void
-{
-    require_once __DIR__ . DIRECTORY_SEPARATOR . 'lyric_lines_sync.php';
-    $sections = [];
-    foreach (lyricLinesEditableComponents($db, $survivor) as $c) {
-        $chords = array_map(static fn(int $id): mixed => $onto[$id] ?? null, $c['lineIds']);
-        /* `notes`, the section name and its work are left out, which keeps what is stored. */
-        $sections[] = ['id' => $c['id'], 'type' => $c['type'], 'number' => $c['number'], 'language' => $c['language'],
-            'languages' => $c['languages'], 'lines' => $c['lines'], 'chords' => $chords];
-    }
-    lyricLinesWriteComponents($db, $survivor, $sections);
 }
 
 /**
@@ -330,7 +325,10 @@ function duplicateMergeExtrasLost(array $dropped, array $held): array
  * What merging $duplicate into $survivor would do to the words. Changes nothing.
  *
  * @return array{moveIn:bool, move:list<int>, moveMain:int, remove:list<int>, lost:list<string>,
- *         chordsOnto:array<int,mixed>, chordsFrom:int, chordsLost:list<string>, keepCopy:bool}
+ *         chordsOnto:array<int,mixed>, chordsFrom:int, chordsLost:list<string>, keepCopy:bool,
+ *         lostLines:list<string>, droppedIds:list<int>, heldIds:list<int>}
+ *   `chordsOnto` is written by duplicate_merge_details.php. `lostLines`, `droppedIds` and
+ *   `heldIds` let the merge list what is left after the details have been copied.
  *   `chordsOnto`: kept line id => the chords it takes from lyrics version `chordsFrom` (D-237).
  *   `chordsLost`: chords that would be deleted, each with its line.
  *   `keepCopy`: a kept-song version with content is replaced, so a history copy is needed first.
@@ -398,15 +396,17 @@ function duplicateMergeWordsPlan(\mysqli $db, string $survivor, string $duplicat
             if (!$isHeld($line)) { $plan['lost'][$line] = $line; }
         }
     }
-    $extras = duplicateMergeExtrasLost(duplicateMergeLineExtras($db, array_column($dropped, 'id')), duplicateMergeLineExtras($db, $heldIds));
+    $lostLines = array_values($plan['lost']);
+    $droppedIds = array_column($dropped, 'id');
+    $extras = duplicateMergeExtrasLost(duplicateMergeLineExtras($db, $droppedIds), duplicateMergeLineExtras($db, $heldIds));
     $plan['lost'] = array_values(array_unique(array_merge(array_values($plan['lost']), $extras)));
 
     $stay = array_values(array_filter($kept, static fn(array $k): bool => !in_array($k['id'], $plan['remove'], true)));
     $main = $going['ihymns'] ?? null;
     if ($main !== null && in_array($main['id'], $plan['move'], true)) { $main = null; }
-    $chords = duplicateMergeChordsPlan($db, $survivor, $stay, $dropped, $kept['ihymns'] ?? null, $main);
+    $chords = duplicateMergeChordsPlan($db, $survivor, $duplicate, $stay, $dropped, $kept['ihymns'] ?? null, $main);
     return $plan + ['chordsOnto' => $chords['onto'], 'chordsFrom' => $chords['from'], 'chordsLost' => $chords['lost'],
-        'keepCopy' => $keepCopy];
+        'keepCopy' => $keepCopy, 'lostLines' => $lostLines, 'droppedIds' => $droppedIds, 'heldIds' => $heldIds];
 }
 
 /**
@@ -463,7 +463,6 @@ function duplicateMergeWordsApply(\mysqli $db, string $survivor, string $duplica
         $run('UPDATE tblLyrics SET SongId = ?, Source = ? WHERE Id = ?', 'ssi', $duplicate, $source, $id);
         $follow($id, $duplicate);
     }
-    if ($plan['chordsOnto'] !== []) { duplicateMergeChordsApply($db, $survivor, $plan['chordsOnto']); }
     if ($keptBefore === null) { return false; }
 
     /* #2508 — a public-domain confirmation was about the words that were there. Words arriving

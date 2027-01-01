@@ -201,11 +201,11 @@ $song('BBB-10', ['morning has broken', 'Like the first morning!', 'BLACKBIRD has
 $r = duplicateSongMergeExecute($db, 'AAA-10', 'BBB-10', false, null, true);
 chk('the same words laid out differently merge unasked', $r['ok'], json_encode($r));
 $song('AAA-11', ['Amazing grace']);
-$song('BBB-11', ['Amazing grace']);
+$song('BBB-11', ['Amazing grace', 'How sweet the sound']);
 $lyr = $one("SELECT Id FROM tblLyrics WHERE SongId = 'BBB-11'");
 $db->query("INSERT INTO tblLyricLineTranslations (LineId, LyricsId, TargetLanguage, Text) VALUES ({$ids('BBB-11')[0]}, {$lyr}, 'cy', 'Gras')");
-$r = duplicateSongMergeExecute($db, 'AAA-11', 'BBB-11', false, null);
-chk('a translation that does not move is listed and kept', $r['ok'] && ($r['leftOnRemoved'] ?? []) === ['Translation: Gras']
+$r = duplicateSongMergeExecute($db, 'AAA-11', 'BBB-11', false, null, true);
+chk('a translation that does not move is listed and kept', $r['ok'] && in_array('Translation: Gras', $r['leftOnRemoved'] ?? [], true)
     && $one("SELECT COUNT(*) FROM tblLyricLineTranslations WHERE LyricsId = {$lyr}") === 1, json_encode($r));
 
 /* Another source of words both songs have. */

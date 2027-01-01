@@ -775,7 +775,8 @@ return [
            duplicate_song endpoint (manage/editor/api2.php) now writes it via
            INSERT...SELECT when copying a song's alt titles, so it is no longer
            reader-with-no-writer. Removing the entry keeps the count exact. */
-        'tblPresentationSlideOverrides' => '#2073 read by lyricLinesSnapshotDeletedEnrichment() so a delete does not lose it silently; the writer is the not-yet-built slide-override editor',
+        /* 'tblPresentationSlideOverrides' RETIRED #2508: a merge now moves its rows, which this
+           scan counts as a writer. Nothing yet creates a row (no slide-override editor). */
         /* 'tblSongArrangements' entry RETIRED #2296: the ProPresenter import writes it. */
         /* 'tblSongRoyaltyIds' and 'tblSongScriptureRefs' RETIRED #2520: a merge now moves their
            rows, which this scan counts as a writer. Nothing yet creates a row in either. */

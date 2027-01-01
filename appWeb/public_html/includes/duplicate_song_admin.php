@@ -90,6 +90,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'duplicate_song_groups.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'duplicate_merge_words.php';  /* #2441 — the words, never dropped unasked */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'duplicate_merge_records.php';  /* #2520 — records that move with the song */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'duplicate_merge_links.php';    /* D-238 — links to lines and sections */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'duplicate_merge_details.php';  /* D-238 — details copied when certain */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'php_limits.php';         /* phpEnsureMemoryFor() for a large catalogue */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_redirects.php';     /* #1343 — permalink forwarding on merge */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_external_ids.php';  /* #1749 — move the store's rows to the kept song */
@@ -415,8 +416,11 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
         /* Which line and section of one is certainly which of the other: before anything moves. */
         $pairs = duplicateMergeCounterparts($db, $survivor, $duplicate);
         $before = duplicateMergeSongCounts($db, $duplicate);
+        /* D-238 — what is certain enough to copy, decided before anything moves. */
+        $details = duplicateMergeDetailsPlan($db, $survivor, $duplicate, $plan, $userId);
         $ccli = duplicateMergeCcli($db, $survivor, $duplicate, $userId);   /* #2520 */
         $unconfirmed = duplicateMergeWordsApply($db, $survivor, $duplicate, $plan);
+        duplicateMergeDetailsApply($db, $details);
         /* Anything swapped ONTO the hidden copy has not been confirmed there. */
         if ($plan['moveIn'] || $plan['remove'] !== []) { pdUnconfirm($db, [$duplicate], 'both'); }
         /* D-236 — no yes: they still move, but the music is no longer confirmed. */
@@ -470,6 +474,8 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
                isrc rows into its tblSongs.Isrc column. */
             songExternalIdSyncIsrcDenorm($db, $survivor);
         }
+
+        duplicateMergeDetailsApplyLate($details);
 
         /* Translation links. One between the two songs stays as it is: re-pointed, it would
            name the kept song twice. */
@@ -536,7 +542,11 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
            leaving a count that disagrees with the songs). */
         require_once __DIR__ . DIRECTORY_SEPARATOR . 'songbook_count.php';
         songbookRecomputeSongCount($db, ...$bookAbbrs);
-        if ($ccli['carried'] || $plan['chordsOnto'] !== []) { ed2_touchRevision($db, $survivor, $userId, 'merge', true, true); }
+        /* Listed from what each song holds now, so nothing copied is called left behind. */
+        $left = array_values(array_unique(array_merge($plan['lostLines'],
+            duplicateMergeExtrasLost(duplicateMergeLineExtras($db, $plan['droppedIds']), duplicateMergeLineExtras($db, $plan['heldIds'])),
+            duplicateMergeDetailsLeft($details), $plan['chordsLost'])));
+        if ($ccli['carried'] || $details['copy'] !== [] || $plan['chordsOnto'] !== []) { ed2_touchRevision($db, $survivor, $userId, 'merge', true, true); }
 
         $db->commit();
         /* The kept song may now have audio or sheet music it did not have. Never throws. */
@@ -578,8 +588,8 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
             'tables'     => count(DUPLICATE_SONG_MERGE_FK_TABLES_SINGLE)
                           + count(DUPLICATE_SONG_MERGE_FK_TABLES_PAIR)
                           + count(DUPLICATE_SONG_MERGE_SOFT_REFS),
-        ] + ($plan['lost'] !== [] || $plan['chordsLost'] !== []
-                ? ['leftOnRemoved' => array_values(array_merge($plan['lost'], $plan['chordsLost']))] : [])
+        ] + ($left !== [] ? ['leftOnRemoved' => $left] : [])
+          + ($details['copy'] !== [] ? ['detailsCopied' => $details['copy']] : [])
           + ($unconfirmed ? ['wordsConfirmationRemoved' => true] : [])
           + ($musicUnconfirmed ? ['musicConfirmationRemoved' => true] : []);
     } catch (\Throwable $e) {
