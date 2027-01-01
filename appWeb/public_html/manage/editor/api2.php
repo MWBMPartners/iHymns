@@ -325,7 +325,7 @@ declare(strict_types=1);
  *                               column exists (boolean-gated SQL fragment, rule #5 carve-out) —
  *                               a pre-works-identity install still returns ISWC-based rows.
  *   POST song_work_autolink     { songId }                    -> { ok, linked, workId, workTitle,
- *                               workSlug, songCount, created, createdParent, rehomed, refined,
+ *                               workSlug, songCount, created, createdParent, rehomed, filled, refined,
  *                               conflict, iswcInvalid }
  *                               #1860 Phase 3 — the commit-time hook Editor2 fires after a
  *                               CCLI/ISWC field save lands (§7, a FOLLOW-UP build). Server-
@@ -344,7 +344,7 @@ declare(strict_types=1);
  *                               { songId, workId, unlink:true } -> the ONLY manual-unlink
  *                                                     surface (§3.3.1 reserves unlink to humans)
  *                               -> { ok, linked, workId, workTitle, workSlug, songCount, created,
- *                                    createdParent:false, rehomed:false, refined:false,
+ *                                    createdParent:false, rehomed:false, filled:false, refined:false,
  *                                    conflict:null, iswcInvalid:false } (link / create-by-title)
  *                               -> { ok, unlinked:true, deleted } (unlink; already-gone -> deleted:0,
  *                                    the idempotent-double-click posture of song_link_remove above)
@@ -2312,6 +2312,7 @@ try {
             'created'       => $result['created'],
             'createdParent' => $result['createdParent'],
             'rehomed'       => $result['rehomed'],
+            'filled'        => $result['filled'],
             'refined'       => $result['refined'],
             'conflict'      => $result['conflict'],
             'iswcInvalid'   => $result['iswcInvalid'],
@@ -2395,6 +2396,7 @@ try {
             'created'       => $created,
             'createdParent' => false,
             'rehomed'       => false,
+            'filled'        => false,
             'refined'       => false,
             'conflict'      => null,
             'iswcInvalid'   => false,

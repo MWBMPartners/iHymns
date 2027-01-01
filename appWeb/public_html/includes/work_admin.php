@@ -19,26 +19,20 @@ declare(strict_types=1);
  * `publisher_admin.php` / `org_logo_admin.php` (rule #22 — one shared core,
  * every caller delegates, nobody re-forks the lookup).
  *
- * DETAILED / WHY (design doc `.claude/ilyrics-internal-ids-work-model-plan.md`
- * §3.3/§3.4, build spec `work-model-spec.md` §2)
+ * DETAILED / WHY (plan `docs/plans/work-from-identifiers.md`, owner decision
+ * D-258, issue #2604)
  * ----------------------------------------------------------------------------
- * ISWC identifies a COMPOSITION; CCLI (SongSelect) numbers a specific
- * ARRANGEMENT/EDITION of it — so "Amazing Grace" (the composition, one ISWC)
- * and "Amazing Grace (My Chains Are Gone)" (a distinct CCLI-numbered
- * arrangement) are legitimately two `tblWorks` rows, linked by
- * `ParentWorkId`. The precedence rule the owner set (design §3.3, §5.4):
- * a hard ISWC match ALWAYS wins the parent slot; a CCLI work is always a
- * CHILD of its ISWC parent, never the reverse ("adopt-first-CCLI-onto-the-
- * ISWC-parent" was explicitly rejected) — because adopting whichever CCLI
- * arrived FIRST would make the resulting graph depend on save ORDER, and
- * the owner's requirement is that it must not: any entry sequence for the
- * same facts converges to the identical graph (`workLinkPlan()`'s T13 test
- * proves this by executing three different orders and diffing the result).
+ * A song's ISWC and CCLI number normally describe the same version, so they go
+ * on ONE `tblWorks` row. A Work that already holds one of them is used and its
+ * missing number is filled in. A DIFFERENT CCLI number under a Work that has
+ * one becomes a child of it (#1860). A corrected number follows onto the Work
+ * only when this song is the Work's only song (D-258). Nothing here ever
+ * changes a Work's parent.
  *
  * The decision logic is split PURE-from-I/O, the same shape
  * `song_relocate.php`'s `songRelocateCascadeGaps()` / `…Verdict()` split
  * uses: `workLinkPlan()` below takes "what the DB currently holds" (two
- * possibly-null `tblWorks` rows + the song's current memberships) and
+ * possibly-null `tblWorks` rows + facts about the song's current memberships) and
  * returns "the writes to perform" as a plain op list — no `\mysqli` inside
  * it anywhere, so the §3.3 decision table can be CALLED in a test rather
  * than read out of the source (rule #34;
@@ -50,39 +44,13 @@ declare(strict_types=1);
  * #35 — a client renders its badge from the SERVER's truth, never from
  * what it sent).
  *
- * SIGNATURE DELTA FROM THE DESIGN DOC AS FIRST DRAFTED (recorded here per
- * the build spec §8, and in the design doc's own §3.4): `workLinkPlan()`
- * carries an ADDITIONAL, optional 5th `$songMemberships` parameter, plus a
- * `unlink_song` "refinement" op the decision table's row D describes. Why:
- * design §3.3.5's "the song links to the MOST SPECIFIC work only, never
- * double-linked" and the order-independence invariant are UNSATISFIABLE
- * without it. Concretely — a song saved with ONLY an ISWC first links to
- * the ISWC parent; if a CCLI is added on a LATER save, the correct outcome
- * is the song ends up linked to the CHILD ONLY (the parent is still
- * reachable by `ParentWorkId` traversal) — exactly as if both identifiers
- * had been entered in the SAME save. A plan that only ever ADDS links (a
- * bare `INSERT … ON DUPLICATE KEY UPDATE`) would leave the song
- * double-linked to BOTH the parent and the child, and — because a
- * both-at-once save never creates that parent membership in the first
- * place — the two entry orders would produce DIFFERENT final graphs. The
- * refinement is scoped narrowly on purpose: it only ever removes a DIRECT
- * membership in the immediate parent of a work the song was JUST linked to
- * as a child, never walks further up the tree, and never touches a
- * membership in an unrelated work — this is a SPECIFICITY MOVE (the song
- * is still "part of" the parent work by traversal), not the auto-unlink
- * design §3.3.1 forbids (that rule is about identifier CLEARING, a
- * different case entirely — clearing never removes ANY membership, rows 1
- * and the D-row's own scoping both hold that line).
+ * THE ONE LINK PER SONG: a song linked to a child is dropped from the child's
+ * parent (`unlink_song`, a move to the more specific Work, not an unlink on
+ * clearing; clearing a number never removes any membership).
  *
- * THE CONFLICT BRANCH (design §3.3 row 3's third bullet) is intentionally
- * CONSERVATIVE: when the CCLI work is already parented under some work that
- * is NOT the entered ISWC's parent — whether that other parent is itself
- * ISWC-keyed or a hand-curated suite with no ISWC at all — this core
- * refuses to re-home it AND refuses to mint an orphan ISWC parent for
- * nothing. It still links the song to the CCLI work (the identifier match
- * is still real) and reports `conflict` as a STRING FIELD on the 200
- * response, never an HTTP failure (design §3.3 preamble) — a work-link
- * ambiguity must never cost a curator their song save.
+ * WARNINGS NEVER BLOCK: a clash between the numbers and the Works is reported as
+ * the `conflict` STRING on a 200 answer. A Work-link doubt must never cost a
+ * curator their song save.
  *
  * WHAT THIS FILE DOES **NOT** DO (build spec §5 — explicit non-goals of
  * this commit; do not "helpfully" add any of these here):
@@ -288,221 +256,222 @@ function workSlugEnsureUnique(\mysqli $db, string $base, ?int $excludeId = null)
  * ========================================================================== */
 
 /**
- * The §3.3 decision table, implemented EXACTLY (plus the §3.4-delta
- * refinement, row D) — PURE, no `\mysqli` anywhere in this function, the
- * `songRelocateCascadeVerdict()` discipline: the decision is CALLED in a
- * test (`tests/php/test-work-link-plan.php`), never read out of the
- * source.
+ * Which writes should happen when a song has these numbers (plan
+ * `docs/plans/work-from-identifiers.md` section 3). PURE: no database, so every
+ * row of the table is CALLED in `tests/php/test-work-link-plan.php`.
  *
- * ELI5: "given what's already in the database, and what identifiers this
- * song just got, what writes should happen?" — this function only ever
- * PLANS those writes; it never talks to MySQL itself.
+ * ELI5: "given what the database holds and the numbers on this song, what should
+ * change?" It only plans; it never talks to MySQL.
  *
- * DETAILED — the op vocabulary the I/O executor (`workFindOrLinkByIdentifier()`
- * below) resolves in ORDER (a `create_work` op earlier in the list mints
- * the id a later op's `parentRef`/`targetRef` points at):
+ * I is the Work holding the ISWC, C the Work holding the CCLI number.
+ * Row numbers below are the plan's.
  *
- *   ['op'=>'create_work', 'ref'=>'parent', 'iswc'=>string]
- *   ['op'=>'create_work', 'ref'=>'child', 'ccli'=>string,
- *        'parentRef'=>'parent'|null, 'parentId'=>?int]
- *   ['op'=>'set_parent', 'workId'=>int, 'parentRef'=>'parent'|null, 'parentId'=>?int]
- *   ['op'=>'link_song', 'targetRef'=>'parent'|'child'|null, 'targetId'=>?int]
- *   ['op'=>'unlink_song', 'workId'=>int]   -- refinement ONLY (row D), never identifier-clearing
+ * Op list (the executor runs them in order):
+ *   ['op'=>'create_work', 'iswc'=>?string, 'ccli'=>?string, 'parentId'=>?int]
+ *   ['op'=>'fill_work', 'workId'=>int, 'iswc'?=>string, 'oldIswc'?=>?string,
+ *        'ccli'?=>string, 'oldCcli'?=>?string]
+ *        (an old value of null/'' means "only while still empty"; anything
+ *        else means "only while it still says this")
+ *   ['op'=>'link_song', 'targetRef'=>'new'|null, 'targetId'=>?int]
+ *   ['op'=>'unlink_song', 'workId'=>int]
  *
- * THE INVARIANT this table yields (design §3.3, verbatim requirement): the
- * plan NEVER writes a `Ccli` onto an ISWC-keyed parent row, and NEVER
- * writes an `Iswc` onto a CCLI-keyed child row — one work row per distinct
- * CCLI, one parent row per distinct ISWC, and any entry SEQUENCE for the
- * same eventual facts converges to the identical graph (memberships
- * included) — proven by execution, not by reading the source, in
- * `tests/php/test-work-link-plan.php`'s T13.
- *
- * @param ?array $byIswc  tblWorks row found by Iswc = $iswc (keys: Id, ParentWorkId,
- *                        Iswc, Ccli, Title, Slug), or null.
- * @param ?array $byCcli  tblWorks row found by Ccli = $ccli (same keys), or null.
- * @param string $ccli    Canonical CCLI ('' = absent) — already through ihymns_canonical_ccli().
- * @param string $iswc    Canonical ISWC ('' = absent) — already through ihymns_canonical_iswc();
- *                        a malformed input (null from the fold) is resolved by the CALLER to
- *                        '' + an iswcInvalid flag, so this function never sees null.
- * @param array  $songMemberships Current tblWorkSongs rows for the song, each
- *                        ['WorkId'=>int, 'ParentWorkId'=>?int] (ParentWorkId of the member
- *                        WORK, joined by the caller). Default [] = plan without refinement.
- * @return array{ops: list<array>, conflict: ?string}
+ * @param ?array $byIswc Work found by ISWC: Id, ParentWorkId, Iswc, Ccli, Title,
+ *                       plus HasCcliChild (bool).
+ * @param ?array $byCcli Work found by CCLI number: the same keys, plus
+ *                       ParentIswc (?string).
+ * @param string $ccli   Canonical CCLI number ('' = none).
+ * @param string $iswc   Canonical ISWC ('' = none).
+ * @param array  $songMemberships One per Work the song is in: WorkId,
+ *                       ParentWorkId, Iswc, Ccli, Title, ParentIswc, SongCount,
+ *                       HasChildren, HasMedley.
+ * @return array{ops: list<array>, conflict: ?string, targetId: ?int, targetRef: ?string}
  */
 function workLinkPlan(?array $byIswc, ?array $byCcli, string $ccli, string $iswc, array $songMemberships = []): array
 {
-    /* member(x): is the song already a DIRECT tblWorkSongs member of work x? */
-    $member = static function (int $workId, array $memberships): bool {
-        foreach ($memberships as $m) {
-            if ((int)($m['WorkId'] ?? 0) === $workId) {
-                return true;
-            }
-        }
-        return false;
-    };
-    /* covered(x): member(x), OR the song is already a member of some MORE
-       SPECIFIC child of x (a membership row whose OWN ParentWorkId is x) —
-       a more-specific membership already represents the song under x, so
-       linking directly to x too would be a redundant, less-specific link. */
-    $covered = static function (int $workId, array $memberships) use ($member): bool {
-        if ($member($workId, $memberships)) {
-            return true;
-        }
-        foreach ($memberships as $m) {
-            if (isset($m['ParentWorkId']) && (int)$m['ParentWorkId'] === $workId) {
-                return true;
-            }
-        }
-        return false;
-    };
-    /* Row D — refinement: after linking the song to a CHILD whose parent is
-       $parentId, drop any DIRECT membership the song still holds in that
-       EXACT parent (a specificity move, not an unlink — §3.3.1 is about
-       identifier CLEARING and is untouched by this). $parentId is null
-       whenever the parent was JUST minted in this very plan (a 'parent' ref
-       with no numeric id yet) — such an id cannot possibly appear in
-       $songMemberships (rows read from the DB before this plan ran), so the
-       loop is then structurally a no-op; kept uniform rather than
-       special-cased so every row that ends in a child link (5/6/8/9) shares
-       one code path. Direct parent only: never walks further up, never
-       touches a membership in an unrelated work. */
-    $refine = static function (?int $parentId, array $memberships) use ($member): array {
-        if ($parentId === null) {
-            return [];
-        }
-        return $member($parentId, $memberships) ? [['op' => 'unlink_song', 'workId' => $parentId]] : [];
-    };
+    $answer = static fn(array $ops, ?int $targetId, ?string $targetRef = null, ?string $conflict = null): array
+        => ['ops' => $ops, 'conflict' => $conflict, 'targetId' => $targetId, 'targetRef' => $targetRef];
 
-    /* Row 1 — both empty: no-op. The auto-linker NEVER auto-unlinks on
-       cleared identifiers (§3.3.1). */
+    /* Both empty: nothing. Clearing a number never changes a Work. */
     if ($iswc === '' && $ccli === '') {
-        return ['ops' => [], 'conflict' => null];
+        return $answer([], null);
     }
 
-    /* Rows 2/3 — ISWC only. */
+    $text   = static fn(?array $row, string $key): string => trim((string)($row[$key] ?? ''));
+    /* Stored numbers are compared folded the same way as the song's. */
+    $iswcOf = static function (?string $v): string {
+        $v = trim((string)$v);
+        return $v === '' ? '' : (ihymns_canonical_iswc($v) ?? $v);
+    };
+    $ccliOf = static function (?string $v): string {
+        $v = trim((string)$v);
+        return $v === '' ? '' : ihymns_canonical_ccli($v);
+    };
+    $name = static fn(?array $row): string => "'" . (string)($row['Title'] ?? '') . "'";
+
+    $memberIds = array_map(static fn(array $m): int => (int)$m['WorkId'], $songMemberships);
+    $isMember  = static fn(int $id): bool => in_array($id, $memberIds, true);
+
+    /* Link unless already there; drop a direct membership of the parent. */
+    $link = static function (int $workId, ?int $parentId) use ($isMember): array {
+        $ops = $isMember($workId) ? [] : [['op' => 'link_song', 'targetRef' => null, 'targetId' => $workId]];
+        if ($parentId !== null && $isMember($parentId)) {
+            $ops[] = ['op' => 'unlink_song', 'workId' => $parentId];
+        }
+        return $ops;
+    };
+    $parentOf = static fn(array $row): ?int => $row['ParentWorkId'] !== null ? (int)$row['ParentWorkId'] : null;
+
+    /* Row 10 (D-258): a corrected number follows onto the Work when the song is
+       in it, no other song is, it has no child Works or medley links, and no
+       other Work holds the new number. Checked before every other row. */
+    $candidates = [];
+    foreach ($songMemberships as $m) {
+        if ((int)$m['SongCount'] !== 1 || !empty($m['HasChildren']) || !empty($m['HasMedley'])) {
+            continue;
+        }
+        $id      = (int)$m['WorkId'];
+        $set     = [];
+        $changed = false;
+        $usable  = true;
+        foreach ([
+            ['iswc', 'oldIswc', $iswc, 'Iswc', $byIswc, $iswcOf],
+            ['ccli', 'oldCcli', $ccli, 'Ccli', $byCcli, $ccliOf],
+        ] as [$key, $oldKey, $wanted, $column, $holder, $fold]) {
+            if ($wanted === '') {
+                continue;
+            }
+            $has = $fold($text($m, $column));
+            if ($holder !== null) {
+                /* Held already: by this Work, or by its parent (an old pair whose
+                   other number has not changed). Anything else is not a typo. */
+                $holderId = (int)$holder['Id'];
+                if ($holderId !== $id && !($holderId === (int)($m['ParentWorkId'] ?? 0) && $has === '')) {
+                    $usable = false;
+                }
+                continue;
+            }
+            if ($has === $wanted) {
+                continue;
+            }
+            /* Never give a child an ISWC its parent disagrees with (row 5). */
+            if ($key === 'iswc' && $has === '' && $iswcOf($m['ParentIswc'] ?? null) !== '') {
+                continue;
+            }
+            $set[$key]    = $wanted;
+            $set[$oldKey] = $m[$column];
+            $changed      = $changed || $has !== '';
+        }
+        if ($usable && $changed) {
+            $candidates[] = ['op' => 'fill_work', 'workId' => $id] + $set;
+        }
+    }
+    if (count($candidates) === 1) {
+        return $answer($candidates, $candidates[0]['workId']);
+    }
+
+    /* The song's only Work, with no numbers and no other songs (rows 1 and 11). */
+    $empty = null;
+    if (count($songMemberships) === 1) {
+        $m = $songMemberships[0];
+        if ($text($m, 'Iswc') === '' && $text($m, 'Ccli') === '' && (int)$m['SongCount'] === 1
+            && ($iswc === '' || $iswcOf($m['ParentIswc'] ?? null) === '')) {
+            $empty = (int)$m['WorkId'];
+        }
+    }
+    /* Neither number is on a Work: fill the empty one, or make one. */
+    $fresh = static function () use ($answer, $empty, $iswc, $ccli): array {
+        if ($empty !== null) {
+            $op = ['op' => 'fill_work', 'workId' => $empty];
+            if ($iswc !== '') { $op += ['iswc' => $iswc, 'oldIswc' => null]; }
+            if ($ccli !== '') { $op += ['ccli' => $ccli, 'oldCcli' => null]; }
+            return $answer([$op], $empty);
+        }
+        return $answer([
+            ['op' => 'create_work', 'iswc' => $iswc === '' ? null : $iswc, 'ccli' => $ccli === '' ? null : $ccli, 'parentId' => null],
+            ['op' => 'link_song', 'targetRef' => 'new', 'targetId' => null],
+        ], null, 'new');
+    };
+
+    /* Row 11: one number only. */
     if ($ccli === '') {
         if ($byIswc === null) {
-            return [
-                'ops' => [
-                    ['op' => 'create_work', 'ref' => 'parent', 'iswc' => $iswc],
-                    ['op' => 'link_song', 'targetRef' => 'parent', 'targetId' => null],
-                ],
-                'conflict' => null,
-            ];
+            return $fresh();
         }
-        $pId = (int)$byIswc['Id'];
-        $ops = $covered($pId, $songMemberships)
-            ? []
-            : [['op' => 'link_song', 'targetRef' => null, 'targetId' => $pId]];
-        return ['ops' => $ops, 'conflict' => null];
+        $id = (int)$byIswc['Id'];
+        /* A membership of a child already stands for the song under this Work. */
+        foreach ($songMemberships as $m) {
+            if ((int)($m['ParentWorkId'] ?? 0) === $id) {
+                return $answer([], $id);
+            }
+        }
+        return $answer($link($id, null), $id);
     }
-
-    /* Rows 10/11 — CCLI only. */
     if ($iswc === '') {
         if ($byCcli === null) {
-            return [
-                'ops' => [
-                    ['op' => 'create_work', 'ref' => 'child', 'ccli' => $ccli, 'parentRef' => null, 'parentId' => null],
-                    ['op' => 'link_song', 'targetRef' => 'child', 'targetId' => null],
-                ],
-                'conflict' => null,
-            ];
+            return $fresh();
         }
-        $cId = (int)$byCcli['Id'];
-        $ops = $member($cId, $songMemberships)
-            ? []
-            : [['op' => 'link_song', 'targetRef' => null, 'targetId' => $cId]];
-        return ['ops' => $ops, 'conflict' => null];
+        $id = (int)$byCcli['Id'];
+        return $answer($link($id, null), $id);
     }
 
-    /* Both ISWC and CCLI present — rows 4-9. */
-    if ($byCcli !== null) {
-        $cId     = (int)$byCcli['Id'];
-        $cParent = $byCcli['ParentWorkId'] !== null ? (int)$byCcli['ParentWorkId'] : null;
-
-        /* Row 4 — one hand-curated work carries BOTH ids. No create, no set_parent. */
-        if ($byIswc !== null && $cId === (int)$byIswc['Id']) {
-            $ops = $member($cId, $songMemberships)
-                ? []
-                : [['op' => 'link_song', 'targetRef' => null, 'targetId' => $cId]];
-            return ['ops' => $ops, 'conflict' => null];
-        }
-
-        /* Row 5 — C exists standalone: RE-HOME it under P (minting P first
-           if it doesn't exist yet). Covers "CCLI first, ISWC later" —
-           precedence holds regardless of entry order. */
-        if ($cParent === null) {
-            $ops = [];
-            $parentRef = null;
-            $parentId  = null;
-            if ($byIswc === null) {
-                $ops[] = ['op' => 'create_work', 'ref' => 'parent', 'iswc' => $iswc];
-                $parentRef = 'parent';
-            } else {
-                $parentId = (int)$byIswc['Id'];
-            }
-            $ops[] = ['op' => 'set_parent', 'workId' => $cId, 'parentRef' => $parentRef, 'parentId' => $parentId];
-            if (!$member($cId, $songMemberships)) {
-                $ops[] = ['op' => 'link_song', 'targetRef' => null, 'targetId' => $cId];
-            }
-            $ops = array_merge($ops, $refine($parentId, $songMemberships));
-            return ['ops' => $ops, 'conflict' => null];
-        }
-
-        /* Row 6 — already correctly parented under P. */
-        if ($byIswc !== null && $cParent === (int)$byIswc['Id']) {
-            $ops = $member($cId, $songMemberships)
-                ? []
-                : [['op' => 'link_song', 'targetRef' => null, 'targetId' => $cId]];
-            $ops = array_merge($ops, $refine((int)$byIswc['Id'], $songMemberships));
-            return ['ops' => $ops, 'conflict' => null];
-        }
-
-        /* Row 7 — CONFLICT: C is parented under some OTHER work (an ISWC
-           parent that isn't P, or a hand-curated parent when P doesn't even
-           exist). Conservative on purpose: C's existing parent may be a
-           hand-curated suite with no ISWC of its own — re-homing it, or
-           minting an orphan ISWC parent for nothing, would destroy curator
-           structure. Still links the song to C (the identifier match is
-           real); no set_parent, no create_work. */
-        $ops = $member($cId, $songMemberships)
-            ? []
-            : [['op' => 'link_song', 'targetRef' => null, 'targetId' => $cId]];
-        $conflict = sprintf(
-            'Work #%d (CCLI %s) is already parented under work #%d, which does not match the entered ISWC %s. Not re-homed — review at /manage/works.',
-            $cId,
-            $ccli,
-            (int)$cParent,
-            $iswc
-        );
-        return ['ops' => $ops, 'conflict' => $conflict];
+    /* Both numbers. */
+    if ($byIswc === null && $byCcli === null) {
+        return $fresh();                                        /* row 1 */
     }
 
-    /* $byCcli === null from here. */
-
-    /* Row 8 — CCLI missing, ISWC parent exists: create the child under it. */
-    if ($byIswc !== null) {
-        $pId = (int)$byIswc['Id'];
-        $ops = [
-            ['op' => 'create_work', 'ref' => 'child', 'ccli' => $ccli, 'parentRef' => null, 'parentId' => $pId],
-            ['op' => 'link_song', 'targetRef' => 'child', 'targetId' => null],
+    if ($byCcli === null) {
+        $iId = (int)$byIswc['Id'];
+        $has = $ccliOf($text($byIswc, 'Ccli'));
+        if ($has === $ccli) {
+            return $answer($link($iId, null), $iId);
+        }
+        if ($has === '' && empty($byIswc['HasCcliChild'])) {    /* row 2 */
+            $ops = [['op' => 'fill_work', 'workId' => $iId, 'ccli' => $ccli, 'oldCcli' => null]];
+            return $answer(array_merge($ops, $link($iId, null)), $iId);
+        }
+        $ops = [                                                /* rows 3 and 4 */
+            ['op' => 'create_work', 'iswc' => null, 'ccli' => $ccli, 'parentId' => $iId],
+            ['op' => 'link_song', 'targetRef' => 'new', 'targetId' => null],
         ];
-        $ops = array_merge($ops, $refine($pId, $songMemberships));
-        return ['ops' => $ops, 'conflict' => null];
+        if ($isMember($iId)) {
+            $ops[] = ['op' => 'unlink_song', 'workId' => $iId];
+        }
+        return $answer($ops, null, 'new');
     }
 
-    /* Row 9 — neither exists: mint both, link to the CHILD only (§3.3.5 —
-       most-specific-only); parent-level listings derive by ParentWorkId
-       traversal. */
-    $ops = [
-        ['op' => 'create_work', 'ref' => 'parent', 'iswc' => $iswc],
-        ['op' => 'create_work', 'ref' => 'child', 'ccli' => $ccli, 'parentRef' => 'parent', 'parentId' => null],
-        ['op' => 'link_song', 'targetRef' => 'child', 'targetId' => null],
-    ];
-    /* Refinement D against the freshly-minted parent: structurally always a
-       no-op today (see $refine's doc-comment above) — kept for uniformity. */
-    $ops = array_merge($ops, $refine(null, $songMemberships));
-    return ['ops' => $ops, 'conflict' => null];
+    $cId = (int)$byCcli['Id'];
+
+    if ($byIswc === null) {
+        $has = $iswcOf($text($byCcli, 'Iswc'));
+        if ($has === '') {
+            $parentIswc = $iswcOf($byCcli['ParentIswc'] ?? null);
+            if ($parentIswc !== '' && $parentIswc !== $iswc) {  /* row 5, warned */
+                return $answer($link($cId, null), $cId, null,
+                    'This CCLI number belongs to the work ' . $name($byCcli) . ', which is filed under a work with a different ISWC. Nothing was changed. Check it in Manage works.');
+            }
+            $ops = [['op' => 'fill_work', 'workId' => $cId, 'iswc' => $iswc, 'oldIswc' => null]];
+            return $answer(array_merge($ops, $link($cId, null)), $cId);   /* row 5 */
+        }
+        if ($has === $iswc) {
+            return $answer($link($cId, null), $cId);
+        }
+        return $answer($link($cId, null), $cId, null,           /* row 6 */
+            'This CCLI number belongs to the work ' . $name($byCcli) . ', which has a different ISWC. Nothing was changed. Check it in Manage works.');
+    }
+
+    $iId = (int)$byIswc['Id'];
+    if ($cId === $iId) {
+        return $answer($link($cId, null), $cId);                /* row 7 */
+    }
+    if ($parentOf($byCcli) === $iId) {
+        return $answer($link($cId, $iId), $cId);                /* row 8 */
+    }
+    /* Row 9: two unrelated Works. Join nothing; leave the song where it is. */
+    $warning = 'The ISWC and CCLI number on this song belong to two different works (' . $name($byIswc) . ' and ' . $name($byCcli) . '). Nothing was joined. Check them in Manage works.';
+    if ($isMember($iId)) {
+        return $answer([], $iId, null, $warning);
+    }
+    return $answer($link($cId, null), $cId, null, $warning);
 }
 
 /* ============================================================================
@@ -695,20 +664,12 @@ function workFindOrCreateByTitle(\mysqli $db, string $title, string $language = 
 }
 
 /**
- * Mint a `tblWorks` row for a `create_work` plan op. Shared by BOTH branches
- * (`ref === 'parent'` gets an Iswc + no Ccli; `ref === 'child'` gets a Ccli
- * + no Iswc — the invariant that keeps a parent row from ever carrying a
- * CCLI, and a child row from ever carrying an ISWC) so there is exactly one
- * INSERT statement shape, not two drifting copies.
+ * Mint a `tblWorks` row for a `create_work` plan op, titled from the song. It
+ * may hold both numbers (D-258).
  *
- * ELI5: "make a new tblWorks row for this identifier, using the song's own
- * title as a starting point."
+ * ELI5: "make a new Work for these numbers, using the song's title."
  *
- * @param \mysqli    $db
- * @param string     $songTitle
- * @param ?string    $iswc     Set for a 'parent' op, null for a 'child' op.
- * @param ?string    $ccli     Set for a 'child' op, null for a 'parent' op.
- * @param ?int       $parentId ParentWorkId for a 'child' op (null = standalone/parent).
+ * @param ?int $parentId Set only for a second CCLI number under an ISWC Work.
  * @return int The new tblWorks.Id.
  */
 function _workAdminCreateWork(\mysqli $db, string $songTitle, ?string $iswc, ?string $ccli, ?int $parentId): int
@@ -722,12 +683,12 @@ function _workAdminCreateWork(\mysqli $db, string $songTitle, ?string $iswc, ?st
 
     if ($hasIlId) {
         $ins = $db->prepare(
-            'INSERT INTO tblWorks (Title, Slug, Iswc, Ccli, ParentWorkId, IlId) VALUES (?, ?, ?, ?, ?, ?)'
+            'INSERT INTO `tblWorks` (`Title`, `Slug`, `Iswc`, `Ccli`, `ParentWorkId`, `IlId`) VALUES (?, ?, ?, ?, ?, ?)'
         );
         $ins->bind_param('ssssis', $title, $slug, $iswc, $ccli, $parentId, $ilId);
     } else {
         $ins = $db->prepare(
-            'INSERT INTO tblWorks (Title, Slug, Iswc, Ccli, ParentWorkId) VALUES (?, ?, ?, ?, ?)'
+            'INSERT INTO `tblWorks` (`Title`, `Slug`, `Iswc`, `Ccli`, `ParentWorkId`) VALUES (?, ?, ?, ?, ?)'
         );
         $ins->bind_param('ssssi', $title, $slug, $iswc, $ccli, $parentId);
     }
@@ -737,47 +698,66 @@ function _workAdminCreateWork(\mysqli $db, string $songTitle, ?string $iswc, ?st
     return $newId;
 }
 
+/** A Work moved on between reading it and writing it; read and decide again. */
+final class WorkAdminStaleRead extends \RuntimeException {}
+
 /**
- * Execute a `workLinkPlan()` op list against the live database, inside the
- * CALLER's transaction. Resolves `parentRef`/`targetRef` against the ids
- * `create_work` ops mint EARLIER in the same list (op order is load-bearing
- * — `workLinkPlan()` always emits a `create_work` before anything that
- * references its ref).
+ * Run a `fill_work` op: set the number(s) only while the old value still holds,
+ * and record the change.
  *
- * @param \mysqli $db
- * @param string  $songId
- * @param string  $songTitle
- * @param list<array> $ops
- * @return array{refIds: array{parent:?int, child:?int}, created:bool, createdParent:bool, rehomed:bool, refined:bool}
+ * @throws WorkAdminStaleRead when the row no longer matches what was read.
+ */
+function _workAdminFillWork(\mysqli $db, string $songId, array $op): void
+{
+    $workId = (int)$op['workId'];
+    $sets = []; $where = []; $setValues = []; $whereValues = []; $changes = [];
+    foreach (['iswc' => ['Iswc', 'oldIswc'], 'ccli' => ['Ccli', 'oldCcli']] as $key => [$column, $oldKey]) {
+        if (!isset($op[$key])) {
+            continue;
+        }
+        $old = $op[$oldKey] ?? null;
+        $sets[] = "`{$column}` = ?";
+        $setValues[] = (string)$op[$key];
+        if ($old === null || $old === '') {
+            $where[] = "(`{$column}` IS NULL OR `{$column}` = '')";
+        } else {
+            $where[] = "`{$column}` = ?";
+            $whereValues[] = (string)$old;
+        }
+        $changes[$key] = ['old' => (string)($old ?? ''), 'new' => (string)$op[$key]];
+    }
+    $values = array_merge($setValues, [$workId], $whereValues);
+    $types  = str_repeat('s', count($setValues)) . 'i' . str_repeat('s', count($whereValues));
+    $stmt = $db->prepare(
+        'UPDATE `tblWorks` SET ' . implode(', ', $sets) . ' WHERE `Id` = ? AND ' . implode(' AND ', $where)
+    );
+    $stmt->bind_param($types, ...$values);
+    $stmt->execute();
+    $changed = $stmt->affected_rows;
+    $stmt->close();
+    if ($changed !== 1) {
+        throw new WorkAdminStaleRead("tblWorks {$workId} changed while its numbers were being written.");
+    }
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'activity_log.php';
+    logActivity('work.identifier_update', 'work', (string)$workId, ['songId' => $songId] + $changes);
+}
+
+/**
+ * Execute a `workLinkPlan()` op list inside the CALLER's transaction. The id a
+ * `create_work` op makes is used by the later `link_song` op.
+ *
+ * @return array{newId:?int, created:bool, filled:bool, refined:bool}
  */
 function _workAdminExecutePlan(\mysqli $db, string $songId, string $songTitle, array $ops): array
 {
-    $refIds        = ['parent' => null, 'child' => null];
-    $created       = false;
-    $createdParent = false;
-    $rehomed       = false;
-    $refined       = false;
-
-    $resolve = static function (?int $id, ?string $ref, array $refIds): ?int {
-        if ($id !== null) {
-            return $id;
-        }
-        return $ref !== null ? ($refIds[$ref] ?? null) : null;
-    };
+    $newId   = null;
+    $filled  = false;
+    $refined = false;
 
     foreach ($ops as $op) {
         switch ($op['op']) {
             case 'create_work': {
-                $ref = $op['ref'];
-                if ($ref === 'parent') {
-                    $newId = _workAdminCreateWork($db, $songTitle, $op['iswc'], null, null);
-                    $createdParent = true;
-                } else {
-                    $parentId = $resolve($op['parentId'] ?? null, $op['parentRef'] ?? null, $refIds);
-                    $newId = _workAdminCreateWork($db, $songTitle, null, $op['ccli'], $parentId);
-                    $created = true;
-                }
-                $refIds[$ref] = $newId;
+                $newId = _workAdminCreateWork($db, $songTitle, $op['iswc'], $op['ccli'], $op['parentId']);
                 /* #2553: the work takes the song's title, so it keeps that title's typed wording too. */
                 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_title_store.php';
                 $held = songTitleStored($db, $songId);
@@ -786,20 +766,15 @@ function _workAdminExecutePlan(\mysqli $db, string $songId, string $songTitle, a
                 }
                 break;
             }
-            case 'set_parent': {
-                $workId   = (int)$op['workId'];
-                $parentId = $resolve($op['parentId'] ?? null, $op['parentRef'] ?? null, $refIds);
-                $upd = $db->prepare('UPDATE tblWorks SET ParentWorkId = ? WHERE Id = ?');
-                $upd->bind_param('ii', $parentId, $workId);
-                $upd->execute();
-                $upd->close();
-                $rehomed = true;
+            case 'fill_work': {
+                _workAdminFillWork($db, $songId, $op);
+                $filled = true;
                 break;
             }
             case 'link_song': {
-                $targetId = $resolve($op['targetId'] ?? null, $op['targetRef'] ?? null, $refIds);
+                $targetId = $op['targetId'] ?? $newId;
                 if ($targetId !== null) {
-                    workLinkSongRow($db, $targetId, $songId);
+                    workLinkSongRow($db, (int)$targetId, $songId);
                 }
                 break;
             }
@@ -811,85 +786,71 @@ function _workAdminExecutePlan(\mysqli $db, string $songId, string $songTitle, a
         }
     }
 
-    return [
-        'refIds'        => $refIds,
-        'created'       => $created,
-        'createdParent' => $createdParent,
-        'rehomed'       => $rehomed,
-        'refined'       => $refined,
-    ];
+    return ['newId' => $newId, 'created' => $newId !== null, 'filled' => $filled, 'refined' => $refined];
 }
 
 /**
- * Read current DB state, plan, and execute — the unit that gets re-run ONCE
- * on a 1062 race (see `workFindOrLinkByIdentifier()`'s doc-comment).
+ * Read current database state, plan, and execute: the unit re-run ONCE when two
+ * saves collide (see `workFindOrLinkByIdentifier()`).
  *
- * @param \mysqli $db
- * @param string  $songId
- * @param string  $songTitle
- * @param string  $ccli Canonical, already normalised.
- * @param string  $iswc Canonical, already normalised.
+ * @param bool $latest On the re-run: lock what is read, so it sees what the
+ *                     other save committed (a plain re-read inside a
+ *                     transaction shows the same old picture).
  * @return array The shape `workFindOrLinkByIdentifier()` returns, minus `ready`/`iswcInvalid`.
  */
-function _workAdminReadPlanExecute(\mysqli $db, string $songId, string $songTitle, string $ccli, string $iswc): array
+function _workAdminReadPlanExecute(\mysqli $db, string $songId, string $songTitle, string $ccli, string $iswc, bool $latest = false): array
 {
-    $byIswc = null;
-    if ($iswc !== '') {
-        $stmt = $db->prepare('SELECT Id, ParentWorkId, Iswc, Ccli, Title, Slug FROM tblWorks WHERE Iswc = ? LIMIT 1');
-        $stmt->bind_param('s', $iswc);
-        $stmt->execute();
-        $byIswc = $stmt->get_result()->fetch_assoc() ?: null;
-        $stmt->close();
-    }
+    $lock = $latest ? ' FOR UPDATE' : '';
+    $hasComponents = _workAdminTableColumnExists($db, 'tblWorkComponents', 'MedleyWorkId');
+    $hasSourceWork = _workAdminTableColumnExists($db, 'tblSongComponents', 'SourceWorkId');
 
-    $byCcli = null;
-    if ($ccli !== '') {
-        $stmt = $db->prepare('SELECT Id, ParentWorkId, Iswc, Ccli, Title, Slug FROM tblWorks WHERE Ccli = ? LIMIT 1');
-        $stmt->bind_param('s', $ccli);
+    $find = static function (string $column, string $value) use ($db, $lock): ?array {
+        $stmt = $db->prepare(
+            "SELECT `w`.`Id`, `w`.`ParentWorkId`, `w`.`Iswc`, `w`.`Ccli`, `w`.`Title`, `p`.`Iswc` AS `ParentIswc`,
+                    EXISTS(SELECT 1 FROM `tblWorks` `c` WHERE `c`.`ParentWorkId` = `w`.`Id`
+                              AND `c`.`Ccli` IS NOT NULL AND `c`.`Ccli` <> '') AS `HasCcliChild`
+               FROM `tblWorks` `w` LEFT JOIN `tblWorks` `p` ON `p`.`Id` = `w`.`ParentWorkId`
+              WHERE `w`.`{$column}` = ? LIMIT 1{$lock}"
+        );
+        $stmt->bind_param('s', $value);
         $stmt->execute();
-        $byCcli = $stmt->get_result()->fetch_assoc() ?: null;
+        $row = $stmt->get_result()->fetch_assoc() ?: null;
         $stmt->close();
-    }
+        return $row;
+    };
+    $byIswc = $iswc !== '' ? $find('Iswc', $iswc) : null;
+    $byCcli = $ccli !== '' ? $find('Ccli', $ccli) : null;
 
-    $memberships = [];
+    $medley = [];
+    if ($hasComponents) {
+        $medley[] = 'EXISTS(SELECT 1 FROM `tblWorkComponents` `wc` WHERE `wc`.`MedleyWorkId` = `w`.`Id` OR `wc`.`ComponentWorkId` = `w`.`Id`)';
+    }
+    if ($hasSourceWork) {
+        $medley[] = 'EXISTS(SELECT 1 FROM `tblSongComponents` `sc` WHERE `sc`.`SourceWorkId` = `w`.`Id`)';
+    }
+    $medleySql = $medley ? '(' . implode(' OR ', $medley) . ')' : '0';
     $stmt = $db->prepare(
-        'SELECT ws.WorkId, w.ParentWorkId
-           FROM tblWorkSongs ws
-           JOIN tblWorks w ON w.Id = ws.WorkId
-          WHERE ws.SongId = ?'
+        "SELECT `ws`.`WorkId`, `w`.`ParentWorkId`, `w`.`Iswc`, `w`.`Ccli`, `w`.`Title`, `p`.`Iswc` AS `ParentIswc`,
+                (SELECT COUNT(*) FROM `tblWorkSongs` `o` WHERE `o`.`WorkId` = `w`.`Id`) AS `SongCount`,
+                EXISTS(SELECT 1 FROM `tblWorks` `c` WHERE `c`.`ParentWorkId` = `w`.`Id`) AS `HasChildren`,
+                {$medleySql} AS `HasMedley`
+           FROM `tblWorkSongs` `ws`
+           JOIN `tblWorks` `w` ON `w`.`Id` = `ws`.`WorkId`
+           LEFT JOIN `tblWorks` `p` ON `p`.`Id` = `w`.`ParentWorkId`
+          WHERE `ws`.`SongId` = ?
+          ORDER BY `ws`.`WorkId`{$lock}"
     );
     $stmt->bind_param('s', $songId);
     $stmt->execute();
-    $res = $stmt->get_result();
-    while ($row = $res->fetch_assoc()) {
-        $memberships[] = [
-            'WorkId'       => (int)$row['WorkId'],
-            'ParentWorkId' => $row['ParentWorkId'] !== null ? (int)$row['ParentWorkId'] : null,
-        ];
-    }
+    $memberships = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
     $stmt->close();
 
     $plan = workLinkPlan($byIswc, $byCcli, $ccli, $iswc, $memberships);
     $exec = _workAdminExecutePlan($db, $songId, $songTitle, $plan['ops']);
 
-    /* Resolve the FINAL link target independent of whether an op actually
-       ran for it — a fully idempotent replay (Row 6's "ops: []" case, Row
-       3's covered() omission) still has a real, already-correct target the
-       response must report (rule #35's "read from what was actually
-       stored", not from what this call happened to write). Priority
-       mirrors §3.3.5 (most-specific-only): the CCLI work wins whenever a
-       CCLI was supplied at all (matches even the Row 7 conflict branch,
-       which still links to C), else the ISWC work. */
-    $targetId = null;
-    if ($ccli !== '') {
-        $targetId = $exec['refIds']['child'] ?? ($byCcli['Id'] ?? null);
-        $targetId = $targetId !== null ? (int)$targetId : null;
-    } elseif ($iswc !== '') {
-        $targetId = $exec['refIds']['parent'] ?? ($byIswc['Id'] ?? null);
-        $targetId = $targetId !== null ? (int)$targetId : null;
-    }
-
-    $snap = $targetId !== null ? workSnapshot($db, $targetId) : null;
+    /* The final Work, whether or not this call had to write anything (rule #35). */
+    $targetId = $plan['targetRef'] === 'new' ? $exec['newId'] : $plan['targetId'];
+    $snap = $targetId !== null ? workSnapshot($db, (int)$targetId) : null;
 
     return [
         'linked'        => $snap !== null,
@@ -898,11 +859,35 @@ function _workAdminReadPlanExecute(\mysqli $db, string $songId, string $songTitl
         'workSlug'      => $snap['workSlug'] ?? null,
         'songCount'     => $snap['songCount'] ?? 0,
         'created'       => $exec['created'],
-        'createdParent' => $exec['createdParent'],
-        'rehomed'       => $exec['rehomed'],
+        'createdParent' => false,   /* kept for API clients; no parent is made automatically now */
+        'rehomed'       => false,   /* kept for API clients; no parent is changed automatically now */
+        'filled'        => $exec['filled'],
         'refined'       => $exec['refined'],
         'conflict'      => $plan['conflict'],
     ];
+}
+
+/** "Is this column there?", remembered per request (optional tables are web-run migrations). */
+function _workAdminTableColumnExists(\mysqli $db, string $table, string $column): bool
+{
+    static $cached = [];
+    $key = $table . '.' . $column;
+    if (!isset($cached[$key])) {
+        try {
+            $stmt = $db->prepare(
+                'SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
+                  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ? LIMIT 1'
+            );
+            $stmt->bind_param('ss', $table, $column);
+            $stmt->execute();
+            $cached[$key] = $stmt->get_result()->fetch_row() !== null;
+            $stmt->close();
+        } catch (\Throwable $e) {
+            if (songRelocateIsTransactionFatal($e)) { throw $e; }
+            $cached[$key] = false;
+        }
+    }
+    return $cached[$key];
 }
 
 /**
@@ -923,8 +908,9 @@ function _workAdminReadPlanExecute(\mysqli $db, string $songId, string $songTitl
  *      `''` + `iswcInvalid:true` — non-blocking; the CCLI branch still runs.
  *   3. Read state, PLAN (`workLinkPlan()`), EXECUTE — inside the CALLER's
  *      transaction (this function opens no BEGIN/COMMIT of its own).
- *   4. 1062 RACE (two curators minting the SAME new identifier at once): the
- *      whole read+plan+execute unit is caught and re-run ONCE — byte-for-byte
+ *   4. RACE (two curators writing the SAME identifier at once: a 1062, or a
+ *      Work that moved between read and write): the whole read+plan+execute
+ *      unit is caught and re-run ONCE, this time with locking reads — byte-for-byte
  *      the TOCTOU discipline `tuneFindOrCreateByName()` documents
  *      (`tune_helpers.php:172-180`). A SECOND 1062 rethrows — that is a
  *      genuinely unexpected failure, not the race this retry exists for.
@@ -938,8 +924,8 @@ function _workAdminReadPlanExecute(\mysqli $db, string $songId, string $songTitl
  * @param string  $ccliRaw Curator/importer-typed CCLI, any formatting.
  * @param string  $iswcRaw Curator/importer-typed ISWC, any formatting.
  * @return array{ready:bool, linked:bool, workId:?int, workTitle:?string, workSlug:?string,
- *               songCount:int, created:bool, createdParent:bool, rehomed:bool, refined:bool,
- *               conflict:?string, iswcInvalid:bool}
+ *               songCount:int, created:bool, createdParent:bool, rehomed:bool, filled:bool,
+ *               refined:bool, conflict:?string, iswcInvalid:bool}
  * @throws \InvalidArgumentException if $songId does not exist in tblSongs.
  */
 function workFindOrLinkByIdentifier(\mysqli $db, string $songId, string $ccliRaw, string $iswcRaw): array
@@ -947,7 +933,7 @@ function workFindOrLinkByIdentifier(\mysqli $db, string $songId, string $ccliRaw
     $notReady = [
         'ready' => false, 'linked' => false, 'workId' => null, 'workTitle' => null,
         'workSlug' => null, 'songCount' => 0, 'created' => false, 'createdParent' => false,
-        'rehomed' => false, 'refined' => false, 'conflict' => null, 'iswcInvalid' => false,
+        'rehomed' => false, 'filled' => false, 'refined' => false, 'conflict' => null, 'iswcInvalid' => false,
     ];
     if (!workAdminReady($db)) {
         return $notReady;
@@ -981,12 +967,12 @@ function workFindOrLinkByIdentifier(\mysqli $db, string $songId, string $ccliRaw
 
     try {
         $result = _workAdminReadPlanExecute($db, $songId, $songTitle, $ccli, $iswc);
-    } catch (\mysqli_sql_exception $e) {
-        if ((int)$e->getCode() !== 1062) {
+    } catch (\mysqli_sql_exception | WorkAdminStaleRead $e) {
+        if ($e instanceof \mysqli_sql_exception && (int)$e->getCode() !== 1062) {
             throw $e;
         }
-        /* TOCTOU race — re-SELECT, re-plan, re-execute ONCE. */
-        $result = _workAdminReadPlanExecute($db, $songId, $songTitle, $ccli, $iswc);
+        /* Two saves collided: read again (locking), plan again, execute ONCE. */
+        $result = _workAdminReadPlanExecute($db, $songId, $songTitle, $ccli, $iswc, true);
     }
 
     $result['ready']       = true;

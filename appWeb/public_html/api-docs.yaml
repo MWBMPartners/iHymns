@@ -27920,8 +27920,9 @@ paths:
                   workSlug: { type: string, nullable: true }
                   songCount: { type: integer }
                   created: { type: boolean }
-                  createdParent: { type: boolean }
-                  rehomed: { type: boolean }
+                  createdParent: { type: boolean, description: "Always false now; kept for older clients." }
+                  rehomed: { type: boolean, description: "Always false now; kept for older clients." }
+                  filled: { type: boolean, description: "A number was added to, or corrected on, an existing Work." }
                   refined: { type: boolean }
                   conflict: { type: string, nullable: true }
                   iswcInvalid: { type: boolean }
@@ -27979,6 +27980,7 @@ paths:
                       created: { type: boolean }
                       createdParent: { type: boolean, example: false }
                       rehomed: { type: boolean, example: false }
+                      filled: { type: boolean, example: false }
                       refined: { type: boolean, example: false }
                       conflict: { type: string, nullable: true, example: null }
                       iswcInvalid: { type: boolean, example: false }

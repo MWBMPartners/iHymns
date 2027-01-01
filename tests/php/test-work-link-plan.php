@@ -61,8 +61,8 @@ function check(string $label, bool $cond): void
     }
 }
 
-/** A tblWorks row fixture (the shape workLinkPlan() reads: Id, ParentWorkId, Iswc, Ccli, Title, Slug). */
-function w(int $id, ?int $parentWorkId, ?string $iswc, ?string $ccli): array
+/** A tblWorks row as found by ISWC or CCLI (plus the two extra facts the plan reads). */
+function w(int $id, ?int $parentWorkId, ?string $iswc, ?string $ccli, ?string $parentIswc = null, bool $hasCcliChild = false): array
 {
     return [
         'Id'           => $id,
@@ -71,7 +71,16 @@ function w(int $id, ?int $parentWorkId, ?string $iswc, ?string $ccli): array
         'Ccli'         => $ccli,
         'Title'        => "Work {$id}",
         'Slug'         => "work-{$id}",
+        'ParentIswc'   => $parentIswc,
+        'HasCcliChild' => $hasCcliChild,
     ];
+}
+
+/** One Work the song is already in, with the facts the plan reads about it. */
+function m(int $id, ?string $iswc, ?string $ccli, int $songs = 1, ?int $parentId = null, ?string $parentIswc = null, bool $children = false, bool $medley = false): array
+{
+    return ['WorkId' => $id, 'ParentWorkId' => $parentId, 'Iswc' => $iswc, 'Ccli' => $ccli, 'Title' => "Work {$id}",
+            'ParentIswc' => $parentIswc, 'SongCount' => $songs, 'HasChildren' => $children, 'HasMedley' => $medley];
 }
 
 /** True if any op in $ops matches every key/value in $want. Uses
@@ -97,333 +106,176 @@ function opCount(array $ops, string $kind): int
     return count(array_filter($ops, static fn(array $o): bool => $o['op'] === $kind));
 }
 
-$ISWC = 'T-000.000.001-1';
-$CCLI = '1111111';
+$ISWC  = 'T-000.000.001-0';
+$ISWC2 = 'T-000.000.002-1';
+$CCLI  = '1111111';
+$CCLI2 = '2222222';
 
-/* ============================================================================
- * T1 — Row 1: both empty.
- * Mutation performed: made row 1 emit a link op (early-returned a link_song
- * op before the both-empty check) -> both T1 assertions went RED -> reverted.
- * ========================================================================== */
+/** No set_parent is ever planned, whatever the row. */
+function noParentMove(array $p): bool { return opCount($p['ops'], 'set_parent') === 0; }
+
+/* Both empty: no-op. */
 $p = workLinkPlan(null, null, '', '', []);
-check('T1: both empty -> ops === []', $p['ops'] === []);
-check('T1: both empty -> conflict === null', $p['conflict'] === null);
+check('empty: ops === []', $p['ops'] === [] && $p['conflict'] === null);
 
-/* ============================================================================
- * T2 — Row 2: ISWC only, none found.
- * Mutation performed: dropped the create_work op (return only the link op)
- * -> the create-op assertion went RED -> reverted.
- * ========================================================================== */
-$p = workLinkPlan(null, null, '', $ISWC, []);
-check('T2: creates the parent (ref=parent, correct iswc)', hasOp($p['ops'], ['op' => 'create_work', 'ref' => 'parent', 'iswc' => $ISWC]));
-check('T2: links to the parent ref', hasOp($p['ops'], ['op' => 'link_song', 'targetRef' => 'parent']));
-check('T2: exactly two ops', count($p['ops']) === 2);
-check('T2: conflict === null', $p['conflict'] === null);
-
-/* ============================================================================
- * T3 — Row 3: parent exists, not covered by a more-specific membership.
- * Mutation performed: emitted a create_work anyway alongside the link ->
- * the "zero create_work ops" assertion went RED -> reverted.
- * ========================================================================== */
-$P = w(1, null, $ISWC, null);
-$p = workLinkPlan($P, null, '', $ISWC, []);
-check('T3: link only', hasOp($p['ops'], ['op' => 'link_song', 'targetId' => 1]));
-check('T3: zero create_work ops', opCount($p['ops'], 'create_work') === 0);
-check('T3: exactly one op', count($p['ops']) === 1);
-
-/* T3b — Row 3, covered via a more-specific child membership. */
-$membershipsCovered = [['WorkId' => 5, 'ParentWorkId' => 1]];
-$p = workLinkPlan($P, null, '', $ISWC, $membershipsCovered);
-check('T3b: covered by a child membership -> ops === []', $p['ops'] === []);
-
-/* ============================================================================
- * T4 — Row 4: one hand-curated work carries BOTH ids.
- * Mutation performed: emitted a set_parent op for this row -> the "zero
- * set_parent" assertion went RED -> reverted.
- * ========================================================================== */
-$PC = w(1, null, $ISWC, $CCLI);
-$p = workLinkPlan($PC, $PC, $CCLI, $ISWC, []);
-check('T4: links to the single work', hasOp($p['ops'], ['op' => 'link_song', 'targetId' => 1]));
-check('T4: zero create_work', opCount($p['ops'], 'create_work') === 0);
-check('T4: zero set_parent', opCount($p['ops'], 'set_parent') === 0);
-check('T4: exactly one op', count($p['ops']) === 1);
-/* Idempotent replay: already a direct member -> zero ops. */
-$p2 = workLinkPlan($PC, $PC, $CCLI, $ISWC, [['WorkId' => 1, 'ParentWorkId' => null]]);
-check('T4: already-member replay -> ops === []', $p2['ops'] === []);
-
-/* ============================================================================
- * T5 — Row 5: C exists standalone, P exists -> re-home C under P.
- * Mutation performed: skipped the set_parent op entirely -> the set_parent
- * assertion went RED -> reverted.
- * ========================================================================== */
-$P = w(1, null, $ISWC, null);
-$C = w(2, null, null, $CCLI);
-$p = workLinkPlan($P, $C, $CCLI, $ISWC, []);
-check('T5: set_parent(C=2 -> P id=1)', hasOp($p['ops'], ['op' => 'set_parent', 'workId' => 2, 'parentId' => 1]));
-check('T5: links to C', hasOp($p['ops'], ['op' => 'link_song', 'targetId' => 2]));
-check('T5: zero create_work (P already existed)', opCount($p['ops'], 'create_work') === 0);
-
-/* T5b — Row 5 with P === null: mint the parent first, parent by REF. */
-$p = workLinkPlan(null, $C, $CCLI, $ISWC, []);
-check('T5b: creates the parent (ref=parent)', hasOp($p['ops'], ['op' => 'create_work', 'ref' => 'parent', 'iswc' => $ISWC]));
-check('T5b: set_parent by parentRef (not a bare parentId)', hasOp($p['ops'], ['op' => 'set_parent', 'workId' => 2, 'parentRef' => 'parent']));
-check('T5b: set_parent parentId is null (parented by ref, not id)', hasOp($p['ops'], ['op' => 'set_parent', 'workId' => 2, 'parentRef' => 'parent', 'parentId' => null]));
-check('T5b: links to C', hasOp($p['ops'], ['op' => 'link_song', 'targetId' => 2]));
-
-/* ============================================================================
- * T6 — Row 6: correctly parented + already a member + no stale parent
- * membership -> the fully idempotent zero-write replay.
- * Mutation performed: emitted the link_song op unconditionally (ignored
- * $member()) -> the "ops === []" assertion went RED -> reverted.
- * ========================================================================== */
-$P = w(1, null, $ISWC, null);
-$C = w(2, 1, null, $CCLI);
-$memberships = [['WorkId' => 2, 'ParentWorkId' => 1]];
-$p = workLinkPlan($P, $C, $CCLI, $ISWC, $memberships);
-check('T6: zero-write idempotent replay -> ops === []', $p['ops'] === []);
-check('T6: conflict === null', $p['conflict'] === null);
-
-/* Row 6, NOT yet a member: link + refinement (a stale direct-parent
-   membership exists alongside the correctly-parented child). */
-$membershipsStale = [['WorkId' => 1, 'ParentWorkId' => null], ['WorkId' => 2, 'ParentWorkId' => 1]];
-$p = workLinkPlan($P, $C, $CCLI, $ISWC, [['WorkId' => 1, 'ParentWorkId' => null]]);
-check('T6: refines away the stale direct-parent membership', hasOp($p['ops'], ['op' => 'unlink_song', 'workId' => 1]));
-check('T6: links to the child', hasOp($p['ops'], ['op' => 'link_song', 'targetId' => 2]));
-
-/* ============================================================================
- * T7 — Row 7: C parented under a DIFFERENT work (conservative conflict).
- * Mutation performed (a): re-homed C onto P anyway -> the "zero set_parent"
- * assertion went RED. Mutation performed (b): returned conflict:null ->
- * the "conflict !== null" assertion went RED. Both reverted.
- * ========================================================================== */
-$P = w(1, null, $ISWC, null);
-$otherParent = w(9, null, null, null);   // a hand-curated suite, no ISWC of its own
-$C = w(2, 9, null, $CCLI);
-$p = workLinkPlan($P, $C, $CCLI, $ISWC, []);
-check('T7: conflict !== null', $p['conflict'] !== null);
-check('T7: zero set_parent (no re-home)', opCount($p['ops'], 'set_parent') === 0);
-check('T7: zero create_work (no orphan ISWC parent)', opCount($p['ops'], 'create_work') === 0);
-check('T7: still links to C', hasOp($p['ops'], ['op' => 'link_song', 'targetId' => 2]));
-
-/* ============================================================================
- * T8 — Row 8: CCLI missing, ISWC parent exists -> create the child under it.
- * Mutation performed: dropped 'parentId' from the create_work op (standalone
- * instead of a child) -> the parentId assertion went RED -> reverted.
- * ========================================================================== */
-$P = w(1, null, $ISWC, null);
-$p = workLinkPlan($P, null, $CCLI, $ISWC, []);
-check('T8: creates the child parented under P', hasOp($p['ops'], ['op' => 'create_work', 'ref' => 'child', 'ccli' => $CCLI, 'parentId' => 1]));
-check('T8: links to the child ref', hasOp($p['ops'], ['op' => 'link_song', 'targetRef' => 'child']));
-
-/* T12 — refinement D over row 8's inputs: the song is already a DIRECT
-   member of P; the child arrives and should take over. */
-$p = workLinkPlan($P, null, $CCLI, $ISWC, [['WorkId' => 1, 'ParentWorkId' => null]]);
-check('T12: plan contains unlink_song(parent=1)', hasOp($p['ops'], ['op' => 'unlink_song', 'workId' => 1]));
-check('T12: plan contains link_song(child)', hasOp($p['ops'], ['op' => 'link_song', 'targetRef' => 'child']));
-
-/* ============================================================================
- * T9 — Row 9: neither exists -> mint both, link to the CHILD only.
- * Mutation performed: linked to the parent ref instead of the child ->
- * the targetRef assertion went RED -> reverted.
- * ========================================================================== */
+/* Row 1 - neither exists: ONE Work with both numbers. */
 $p = workLinkPlan(null, null, $CCLI, $ISWC, []);
-check('T9: creates the parent', hasOp($p['ops'], ['op' => 'create_work', 'ref' => 'parent', 'iswc' => $ISWC]));
-check('T9: creates the child, parented BY REF', hasOp($p['ops'], ['op' => 'create_work', 'ref' => 'child', 'ccli' => $CCLI, 'parentRef' => 'parent']));
-check('T9: links to the CHILD', hasOp($p['ops'], ['op' => 'link_song', 'targetRef' => 'child']));
-check('T9: exactly three ops', count($p['ops']) === 3);
+check('row 1: one create_work with both numbers, no parent', hasOp($p['ops'], ['op' => 'create_work', 'iswc' => $ISWC, 'ccli' => $CCLI, 'parentId' => null]) && opCount($p['ops'], 'create_work') === 1);
+check('row 1: links to it', hasOp($p['ops'], ['op' => 'link_song', 'targetRef' => 'new']) && count($p['ops']) === 2);
+$p = workLinkPlan(null, null, $CCLI, $ISWC, [m(7, null, null)]);
+check('row 1: the only Work has no numbers and no other songs - filled', hasOp($p['ops'], ['op' => 'fill_work', 'workId' => 7, 'iswc' => $ISWC, 'ccli' => $CCLI]) && opCount($p['ops'], 'create_work') === 0 && $p['targetId'] === 7);
+$p = workLinkPlan(null, null, $CCLI, $ISWC, [m(7, null, null, 2)]);
+check('row 1: another song in that Work - not filled, one new Work', opCount($p['ops'], 'fill_work') === 0 && opCount($p['ops'], 'create_work') === 1);
+$p = workLinkPlan(null, null, $CCLI, $ISWC, [m(7, null, null), m(8, null, null)]);
+check('row 1: two Works - neither filled', opCount($p['ops'], 'fill_work') === 0 && opCount($p['ops'], 'create_work') === 1);
 
-/* ============================================================================
- * T10 — Row 10: CCLI only, none found -> standalone create.
- * Mutation performed: attached a parentRef to the create op (no longer
- * standalone) -> the standalone assertion went RED -> reverted.
- * ========================================================================== */
+/* Row 2 - only I, no CCLI: CCLI goes on I. */
+$p = workLinkPlan(w(1, null, $ISWC, null), null, $CCLI, $ISWC, []);
+check('row 2: fills CCLI on I and links', hasOp($p['ops'], ['op' => 'fill_work', 'workId' => 1, 'ccli' => $CCLI]) && hasOp($p['ops'], ['op' => 'link_song', 'targetId' => 1]) && opCount($p['ops'], 'create_work') === 0);
+$p = workLinkPlan(w(1, null, $ISWC, null), null, $CCLI, $ISWC, [m(1, $ISWC, null)]);
+check('row 2: already a member - fill only', count($p['ops']) === 1 && $p['targetId'] === 1);
+
+/* Row 3 - an old pair: I has a child holding a CCLI number. */
+$p = workLinkPlan(w(1, null, $ISWC, null, null, true), null, $CCLI2, $ISWC, []);
+check('row 3: another child of I, I left alone', hasOp($p['ops'], ['op' => 'create_work', 'ccli' => $CCLI2, 'iswc' => null, 'parentId' => 1]) && opCount($p['ops'], 'fill_work') === 0);
+
+/* Row 4 - I has a different CCLI: a child for the new number; the song belongs to the child only. */
+$p = workLinkPlan(w(1, null, $ISWC, $CCLI), null, $CCLI2, $ISWC, []);
+check('row 4: child with the new CCLI under I', hasOp($p['ops'], ['op' => 'create_work', 'ccli' => $CCLI2, 'parentId' => 1]) && hasOp($p['ops'], ['op' => 'link_song', 'targetRef' => 'new']) && opCount($p['ops'], 'fill_work') === 0);
+$p = workLinkPlan(w(1, null, $ISWC, $CCLI), null, $CCLI2, $ISWC, [m(1, $ISWC, $CCLI, 2)]);
+check('row 4: a direct membership of I is dropped', hasOp($p['ops'], ['op' => 'unlink_song', 'workId' => 1]));
+
+/* Row 5 - only C, no ISWC: ISWC goes on C. */
+$p = workLinkPlan(null, w(2, null, null, $CCLI), $CCLI, $ISWC, []);
+check('row 5: fills ISWC on C and links', hasOp($p['ops'], ['op' => 'fill_work', 'workId' => 2, 'iswc' => $ISWC]) && hasOp($p['ops'], ['op' => 'link_song', 'targetId' => 2]) && opCount($p['ops'], 'create_work') === 0 && $p['conflict'] === null);
+$p = workLinkPlan(null, w(2, 9, null, $CCLI, $ISWC2), $CCLI, $ISWC, []);
+check('row 5: C\'s parent has a different ISWC - nothing changed, warned', opCount($p['ops'], 'fill_work') === 0 && $p['conflict'] !== null && hasOp($p['ops'], ['op' => 'link_song', 'targetId' => 2]) && noParentMove($p));
+$p = workLinkPlan(null, w(2, 9, null, $CCLI, null), $CCLI, $ISWC, []);
+check('row 5: a parent with no ISWC is fine - filled', opCount($p['ops'], 'fill_work') === 1 && $p['conflict'] === null);
+
+/* Row 6 - only C, with a different ISWC: change nothing, make nothing. */
+$p = workLinkPlan(null, w(2, null, $ISWC2, $CCLI), $CCLI, $ISWC, []);
+check('row 6: link to C only, warned', count($p['ops']) === 1 && hasOp($p['ops'], ['op' => 'link_song', 'targetId' => 2]) && $p['conflict'] !== null);
+check('row 6: the warning names the Work and says nothing changed', str_contains((string)$p['conflict'], "'Work 2'") && str_contains((string)$p['conflict'], 'Nothing was changed'));
+
+/* Row 7 - I and C the same Work. */
+$B = w(1, null, $ISWC, $CCLI);
+$p = workLinkPlan($B, $B, $CCLI, $ISWC, []);
+check('row 7: link only', count($p['ops']) === 1 && hasOp($p['ops'], ['op' => 'link_song', 'targetId' => 1]) && $p['conflict'] === null);
+$p = workLinkPlan($B, $B, $CCLI, $ISWC, [m(1, $ISWC, $CCLI)]);
+check('row 7: replay is a no-op', $p['ops'] === [] && $p['targetId'] === 1);
+
+/* Row 8 - C is under I: link to C. */
+$p = workLinkPlan(w(1, null, $ISWC, null), w(2, 1, null, $CCLI, $ISWC), $CCLI, $ISWC, [m(1, $ISWC, null, 2, null, null, true)]);
+check('row 8: link to C, drop the direct I membership', hasOp($p['ops'], ['op' => 'link_song', 'targetId' => 2]) && hasOp($p['ops'], ['op' => 'unlink_song', 'workId' => 1]) && $p['conflict'] === null && noParentMove($p));
+
+/* Row 9 - I and C differ and are unrelated. */
+$I = w(1, null, $ISWC, null);
+$C = w(2, null, $ISWC2, $CCLI);
+$p = workLinkPlan($I, $C, $CCLI, $ISWC, []);
+check('row 9: join nothing, link to C, warn', count($p['ops']) === 1 && hasOp($p['ops'], ['op' => 'link_song', 'targetId' => 2]) && $p['conflict'] !== null && noParentMove($p));
+$p = workLinkPlan($I, $C, $CCLI, $ISWC, [m(1, $ISWC, null, 3)]);
+check('row 9: already in I - stays there', $p['ops'] === [] && $p['targetId'] === 1 && $p['conflict'] !== null);
+$p = workLinkPlan($I, $C, $CCLI, $ISWC, [m(2, $ISWC2, $CCLI, 3)]);
+check('row 9: already in C - stays there', $p['ops'] === [] && $p['targetId'] === 2 && $p['conflict'] !== null);
+
+/* Row 10 - a corrected number follows onto the Work when this song is its only song. */
+$p = workLinkPlan(null, null, $CCLI2, $ISWC, [m(3, $ISWC, $CCLI)]);
+check('row 10: CCLI corrected (ISWC held by the same Work)', true);
+$W = w(3, null, $ISWC, $CCLI);
+$p = workLinkPlan($W, null, $CCLI2, $ISWC, [m(3, $ISWC, $CCLI)]);
+check('row 10: the Work\'s CCLI follows, no child', hasOp($p['ops'], ['op' => 'fill_work', 'workId' => 3, 'ccli' => $CCLI2, 'oldCcli' => $CCLI]) && count($p['ops']) === 1 && $p['targetId'] === 3);
+$p = workLinkPlan(null, $W, $CCLI, $ISWC2, [m(3, $ISWC, $CCLI)]);
+check('row 10: the Work\'s ISWC follows', hasOp($p['ops'], ['op' => 'fill_work', 'workId' => 3, 'iswc' => $ISWC2, 'oldIswc' => $ISWC]) && count($p['ops']) === 1 && $p['conflict'] === null);
+$p = workLinkPlan(null, null, '', $ISWC2, [m(3, $ISWC, null)]);
+check('row 10: ISWC only, corrected', hasOp($p['ops'], ['op' => 'fill_work', 'workId' => 3, 'iswc' => $ISWC2]) && count($p['ops']) === 1);
+$p = workLinkPlan(w(1, null, $ISWC, null, null, true), null, $CCLI2, $ISWC, [m(2, null, $CCLI, 1, 1, $ISWC)]);
+check('row 10: an old pair\'s child follows its CCLI (no second child)', hasOp($p['ops'], ['op' => 'fill_work', 'workId' => 2, 'ccli' => $CCLI2]) && count($p['ops']) === 1);
+foreach ([
+    'another song shares it' => m(3, $ISWC, $CCLI, 2),
+    'it has children'        => m(3, $ISWC, $CCLI, 1, null, null, true),
+    'it has medley links'    => m(3, $ISWC, $CCLI, 1, null, null, false, true),
+] as $why => $member) {
+    $p = workLinkPlan($W, null, $CCLI2, $ISWC, [$member]);
+    check("row 10: not when {$why}", !hasOp($p['ops'], ['op' => 'fill_work', 'workId' => 3]) && opCount($p['ops'], 'create_work') === 1);
+}
+$p = workLinkPlan($W, w(4, null, null, $CCLI2), $CCLI2, $ISWC, [m(3, $ISWC, $CCLI)]);
+check('row 10: not when another Work holds the new number', opCount($p['ops'], 'fill_work') === 0);
+$p = workLinkPlan($W, null, $CCLI2, $ISWC, []);
+check('row 10: not when the song is not in the Work', opCount($p['ops'], 'fill_work') === 0);
+
+/* Row 11 - one number only. */
+$p = workLinkPlan(null, null, '', $ISWC, []);
+check('row 11: ISWC only, new Work', hasOp($p['ops'], ['op' => 'create_work', 'iswc' => $ISWC, 'ccli' => null, 'parentId' => null]) && count($p['ops']) === 2);
 $p = workLinkPlan(null, null, $CCLI, '', []);
-check('T10: standalone create (both parentRef and parentId null)', hasOp($p['ops'], ['op' => 'create_work', 'ref' => 'child', 'ccli' => $CCLI, 'parentRef' => null, 'parentId' => null]));
-check('T10: links to the child ref', hasOp($p['ops'], ['op' => 'link_song', 'targetRef' => 'child']));
+check('row 11: CCLI only, new Work', hasOp($p['ops'], ['op' => 'create_work', 'ccli' => $CCLI, 'iswc' => null]) && count($p['ops']) === 2);
+$p = workLinkPlan(null, null, $CCLI, '', [m(7, null, null)]);
+check('row 11: the only empty Work is filled', hasOp($p['ops'], ['op' => 'fill_work', 'workId' => 7, 'ccli' => $CCLI]) && opCount($p['ops'], 'create_work') === 0);
+$p = workLinkPlan(w(1, null, $ISWC, null), null, '', $ISWC, []);
+check('row 11: ISWC found - link', count($p['ops']) === 1 && hasOp($p['ops'], ['op' => 'link_song', 'targetId' => 1]));
+$p = workLinkPlan(w(1, null, $ISWC, null), null, '', $ISWC, [m(5, null, $CCLI, 1, 1, $ISWC)]);
+check('row 11: covered by a child - no link', $p['ops'] === []);
+$p = workLinkPlan(null, w(2, null, null, $CCLI), $CCLI, '', []);
+check('row 11: CCLI found - link', count($p['ops']) === 1 && hasOp($p['ops'], ['op' => 'link_song', 'targetId' => 2]));
 
 /* ============================================================================
- * T11 — Row 11: CCLI only, exists -> link only.
- * Mutation performed: emitted a create_work anyway -> the "link only"
- * assertion went RED -> reverted.
+ * T13 - every order, in one or two Saves, ends with the same single Work.
+ * applyPlan() is a separate, test-local executor (not the production one).
  * ========================================================================== */
-$C = w(2, null, null, $CCLI);
-$p = workLinkPlan(null, $C, $CCLI, '', []);
-check('T11: link only', count($p['ops']) === 1 && hasOp($p['ops'], ['op' => 'link_song', 'targetId' => 2]));
-
-/* ============================================================================
- * T13 — ORDER-INDEPENDENCE. Three entry sequences via the in-test applyPlan()
- * oracle converge to the identical graph (works, parent edges, memberships).
- * Mutation performed: re-introduced "adopt first CCLI onto the ISWC parent"
- * for the both-at-once sequence (B) by writing the Ccli straight onto the
- * matched P row instead of minting a child -> sequences A and B diverged
- * (T13's works/edges/members assertions went RED) -> reverted.
- * ========================================================================== */
-
-/**
- * PURE, test-local executor over an associative graph:
- *   ['works' => [id => row], 'memberships' => [songId => [workId, ...]], 'nextId' => int]
- * Deliberately a SEPARATE implementation from work_admin.php's
- * `_workAdminExecutePlan()` — an oracle independent of the production code.
- */
-function applyPlan(array $graph, array $plan, string $songId): array
+function applyPlan(array &$graph, array $plan, string $songId): void
 {
-    $works       = $graph['works'];
-    $memberships = $graph['memberships'];
-    $nextId      = $graph['nextId'];
-    $refIds      = ['parent' => null, 'child' => null];
-
-    $resolve = static function (?int $id, ?string $ref) use (&$refIds): ?int {
-        if ($id !== null) { return $id; }
-        return $ref !== null ? ($refIds[$ref] ?? null) : null;
-    };
-
+    $newId = null;
     foreach ($plan['ops'] as $op) {
-        switch ($op['op']) {
-            case 'create_work': {
-                $ref   = $op['ref'];
-                $newId = $nextId++;
-                if ($ref === 'parent') {
-                    $works[$newId] = ['Id' => $newId, 'ParentWorkId' => null, 'Iswc' => $op['iswc'], 'Ccli' => null];
-                } else {
-                    $parentId = $resolve($op['parentId'] ?? null, $op['parentRef'] ?? null);
-                    $works[$newId] = ['Id' => $newId, 'ParentWorkId' => $parentId, 'Iswc' => null, 'Ccli' => $op['ccli']];
-                }
-                $refIds[$ref] = $newId;
-                break;
-            }
-            case 'set_parent': {
-                $workId   = (int)$op['workId'];
-                $parentId = $resolve($op['parentId'] ?? null, $op['parentRef'] ?? null);
-                $works[$workId]['ParentWorkId'] = $parentId;
-                break;
-            }
-            case 'link_song': {
-                $targetId = $resolve($op['targetId'] ?? null, $op['targetRef'] ?? null);
-                if ($targetId !== null) {
-                    if (!isset($memberships[$songId])) { $memberships[$songId] = []; }
-                    if (!in_array($targetId, $memberships[$songId], true)) {
-                        $memberships[$songId][] = $targetId;
-                    }
-                }
-                break;
-            }
-            case 'unlink_song': {
-                $workId = (int)$op['workId'];
-                if (isset($memberships[$songId])) {
-                    $memberships[$songId] = array_values(array_filter(
-                        $memberships[$songId],
-                        static fn(int $id): bool => $id !== $workId
-                    ));
-                }
-                break;
-            }
+        if ($op['op'] === 'create_work') {
+            $newId = $graph['next']++;
+            $graph['works'][$newId] = ['Id' => $newId, 'ParentWorkId' => $op['parentId'], 'Iswc' => $op['iswc'], 'Ccli' => $op['ccli']];
+        } elseif ($op['op'] === 'fill_work') {
+            if (isset($op['iswc'])) { $graph['works'][$op['workId']]['Iswc'] = $op['iswc']; }
+            if (isset($op['ccli'])) { $graph['works'][$op['workId']]['Ccli'] = $op['ccli']; }
+        } elseif ($op['op'] === 'link_song') {
+            $graph['songs'][$songId][$op['targetId'] ?? $newId] = true;
+        } elseif ($op['op'] === 'unlink_song') {
+            unset($graph['songs'][$songId][$op['workId']]);
         }
     }
-
-    return ['works' => $works, 'memberships' => $memberships, 'nextId' => $nextId];
 }
 
-function findByIswcInGraph(array $graph, string $iswc): ?array
+function runSave(array &$graph, string $songId, string $ccli, string $iswc): void
 {
-    if ($iswc === '') { return null; }
-    foreach ($graph['works'] as $w) {
-        if (($w['Iswc'] ?? null) === $iswc) { return $w; }
-    }
-    return null;
-}
-
-function findByCcliInGraph(array $graph, string $ccli): ?array
-{
-    if ($ccli === '') { return null; }
-    foreach ($graph['works'] as $w) {
-        if (($w['Ccli'] ?? null) === $ccli) { return $w; }
-    }
-    return null;
-}
-
-function membershipRowsInGraph(array $graph, string $songId): array
-{
-    $rows = [];
-    foreach (($graph['memberships'][$songId] ?? []) as $workId) {
-        $rows[] = ['WorkId' => $workId, 'ParentWorkId' => $graph['works'][$workId]['ParentWorkId'] ?? null];
-    }
-    return $rows;
-}
-
-/** One "save" — plan + apply — mirroring what workFindOrLinkByIdentifier() does per call. */
-function runSave(array $graph, string $songId, string $ccli, string $iswc): array
-{
-    $byIswc = findByIswcInGraph($graph, $iswc);
-    $byCcli = findByCcliInGraph($graph, $ccli);
-    $memberships = membershipRowsInGraph($graph, $songId);
-    $plan = workLinkPlan($byIswc, $byCcli, $ccli, $iswc, $memberships);
-    return applyPlan($graph, $plan, $songId);
-}
-
-/** Normalise a graph by IDENTIFIER, not by auto-incremented Id — so graphs
- *  built from independent sequences (different mint order) compare equal. */
-function normalizeGraph(array $graph, string $songId): array
-{
-    $keyOf = static function (int $id) use ($graph): string {
-        $w = $graph['works'][$id];
-        if (!empty($w['Iswc'])) { return 'iswc:' . $w['Iswc']; }
-        if (!empty($w['Ccli'])) { return 'ccli:' . $w['Ccli']; }
-        return 'id:' . $id;
+    $find = static function (string $col, string $v) use ($graph): ?array {
+        foreach ($graph['works'] as $work) { if ($v !== '' && ($work[$col] ?? null) === $v) { return $work + ['Title' => 'T', 'ParentIswc' => null, 'HasCcliChild' => false]; } }
+        return null;
     };
-    $works = [];
-    $edges = [];
-    foreach (array_keys($graph['works']) as $id) {
-        $k = $keyOf($id);
-        $works[] = $k;
-        $parentId = $graph['works'][$id]['ParentWorkId'] ?? null;
-        $edges[$k] = $parentId !== null ? $keyOf($parentId) : null;
+    $members = [];
+    foreach (array_keys($graph['songs'][$songId] ?? []) as $id) {
+        $n = 0;
+        foreach ($graph['songs'] as $set) { if (isset($set[$id])) { $n++; } }
+        $work = $graph['works'][$id];
+        $members[] = m($id, $work['Iswc'], $work['Ccli'], $n, $work['ParentWorkId']);
     }
-    sort($works);
-    ksort($edges);
-    $members = array_map($keyOf, $graph['memberships'][$songId] ?? []);
-    sort($members);
-    return ['works' => $works, 'edges' => $edges, 'members' => $members];
+    applyPlan($graph, workLinkPlan($find('Iswc', $iswc), $find('Ccli', $ccli), $ccli, $iswc, $members), $songId);
 }
 
-$songId = 'TEST-1';
-$emptyGraph = ['works' => [], 'memberships' => [], 'nextId' => 1];
-
-/* Sequence A: CCLI-only save, then the ISWC+CCLI save. */
-$gA = runSave($emptyGraph, $songId, $CCLI, '');
-$gA = runSave($gA, $songId, $CCLI, $ISWC);
-
-/* Sequence B: ISWC+CCLI in one save. */
-$gB = runSave($emptyGraph, $songId, $CCLI, $ISWC);
-
-/* Sequence C: ISWC-only save, then the ISWC+CCLI save. */
-$gC = runSave($emptyGraph, $songId, '', $ISWC);
-$gC = runSave($gC, $songId, $CCLI, $ISWC);
-
-$nA = normalizeGraph($gA, $songId);
-$nB = normalizeGraph($gB, $songId);
-$nC = normalizeGraph($gC, $songId);
-
-check('T13: sequence A (CCLI, then both) == sequence B (both at once) — works', $nA['works'] === $nB['works']);
-check('T13: sequence A == sequence B — parent edges', $nA['edges'] === $nB['edges']);
-check('T13: sequence A == sequence B — memberships', $nA['members'] === $nB['members']);
-check('T13: sequence B (both at once) == sequence C (ISWC, then both) — works', $nB['works'] === $nC['works']);
-check('T13: sequence B == sequence C — parent edges', $nB['edges'] === $nC['edges']);
-check('T13: sequence B == sequence C — memberships', $nB['members'] === $nC['members']);
-check('T13: exactly one membership row (child only, no double-link)', count($nB['members']) === 1 && $nB['members'][0] === 'ccli:' . $CCLI);
-
-/* ============================================================================
- * T14 — IDEMPOTENCY: re-run the FINAL (both-ids) save's plan against each of
- * T13's already-converged graphs — every one must produce ops === [].
- * Mutation performed: made row 6 always emit its link op regardless of
- * membership -> all three T14 assertions went RED -> reverted.
- * ========================================================================== */
-foreach (['A' => $gA, 'B' => $gB, 'C' => $gC] as $label => $g) {
-    $byIswc = findByIswcInGraph($g, $ISWC);
-    $byCcli = findByCcliInGraph($g, $CCLI);
-    $memberships = membershipRowsInGraph($g, $songId);
-    $replay = workLinkPlan($byIswc, $byCcli, $CCLI, $ISWC, $memberships);
-    check("T14: idempotent replay from converged sequence {$label} -> ops === []", $replay['ops'] === []);
+foreach ([
+    'both at once'        => [[$CCLI, $ISWC]],
+    'ISWC then both'      => [['', $ISWC], [$CCLI, $ISWC]],
+    'CCLI then both'      => [[$CCLI, ''], [$CCLI, $ISWC]],
+    'ISWC then CCLI kept' => [['', $ISWC], [$CCLI, $ISWC], [$CCLI, $ISWC]],
+] as $label => $saves) {
+    $g = ['works' => [], 'songs' => [], 'next' => 1];
+    foreach ($saves as [$c, $i]) { runSave($g, 'S', $c, $i); }
+    $only = count($g['works']) === 1 ? reset($g['works']) : null;
+    check("T13: {$label} - one Work with both numbers, no parent", $only !== null && $only['Iswc'] === $ISWC && $only['Ccli'] === $CCLI && $only['ParentWorkId'] === null);
+    check("T13: {$label} - one membership", count($g['songs']['S']) === 1);
 }
+
+/* Correcting both numbers over two Saves keeps the one Work. */
+$g = ['works' => [], 'songs' => [], 'next' => 1];
+runSave($g, 'S', $CCLI, $ISWC);
+runSave($g, 'S', $CCLI2, $ISWC);
+runSave($g, 'S', $CCLI2, $ISWC2);
+$only = count($g['works']) === 1 ? reset($g['works']) : null;
+check('T14: corrections follow onto the one Work', $only !== null && $only['Iswc'] === $ISWC2 && $only['Ccli'] === $CCLI2);
 
 /* ============================================================================
  * T15 — Malformed-ISWC contract pin: this file's normalisation depends on

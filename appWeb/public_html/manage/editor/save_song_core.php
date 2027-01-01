@@ -1599,9 +1599,8 @@ function editorSaveSongCore(): array
             /* Works auto-link (#1860 go-live) — delegates to the ONE shared
                core (rule #22; this REPLACES the pre-#1860 inline ISWC-only
                fork above — CCLI now participates too: a CCLI-only save
-               creates/links a standalone CCLI-keyed work, and ISWC+CCLI
-               together create the parent/child pair per workLinkPlan()
-               §3.3 — this is the feature, not a side effect). Inside this
+               creates/links a CCLI-keyed work, and ISWC+CCLI together go on
+               ONE work per workLinkPlan() (D-258) — this is the feature, not a side effect). Inside this
                save's own transaction (ownTransaction=false); fail-safe: a
                link failure NEVER costs the curator their save
                (transaction-fatal deadlock/lock-timeout rethrows via the
