@@ -10,4 +10,6 @@
 
 **Where:** `docs/plans/apple-number-shuffle-tabs.md`; #2580.
 
-**Supersedes:** Nothing. D-074 and D-246 use "Library" for the same tab.
+**Supersedes:** Nothing.
+
+**Note:** D-074 and D-246 call the same tab "Library".
