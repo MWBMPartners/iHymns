@@ -15314,7 +15314,7 @@ paths:
                   id:   { type: integer }
                   name: { type: string }
         "400":
-          description: Validation error (missing name, name too long, bad birth/death date)
+          description: "Validation error (missing name, name too long, bad birth/death date). Also a link that is not http or https: `error` names it and nothing is saved"
         "403":
           description: >-
             The `manage_musicians` entitlement is required (`admin` and `global_admin` hold
@@ -15356,7 +15356,7 @@ paths:
                   id:   { type: integer }
                   name: { type: string }
         "400":
-          description: Validation error (missing name, name too long, bad birth/death date)
+          description: "Validation error (missing name, name too long, bad birth/death date). Also a link that is not http or https: `error` names it and nothing is saved"
         "403":
           description: >-
             The `manage_musicians` entitlement is required (`admin` and `global_admin` hold
@@ -15412,7 +15412,7 @@ paths:
                     type: array
                     items: { type: string }
         "400":
-          description: Validation error or name field doesn't match (use rename instead)
+          description: "Validation error or name field doesn't match (use rename instead). Also a link that is not http or https: `error` names it and nothing is saved"
         "403":
           description: >-
             The `manage_musicians` entitlement is required (`admin` and `global_admin` hold
@@ -15467,7 +15467,7 @@ paths:
                     type: array
                     items: { type: string }
         "400":
-          description: Validation error or name field doesn't match (use rename instead)
+          description: "Validation error or name field doesn't match (use rename instead). Also a link that is not http or https: `error` names it and nothing is saved"
         "403":
           description: >-
             The `manage_musicians` entitlement is required (`admin` and `global_admin` hold

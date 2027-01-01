@@ -21984,6 +21984,9 @@ if ($action !== null) {
                     'id'   => $newId,
                     'name' => $name,
                 ], 201);
+            } catch (MusicianLinkAddressException $e) {
+                /* a link that is not http or https: say which, nothing was saved */
+                sendJson(['error' => $e->getMessage()], 400);
             } catch (\Throwable $e) {
                 logActivityError('api.admin.musician.add', 'musician', '', $e, ['name' => $name]);
                 error_log('[admin_musician_add] ' . $e->getMessage());
@@ -22183,6 +22186,9 @@ if ($action !== null) {
                     'name'           => $name,
                     'fields_changed' => $changed,
                 ]);
+            } catch (MusicianLinkAddressException $e) {
+                /* a link that is not http or https: say which, nothing was saved */
+                sendJson(['error' => $e->getMessage()], 400);
             } catch (\Throwable $e) {
                 logActivityError('api.admin.musician.update', 'musician', (string)$id, $e);
                 error_log('[admin_musician_update] ' . $e->getMessage());
