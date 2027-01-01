@@ -92,6 +92,12 @@ public struct IHSettingsStore: @unchecked Sendable {
         nonmutating set { defaults.set(newValue, forKey: Keys.swipeToChangeSong) }
     }
 
+    /// Whether shaking the phone opens a random song (#2580, D-082). Off unless the person turns it on.
+    public var shakeToShuffle: Bool {
+        get { defaults.bool(forKey: Keys.shakeToShuffle) }
+        nonmutating set { defaults.set(newValue, forKey: Keys.shakeToShuffle) }
+    }
+
     /// Whether the user has opted in to the first-party, consent-gated
     /// analytics ping (#182's "analytics/telemetry consent toggle"
     /// requirement — the persisted preference a future #189 reads).
@@ -223,6 +229,7 @@ public struct IHSettingsStore: @unchecked Sendable {
         static let cvdMode = "ihCvdMode"
         static let dyslexiaReadingMode = "ihDyslexiaReadingModeEnabled"
         static let swipeToChangeSong = "ihSwipeToChangeSong"
+        static let shakeToShuffle = "ihShakeToShuffle"
         static let analyticsConsent = "ihAnalyticsConsentEnabled"
         static let hasSeenOnboarding = "ihHasSeenOnboarding"
         static let hasSeenLocalNetworkPrimer = "ihHasSeenLocalNetworkPrimer"

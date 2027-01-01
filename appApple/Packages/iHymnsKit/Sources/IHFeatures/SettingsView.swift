@@ -231,6 +231,7 @@ public struct SettingsView: View {
                 .accessibilityHint("Stops the screen going dark while a song is open. It lets go when you leave the song or put the app away. A set-list service keeps the screen awake whatever this says.")
             #endif
             #if os(iOS)
+            ShakeToShuffleToggle()
             // Only iPhone and iPad have a bottom bar to slide away; on a Mac or Vision the switch would do nothing (review 20).
             Toggle("Hide Buttons While Reading", isOn: $fadeSongButtons)
                 .accessibilityHint("Slides the song buttons away as you scroll down. Tap the words to bring them back. It never happens while VoiceOver is on.")

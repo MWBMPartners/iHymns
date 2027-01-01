@@ -65,6 +65,10 @@ public final class AppNavigationState {
     public var shuffleRequests = 0
     /// The last shuffled song, so the next shuffle gives a different one.
     public var lastShuffledSong: SongID?
+    /// Song pages on screen: they answer a shuffle themselves, so Back returns to the song being read.
+    public var shufflePages: Set<UUID> = []
+    /// Screens where a shake does nothing (a set-list service).
+    public var shakeBlockers: Set<UUID> = []
 
     /// #1415 — the ONE way an App Intent (`OpenSongIntent`/
     /// `PlaySongOfTheDayIntent`, `IHFeatures/AppIntents/`) hands a resolved

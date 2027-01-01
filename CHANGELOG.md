@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- Apple apps: Shake to Shuffle on iPhone and iPad, a Settings switch that is off to start with (#2580).
 - Apple apps: a Shuffle button on Home, Search, Songbooks, Number, a song's menu, Apple TV Home and the Mac Go menu (#2580).
 - feat(apple): a number pad screen (songbook, number, Go), from Home, a song's menu and the Mac Go menu (#2580).
 - fix(apple): signing out clears the song list held in memory, and a withdrawn song no longer stays in the offline list (#2580).

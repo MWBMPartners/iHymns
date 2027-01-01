@@ -80,6 +80,8 @@ struct SongPageShuffle: ViewModifier {
     let rootViewModel: AppRootViewModel
     let state: SongPresentationState
     @Environment(\.ihReplaceShuffledSong) private var replace
+    @Environment(AppNavigationState.self) private var navigationState: AppNavigationState?
+    @State private var token = UUID()
     @State private var pushed: SongID?
     @State private var message: String?
     @State private var pickCount = 0
@@ -88,6 +90,11 @@ struct SongPageShuffle: ViewModifier {
         #if os(iOS) || os(macOS) || os(visionOS)
         content
             .onChange(of: state.shuffleRequests) { _, _ in shuffle() }
+            .onChange(of: navigationState?.shuffleRequests) { _, _ in
+                if navigationState?.shufflePages.contains(token) == true { shuffle() }
+            }
+            .onAppear { navigationState?.shufflePages.insert(token) }
+            .onDisappear { navigationState?.shufflePages.remove(token) }
             .navigationDestination(item: $pushed) { id in
                 SongDetailView(songId: id, rootViewModel: rootViewModel)
                     .id(id)
@@ -124,6 +131,8 @@ struct MenuShuffle: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onChange(of: navigationState.shuffleRequests) { _, _ in
+                // A song page on screen answers for itself.
+                guard navigationState.shufflePages.isEmpty else { return }
                 Task {
                     let outcome = await rootViewModel.shuffle(current: navigationState.lastShuffledSong)
                     if case .song(let song) = outcome {

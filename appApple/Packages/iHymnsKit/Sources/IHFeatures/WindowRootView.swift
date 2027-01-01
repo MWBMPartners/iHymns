@@ -59,6 +59,11 @@ public struct WindowRootView: View {
             .ihOpening()
             .phonePresentAccessory(presenter, isActiveWindow: registry.isActive(id: windowId))
             .focusedSceneValue(\.ihWindowNavigation, navigationState)
+            #if os(iOS)
+            .modifier(ShakeToShuffle(rootViewModel: rootViewModel, navigationState: navigationState, presenter: presenter) {
+                registry.isActive(id: windowId)
+            })
+            #endif
             .onOpenURL { handle(url: $0) }
             .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
                 guard let url = activity.webpageURL else { return }

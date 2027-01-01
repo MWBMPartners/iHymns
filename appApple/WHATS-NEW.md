@@ -16,6 +16,7 @@ Plain-language notes for the iPhone, iPad, Mac, Apple TV, Apple Watch and Apple 
 - Only hymns confirmed as public domain are shown.
 - Signing out clears the song list held for your account, and a song withdrawn from the catalogue no longer stays in the offline list.
 - Type a hymn number on a number pad, pick the songbook if you like, and press Go. Open it from Home or from a song's menu (Go menu on a Mac).
+- Shake to Shuffle: turn it on in Settings, then shake your iPhone or iPad for a random song. It is off unless you turn it on, and never gets in the way of Shake to Undo.
 - A Shuffle button opens a random song, from all songbooks or (touch and hold) just one. It follows the languages you ticked in Search, works offline with saved songs, and is also in a song's menu and on Apple TV.
 - Songs open with the words first, with the title, number and songbook at the top.
 - One **Aa** button changes the text size, letter style (including a dyslexia-friendly one), line spacing and chords. You can also pinch to resize.

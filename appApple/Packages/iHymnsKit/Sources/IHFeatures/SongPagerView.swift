@@ -97,6 +97,7 @@ public struct SongPagerView: View {
         // buttons remain the tvOS-reachable paging affordance.
         page
             .serviceHandoff(setlistId: setlistId, slot: paging.index)
+            .blocksShake(when: isService)
             #if !os(tvOS)
             .offset(x: dragOffset)
             .simultaneousGesture(swipeGesture)
