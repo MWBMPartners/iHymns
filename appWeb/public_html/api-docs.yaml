@@ -17373,6 +17373,61 @@ paths:
   # batch 6b, §4.3 A17, owner-confirmed native-curator surface) — see
   # includes/catalogue_admin.php's doc-block.
   # ===========================================================================
+  /api.php?action=admin_catalogue_songs:
+    get:
+      operationId: adminCatalogueSongs
+      tags: [Admin — Catalogues]
+      summary: List a Collection's songs, for an export (#2570)
+      description: |
+        Song ids and titles only, never words, in the order the Collections page shows.
+        Deleted songs are left out; songs in switched-off songbooks are included. Which
+        songs may be exported is decided later by the export check. Needs the
+        `manage_songbooks` entitlement. Sent `private, no-store`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [admin_catalogue_songs] }
+        - name: id
+          in: query
+          required: true
+          schema: { type: integer, minimum: 1 }
+          description: The Collection's id.
+      responses:
+        "200":
+          description: The Collection and its songs
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  collection:
+                    type: object
+                    properties:
+                      id:    { type: integer }
+                      title: { type: string }
+                      slug:  { type: string }
+                  songs:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:    { type: string, example: CP-0202 }
+                        title: { type: string }
+        "400":
+          description: Missing or badly formed id
+        "403":
+          description: The `manage_songbooks` entitlement is required
+        "404":
+          description: No such Collection
+        "405":
+          description: Not a GET
+        "503":
+          description: Collections registry not migrated on this environment yet
+
   /api.php?action=admin_catalogue_create:
     post:
       operationId: adminCatalogueCreate

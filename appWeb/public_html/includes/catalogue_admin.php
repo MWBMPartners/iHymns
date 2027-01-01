@@ -66,6 +66,11 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'places.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_soft_delete.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'ilyrics_id.php';
 
+/** The order a Collection's songs are shown in. The page's own list and the export list (#2570) both
+ * use it, so a file can never come out in a different order from the screen. Aliases: `cs` is
+ * tblCatalogueSongs, `s` is tblSongs. */
+const CATALOGUE_ADMIN_MEMBER_ORDER_SQL = '`cs`.`SortOrder` ASC, `s`.`Title` ASC, `s`.`SongId` ASC';
+
 /** URL-safe lowercase slug from free text; non-ASCII dropped (routing key,
  * not a display field). Identical to the pre-extraction page-local $slugFor. */
 function catalogueAdminSlugify(string $name): string
@@ -351,4 +356,43 @@ function catalogueAdminRemoveMember(\mysqli $db, int $catalogueId, string $songI
     $removed = $stmt->affected_rows > 0;
     $stmt->close();
     return $removed;
+}
+
+/**
+ * The songs of one Collection, as shown on the page and in the page's order, for an export (#2570).
+ * Deleted songs are left out (#1694). Titles only: who may have each song's words is decided later by
+ * the export check (editorExportAllowedPages()).
+ *
+ * @return list<array{id:string,title:string}>
+ */
+function catalogueAdminVisibleSongs(\mysqli $db, int $catalogueId): array
+{
+    /* @disabled-visible: staff surface (#1765). A curator can put a song from a switched-off songbook in a
+       Collection and sees it on the page, so the export list holds it too; only deleted songs are filtered. */
+    $stmt = $db->prepare(
+        'SELECT `s`.`SongId`, `s`.`Title`
+           FROM `tblCatalogueSongs` `cs`
+           JOIN `tblSongs` `s` ON `s`.`SongId` = `cs`.`SongId`
+          WHERE `cs`.`CatalogueId` = ? AND ' . songVisibleSql($db, 's') . '
+          ORDER BY ' . CATALOGUE_ADMIN_MEMBER_ORDER_SQL
+    );
+    $stmt->bind_param('i', $catalogueId);
+    $stmt->execute();
+    $out = [];
+    foreach ($stmt->get_result()->fetch_all(MYSQLI_ASSOC) as $row) {
+        $out[] = ['id' => (string)$row['SongId'], 'title' => (string)$row['Title']];
+    }
+    $stmt->close();
+    return $out;
+}
+
+/** A Collection's id, title and slug, or null. */
+function catalogueAdminFetch(\mysqli $db, int $id): ?array
+{
+    $stmt = $db->prepare('SELECT `Id`, `Title`, `Slug` FROM `tblCatalogues` WHERE `Id` = ?');
+    $stmt->bind_param('i', $id);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    return $row ? ['id' => (int)$row['Id'], 'title' => (string)$row['Title'], 'slug' => (string)$row['Slug']] : null;
 }

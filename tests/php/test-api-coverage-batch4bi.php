@@ -196,6 +196,7 @@ $batch4bi = [
     'admin_tag_delete',
     'admin_tag_merge',
     'admin_tag_canonical_suggestions',
+    'admin_catalogue_songs',
     'admin_catalogue_create',
     'admin_catalogue_update',
     'admin_catalogue_delete',
@@ -206,7 +207,7 @@ $batch4bi = [
     'admin_songbook_series_delete',
 ];
 
-/* ---- A. Dispatchable: the real $action switch carries all thirteen,
+/* ---- A. Dispatchable: the real $action switch carries all of them,
    exactly once each — tree-derived from the actual dispatcher, not a
    belief. ---- */
 $actionCases  = dispatchParserCasesForSwitch($api, '$action');
@@ -237,6 +238,7 @@ $entitlementByAction = [
     'admin_tag_delete'                 => 'manage_tags',
     'admin_tag_merge'                  => 'manage_tags',
     'admin_tag_canonical_suggestions'  => 'manage_tags',
+    'admin_catalogue_songs'            => 'manage_songbooks',
     'admin_catalogue_create'           => 'manage_songbooks',
     'admin_catalogue_update'           => 'manage_songbooks',
     'admin_catalogue_delete'           => 'manage_songbooks',
@@ -317,6 +319,11 @@ foreach ([
 
 /* ---- F. A4 catalogue actions: delegate to includes/catalogue_admin.php —
    never a forked validation/write path (rule #22/#24). ---- */
+$catSongsBody = caseBodyFor($api, '$action', 'admin_catalogue_songs');
+ok('admin_catalogue_songs delegates to catalogueAdminVisibleSongs( (#2570)',
+    caseBodyContains($catSongsBody, 'catalogueAdminVisibleSongs('));
+ok('admin_catalogue_songs is sent private, no-store',
+    caseBodyContains($catSongsBody, "'private, no-store'"));
 $catCreateBody = caseBodyFor($api, '$action', 'admin_catalogue_create');
 ok('admin_catalogue_create delegates to catalogueAdminValidateCreateFields(',
     caseBodyContains($catCreateBody, 'catalogueAdminValidateCreateFields('));

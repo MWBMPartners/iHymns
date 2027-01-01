@@ -412,7 +412,7 @@ if ($hasSchema && !empty($catalogues)) {
                JOIN tblSongs s ON s.SongId = cs.SongId
                LEFT JOIN tblSongbooks sb ON sb.Abbreviation = s.SongbookAbbr
               WHERE ' . songVisibleSql($db, 's') . '
-              ORDER BY cs.CatalogueId ASC, cs.SortOrder ASC, s.Title ASC'
+              ORDER BY cs.CatalogueId ASC, ' . CATALOGUE_ADMIN_MEMBER_ORDER_SQL
         );   /* #1694 — membership survives; the panel hides hidden members */
         $stmt->execute();
         foreach ($stmt->get_result()->fetch_all(MYSQLI_ASSOC) as $r) {

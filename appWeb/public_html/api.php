@@ -24447,6 +24447,49 @@ if ($action !== null) {
          * ================================================================= */
 
         /* -----------------------------------------------------------------
+         * Admin: a Collection's songs, in the page's order, for an export
+         * (#2570, D-242). Titles and ids only, never words: the export
+         * check decides which of them this person may have.
+         * GET ?id=<catalogue id>
+         * ----------------------------------------------------------------- */
+        case 'admin_catalogue_songs': {
+            if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+                sendJson(['error' => 'GET method required.'], 405, 'private, no-store');
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_songbooks', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403, 'private, no-store');
+                break;
+            }
+            $rawId = $_GET['id'] ?? '';
+            if (!is_string($rawId) || preg_match('/^[1-9]\d{0,9}$/', $rawId) !== 1) {
+                sendJson(['error' => 'A Collection id is required.'], 400, 'private, no-store');
+                break;
+            }
+            $db = getDbMysqli();
+            if (!catalogueAdminTableExists($db)) {
+                sendJson(['error' => 'Collections registry is not available on this environment yet.'], 503, 'private, no-store');
+                break;
+            }
+            try {
+                $collection = catalogueAdminFetch($db, (int)$rawId);
+                if ($collection === null) {
+                    sendJson(['error' => 'That Collection could not be found.'], 404, 'private, no-store');
+                    break;
+                }
+                sendJson([
+                    'ok' => true, 'collection' => $collection,
+                    'songs' => catalogueAdminVisibleSongs($db, $collection['id']),
+                ], 200, 'private, no-store');
+            } catch (\Throwable $e) {
+                error_log('[admin_catalogue_songs] ' . $e->getMessage());
+                sendJson(['error' => 'Could not list the songs of this Collection.'], 500, 'private, no-store');
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
          * Admin: create a catalogue ("Collection") row
          * POST body: { title (required), slug?, description?, visibility?
          *   (public|curated|admin_only, default public), sort_order?,
