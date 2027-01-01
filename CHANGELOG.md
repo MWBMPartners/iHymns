@@ -1,5 +1,7 @@
 ## [unreleased] — alpha
 
+- fix(api): `admin_organisation_update` keeps fields that are left out; `null`, `''` or `[]` clears; changing the main licence keeps the others (#2581).
+- fix(admin): Print Templates and the songbook edit box warn about unsaved changes; Organisations, Collections and Licence Types keep typed values when a save is refused (#2579, #2377).
 - fix(apple): opening a second song no longer shows "Couldn't Load Song" with the tab bar over its buttons; a first "public-domain only" answer now clears the stored list and saved songs (#2580).
 - fix(merge): a hand-added ISRC row is no longer deleted by a later edit after a merge; hyphenated ISRCs no longer make a second row; a merge preview on unreadable details says so (`details_unreadable`) (#2572).
 - fix(musicians): a save that cannot be stored as typed is refused in plain words, naming the field; database messages are no longer shown on the page (#2582).
