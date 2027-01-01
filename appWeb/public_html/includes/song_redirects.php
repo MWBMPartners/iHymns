@@ -231,8 +231,10 @@ function songRedirectResolve(\mysqli $db, string $oldId): array
 }
 
 /**
- * Upsert a redirect: OldSongId -> NewSongId (or NULL for a tombstone). Caller MUST
- * ensure $newId exists in tblSongs or is null (NewSongId is an FK). No-ops if the
+ * Upsert a redirect: OldSongId -> NewSongId (or NULL for a tombstone). Reason is
+ * merge, delete, move, rename, or merge-words (D-243: not an address, see the merge mark below).
+ * Caller MUST ensure
+ * $newId exists in tblSongs or is null (NewSongId is an FK). No-ops if the
  * table isn't migrated, or for an empty / self-referential redirect.
  */
 function songRedirectWrite(\mysqli $db, string $oldId, ?string $newId, string $reason, ?int $userId, string $note = ''): bool
@@ -250,77 +252,196 @@ function songRedirectWrite(\mysqli $db, string $oldId, ?string $newId, string $r
     return true;
 }
 
-/**
- * Could words sent for $from be about something other than what the song it leads to
- * holds? (#2508) A merge records on the removed song's own row which sources held
- * different words at the time: `{"words":["applemusic-ttml"]}`, `"*"` for every source.
- * True when any step of the chain lists $source. A step with no readable answer, a
- * deletion, or a chain that cannot be followed counts as yes: the caller must not write.
+/*
+ * #2508, D-243 — THE MERGE MARK: what a merge saw about the removed copy's words, kept
+ * with the kept song. One extra tblSongRedirects row per merge:
+ *   OldSongId `mw:` + the copy's PublicId (never an address), NewSongId the kept song
+ *   (so a renumbered kept song carries it along), Reason `merge-words`, Note
+ *   {"id":"<the copy's number at the merge>","words":[...],"none":[...]}.
+ * `words`: sources where both held words that differed, plus those of the marks that
+ * already pointed at the copy. `none`: sources the kept song held and the copy did not.
+ * "*" (or a note that cannot be read) means every source. Renaming a songbook or
+ * purging the copy changes neither the key nor what it points at.
  */
-function songRedirectWordsDiffer(\mysqli $db, string $from, string $source): bool
+
+/** The mark's key for this song, or null when it has no public id. */
+function songMergeMarkKey(\mysqli $db, string $songId): ?string
 {
-    if ($from === '' || !songRedirectsTableReady($db)) { return false; }
-    $source = mb_strtolower($source, 'UTF-8');
-    $st = $db->prepare('SELECT NewSongId, Reason, Note FROM tblSongRedirects WHERE OldSongId = ? LIMIT 1');
-    $cur = $from;
-    $seen = [];
-    for ($hop = 0; $hop < 16; $hop++) {
-        if (isset($seen[$cur])) { break; }
-        $seen[$cur] = true;
-        $st->bind_param('s', $cur);
-        $st->execute();
-        $row = $st->get_result()->fetch_assoc();
-        if ($row === null) { $st->close(); return false; }   /* the end of the chain */
-        if ($row['NewSongId'] === null || $row['Reason'] === 'delete') { break; }
-        if ($row['Reason'] !== 'move' && $row['Reason'] !== 'rename') {   /* those are the same song */
-            $words = json_decode((string)$row['Note'], true)['words'] ?? null;
-            if (!is_array($words) || in_array($source, $words, true)) { break; }
-        }
-        $cur = (string)$row['NewSongId'];
-    }
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_public_id.php';
+    if ($songId === '' || !songPublicId_columnReady($db)) { return null; }
+    /* @deleted-visible: the song asked about is usually the hidden copy.
+       @disabled-visible: identity resolver — the same song, whatever its book. */
+    $st = $db->prepare('SELECT PublicId FROM tblSongs WHERE SongId = ? LIMIT 1');
+    $st->bind_param('s', $songId);
+    $st->execute();
+    $publicId = (string)($st->get_result()->fetch_row()[0] ?? '');
     $st->close();
-    return true;
+    return $publicId === '' ? null : 'mw:' . $publicId;
+}
+
+/** Does the note name this source in `words` or `none`? What cannot be read counts as yes. PURE. */
+function songMergeMarkHas(string $note, string $list, string $source): bool
+{
+    $named = json_decode($note, true)[$list] ?? null;
+    return !is_array($named) || in_array(mb_strtolower($source, 'UTF-8'), $named, true);
+}
+
+/** The note as it is stored. A list is sources, or "*"; too long for the column is "*" for both. PURE. */
+function songMergeMarkNote(string $id, array|string $words, array|string $none): string
+{
+    $list = static fn(array|string $v): array|string => is_array($v)
+        ? array_values(array_unique(array_map(static fn($x): string => mb_strtolower((string)$x, 'UTF-8'), $v))) : '*';
+    $json = static fn(array $v): string => (string)json_encode($v, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    $note = $json(['id' => $id, 'words' => $list($words), 'none' => $list($none)]);
+    return mb_strlen($note, 'UTF-8') > 255 ? $json(['id' => $id, 'words' => '*', 'none' => '*']) : $note;
 }
 
 /**
- * Every merged copy that leads to $kept, through any number of merges (#2508).
- *
- * @return list<string>
+ * Is there a merged copy under this kept song that has no mark (merged by an unreleased
+ * build)? It counts as "differs, every source". A merge that deleted its copy, as on
+ * the live sites, leaves no hidden song and so does not count.
  */
-function songRedirectMergedCopies(\mysqli $db, string $kept): array
+function songMergeUnmarkedCopy(\mysqli $db, string $kept): bool
 {
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_soft_delete.php';
-    if ($kept === '' || !songRedirectsTableReady($db) || !songSoftDeleteReady($db)) { return []; }
-    $back = $db->prepare('SELECT OldSongId FROM tblSongRedirects WHERE NewSongId = ?');
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_public_id.php';
+    if (!songSoftDeleteReady($db) || !songPublicId_columnReady($db)) { return false; }
     /* @deleted-visible: merged copies are what is asked for.
        @disabled-visible: identity resolver — the same song, whatever its book. */
-    $merged = $db->prepare("SELECT 1 FROM tblSongs WHERE SongId = ? AND IsDeleted = 1 AND DeletedReason = 'merged' LIMIT 1");
-    $seen = [$kept => true];
-    $todo = [$kept];
-    $out = [];
-    while ($todo !== []) {
-        $next = array_shift($todo);
-        $back->bind_param('s', $next);
-        $back->execute();
-        foreach (array_column($back->get_result()->fetch_all(MYSQLI_ASSOC), 'OldSongId') as $old) {
-            $old = (string)$old;
-            if (isset($seen[$old])) { continue; }
-            $seen[$old] = true;
-            $todo[] = $old;
-            $merged->bind_param('s', $old);
-            $merged->execute();
-            if ($merged->get_result()->fetch_row() !== null) { $out[] = $old; }
-        }
+    $st = $db->prepare("SELECT 1 FROM tblSongRedirects r
+          JOIN tblSongs s ON s.PublicId = r.OldSongId AND s.IsDeleted = 1 AND s.DeletedReason = 'merged'
+          LEFT JOIN tblSongRedirects m ON m.OldSongId = CONCAT('mw:', s.PublicId) AND m.Reason = 'merge-words'
+         WHERE r.NewSongId = ? AND r.Reason = 'merge' AND m.OldSongId IS NULL LIMIT 1");
+    $st->bind_param('s', $kept);
+    $st->execute();
+    $found = $st->get_result()->fetch_row() !== null;
+    $st->close();
+    return $found;
+}
+
+/** The marks pointing at a song, as `key => note`. */
+function songMergeMarksAt(\mysqli $db, string $kept): array
+{
+    if ($kept === '' || !songRedirectsTableReady($db)) { return []; }
+    $st = $db->prepare("SELECT OldSongId, Note FROM tblSongRedirects WHERE NewSongId = ? AND Reason = 'merge-words'");
+    $st->bind_param('s', $kept);
+    $st->execute();
+    $rows = array_column($st->get_result()->fetch_all(MYSQLI_ASSOC), 'Note', 'OldSongId');
+    $st->close();
+    return array_map('strval', $rows);
+}
+
+/**
+ * Write the mark for one merge, inside the merge's transaction. What was recorded about
+ * copies that had gone into $duplicate is carried up to $survivor.
+ *
+ * @param list<string> $words
+ * @param list<string> $none
+ * @throws \RuntimeException when it cannot be written: the merge must then roll back.
+ */
+function songMergeMarkWrite(\mysqli $db, string $duplicate, string $survivor, array $words, array $none, ?int $userId): void
+{
+    foreach (songMergeMarksAt($db, $duplicate) as $note) {
+        $earlier = json_decode($note, true)['words'] ?? null;
+        if (!is_array($earlier)) { $words = '*'; break; }
+        $words = array_merge($words, $earlier);
     }
-    $back->close();
-    $merged->close();
-    return $out;
+    if (songMergeUnmarkedCopy($db, $duplicate)) { $words = '*'; }
+    $key = songMergeMarkKey($db, $duplicate);
+    /* OldSongId holds 20 characters; a cut-off key would be another song's. */
+    if ($key === null || strlen($key) > 20
+        || !songRedirectWrite($db, $key, $survivor, 'merge-words', $userId, songMergeMarkNote($duplicate, $words, $none))) {
+        throw new \RuntimeException("the merge warning for {$duplicate} could not be kept");
+    }
+}
+
+/**
+ * Did any copy merged into $kept hold different words from this source? It does not ask
+ * whether the copy still exists.
+ */
+function songMergeClash(\mysqli $db, string $kept, string $source): bool
+{
+    foreach (songMergeMarksAt($db, $kept) as $note) {
+        if (songMergeMarkHas($note, 'words', $source)) { return true; }
+    }
+    return $kept !== '' && songRedirectsTableReady($db) && songMergeUnmarkedCopy($db, $kept);
+}
+
+/**
+ * Follow a hidden merged copy to the song that holds its words now, through any number
+ * of merges. `differ`: some step saw other words, or none, from this source (or left no
+ * mark). `kept` is null when there is no song to follow to.
+ *
+ * @return array{kept: ?string, differ: bool}
+ */
+function songMergeKept(\mysqli $db, string $songId, string $source): array
+{
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_soft_delete.php';
+    if (!songRedirectsTableReady($db)) { return ['kept' => null, 'differ' => false]; }
+    /* @deleted-visible: the question is whether the song reached is itself a merged copy.
+       @disabled-visible: identity resolver — the same song, whatever its book. */
+    $merged = $db->prepare("SELECT 1 FROM tblSongs WHERE SongId = ? AND IsDeleted = 1 AND DeletedReason = 'merged' LIMIT 1");
+    $read = $db->prepare("SELECT Note FROM tblSongRedirects WHERE OldSongId = ? AND Reason = 'merge-words' LIMIT 1");
+    $cur = $songId;
+    $seen = [];
+    $differ = false;
+    for ($step = 0; $step < 16; $step++) {
+        $seen[$cur] = true;
+        $key = songMergeMarkKey($db, $cur);
+        $note = null;
+        if ($key !== null) {
+            $read->bind_param('s', $key);
+            $read->execute();
+            $note = $read->get_result()->fetch_row()[0] ?? null;
+        }
+        $differ = $differ || $note === null
+            || songMergeMarkHas((string)$note, 'words', $source) || songMergeMarkHas((string)$note, 'none', $source);
+        $next = songMergedInto($db, $cur);
+        if ($next === null) { return ['kept' => null, 'differ' => $differ]; }
+        if (isset($seen[$next])) { break; }
+        $merged->bind_param('s', $next);
+        $merged->execute();
+        if ($merged->get_result()->fetch_row() === null) { return ['kept' => $next, 'differ' => $differ]; }
+        $cur = $next;
+    }
+    return ['kept' => null, 'differ' => true];
+}
+
+/**
+ * A song that is about to be purged to $target has marks pointing at it (D-243). If
+ * $target is the song it was itself merged into, what it saw is added to them; for any
+ * other song nothing is known, so they become "every source". Call before the marks
+ * are repointed. The purged song's own mark is left alone.
+ */
+function songMergeMarksPurging(\mysqli $db, string $purged, string $target, bool $wasMergedIntoTarget): void
+{
+    $marks = songMergeMarksAt($db, $purged);
+    if ($marks === []) { return; }
+    $own = null;
+    if ($wasMergedIntoTarget && ($key = songMergeMarkKey($db, $purged)) !== null) {
+        $st = $db->prepare("SELECT Note FROM tblSongRedirects WHERE OldSongId = ? AND Reason = 'merge-words' LIMIT 1");
+        $st->bind_param('s', $key);
+        $st->execute();
+        $own = json_decode((string)($st->get_result()->fetch_row()[0] ?? ''), true);
+        $st->close();
+    }
+    $join = static fn(mixed $a, mixed $b): array|string => is_array($a) && is_array($b) ? array_merge($a, $b) : '*';
+    $st = $db->prepare('UPDATE tblSongRedirects SET Note = ? WHERE OldSongId = ?');
+    foreach ($marks as $key => $note) {
+        $was = json_decode($note, true);
+        $new = songMergeMarkNote((string)($was['id'] ?? ''), $join($was['words'] ?? null, $own['words'] ?? null),
+            $join($was['none'] ?? null, $own['none'] ?? null));
+        $key = (string)$key;
+        $st->bind_param('ss', $new, $key);
+        $st->execute();
+    }
+    $st->close();
 }
 
 /**
  * Repoint every redirect that currently targets $from so it targets $to instead
- * (used by merge: before deleting the duplicate, forward its inbound redirects to
- * the survivor so chains survive). No-op if the table isn't migrated.
+ * (used by purge: before deleting a song, forward its inbound redirects to the
+ * replacement so chains survive). No-op if the table isn't migrated.
  */
 function songRedirectRepoint(\mysqli $db, string $from, string $to): void
 {

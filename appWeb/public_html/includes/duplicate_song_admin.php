@@ -156,7 +156,7 @@ const DUPLICATE_SONG_MERGE_MOVED_ELSEWHERE = [
 const DUPLICATE_SONG_MERGE_LEFT = [
     'tblSongs.SongId'                       => 'the hidden copy itself',
     'tblSongRevisions.SongId'               => 'the hidden copy\'s own history',
-    'tblSongRedirects.OldSongId'            => 'the old address; the merge writes a forwarding note for it',
+    'tblSongRedirects.OldSongId'            => 'the old address; the merge writes forwarding notes for it, and the mark of what it saw about the words',
     'tblSongUsageEvents.KeptSongId'         => 'a plain copy kept for reports, never a link; refreshed from the song at deletion (#2523)',
     'tblSongQualityFindings.SongId'         => 'worked out from the removed copy; says nothing about the kept one',
     'tblSongEmbeddings.SongId'              => 'worked out from the removed copy',
@@ -287,7 +287,8 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
 
     /* D-238 — the other copy is hidden, never removed, and its old address must keep working.
        Where either cannot be done, nothing is merged. */
-    if (!songSoftDeleteReady($db) || !songRedirectsTableReady($db)) {
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_public_id.php';
+    if (!songSoftDeleteReady($db) || !songRedirectsTableReady($db) || !songPublicId_columnReady($db)) {
         return ['ok' => false, 'status' => 409, 'reason' => 'not_migrated', 'error' =>
             'Not merged: this site cannot yet hide a song and keep its old address. '
             . 'Run the database updates on the Setup page, then try again. Nothing was changed.'];
@@ -420,7 +421,7 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
         $details = duplicateMergeDetailsPlan($db, $survivor, $duplicate, $plan, $userId);
         $ccli = duplicateMergeCcli($db, $survivor, $duplicate, $userId);   /* #2520 */
         /* Which words differ, before any of them move: for words sent again later. */
-        $wordsNote = duplicateMergeWordsNote($db, $survivor, $duplicate);
+        $differ = duplicateMergeWordsDiffer($db, $survivor, $duplicate);
         $unconfirmed = duplicateMergeWordsApply($db, $survivor, $duplicate, $plan);
         duplicateMergeDetailsApply($db, $details);
         /* Anything swapped ONTO the hidden copy has not been confirmed there. */
@@ -522,18 +523,22 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
         $moved = duplicateMergeMovedSummary($before, duplicateMergeSongCounts($db, $duplicate));
 
         /* #1343 — keep the duplicate's permalink alive. Earlier redirects AT the duplicate are
-           left as they are: they are followed through it, and restoring it then works again. */
-        songRedirectWrite($db, $duplicate, $survivor, 'merge', $userId, $wordsNote);
-        /* #1343-B — also keep the duplicate's opaque PublicId permalink
-           alive (a shared /song/<PublicId> must survive the merge). */
-        if (songPublicId_columnReady($db)) {
-            $mp = $db->prepare('SELECT PublicId FROM tblSongs WHERE SongId = ? LIMIT 1');
-            $mp->bind_param('s', $duplicate);
-            $mp->execute();
-            $dupPubId = (string)($mp->get_result()->fetch_assoc()['PublicId'] ?? '');
-            $mp->close();
-            if ($dupPubId !== '') { songRedirectWrite($db, $dupPubId, $survivor, 'merge', $userId); }
+           left as they are: they are followed through it, and restoring it then works again.
+           #1343-B: its opaque PublicId address too. D-243: and the mark of what this merge
+           saw about the words, keyed on that id, so a copy without one is given one. */
+        $mp = $db->prepare('SELECT PublicId FROM tblSongs WHERE SongId = ? LIMIT 1');
+        $mp->bind_param('s', $duplicate);
+        $mp->execute();
+        $dupPubId = (string)($mp->get_result()->fetch_assoc()['PublicId'] ?? '');
+        $mp->close();
+        if ($dupPubId === '') {
+            $dupPubId = songPublicId_mintUnique($db);
+            duplicateMergeRun($db, "UPDATE `tblSongs` SET `PublicId` = ? WHERE `SongId` = ? AND (`PublicId` IS NULL OR `PublicId` = '')",
+                'ss', $dupPubId, $duplicate);
         }
+        songRedirectWrite($db, $duplicate, $survivor, 'merge', $userId);
+        songRedirectWrite($db, $dupPubId, $survivor, 'merge', $userId);
+        songMergeMarkWrite($db, $duplicate, $survivor, $differ['words'], $differ['none'], $userId);
 
         /* Finally hide the duplicate song. */
         $hidden = songSoftDeleteApply($db, $duplicate, $userId, 'merged', "Merged into {$survivor}");

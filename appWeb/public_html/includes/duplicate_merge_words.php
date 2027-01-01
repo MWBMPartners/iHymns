@@ -89,23 +89,24 @@ function duplicateMergeShape(array $version, bool $chords = false): array
 }
 
 /**
- * #2508 — what a merge records about the words, on the removed song's redirect row
- * (`tblSongRedirects.Note`), so words sent again later are not written over different
- * ones: the sources where the kept song holds words and the removed song's are not the
- * same, having none included. Read by songRedirectWordsDiffer(). Call before the words move.
+ * #2508, D-243 — what a merge records about the words, so words sent again later are not
+ * written over different ones. For each source the kept song holds words from: `words`
+ * when the removed song's differ, `none` when it holds none. Call before the words move.
+ *
+ * @return array{words: list<string>, none: list<string>}
  */
-function duplicateMergeWordsNote(\mysqli $db, string $survivor, string $duplicate): string
+function duplicateMergeWordsDiffer(\mysqli $db, string $survivor, string $duplicate): array
 {
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'lyrics_ingest.php';
-    $differ = [];
+    $out = ['words' => [], 'none' => []];
     foreach (duplicateMergeVersions($db, $survivor) as $source => $version) {
         $payload = ['source' => (string)$source];
         $kept = lyricsIngest_sourceWords($db, $survivor, $payload);
-        if ($kept !== '' && $kept !== lyricsIngest_sourceWords($db, $duplicate, $payload)) { $differ[] = (string)$source; }
+        if ($kept === '') { continue; }
+        $gone = lyricsIngest_sourceWords($db, $duplicate, $payload);
+        if ($gone !== $kept) { $out[$gone === '' ? 'none' : 'words'][] = (string)$source; }
     }
-    $note = (string)json_encode(['words' => $differ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-    /* The column holds 255 characters; a cut-off list would read as "none listed". */
-    return mb_strlen($note, 'UTF-8') > 255 ? '{"words":"*"}' : $note;
+    return $out;
 }
 
 /**

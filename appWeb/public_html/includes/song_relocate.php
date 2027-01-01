@@ -1313,6 +1313,21 @@ function songRelocate(\mysqli $db, string $oldSongId, string $targetAbbr, ?int $
         }
     }
 
+    /* 6b — a copy hidden by a merge (#2508, D-243): its new number forwards to the song
+       kept, so the old address still reaches it through both rows. */
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_soft_delete.php';
+    if (songSoftDeleteReady($db)) {
+        /* @deleted-visible: the question is whether the song moved is a merged copy.
+           @disabled-visible: write-path state read, as in step 1. */
+        $m = $db->prepare("SELECT 1 FROM tblSongs WHERE SongId = ? AND IsDeleted = 1 AND DeletedReason = 'merged' LIMIT 1");
+        $m->bind_param('s', $newSongId);
+        $m->execute();
+        $isMergedCopy = $m->get_result()->fetch_row() !== null;
+        $m->close();
+        $kept = $isMergedCopy ? songMergedInto($db, $newSongId) : null;
+        if ($kept !== null) { songRedirectWrite($db, $newSongId, $kept, 'merge', $userId); }
+    }
+
     /* 7 — both books' cached SongCount moved. Recomputed HERE so every funnel
        gets it (api2's granular field update has no other place doing this);
        best-effort, because a cache recompute must never roll back the move

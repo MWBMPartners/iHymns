@@ -49,6 +49,9 @@ require_once $web . '/includes/lyric_lines_sync.php';
 require_once $web . '/includes/duplicate_song_admin.php';
 require_once $web . '/includes/song_redirects.php';
 require_once $web . '/includes/lyrics_ingest.php';
+require_once $web . '/includes/song_soft_delete.php';
+require_once $web . '/includes/song_relocate.php';
+require_once $web . '/includes/songbook_maintenance.php';
 
 if ($child) {
     $r = duplicateSongMergeExecute($db, 'AAA-1', 'BBB-1', false, null);
@@ -86,6 +89,10 @@ $db->query('RENAME TABLE tblSongRedirects TO tblSongRedirectsAway');
 $r = json_decode((string)shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' --not-migrated 2>/dev/null'), true) ?: [];
 $db->query('RENAME TABLE tblSongRedirectsAway TO tblSongRedirects');
 chk('without the redirects table: refused, nothing hidden', ($r['status'] ?? 0) === 409 && ($r['reason'] ?? '') === 'not_migrated' && !$hidden('BBB-1'), json_encode($r));
+$db->query('ALTER TABLE tblSongs RENAME COLUMN PublicId TO PublicIdAway');
+$r = json_decode((string)shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' --not-migrated 2>/dev/null'), true) ?: [];
+$db->query('ALTER TABLE tblSongs RENAME COLUMN PublicIdAway TO PublicId');
+chk('without public ids: refused, nothing hidden', ($r['status'] ?? 0) === 409 && ($r['reason'] ?? '') === 'not_migrated' && !$hidden('BBB-1'), json_encode($r));
 
 /* A failure after the copy is hidden undoes everything. */
 $db->query("INSERT INTO tblUserFavorites (UserId, SongId) VALUES (1, 'BBB-1')");
@@ -258,6 +265,8 @@ $two = static function (bool $keptFirst, ?array $kw, ?array $dw) use ($song, $ve
     }
     return $ids;
 };
+/* Where a merge keeps what it saw about a copy's words (D-243). */
+$mark = static fn(string $id): string => 'mw:' . $one("SELECT PublicId FROM tblSongs WHERE SongId = '{$id}'");
 $mine = ['the kept words'];
 $theirs = ['the copy words'];
 $same = ['words on both'];
@@ -319,12 +328,12 @@ foreach (['kept first' => true, 'hidden first' => false] as $order => $first) {
     $r = $deliver(['songId' => $d], ['corrected after the second merge']);
     chk("{$order}, merged again with the same words: accepted", $accepted($r, $k, ['corrected after the second merge']), json_encode($r));
 
-    /* An earlier merge wrote no note: not known, so refused. */
+    /* A mark that cannot be read: not known, so refused. */
     [$k, $d] = $two($first, $same, $same);
     $merge($k, $d);
-    $db->query("UPDATE tblSongRedirects SET Note = '' WHERE OldSongId = '{$d}'");
+    $db->query("UPDATE tblSongRedirects SET Note = '' WHERE OldSongId = '{$mark($d)}'");
     $r = $deliver(['songId' => $d], ['a correction with no note']);
-    chk("{$order}, blank note: refused", $refused($r, $k) && $stored($k) === $same, json_encode([$r, $stored($k)]));
+    chk("{$order}, unreadable mark: refused", $refused($r, $k) && $stored($k) === $same, json_encode([$r, $stored($k)]));
 }
 
 /* Chains: A into B, then B into C. */
@@ -348,7 +357,7 @@ foreach (['same then different' => [$same, $same, $mine], 'different then same' 
 [$a, $b, $c] = $chain($same, $same, $same);
 songPurge($db, $b, 1, null);
 $r = $deliver(['songId' => $a], ['correction after a purge']);
-chk('purging the middle of a chain: refused for the first', $refused($r, $c) && $stored($c) === $same, json_encode([$r, $stored($c)]));
+chk('purging the middle of a chain of the same words: accepted for the first', $accepted($r, $c, ['correction after a purge']), json_encode([$r, $stored($c)]));
 
 /* Too many sources to name in the note: every source counts. */
 [$k, $d] = $two(true, null, null);
@@ -358,8 +367,194 @@ foreach (['x', 'y', 'z'] as $l) {
     $db->query("INSERT INTO tblLyricLines (LyricsId, SortOrder, LineText) VALUES ({$db->insert_id}, 0, 'long source words')");
 }
 $merge($k, $d);
-$note = (string)$one("SELECT Note FROM tblSongRedirects WHERE OldSongId = '{$d}'");
-chk('a note too long for the column is stored as every source', $note === '{"words":"*"}' && strlen($note) <= 255, $note);
+$note = (string)$one("SELECT Note FROM tblSongRedirects WHERE OldSongId = '{$mark($d)}'");
+chk('a note too long for the column is stored as every source', $note === '{"id":"' . $d . '","words":"*","none":"*"}' && strlen($note) <= 255, $note);
+
+/* D-243 — the mark is kept with the kept song, so nothing done to the copy can lose it.
+   Each case has books of its own, so a rename touches only its songs. */
+$m = 0;
+$pair = static function (?array $kw, ?array $dw) use ($song, $deliver, $setCode, &$m): array {
+    $m++;
+    $tag = chr(65 + intdiv($m, 26)) . chr(65 + $m % 26);
+    [$k, $d] = ["K{$tag}-1", "D{$tag}-1"];
+    $code = 'GBFFF26' . str_pad((string)$m, 5, '0', STR_PAD_LEFT);
+    foreach ([[$k, $kw], [$d, $dw]] as [$id, $words]) {
+        $song($id, "Marble {$tag}");
+        if ($words !== null) { $deliver(['songId' => $id], $words); }
+        $setCode($id, $code);
+    }
+    return [$k, $d, $code, $tag];
+};
+/* The statements the songbooks page runs when a book is renamed. */
+$renameBook = static function (string $old, string $new) use ($db): void {
+    $db->query("UPDATE tblSongbooks SET Abbreviation = '{$new}' WHERE Abbreviation = '{$old}'");
+    $db->query("UPDATE tblSongs SET SongbookAbbr = '{$new}' WHERE SongbookAbbr = '{$old}'");
+    $n = strlen($old) + 1;
+    $db->query("UPDATE tblSongs SET SongId = CONCAT('{$new}-', SUBSTRING(SongId, {$n} + 1)) WHERE SongbookAbbr = '{$new}' AND SongId LIKE '{$old}-%'");
+};
+$newBook = static fn(string $abbr) => $db->query("INSERT INTO tblSongbooks (Abbreviation, Name, IsOfficial, SongCount) VALUES ('{$abbr}', '{$abbr}', 1, 0)");
+/* Each does something to the merged pair and returns [kept song, the copy's number now, or null]. */
+$done = [
+    'the copy\'s book renamed' => static function (string $k, string $d, string $tag) use ($renameBook): array {
+        $renameBook("D{$tag}", "R{$tag}");
+        return [$k, "R{$tag}-1"];
+    },
+    'the copy re-numbered by the prefix fix' => static function (string $k, string $d, string $tag) use ($db, $newBook): array {
+        $newBook("F{$tag}");
+        $db->query("UPDATE tblSongs SET SongbookAbbr = 'F{$tag}' WHERE SongId = '{$d}'");
+        $r = songIdPrefixProbeAndFixup($db);
+        chk('the prefix fix ran', $r['rewritten'] === 1, json_encode($r));
+        return [$k, "F{$tag}-1"];
+    },
+    'the kept song\'s book renamed' => static function (string $k, string $d, string $tag) use ($renameBook): array {
+        $renameBook("K{$tag}", "N{$tag}");
+        return ["N{$tag}-1", $d];
+    },
+    'the copy moved' => static function (string $k, string $d, string $tag) use ($db, $newBook): array {
+        $newBook("M{$tag}");
+        $db->begin_transaction();
+        $to = songRelocate($db, $d, "M{$tag}", 1)['songId'];
+        $db->commit();
+        return [$k, $to];
+    },
+    'the copy purged' => static function (string $k, string $d) use ($db): array {
+        songPurge($db, $d, 1, null);
+        return [$k, null];
+    },
+    'the copy purged to the removed page' => static function (string $k, string $d) use ($db): array {
+        songPurge($db, $d, 1, '');
+        return [$k, null];
+    },
+];
+foreach ($done as $what => $do) {
+    foreach (['different words' => [$mine, $theirs], 'same words' => [$same, $same]] as $how => [$kw, $dw]) {
+        [$k, $d, $code, $tag] = $pair($kw, $dw);
+        $r = $merge($k, $d);
+        [$k2, $d2] = $do($k, $d, $tag);
+        $copyHad = $d2 === null ? null : $stored($d2);
+        if ($how === 'different words') {
+            $r = $deliver(['isrc' => $code], ['a later correction']);
+            chk("{$what}, {$how}: refused by code", $refused($r, $k2) && $stored($k2) === $kw, json_encode([$r, $stored($k2)]));
+        } else {
+            foreach ([1, 2] as $i) {
+                $r = $deliver(['isrc' => $code], ["later correction {$i}"]);
+                chk("{$what}, {$how}: correction {$i} accepted by code", $accepted($r, $k2, ["later correction {$i}"]), json_encode([$r, $stored($k2)]));
+            }
+        }
+        if ($d2 !== null && $d2 !== $d) {
+            $r = $deliver(['songId' => $d2], ['sent to the new number']);
+            $ok = $how === 'different words' ? $refused($r, $k2) && $stored($k2) === $kw : $accepted($r, $k2, ['sent to the new number']);
+            chk("{$what}, {$how}: words sent to the new number", $ok && $stored($d2) === $copyHad, json_encode([$r, $stored($k2), $stored($d2)]));
+        }
+    }
+}
+
+/* After a rename: where it went, purge, and restore. */
+$renamed = static function () use ($pair, $merge, $renameBook, $same): array {
+    [$k, $d, , $tag] = $pair($same, $same);
+    $merge($k, $d);
+    $renameBook("D{$tag}", "R{$tag}");
+    return [$k, $d, "R{$tag}-1"];
+};
+[$k, $d, $d2] = $renamed();
+chk('renamed copy: the kept song is still known', songMergedInto($db, $d2) === $k, (string)songMergedInto($db, $d2));
+$r = songPurge($db, $d2, 1, null);
+chk('renamed copy, purged with no choice: the new number opens the kept song', $r['ok'] && $leadsTo($d2) === $k && $leadsTo($d) === $k, json_encode([$r, $leadsTo($d2)]));
+[$k, $d, $d2] = $renamed();
+$pub = (string)$one("SELECT PublicId FROM tblSongs WHERE SongId = '{$d2}'");
+$r = songRestore($db, $d2, 1);
+chk('renamed copy, restored: old number, new number and public id all open it', $r['ok'] && ($r['mergedInto'] ?? '') === $k && !$hidden($d2)
+    && $leadsTo($d) === $d2 && $leadsTo($d2) === null && $leadsTo($pub) === null, json_encode([$r, $leadsTo($d), $leadsTo($d2), $leadsTo($pub)]));
+chk('and its mark is gone', (int)$one("SELECT COUNT(*) FROM tblSongRedirects WHERE OldSongId = 'mw:{$pub}'") === 0);
+[$k, $d, , $tag] = $pair($same, $same);
+$merge($k, $d);
+$newBook("M{$tag}");
+$db->begin_transaction();
+$d2 = songRelocate($db, $d, "M{$tag}", 1)['songId'];
+$db->commit();
+chk('moved copy: its old address opens the kept song', $leadsTo($d) === $k && $leadsTo($d2) === $k, json_encode([$leadsTo($d), $leadsTo($d2)]));
+
+/* The kept song itself purged to another song: what was seen no longer holds. */
+[$k, $d, $code, $tag] = $pair($same, $same);
+$merge($k, $d);
+$other = "D{$tag}-2";
+$song($other, 'Granite');
+$deliver(['songId' => $other], $mine);
+songSoftDelete($db, $k, 1, 'duplicate', '');
+$r = songPurge($db, $k, 1, $other);
+$r = $deliver(['songId' => $d], ['after the kept song was purged']);
+chk('kept song purged to another song: refused', $refused($r, $other) && $stored($other) === $mine, json_encode([$r, $stored($other)]));
+
+/* A into B into C: the middle one purged. */
+$middle = static function (array $wa, array $wb, array $wc, ?string $to) use ($chain, $db, $deliver): array {
+    [$a, $b, $c] = $chain($wa, $wb, $wc);
+    songPurge($db, $b, 1, $to);
+    return [$a, $c];
+};
+foreach (['same then different' => [$same, $same, $mine], 'different then same' => [$theirs, $mine, $mine]] as $how => [$wa, $wb, $wc]) {
+    [$a, $c] = $middle($wa, $wb, $wc, null);
+    $r = $deliver(['songId' => $a], ['after the purge']);
+    chk("chain, {$how}, middle purged: refused for the first", $refused($r, $c) && $stored($c) === $wc, json_encode([$r, $stored($c)]));
+}
+$song('ECC-900', 'Quartz other');
+$deliver(['songId' => 'ECC-900'], $mine);
+[$a, $c] = $middle($same, $same, $same, 'ECC-900');
+$r = $deliver(['songId' => $a], ['after the purge']);
+chk('chain, middle purged to another song: refused for the first', $refused($r, 'ECC-900') && $stored('ECC-900') === $mine, json_encode([$r, $stored('ECC-900')]));
+
+/* A differs from B, B is the same as C, and the send carries A's code. */
+$codeChain = static function (array $wa, array $wb, array $wc) use ($pair, $merge, $song, $deliver, $setCode): array {
+    [$b, $a, $code, $tag] = $pair($wb, $wa);
+    $c = "C{$tag}-1";
+    $song($c, "Marble {$tag}");
+    $deliver(['songId' => $c], $wc);
+    $merge($b, $a);
+    $merge($c, $b);
+    return [$c, $code];
+};
+[$c, $code] = $codeChain($theirs, $same, $same);
+$r = $deliver(['isrc' => $code], ['by the first code']);
+chk('chain, different then same: refused by code', $refused($r, $c) && $stored($c) === $same, json_encode([$r, $stored($c)]));
+[$c, $code] = $codeChain($same, $same, $same);
+$r = $deliver(['isrc' => $code], ['by the first code']);
+chk('chain, same then same: accepted by code', $accepted($r, $c, ['by the first code']), json_encode($r));
+
+/* The copy had no words from the sender: its own number cannot be followed, a code can (#2573). */
+[$k, $d, $code] = $pair($mine, null);
+$merge($k, $d);
+$r = $deliver(['songId' => $d], ['sent to the copy']);
+chk('the copy had no words from the sender: by its number, refused', $refused($r, $k) && $stored($k) === $mine, json_encode([$r, $stored($k)]));
+$r = $deliver(['isrc' => $code], ['sent by code']);
+chk('the copy had no words from the sender: by code, accepted', $accepted($r, $k, ['sent by code']), json_encode($r));
+
+/* A merged copy with no mark (merged by an unreleased build) counts as "differs". */
+[$k, $d, $code] = $pair($same, $same);
+$merge($k, $d);
+$db->query("DELETE FROM tblSongRedirects WHERE OldSongId = '{$mark($d)}'");
+foreach (['its number' => ['songId' => $d], 'code' => ['isrc' => $code]] as $how => $p) {
+    $r = $deliver($p, ['a correction with no mark']);
+    chk("merged copy with no mark, by {$how}: refused", $refused($r, $k) && $stored($k) === $same, json_encode([$r, $stored($k)]));
+}
+/* An old merge, which deleted the copy, must go on accepting corrections. */
+[$k, $d, $code] = $pair($same, null);
+$db->query("DELETE FROM tblSongs WHERE SongId = '{$d}'");
+songRedirectWrite($db, $d, $k, 'merge', 1);
+songRedirectWrite($db, 'OLDPUBID01', $k, 'merge', 1);
+$r = $deliver(['isrc' => $code], ['a correction after an old merge']);
+chk('an old merge whose copy is gone: accepted', $accepted($r, $k, ['a correction after an old merge']), json_encode($r));
+
+/* A copy with no public id is given one, and a 16-character one fits. */
+[$k, $d] = $pair($mine, $theirs);
+$db->query("UPDATE tblSongs SET PublicId = NULL WHERE SongId = '{$d}'");
+$r = $merge($k, $d);
+$pub = (string)$one("SELECT PublicId FROM tblSongs WHERE SongId = '{$d}'");
+chk('a copy with no public id gets one, and its mark', $r['ok'] && $pub !== ''
+    && $one("SELECT NewSongId FROM tblSongRedirects WHERE OldSongId = 'mw:{$pub}' AND Reason = 'merge-words'") === $k, json_encode([$r, $pub]));
+[$k, $d] = $pair($mine, $theirs);
+$db->query("UPDATE tblSongs SET PublicId = 'ABCDEFGHJKMNPQRS' WHERE SongId = '{$d}'");
+$r = $merge($k, $d);
+$r2 = $deliver(['songId' => $d], ['sixteen']);
+chk('a 16-character public id works', $r['ok'] && $one("SELECT NewSongId FROM tblSongRedirects WHERE OldSongId = 'mw:ABCDEFGHJKMNPQRS'") === $k && $refused($r2, $k), json_encode([$r, $r2]));
 
 $db->query('DROP DATABASE `' . DB_NAME . '`');
 echo "\n{$pass} passed, {$fail} failed\n";

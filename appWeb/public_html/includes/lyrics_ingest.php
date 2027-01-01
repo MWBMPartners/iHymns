@@ -1218,13 +1218,12 @@ function lyricsIngest_followMerge(\mysqli $db, string $songId, array $payload, s
         return $songId;
     }
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_redirects.php';
-    $into = songRedirectResolve($db, $songId)['target'];   /* follows A to B to C */
+    ['kept' => $into, 'differ' => $differ] = songMergeKept($db, $songId, lyricsIngest_sourceName($payload));
     if ($into === null || $into === '' || $into === $songId) {
         return $songId;
     }
     $words = lyricsIngest_sourceWords($db, $into, $payload);
-    return $words !== '' && $words !== lyricsIngest_wordsKey($lyricsText)
-        && songRedirectWordsDiffer($db, $songId, lyricsIngest_sourceName($payload)) ? null : $into;
+    return $differ && $words !== '' && $words !== lyricsIngest_wordsKey($lyricsText) ? null : $into;
 }
 
 /** The source a send is filed under. */
@@ -1257,10 +1256,10 @@ function lyricsIngest_sourceWords(\mysqli $db, string $songId, array $payload): 
 
 /**
  * Would this send write a merged copy's words over the kept song's different words?
- * (#2508) True when a copy that went into $kept differed from it at that merge and
- * still holds words from this source, and the words sent are not the kept song's: a
- * recording code cannot say which of the two is being corrected. Every merged copy is
- * asked, because a merge moves codes to the kept song.
+ * (#2508) True when a copy that went into $kept differed from it at that merge (D-243,
+ * the mark, whether or not the copy still exists) and the words sent are not the kept
+ * song's: a recording code cannot say which of the two is being corrected. Every mark
+ * is asked, because a merge moves codes to the kept song.
  */
 function lyricsIngest_mergedCopyClash(\mysqli $db, string $kept, array $payload, string $lyricsText): bool
 {
@@ -1269,13 +1268,7 @@ function lyricsIngest_mergedCopyClash(\mysqli $db, string $kept, array $payload,
         return false;
     }
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_redirects.php';
-    foreach (songRedirectMergedCopies($db, $kept) as $id) {
-        if (lyricsIngest_sourceWords($db, $id, $payload) !== ''
-            && songRedirectWordsDiffer($db, $id, lyricsIngest_sourceName($payload))) {
-            return true;
-        }
-    }
-    return false;
+    return songMergeClash($db, $kept, lyricsIngest_sourceName($payload));
 }
 
 /**
@@ -1326,7 +1319,7 @@ function lyricsIngest_resolveSong(\mysqli $db, array $payload, string $lyricsTex
         }
         $followed = lyricsIngest_followMerge($db, $songId, $payload, $lyricsText);
         if ($followed === null) {
-            $into = (string)songRedirectResolve($db, $songId)['target'];
+            $into = (string)songMergeKept($db, $songId, lyricsIngest_sourceName($payload))['kept'];
             throw new \RuntimeException("song '$songId' was merged into $into, which has different words from this source; nothing was written. Send to $into to change them");
         }
         return ['songId' => $followed, 'matched' => true, 'created' => false];
@@ -1387,7 +1380,7 @@ function lyricsIngest_resolveSong(\mysqli $db, array $payload, string $lyricsTex
                every send, or write over other words. */
             $followed = lyricsIngest_followMerge($db, $first, $payload, $lyricsText);
             if ($followed === null || lyricsIngest_mergedCopyClash($db, $followed, $payload, $lyricsText)) {
-                $into = $followed ?? (string)songRedirectResolve($db, $first)['target'];
+                $into = $followed ?? (string)songMergeKept($db, $first, lyricsIngest_sourceName($payload))['kept'];
                 throw new \RuntimeException("this recording code belongs to a song that was merged into $into, and the copies have different words from this source; nothing was written. Send to $into to change them");
             }
             return ['songId' => $followed, 'matched' => true, 'created' => false];

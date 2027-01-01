@@ -596,12 +596,24 @@ function songMergedInto(\mysqli $db, string $songId): ?string
     if (!songRedirectsTableReady($db)) {
         return null;
     }
-    $stmt = $db->prepare("SELECT NewSongId FROM tblSongRedirects WHERE OldSongId = ? AND Reason = 'merge' LIMIT 1");
-    $stmt->bind_param('s', $songId);
-    $stmt->execute();
-    $row = $stmt->get_result()->fetch_row();
+    /* D-243 — the mark first: it is keyed on the public id, so a renumbered copy is still
+       known. Then the copy's address rows. The next is asked only when a row is MISSING;
+       a row that names no song means there is no kept song. */
+    $mark = songMergeMarkKey($db, $songId);
+    $asks = $mark === null ? [[$songId, 'merge']] : [[$mark, 'merge-words'], [substr($mark, 3), 'merge'], [$songId, 'merge']];
+    $stmt = $db->prepare('SELECT NewSongId FROM tblSongRedirects WHERE OldSongId = ? AND Reason = ? LIMIT 1');
+    $kept = null;
+    foreach ($asks as [$old, $reason]) {
+        $stmt->bind_param('ss', $old, $reason);
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_row();
+        if ($row !== null) {
+            $kept = $row[0] === null ? null : (string)$row[0];
+            break;
+        }
+    }
     $stmt->close();
-    return ($row[0] ?? null) === null ? null : (string)$row[0];
+    return $kept;
 }
 
 /**
@@ -681,21 +693,37 @@ function songRestore(\mysqli $db, string $songId, ?int $userId): array
         if (($state['deletedReason'] ?? '') === 'merged') {
             $merged = ['mergedInto' => songMergedInto($db, $songId), 'stayedOnKept' => songMergedMoved($db, $songId)];
             if (songRedirectsTableReady($db)) {
-                $pubId = '';
-                /* @deleted-visible: the song being restored, by its own id.
-                   @disabled-visible: its address is its own whatever its songbook. */
-                if (songPublicId_columnReady($db)) {
-                    $pp = $db->prepare('SELECT PublicId FROM tblSongs WHERE SongId = ? LIMIT 1');
-                    $pp->bind_param('s', $songId);
-                    $pp->execute();
-                    $pubId = (string)($pp->get_result()->fetch_assoc()['PublicId'] ?? '');
-                    $pp->close();
+                /* D-243 — read the mark before deleting it: it holds the copy's number at the merge. */
+                $mark = songMergeMarkKey($db, $songId);
+                $was = '';
+                if ($mark !== null) {
+                    $m = $db->prepare("SELECT Note FROM tblSongRedirects WHERE OldSongId = ? AND Reason = 'merge-words' LIMIT 1");
+                    $m->bind_param('s', $mark);
+                    $m->execute();
+                    $was = (string)(json_decode((string)($m->get_result()->fetch_row()[0] ?? ''), true)['id'] ?? '');
+                    $m->close();
+                    $m = $db->prepare("DELETE FROM tblSongRedirects WHERE OldSongId = ? AND Reason = 'merge-words'");
+                    $m->bind_param('s', $mark);
+                    $m->execute();
+                    $m->close();
                 }
-                $other = $pubId !== '' ? $pubId : $songId;
+                $other = $mark !== null ? substr($mark, 3) : $songId;
                 $del = $db->prepare("DELETE FROM tblSongRedirects WHERE OldSongId IN (?, ?) AND Reason = 'merge'");
                 $del->bind_param('ss', $songId, $other);
                 $del->execute();
                 $del->close();
+                /* Renumbered since the merge: the old number still leads to the kept song.
+                   Give it back, unless a song has that number now.
+                   @deleted-visible: any row holding the number counts, hidden or not.
+                   @disabled-visible: identity check — a number is taken whatever its songbook. */
+                if ($was !== '' && $was !== $songId && $merged['mergedInto'] !== null) {
+                    $u = $db->prepare("UPDATE tblSongRedirects SET NewSongId = ?, Reason = 'rename'
+                          WHERE OldSongId = ? AND Reason = 'merge' AND NewSongId = ?
+                            AND NOT EXISTS (SELECT 1 FROM tblSongs WHERE SongId = ?)");
+                    $u->bind_param('ssss', $songId, $was, $merged['mergedInto'], $was);
+                    $u->execute();
+                    $u->close();
+                }
             }
         }
         /* The song just re-joined its book's visible population — the
@@ -850,12 +878,10 @@ function songPurge(\mysqli $db, string $songId, ?int $userId, ?string $redirectT
            redirects to the new target BEFORE the delete — the FK ON DELETE
            SET NULL cascade would otherwise strand the chain. */
         if ($target !== null) {
-            /* #2508 — a merged copy's chain loses a step here, and with it what that
-               merge recorded about the words: blank means "not known". */
-            $st = $db->prepare("UPDATE tblSongRedirects SET Note = '' WHERE NewSongId = ? AND Reason = 'merge'");
-            $st->bind_param('s', $songId);
-            $st->execute();
-            $st->close();
+            /* D-243 — a merged copy's chain may lose a step here: its marks take on what
+               this song saw, or "not known". */
+            songMergeMarksPurging($db, $songId, $target, ($state['deletedReason'] ?? '') === 'merged'
+                && songMergedInto($db, $songId) === $target);
             songRedirectRepoint($db, $songId, $target);
         }
 

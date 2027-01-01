@@ -84,6 +84,7 @@ final class GateRecorderResult
     public function __construct(private ?array $row) {}
     public function fetch_row(): ?array   { return $this->row === null ? null : array_values($this->row); }
     public function fetch_assoc(): ?array { return $this->row; }
+    public function fetch_all(int $mode = MYSQLI_NUM): array { return $this->row === null ? [] : [$this->row]; }
 }
 
 /** One prepared statement: remembers its SQL, reports its execution back to the db. */
@@ -293,6 +294,10 @@ final class GateRecorderMysqli extends \mysqli
         if (preg_match('/^SELECT PublicId FROM tblSongs WHERE SongId = \? LIMIT 1$/i', $sql)) {
             $pub = array_search((string)($params[0] ?? ''), $this->publicIdMap, true);
             return $pub === false ? null : ['PublicId' => (string)$pub];
+        }
+        /* #2508, D-243 — songPurge() asks for merge marks at the purged song; none here. */
+        if (preg_match("/^SELECT OldSongId, Note FROM tblSongRedirects WHERE NewSongId = \? AND Reason = 'merge-words'$/i", $sql)) {
+            return null;
         }
         if (preg_match('/^SELECT 1 FROM tblSongRedirects WHERE OldSongId = \?/i', $sql)) {
             return in_array((string)($params[0] ?? ''), $this->redirectClaimedIds, true) ? ['1' => 1] : null;
