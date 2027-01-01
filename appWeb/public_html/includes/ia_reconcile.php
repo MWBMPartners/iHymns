@@ -1073,6 +1073,10 @@ function _iaRecCandidatesTableExists(\mysqli $db): bool
  * @param array $scored the `candidates` array from iaRecScoreCandidates().
  * @return bool true on success (or nothing to persist), false when the
  *         table doesn't exist yet or a DB error occurred mid-write.
+ *
+ * Two pieces of one book with the same title and first line each get their own row
+ * (#2458): they are told apart by their order in the book. So if a later run finds
+ * one of them no longer, a review stays with the position, not the words.
  */
 function iaRecPersistRun(\mysqli $db, string $identifier, string $songbookAbbr, string $runSha, array $scored): bool
 {
@@ -1086,9 +1090,15 @@ function iaRecPersistRun(\mysqli $db, string $identifier, string $songbookAbbr, 
     try {
         $db->begin_transaction();
 
+        /* How often each title-and-first-line pair has come up in this run (#2458). */
+        $seen = [];
+
         foreach ($scored as $cand) {
             $normTitle = ihymns_normalize_title((string)($cand['rawTitle'] ?? ''));
-            $fingerprint = hash('sha256', $normTitle . "\n" . ihymns_sim_normalise((string)($cand['firstLine'] ?? '')));
+            $pair = $normTitle . "\n" . ihymns_sim_normalise((string)($cand['firstLine'] ?? ''));
+            $seen[$pair] = ($seen[$pair] ?? 0) + 1;
+            /* The first keeps the plain fingerprint, so rows already reviewed still match. */
+            $fingerprint = hash('sha256', $seen[$pair] === 1 ? $pair : $pair . "\n#" . $seen[$pair]);
 
             $headingNumber = $cand['headingNumber'] ?? null;
             $pageGuess     = $cand['pageGuess'] ?? null;

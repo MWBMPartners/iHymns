@@ -271,5 +271,48 @@ foreach (['api.php', 'manage/ia-reconcile.php'] as $file) {
     check("$file saves under that label", preg_match('/iaRecPersistRun\([^;]*\$split\[\'runSha\'\]/', (string)file_get_contents("$root/$file")) === 1);
 }
 
+echo "--- a big word-position file is read in parts (#2546) ---\n";
+$big = str_repeat('a', IA_WORDBOX_PART_BYTES) . str_repeat('b', IA_WORDBOX_PART_BYTES) . str_repeat('c', 1048576);
+$bigMeta = $meta;
+$bigMeta['files'][count($bigMeta['files']) - 1] = ['name' => 'ia-fixture-hymnal_djvu.xml', 'format' => 'Djvu XML',
+    'size' => (string)strlen($big), 'md5' => md5($big)];
+$bigMeta['d1'] = $bigMeta['d2'] = ''; /* one data server, so one request is one try */
+$ranges = [];
+$fail = [];   /* request numbers that get no answer */
+$serve = function (string $url, ?string $range = null) use (&$ranges, &$fail, $big): ?array {
+    $ranges[] = $range;
+    if (in_array(count($ranges), $fail, true) || $range === null) {
+        return null;
+    }
+    [$from, $to] = array_map('intval', explode('-', $range));
+    return ['status' => 206, 'bytes' => substr($big, $from, $to - $from + 1), 'retryAfter' => null];
+};
+$GLOBALS['ia_test_transport'] = $serve;
+$three = ['0-4194303', '4194304-8388607', '8388608-9437183'];
+check('a 9 MB file arrives in three parts and joins', iaFetchWordBoxes('ia-fixture-hymnal', $bigMeta) === $big && $ranges === $three);
+$ranges = [];
+$fail = [2];
+check('a failed part is asked for once more', iaFetchWordBoxes('ia-fixture-hymnal', $bigMeta) === $big
+    && $ranges === [$three[0], $three[1], $three[1], $three[2]]);
+$ranges = [];
+$fail = [2, 3];
+check('a part that fails twice gives nothing', iaFetchWordBoxes('ia-fixture-hymnal', $bigMeta) === null
+    && $ranges === [$three[0], $three[1], $three[1]]);
+$fail = [];
+$wrong = $bigMeta;
+$wrong['files'][count($wrong['files']) - 1]['md5'] = md5('something else');
+check('a wrong md5 gives nothing', iaFetchWordBoxes('ia-fixture-hymnal', $wrong) === null);
+$ranges = [];
+check('no part is asked for once the overall limit has passed',
+    iaFetchWordBoxes('ia-fixture-hymnal', $bigMeta, 0) === null && $ranges === []);
+$huge = $bigMeta;
+$huge['files'][count($huge['files']) - 1]['size'] = (string)(IA_MAX_WORDBOX_BYTES + 1);
+check('a file over the limit is never asked for', iaFetchWordBoxes('ia-fixture-hymnal', $huge) === null && $ranges === []);
+$GLOBALS['ia_test_transport'] = function (string $url, ?string $range = null) use (&$ranges, $music): array {
+    $ranges[] = $range;
+    return ['status' => 200, 'bytes' => $music, 'retryAfter' => null];
+};
+check('a small file is still one request', iaFetchWordBoxes('ia-fixture-hymnal', $meta) === $music && $ranges === [null]);
+
 echo "\n" . ($failures === 0 ? "All checks passed.\n" : "$failures check(s) FAILED.\n");
 exit($failures === 0 ? 0 : 1);

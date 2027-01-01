@@ -135,6 +135,10 @@ const IA_FULLTEXT_TTL_SECONDS = 2592000;  /* 30 days — a finished scan's OCR i
    same size of file, so the book import fetches it piece by piece (#1766). */
 const IA_PART_BYTES   = 2097152;
 const IA_PART_TIMEOUT = 25;
+/* Compare a scan reads the word-position file in parts too (#2546): bigger parts, as it
+   is all in one request, and one limit for the whole file. */
+const IA_WORDBOX_PART_BYTES    = 4194304;
+const IA_WORDBOX_TOTAL_SECONDS = 120;
 /** One page picture (#1766 step 5). */
 const IA_PICTURE_TIMEOUT = 30;
 const IA_MAX_PICTURE_BYTES = 12582912;
@@ -759,12 +763,46 @@ function iaPickWordBoxFile(string $identifier, array $metadata): ?array
  * ELI5: the word-position file (`_djvu.xml`): every word and the box it was
  * found in, used to split a book into hymns (#1766). Not cached: it is large.
  * The book is checked first, exactly as for the text.
+ *
+ * A big file is read in parts (#2546): one long request stopped at 60 seconds, and
+ * the Archive can be slow. A small file, or one whose size the Archive does not
+ * say, is still one request. Null means the caller uses the plain text.
+ *
+ * @param int $totalSeconds no new part is asked for after this long
  */
-function iaFetchWordBoxes(string $identifier, array $metadata): ?string
+function iaFetchWordBoxes(string $identifier, array $metadata, int $totalSeconds = IA_WORDBOX_TOTAL_SECONDS): ?string
 {
     $picked = iaPickWordBoxFile($identifier, $metadata);
     if ($picked === null) {
         return null;
+    }
+    $size = $picked['size'];
+    if ($size > IA_WORDBOX_PART_BYTES) {
+        if ($size > IA_MAX_WORDBOX_BYTES) {
+            return null;
+        }
+        $until = microtime(true) + $totalSeconds;
+        $bytes = '';
+        $have  = 0;
+        while ($have < $size) {
+            $part = null;
+            /* Each part is tried twice. */
+            for ($try = 0; $try < 2 && $part === null; $try++) {
+                if (microtime(true) >= $until) {
+                    return null;
+                }
+                $part = iaFetchPart($identifier, $metadata, $picked, $have, min(IA_WORDBOX_PART_BYTES, $size - $have));
+            }
+            if ($part === null) {
+                return null;
+            }
+            $bytes .= $part;
+            $have = strlen($bytes);
+        }
+        if ($have !== $size || ($picked['md5'] !== null && md5($bytes) !== $picked['md5'])) {
+            return null;
+        }
+        return $bytes;
     }
     foreach ($picked['urls'] as $url) {
         $bytes = _iaDownloadFile($identifier, ['fileName' => $picked['fileName'], 'url' => $url], IA_MAX_WORDBOX_BYTES);

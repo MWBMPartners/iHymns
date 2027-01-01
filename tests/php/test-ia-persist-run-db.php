@@ -75,5 +75,21 @@ $saved = $db->query("SELECT CHAR_LENGTH(RawTitle) t, CHAR_LENGTH(FirstLine) f, C
     FROM tblIaImportCandidates WHERE RawTitle LIKE 'VERY%'")->fetch_assoc();
 check('…to what the columns hold', $saved !== null && (int)$saved['t'] === 500 && (int)$saved['f'] === 500 && (int)$saved['h'] === 20);
 
+/* Two pieces with the same title and first line are two rows (#2458). */
+$db->query('DELETE FROM tblIaImportCandidates');
+$twins = [$row(0, 'TWICE PRINTED'), $row(1, 'TWICE PRINTED'), $row(2, 'ONCE ONLY')];
+check('two identical pieces give two rows', iaRecPersistRun($db, 'some-book', 'MP', $textRun, $twins)
+    && $titles() === ['ONCE ONLY', 'TWICE PRINTED', 'TWICE PRINTED']);
+$ids = static fn(): array => array_column($db->query('SELECT Id FROM tblIaImportCandidates ORDER BY SegmentIndex')->fetch_all(MYSQLI_ASSOC), 'Id');
+$before = $ids();
+check('running again still gives the same two', iaRecPersistRun($db, 'some-book', 'MP', $textRun, $twins) && $ids() === $before);
+$plain = hash('sha256', ihymns_normalize_title('TWICE PRINTED') . "\n" . ihymns_sim_normalise('opening line of TWICE PRINTED'));
+$first = $db->query('SELECT SegmentFingerprint f FROM tblIaImportCandidates WHERE SegmentIndex = 0')->fetch_assoc();
+check('the first keeps the fingerprint it always had', $first !== null && $first['f'] === $plain);
+$db->query("UPDATE tblIaImportCandidates SET ReviewState = 'dismissed' WHERE SegmentIndex = 0");
+iaRecPersistRun($db, 'some-book', 'MP', $layoutRun, $twins);
+$states = array_column($db->query('SELECT ReviewState FROM tblIaImportCandidates ORDER BY SegmentIndex')->fetch_all(MYSQLI_ASSOC), 'ReviewState');
+check('a reviewed first row keeps its review', $states === ['dismissed', 'none', 'none']);
+
 echo "\n" . ($failures === 0 ? "All checks passed.\n" : "$failures check(s) FAILED.\n");
 exit($failures === 0 ? 0 : 1);
