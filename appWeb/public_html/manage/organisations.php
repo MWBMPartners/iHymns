@@ -888,7 +888,7 @@ $wizardLicenceTableReady = orgLicenceTableExists($db);
                                         <i class="bi bi-pencil" aria-hidden="true"></i>
                                     </a>
                                     <?php if ((int)$o['MemberCount'] === 0): ?>
-                                        <form method="POST" class="d-inline" onsubmit="return confirm('Delete organisation <?= htmlspecialchars($o['Name'], ENT_QUOTES) ?>?')">
+                                        <form method="POST" class="d-inline" data-name="<?= htmlspecialchars($o['Name'], ENT_QUOTES) ?>" onsubmit="return confirm('Delete organisation ' + this.dataset.name + '?')">
                                             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                             <input type="hidden" name="action" value="delete">
                                             <input type="hidden" name="id" value="<?= (int)$o['Id'] ?>">
@@ -1330,7 +1330,7 @@ $wizardLicenceTableReady = orgLicenceTableExists($db);
                                             </td>
                                             <td class="text-muted small" data-sort-value="<?= htmlspecialchars((string)$m['JoinedAt'], ENT_QUOTES) ?>"><?= htmlspecialchars(substr((string)$m['JoinedAt'], 0, 10)) ?></td>
                                             <td class="text-end">
-                                                <form method="POST" class="d-inline" onsubmit="return confirm('Remove <?= htmlspecialchars($m['Username'], ENT_QUOTES) ?> from this organisation?')">
+                                                <form method="POST" class="d-inline" data-name="<?= htmlspecialchars($m['Username'], ENT_QUOTES) ?>" onsubmit="return confirm('Remove ' + this.dataset.name + ' from this organisation?')">
                                                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                                     <input type="hidden" name="action"  value="remove_member">
                                                     <input type="hidden" name="org_id"  value="<?= (int)$editOrg['Id'] ?>">

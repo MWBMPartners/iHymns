@@ -301,7 +301,7 @@ $csrf = csrfToken();
                                         <i class="bi bi-pencil" aria-hidden="true"></i>
                                     </a>
                                     <?php if ((int)$g['MemberCount'] === 0): ?>
-                                        <form method="POST" class="d-inline" onsubmit="return confirm('Delete group <?= htmlspecialchars($g['Name'], ENT_QUOTES) ?>?')">
+                                        <form method="POST" class="d-inline" data-v0="<?= htmlspecialchars($g['Name'], ENT_QUOTES) ?>" onsubmit="return confirm('Delete group ' + this.dataset.v0 + '?')">
                                             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                             <input type="hidden" name="action" value="delete">
                                             <input type="hidden" name="id" value="<?= (int)$g['Id'] ?>">
@@ -418,7 +418,7 @@ $csrf = csrfToken();
                                             <small class="text-muted ms-1"><?= htmlspecialchars($u['DisplayName']) ?></small>
                                             <span class="badge bg-secondary ms-1" style="font-size: 0.65rem"><?= htmlspecialchars($u['Role']) ?></span>
                                         </span>
-                                        <form method="POST" class="d-inline" onsubmit="return confirm('Remove <?= htmlspecialchars($u['Username'], ENT_QUOTES) ?> from this group?')">
+                                        <form method="POST" class="d-inline" data-v0="<?= htmlspecialchars($u['Username'], ENT_QUOTES) ?>" onsubmit="return confirm('Remove ' + this.dataset.v0 + ' from this group?')">
                                             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                             <input type="hidden" name="action"     value="remove_member">
                                             <input type="hidden" name="user_id"    value="<?= (int)$u['Id'] ?>">
