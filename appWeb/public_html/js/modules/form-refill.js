@@ -13,7 +13,7 @@
  */
 
 /** Hidden fields that say which record a form is for. */
-const IDENTITY = ['action', 'id', 'org_id', 'licence_id', 'user_id', 'catalogue_id'];
+const IDENTITY = ['action', 'id', 'org_id', 'licence_id', 'user_id', 'catalogue_id', 'song_id'];
 
 const valuesOf = (fields, name) => fields.filter(([n]) => n === name).map(([, v]) => v);
 
@@ -25,27 +25,48 @@ function findForm(doc, fields) {
     }) || null;
 }
 
-/** Put the values into the form's controls. Returns how many controls a person types or picks in. */
+/** Open every closed section between this element and the top of the page. */
+function reveal(el) {
+    for (let n = el.parentElement; n; n = n.parentElement) {
+        if (n.tagName === 'DETAILS') n.open = true;
+        if (n.classList.contains('collapse')) n.classList.add('show');
+    }
+}
+
+/**
+ * Put the values into the form's controls. Returns how many controls a person types or
+ * picks in; with none, nothing at all is written. A section that hides a changed value
+ * (the "Edit slug (advanced)" box) is opened.
+ */
 function fill(form, fields) {
     const used = new Map();
+    const writes = [];
     let typed = 0;
     for (const el of Array.from(form.elements)) {
         const name = el.name;
         if (!name || name === 'csrf_token' || ['submit', 'button', 'file', 'password', 'reset'].includes(el.type)) continue;
         if (el.type === 'hidden' && IDENTITY.includes(name)) continue;
         const sent = valuesOf(fields, name);
+        let changes;
+        let write;
         if (el.type === 'checkbox' || el.type === 'radio') {
-            el.checked = sent.includes(el.value);
+            const on = sent.includes(el.value);
+            changes = el.checked !== on;
+            write = () => { el.checked = on; };
         } else if (el.multiple) {
-            for (const o of Array.from(el.options)) o.selected = sent.includes(o.value);
+            changes = Array.from(el.options).some((o) => o.selected !== sent.includes(o.value));
+            write = () => { for (const o of Array.from(el.options)) o.selected = sent.includes(o.value); };
         } else {
             const at = used.get(name) || 0;
             used.set(name, at + 1);
             if (at >= sent.length) continue;
-            el.value = sent[at];
+            changes = el.value !== sent[at];
+            write = () => { el.value = sent[at]; };
         }
         if (el.type !== 'hidden') typed += 1;
+        writes.push(() => { write(); if (changes && el.type !== 'hidden') reveal(el); });
     }
+    if (typed > 0) for (const w of writes) w();
     return typed;
 }
 
@@ -61,10 +82,7 @@ export function refillForm(data, doc = document) {
     }
     if (!form || fill(form, fields) === 0) return null;
 
-    for (let n = form.parentElement; n; n = n.parentElement) {
-        if (n.tagName === 'DETAILS') n.open = true;
-        if (n.classList.contains('collapse')) n.classList.add('show');
-    }
+    reveal(form);
     const note = doc.createElement('div');
     note.className = 'alert alert-danger py-2 small col-12 w-100';
     note.setAttribute('data-refill-note', '');

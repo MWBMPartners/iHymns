@@ -329,7 +329,12 @@ $coverageKinds = LICENCE_COVERAGE_KINDS; // slug => human label
         }
 
         /* Filled by script, so take this as the "nothing changed yet" state (#2570). */
-        function accept() { if (window.iHymnsUnsaved) { window.iHymnsUnsaved.rebaseline(form); } }
+        function accept() {
+            /* A message about a refused save belongs to the licence that was open then (#2579). */
+            var note = form.querySelector('[data-refill-note]');
+            if (note) { note.remove(); }
+            if (window.iHymnsUnsaved) { window.iHymnsUnsaved.rebaseline(form); }
+        }
 
         document.querySelectorAll('.lt-edit').forEach(function (btn) {
             btn.addEventListener('click', function () {

@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- fix(admin): editing a second songbook no longer picks up the first one's language; a new main licence type no longer takes the old type's number; a refused save leaves other forms alone, opens the section holding the refused field, and Licence Types clears its message when another licence is opened (#2581, #2579).
 - fix(editor): a new or imported song is stored with its songbook's own spelling (`Misc`, not `MISC`) (#2598).
 - fix(apple): signing out no longer removes a public-domain reader's saved songs; a licensed reader's are still cleared at once; a song that loads after sign-out is not added to recently viewed (#2580, D-252).
 - fix(web): songs with six-digit IDs (saved without a number) open again; the router no longer strips their leading zeros (#2598).

@@ -19856,11 +19856,27 @@ if ($action !== null) {
                        type can be sent back unchanged, not newly chosen. */
                     $storedType = (string)($beforeOrg['LicenceType'] ?? '') ?: 'none';
                     if (!$sent('licence_type'))   { $licenceType = $storedType; }
-                    if (!$sent('licence_number')) { $licenceNum  = (string)($beforeOrg['LicenceNumber'] ?? ''); }
                     if ($sent('licence_type') && $licenceType !== 'none'
                         && !licenceKeyMayBeSaved($db, $licenceType, $storedType)) {
                         sendJson(['error' => 'Unknown licence type.'], 400);
                         break;
+                    }
+                    if (!$sent('licence_number')) {
+                        if ($licenceType === $storedType) {
+                            $licenceNum = (string)($beforeOrg['LicenceNumber'] ?? '');
+                        } else {
+                            /* A new main type never inherits the old type's number:
+                               its own licence row's number, if it has one. */
+                            $licenceNum = '';
+                            if ($licenceType !== 'none' && orgLicenceTableExists($db)) {
+                                $stmt = $db->prepare('SELECT `LicenceNumber` FROM `tblOrganisationLicences`
+                                                       WHERE `OrganisationId` = ? AND `LicenceType` = ?');
+                                $stmt->bind_param('is', $id, $licenceType);
+                                $stmt->execute();
+                                $licenceNum = (string)($stmt->get_result()->fetch_row()[0] ?? '');
+                                $stmt->close();
+                            }
+                        }
                     }
                 }
 

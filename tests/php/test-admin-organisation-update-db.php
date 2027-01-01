@@ -86,7 +86,17 @@ echo "\n(3) the main licence on its own:\n";
 $reset();
 $s = $api(['name' => 'Test Church', 'licence_type' => 'mrl']);
 ok('a new main licence keeps the others, and their numbers', $s === 200 && $held() === $ALL
-    && str_contains($org(), '|mrl|'), "{$s} " . $held() . ' ' . $org());
+    && str_contains($org(), '|mrl|M-2|'), "{$s} " . $held() . ' ' . $org());
+$reset();
+$s = $api(['name' => 'Test Church', 'licence_type' => 'ihymns_basic']);
+ok("a type not held yet never gets the old type's number", $s === 200 && str_contains($org(), '|ihymns_basic||')
+    && str_contains($held(), 'ihymns_basic:,') && str_contains($held(), 'ccli:L-1'), "{$s} " . $held() . ' ' . $org());
+$reset();
+$s = $api(['name' => 'Test Church', 'licence_type' => 'none']);
+ok('no main licence means no number', $s === 200 && str_contains($org(), '|none||'), "{$s} " . $org());
+$reset();
+$s = $api(['name' => 'Test Church', 'licence_type' => 'ccli']);
+ok('the same type sent again keeps its number', $s === 200 && str_contains($org(), '|ccli|L-1|'), "{$s} " . $org());
 $reset();
 foreach (['none', '', null] as $i => $empty) {
     $reset();

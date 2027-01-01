@@ -32058,6 +32058,9 @@ components:
         rows are touched only when a licence field is sent: `licence_type` or
         `licence_number` alone keeps every other licence; `licence_type` sent
         as `none` or empty alone removes the former primary and nothing else.
+        When `licence_type` changes and no `licence_number` is sent, the number
+        becomes the one on the new type's own licence row, or blank if it has
+        none; for `none` it is blank. The old type's number is never carried over.
       required: [id, name]
       properties:
         id:
@@ -32067,6 +32070,7 @@ components:
           maxLength: 255
         slug:
           type: string
+          nullable: true
           description: |
             Left out: the stored web address is kept, even when `name`
             changes. Sent empty: one is derived from `name` via the same
@@ -32078,20 +32082,23 @@ components:
           description: Cannot equal `id` (an organisation cannot be its own parent).
         description:
           type: string
+          nullable: true
         licence_type:
           type: string
-          enum: [none, ccli, mrl, ihymns_basic, ihymns_pro, custom]
+          enum: [none, ccli, mrl, ihymns_basic, ihymns_pro, custom, '', null]
           nullable: true
           description: |
             The primary licence type (validated against the
             `tblLicenceTypes` registry; `none` = no primary).
         licence_number:
           type: string
+          nullable: true
         is_active:
           type: boolean
           nullable: true
         additional_licences:
           type: array
+          nullable: true
           items:
             type: string
             enum: [ccli, mrl, ihymns_basic, ihymns_pro, custom]

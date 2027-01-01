@@ -4676,9 +4676,9 @@ $ietfPickerVer    = is_file($_ietfPickerPath) ? (string)filemtime($_ietfPickerPa
                typeahead endpoints). Falls through silently if the
                picker isn't booted yet — an empty saved tag opens
                the modal with all three fields blank. */
-            const languageFilled = (typeof window.editIetfPicker?.setTag === 'function')
-                ? window.editIetfPicker.setTag(row.language || '')
-                : null;
+            if (typeof window.editIetfPicker?.setTag === 'function') {
+                window.editIetfPicker.setTag(row.language || '');
+            }
 
             /* #873 — wire the "Apply this language to all songs" block.
                Stash the row metadata on the button so the click handler
@@ -4883,20 +4883,17 @@ $ietfPickerVer    = is_file($_ietfPickerPath) ? (string)filemtime($_ietfPickerPa
                it and POSTs to /manage/songbooks?action=pick_colour. */
             const modalEl = document.getElementById('editModal');
             modalEl.dataset.editAbbr = row.abbreviation || '';
-            /* #2579 — the language boxes are filled after a lookup. Take the "nothing
-               changed yet" state only once they are in (or after 3 seconds), then show. */
-            Promise.race([Promise.resolve(languageFilled).catch(() => {}), new Promise((done) => setTimeout(done, 3000))])
-                .then(() => {
-                    if (!songbookEditGuard && window.iHymnsEditGuard) {
-                        /* userId 0: warn only, no on-device draft for this box. */
-                        songbookEditGuard = window.iHymnsEditGuard.attachEditGuard(document.getElementById('songbook-edit-form'), modalEl, {
-                            scope: 'songbooks', kind: 'modal', userId: 0,
-                        });
-                    }
-                    if (songbookEditGuard) songbookEditGuard.opened(row.id);
-                    /* One instance per pop-up, or the X and Cancel stop working on the second open. */
-                    bootstrap.Modal.getOrCreateInstance(modalEl).show();
+            /* #2579 — setTag() above puts this book's language tag in the form before
+               its lookups, so the "nothing changed yet" state is right straight away. */
+            if (!songbookEditGuard && window.iHymnsEditGuard) {
+                /* userId 0: warn only, no on-device draft for this box. */
+                songbookEditGuard = window.iHymnsEditGuard.attachEditGuard(document.getElementById('songbook-edit-form'), modalEl, {
+                    scope: 'songbooks', kind: 'modal', userId: 0,
                 });
+            }
+            if (songbookEditGuard) songbookEditGuard.opened(row.id);
+            /* One instance per pop-up, or the X and Cancel stop working on the second open. */
+            bootstrap.Modal.getOrCreateInstance(modalEl).show();
         }
         let songbookEditGuard = null;
 

@@ -624,64 +624,50 @@ export function bootIetfLanguagePicker(rootEl) {
      * Used by openEditModal-style callers when a curator opens an existing
      * row — the partial/markup is shared between instances.
      */
+    let setTagCall = 0;   /* only the newest call may fill the boxes (#2579) */
     const setTag = async (tag) => {
+        const call = ++setTagCall;
         const original = String(tag || '').trim();
+        const boxes = [
+            ['language', langInput, langCodeIn],
+            ['script', scriptInput, scriptCodeIn],
+            ['region', regionInput, regionCodeIn],
+            ['variant', variantInput, variantCodeIn],
+        ].filter(([, input]) => input);
         if (!pickerCanHold(original, variantInput ? 1 : 0)) {
             /* Kept exactly as saved (see pickerCanHold()): the boxes start
                empty rather than showing a half-truth such as "English,
                Canada" for `en-u-ca-gregory`. */
             preservedTag = original;
-            [langInput, scriptInput, regionInput, variantInput].filter(Boolean).forEach((el) => { el.value = ''; });
-            [langCodeIn, scriptCodeIn, regionCodeIn, variantCodeIn].filter(Boolean).forEach((el) => { el.value = ''; });
+            boxes.forEach(([, input, codeIn]) => { input.value = ''; if (codeIn) codeIn.value = ''; });
             refreshTag();
             return;
         }
         preservedTag = null;
         const { lang, script, region, variants } = decomposeTag(tag);
-
-        if (lang) {
-            langInput.value = await lookupSubtagName('language', lang);
-            if (langCodeIn) langCodeIn.value = lang;
-        } else {
-            langInput.value = '';
-            if (langCodeIn) langCodeIn.value = '';
-        }
-
-        if (script) {
-            scriptInput.value = await lookupSubtagName('script', script);
-            if (scriptCodeIn) scriptCodeIn.value = script;
-        } else {
-            scriptInput.value = '';
-            if (scriptCodeIn) scriptCodeIn.value = '';
-        }
-
-        if (region) {
-            regionInput.value = await lookupSubtagName('region', region);
-            if (regionCodeIn) regionCodeIn.value = region;
-        } else {
-            regionInput.value = '';
-            if (regionCodeIn) regionCodeIn.value = '';
-        }
-
         /* Variants: single-input UI surfaces only the FIRST variant — IANA
            grammar allows multiples but they're vanishingly rare in worship
-           metadata and a single input keeps the form compact. The hidden
-           tagOutput still preserves any EXTRA variants from the saved tag
-           via refreshTag()'s call to composeTag(), which accepts an array
-           — but resolveCode() only ever reads THIS input's single value,
-           so a round-trip through the picker UI does collapse to one
-           variant; acceptable, matches pre-#1907 behaviour exactly. */
-        if (variantInput) {
-            if (variants.length > 0) {
-                const first = variants[0];
-                variantInput.value = await lookupSubtagName('variant', first);
-                if (variantCodeIn) variantCodeIn.value = first;
-            } else {
-                variantInput.value = '';
-                if (variantCodeIn) variantCodeIn.value = '';
-            }
-        }
+           metadata and a single input keeps the form compact. */
+        const codes = { language: lang, script, region, variant: variants[0] || '' };
 
+        /* The codes go in before any lookup, so the composed tag is right at
+           once: a Save, or a "has anything changed?" check, made while the
+           names are still on their way sees this tag, never the last one. */
+        boxes.forEach(([kind, input, codeIn]) => {
+            input.value = codes[kind];
+            if (codeIn) codeIn.value = codes[kind];
+        });
+        refreshTag();
+
+        /* Then swap each code for its friendly name, unless a newer call has
+           started or somebody has typed in that box meanwhile. */
+        for (const [kind, input, codeIn] of boxes) {
+            const code = codes[kind];
+            if (!code) continue;
+            const name = await lookupSubtagName(kind, code);
+            if (call !== setTagCall) return;
+            if (input.value === code && (!codeIn || codeIn.value === code)) input.value = name;
+        }
         refreshTag();
     };
 
