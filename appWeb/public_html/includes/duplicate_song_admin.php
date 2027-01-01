@@ -230,6 +230,14 @@ function duplicateMergeSyncIsrc(\mysqli $db, string $songId): void
     if ($typed !== '' && $code === '' && $picked() === null) { return; }
     if ($code !== '' && $picked() !== $code) {
         $mark = SONG_EXTERNAL_ID_ISRC_MIRROR_SOURCE_REF;
+        /* A marked row the program made holding the same code typed another way (hyphens) is
+           replaced by the plain one written below, so clearing the field cannot bring it back. */
+        foreach (duplicateMergeRows($db, "SELECT `Id`, `IdValue` FROM `tblSongExternalIds`
+            WHERE `SongId` = ? AND `IdType` = 'isrc' AND `SourceRef` = ? AND `IdValue` <> ?
+              AND `Source` IN ('ihymns-mirror', 'ihymns-ingest', 'ihymns-backfill')", 'sss', $songId, $mark, $code) as $old) {
+            if (ihymns_canonical_isrc((string)$old['IdValue']) !== $code) { continue; }
+            duplicateMergeRun($db, 'DELETE FROM `tblSongExternalIds` WHERE `Id` = ?', 'i', (int)$old['Id']);
+        }
         duplicateMergeRun($db, "UPDATE `tblSongExternalIds` SET `SourceRef` = NULL
             WHERE `SongId` = ? AND `IdType` = 'isrc' AND `SourceRef` = ? AND `IdValue` <> ?", 'sss', $songId, $mark, $code);
         if ($picked() !== $code) {

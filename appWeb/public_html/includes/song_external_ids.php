@@ -447,6 +447,19 @@ function songExternalIdMirrorIsrc(\mysqli $db, string $songId, ?string $canonica
     $ins->execute();
     $ins->close();
 
+    /* The value may already have a row with no mark (#2572), which the INSERT ignored: mark it,
+       or the copy back could pick an older code. A second code the program had kept is renamed
+       first, so that the next change unmarks it instead of deleting it. */
+    $again = $db->prepare(
+        "UPDATE `tblSongExternalIds`
+            SET `Source` = IF(`Source` IN ('ihymns-mirror', 'ihymns-ingest', 'ihymns-backfill'), 'ihymns-kept', `Source`),
+                `SourceRef` = ?
+          WHERE `SongId` = ? AND `IdType` = ? AND `IdValue` = ? AND `SourceRef` IS NULL"
+    );
+    $again->bind_param('ssss', $sourceRef, $songId, $idType, $value);
+    $again->execute();
+    $again->close();
+
     /* #1749 — the store has the last word: project it back into the column.
        Normally a no-op (this mirror's own marker row IS the projection's
        rank-1 pick per SONG_EXTERNAL_ID_ISRC_PRIMARY_ORDER), but it is what

@@ -303,6 +303,40 @@ $r = $merge($a, $b);
 chk('ISRC: with no row, the stored one has no hyphens', $r['ok'] && array_keys($codes($a)) === [$isrc]
     && $value($a, 'Isrc') === $isrc, json_encode([$codes($a), $value($a, 'Isrc')]));
 
+/* P, then R, then P again: a code typed a second time takes the field. */
+[$a, $b] = $pair($two(), $two(), ['Isrc' => $isrc]);
+$row($b, $other);
+$row($a, $isrc);
+$merge($a, $b);
+songExternalIdMirrorIsrc($db, $a, 'GBAAA2600009');
+$back = songExternalIdMirrorIsrc($db, $a, $isrc);
+chk('ISRC: P, then R, then P: the field says P', $back === $isrc && $value($a, 'Isrc') === $isrc, json_encode([$back, $codes($a)]));
+songExternalIdMirrorIsrc($db, $a, 'GBAAA2600009');
+chk('ISRC: and the hand-added rows are still there after another change', isset($codes($a)[$isrc], $codes($a)[$other]), json_encode($codes($a)));
+
+/* The same for a row the program made that a merge had kept as a second code. */
+[$a, $b] = $pair($two(), $two(), ['Isrc' => $isrc]);
+$row($b, $other, 'ihymns-mirror', $mark);
+$row($a, $isrc);
+$merge($a, $b);
+songExternalIdMirrorIsrc($db, $a, $other);
+chk('ISRC: a kept second code takes the field when typed', $value($a, 'Isrc') === $other, json_encode($codes($a)));
+songExternalIdMirrorIsrc($db, $a, 'GBAAA2600009');
+chk('ISRC: and is still kept after another change', isset($codes($a)[$other]), json_encode($codes($a)));
+
+/* A hyphenated row the backfill made is the same code: it is replaced, not kept beside it. */
+foreach (['no plain row' => false, 'a plain row too' => true] as $how => $plain) {
+    [$a, $b] = $pair($two(), $two(), ['Isrc' => 'GB-AAA-26-00001']);
+    $row($a, 'GB-AAA-26-00001', 'ihymns-backfill', $mark);
+    if ($plain) { $row($a, $isrc); }
+    $r = $merge($a, $b);
+    chk("ISRC: hyphenated backfill row, {$how}: one row, without hyphens", $r['ok'] && array_keys($codes($a)) === [$isrc]
+        && $value($a, 'Isrc') === $isrc, json_encode([$codes($a), $value($a, 'Isrc')]));
+    songExternalIdMirrorIsrc($db, $a, null);
+    chk("ISRC: hyphenated backfill row, {$how}: clearing does not bring the hyphens back", $value($a, 'Isrc') === ($plain ? $isrc : null),
+        json_encode([$codes($a), $value($a, 'Isrc')]));
+}
+
 /* A preview on details that cannot be read says so. */
 [$a, $b] = $pair($two(), $oneSection());
 $db->query("UPDATE tblLyricLines SET Note = 'café' WHERE Id = " . $lineId($b));
