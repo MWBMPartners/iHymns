@@ -72,6 +72,9 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_similarity.php';
    even though /manage/musicians.php also requires this file explicitly. */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'pd_suggest.php';
 
+/* externalLinkRowUsable(): the one rule for which link addresses may be stored. */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'external_link_helpers.php';
+
 /**
  * iHymns — shared "read a form/JSON field as a trimmed string" helper (#trim).
  *
@@ -474,6 +477,9 @@ function resolveMusicianLinkTypeId(\mysqli $db, mixed $rawTypeId, mixed $rawSlug
     return $slugToId[$resolved] ?? null;
 }
 
+/** A link address that cannot be saved. The message is written to be shown to the person. */
+class MusicianLinkAddressException extends \InvalidArgumentException {}
+
 /**
  * Normalise the per-person external-link sub-form. Drops empty rows
  * (no URL), resolves either numeric `type_id` (new editor) or legacy
@@ -484,6 +490,12 @@ function resolveMusicianLinkTypeId(\mysqli $db, mixed $rawTypeId, mixed $rawSlug
  * (`links[i][type_id|type|url|label]`) or the JSON shape from
  * /api.php (`links[]: {type_id|type, url, label}`).
  *
+ * Only web addresses (http:// or https://) are accepted, by the same rule
+ * the other link editors use (externalLinkRowUsable()). An address that
+ * fails it is NOT dropped: the whole save is refused with a
+ * MusicianLinkAddressException naming it. Saving replaces every link row, so
+ * skipping one would delete what is already stored.
+ *
  * Rows whose type can't be resolved to a registry id are dropped
  * silently — same outcome the pre-#833 normaliser produced for
  * unknown slug strings (it folded them into 'other'; here we
@@ -492,15 +504,19 @@ function resolveMusicianLinkTypeId(\mysqli $db, mixed $rawTypeId, mixed $rawSlug
  * @param \mysqli $db   Needed to resolve slug → registry id.
  * @param mixed   $raw  Form / JSON-decoded array; non-array → []
  * @return list<array{type_id:int,url:string,label:?string,sort_order:int}>
+ * @throws MusicianLinkAddressException
  */
 function normaliseMusicianLinks(\mysqli $db, mixed $raw): array
 {
     if (!is_array($raw)) return [];
     $out = [];
+    $refused = [];
     foreach ($raw as $i => $row) {
         if (!is_array($row)) continue;
         $url = musTrimmed($row['url'] ?? ''); // #trim
         if ($url === '') continue;
+        /* The type is checked separately below, so 1 stands in for it here. */
+        if (!externalLinkRowUsable(1, $url)) { $refused[] = $url; continue; }
         $typeId = resolveMusicianLinkTypeId($db, $row['type_id'] ?? null, $row['type'] ?? null);
         if ($typeId === null) continue;
         $out[] = [
@@ -509,6 +525,12 @@ function normaliseMusicianLinks(\mysqli $db, mixed $raw): array
             'label'      => musTrimmed($row['label'] ?? '') ?: null, // #trim
             'sort_order' => (int)($row['sort_order'] ?? $i),
         ];
+    }
+    if ($refused !== []) {
+        throw new MusicianLinkAddressException(
+            'Nothing was saved. Links must start with http:// or https:// (and be 2,048 characters at most). '
+            . 'Correct or remove: ' . implode(', ', $refused)
+        );
     }
     return $out;
 }
