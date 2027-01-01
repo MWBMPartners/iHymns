@@ -286,3 +286,4 @@ machine-detectable:
 | [D-240](240-exports-can-split-slides-every-few-lines.md) | 2027-01-01 | Slide exports can split every few lines, set by church, person or download | In force |
 | [D-241](241-how-a-leftover-line-is-handled-is-a-setting.md) | 2027-01-01 | What happens to a leftover line is a setting; strict count by default | In force |
 | [D-242](242-collections-get-a-slide-export-straight-after.md) | 2027-01-01 | Collections get a presentation export straight after | In force |
+| [D-243](243-a-merge-warning-is-kept-with-the-kept-song.md) | 2027-01-01 | What a merge must remember is recorded with the kept song | In force |
