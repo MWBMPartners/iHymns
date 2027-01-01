@@ -690,24 +690,35 @@ function canManage(array $target, array $actor): bool {
                                 </span>
                             </td>
                             <td class="text-end user-actions">
+                                <?php /* The buttons' values travel in data- attributes, which the browser hands to the
+                                   script as plain text, so a name with an apostrophe works. Never put a value
+                                   inside an on…= attribute (tests/php/test-inline-handler-values.php). */ ?>
                                 <?php if ($manageable): ?>
                                     <!-- Edit Profile -->
                                     <button class="btn btn-outline-info" title="Edit profile"
                                             aria-label="Edit profile for <?= htmlspecialchars($u['username'], ENT_QUOTES) ?>"
-                                            onclick="openEditModal(<?= (int)$u['id'] ?>, '<?= htmlspecialchars($u['display_name'], ENT_QUOTES) ?>', '<?= htmlspecialchars($u['email'] ?? '', ENT_QUOTES) ?>')">
+                                            data-user-id="<?= (int)$u['id'] ?>"
+                                            data-display-name="<?= htmlspecialchars($u['display_name'], ENT_QUOTES) ?>"
+                                            data-email="<?= htmlspecialchars($u['email'] ?? '', ENT_QUOTES) ?>"
+                                            onclick="openEditModal(+this.dataset.userId, this.dataset.displayName, this.dataset.email)">
                                         <i class="bi bi-pencil" aria-hidden="true"></i>
                                     </button>
                                     <!-- Rename (change username) -->
                                     <button class="btn btn-outline-info" title="Rename user"
                                             aria-label="Rename user <?= htmlspecialchars($u['username'], ENT_QUOTES) ?>"
-                                            onclick="openRenameModal(<?= (int)$u['id'] ?>, '<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>')">
+                                            data-user-id="<?= (int)$u['id'] ?>"
+                                            data-username="<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>"
+                                            onclick="openRenameModal(+this.dataset.userId, this.dataset.username)">
                                         <i class="bi bi-at" aria-hidden="true"></i>
                                     </button>
                                     <!-- Change Role (not for self) -->
                                     <?php if (!$isSelf): ?>
                                     <button class="btn btn-outline-warning" title="Change role"
                                             aria-label="Change role for <?= htmlspecialchars($u['username'], ENT_QUOTES) ?>"
-                                            onclick="openRoleModal(<?= (int)$u['id'] ?>, '<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>', '<?= htmlspecialchars((string)$u['role'], ENT_QUOTES) ?>')">
+                                            data-user-id="<?= (int)$u['id'] ?>"
+                                            data-username="<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>"
+                                            data-role="<?= htmlspecialchars((string)$u['role'], ENT_QUOTES) ?>"
+                                            onclick="openRoleModal(+this.dataset.userId, this.dataset.username, this.dataset.role)">
                                         <i class="bi bi-shield" aria-hidden="true"></i>
                                     </button>
                                     <?php endif; ?>
@@ -716,7 +727,10 @@ function canManage(array $target, array $actor): bool {
                                     <button type="button" class="btn btn-outline-info"
                                             title="Change access tier"
                                             aria-label="Change access tier for <?= htmlspecialchars($u['username'], ENT_QUOTES) ?>"
-                                            onclick="openTierModal(<?= (int)$u['id'] ?>, '<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>', '<?= htmlspecialchars((string)($u['access_tier'] ?? ''), ENT_QUOTES) ?>')">
+                                            data-user-id="<?= (int)$u['id'] ?>"
+                                            data-username="<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>"
+                                            data-tier="<?= htmlspecialchars((string)($u['access_tier'] ?? ''), ENT_QUOTES) ?>"
+                                            onclick="openTierModal(+this.dataset.userId, this.dataset.username, this.dataset.tier)">
                                         <i class="bi bi-stars" aria-hidden="true"></i>
                                     </button>
                                     <?php endif; ?>
@@ -724,7 +738,9 @@ function canManage(array $target, array $actor): bool {
                                     <?php if (isset($usersWithPhoto[(int)$u['id']]) && !$isSelf): ?>
                                     <button class="btn btn-outline-warning" title="Remove photo"
                                             aria-label="Remove the photo of <?= htmlspecialchars($u['username'], ENT_QUOTES) ?>"
-                                            onclick="openAvatarModal(<?= (int)$u['id'] ?>, '<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>')">
+                                            data-user-id="<?= (int)$u['id'] ?>"
+                                            data-username="<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>"
+                                            onclick="openAvatarModal(+this.dataset.userId, this.dataset.username)">
                                         <i class="bi bi-person-bounding-box" aria-hidden="true"></i>
                                     </button>
                                     <?php endif; ?>
@@ -732,7 +748,9 @@ function canManage(array $target, array $actor): bool {
                                     <?php if (!empty($u['deletion_due_at']) && !$isSelf): ?>
                                     <button class="btn btn-outline-warning" title="Cancel the waiting deletion"
                                             aria-label="Cancel the waiting deletion of <?= htmlspecialchars($u['username'], ENT_QUOTES) ?>"
-                                            onclick="openCancelDeletionModal(<?= (int)$u['id'] ?>, '<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>')">
+                                            data-user-id="<?= (int)$u['id'] ?>"
+                                            data-username="<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>"
+                                            onclick="openCancelDeletionModal(+this.dataset.userId, this.dataset.username)">
                                         <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>
                                     </button>
                                     <?php endif; ?>
@@ -740,7 +758,10 @@ function canManage(array $target, array $actor): bool {
                                     <?php if (isset($usersWithProfile[(int)$u['id']]) && !$isSelf): ?>
                                     <button class="btn btn-outline-warning" title="<?= $usersWithProfile[(int)$u['id']] ? 'Show public page again' : 'Hide public page' ?>"
                                             aria-label="<?= $usersWithProfile[(int)$u['id']] ? 'Show again' : 'Hide' ?> the public page of <?= htmlspecialchars($u['username'], ENT_QUOTES) ?>"
-                                            onclick="openProfileModal(<?= (int)$u['id'] ?>, '<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>', <?= $usersWithProfile[(int)$u['id']] ? 'true' : 'false' ?>)">
+                                            data-user-id="<?= (int)$u['id'] ?>"
+                                            data-username="<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>"
+                                            data-hidden="<?= $usersWithProfile[(int)$u['id']] ? '1' : '0' ?>"
+                                            onclick="openProfileModal(+this.dataset.userId, this.dataset.username, this.dataset.hidden === '1')">
                                         <i class="bi <?= $usersWithProfile[(int)$u['id']] ? 'bi-eye' : 'bi-eye-slash' ?>" aria-hidden="true"></i>
                                     </button>
                                     <?php endif; ?>
@@ -756,7 +777,9 @@ function canManage(array $target, array $actor): bool {
                                     <!-- Reset Password -->
                                     <button class="btn btn-outline-secondary" title="Reset password"
                                             aria-label="Reset password for <?= htmlspecialchars($u['username'], ENT_QUOTES) ?>"
-                                            onclick="openPasswordModal(<?= (int)$u['id'] ?>, '<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>')">
+                                            data-user-id="<?= (int)$u['id'] ?>"
+                                            data-username="<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>"
+                                            onclick="openPasswordModal(+this.dataset.userId, this.dataset.username)">
                                         <i class="bi bi-key" aria-hidden="true"></i>
                                     </button>
                                     <!-- Disable / Enable (not for self).

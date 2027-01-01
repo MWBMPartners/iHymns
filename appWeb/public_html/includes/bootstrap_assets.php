@@ -169,9 +169,8 @@ if (!function_exists('ihymns_bootstrap_icons_css_link')) {
            handler); index.php's own nonce'd <script> covers #bootstrap-icons-css
            instead. On CSP-less /manage/* it stays the inline fallback as before. */
         $onerr = ($inlineFallback && $local !== '')
-            ? ' onerror="this.onerror=null;this.removeAttribute(\'integrity\');'
-              . 'this.removeAttribute(\'crossorigin\');'
-              . 'this.href=\'/' . htmlspecialchars($local, ENT_QUOTES) . '\';"'
+            ? ' onerror="this.onerror=null;this.removeAttribute(\'integrity\');this.removeAttribute(\'crossorigin\');this.href=this.dataset.fallback;"'
+              . ' data-fallback="/' . htmlspecialchars($local, ENT_QUOTES) . '"'
             : '';
 
         return '    <link rel="stylesheet" id="bootstrap-icons-css"'

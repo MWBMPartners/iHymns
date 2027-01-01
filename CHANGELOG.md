@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- fix(admin): the Users page buttons now pass values to the page safely, so names with apostrophes work.
 - fix(export): a verse with an empty line inside it, exported to OpenSong with "Whole section", imports back as one verse, not two (#2574 item 13). Files made elsewhere are read as before.
 - fix(setlists): saving a set list dated with a time zone mark (every new list made on the website) no longer fails on a strict database; an unreadable date is replaced by the current time (#2575).
 - fix(admin): the Licence Types page shows Edit, Disable and Delete again and lists switched-off types (#2578); saving an edit no longer switches a type back on or clears the issuing body.
