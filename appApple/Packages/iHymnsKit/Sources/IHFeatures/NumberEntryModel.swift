@@ -66,6 +66,12 @@ public struct NumberEntryModel: Equatable, Sendable {
         return found.isEmpty ? .none : .matches(found)
     }
 
+    /// The one song Go would open: set only when exactly one song matches.
+    public func goTarget(in catalogue: [SongSummary]) -> SongSummary? {
+        if case .matches(let songs) = result(in: catalogue), songs.count == 1 { return songs[0] }
+        return nil
+    }
+
     /// The books present in `catalogue`, by name, for the book choice. Books with no songs shown
     /// to this reader are simply absent.
     public static func books(in catalogue: [SongSummary]) -> [(abbreviation: String, name: String)] {
@@ -78,17 +84,24 @@ public struct NumberEntryModel: Equatable, Sendable {
     }
 }
 
-/// Remembers, on this TV, the last songbook chosen on the pad.
+/// Remembers, on this device, the last songbook chosen on a pad.
 public struct NumberEntryMemory: @unchecked Sendable {
-    static let key = "app.ihymns.tv.numberPadBook"
+    /// The TV's pad (the default, unchanged since #2340).
+    public static let tvKey = "app.ihymns.tv.numberPadBook"
+    /// The Number screen on iPhone, iPad, Mac and Vision, remembered separately.
+    public static let screenKey = "app.ihymns.numberScreenBook"
     private let defaults: UserDefaults
+    private let key: String
 
-    public init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+    public init(defaults: UserDefaults = .standard, key: String = NumberEntryMemory.tvKey) {
+        self.defaults = defaults
+        self.key = key
+    }
 
     public var lastBook: String? {
-        get { defaults.string(forKey: Self.key) }
+        get { defaults.string(forKey: key) }
         nonmutating set {
-            if let newValue { defaults.set(newValue, forKey: Self.key) } else { defaults.removeObject(forKey: Self.key) }
+            if let newValue { defaults.set(newValue, forKey: key) } else { defaults.removeObject(forKey: key) }
         }
     }
 

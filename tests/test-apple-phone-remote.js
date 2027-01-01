@@ -69,9 +69,10 @@ const sectionFile = find(/struct\s+RemoteSectionPlan\b/)[0];
 const driverFile = find(/final\s+class\s+RemoteSetlistDriver\b/)[0];
 const searchFile = find(/enum\s+RemoteWordSearch\b/)[0];
 const padFile = find(/struct\s+PhoneNumberPadView\b/)[0];
+const keypadFile = find(/struct\s+NumberKeypad</)[0]; // the keys, shared with the Number screen (#2580)
 const pickerFile = find(/struct\s+RemoteSongPickerView\b/)[0];
 const setlistViewFile = find(/struct\s+RemoteSetlistCard\b/)[0];
-check('found every R2 file in the tree', [sectionFile, driverFile, searchFile, padFile, pickerFile, setlistViewFile].every(Boolean));
+check('found every R2 file in the tree', [sectionFile, driverFile, searchFile, padFile, keypadFile, pickerFile, setlistViewFile].every(Boolean));
 const code = (f) => strip(read(f));
 
 /* 1. Only existing messages, nothing wordy */
@@ -129,6 +130,7 @@ function judgePad(p) {
     return problems;
 }
 check('the number pad uses the shared model over the held catalogue and never the network', judgePad(code(padFile)).length === 0, judgePad(code(padFile)).join('; '));
+check('the shared keypad never reaches the network', !/apiClient|URLSession|\.search\(|songDetail\(/.test(code(keypadFile)));
 check('self-test: a network call in the pad is caught', judgePad(code(padFile) + '\n _ = rootViewModel.apiClient').length > 0);
 
 /* 6. Touch targets */
@@ -137,9 +139,9 @@ function judgeTargets(src) {
     for (const m of src.matchAll(/minHeight:\s*(\d+)/g)) if (Number(m[1]) < 44) problems.push('minHeight ' + m[1]);
     return problems;
 }
-const targets = [sectionFile, setlistViewFile, padFile].flatMap((f) => judgeTargets(code(f)));
+const targets = [sectionFile, setlistViewFile, padFile, keypadFile].flatMap((f) => judgeTargets(code(f)));
 check('no button in the R2 views is shorter than 44 points', targets.length === 0, targets.join('; '));
-check('self-test: a 20-point button is caught', judgeTargets(code(padFile).replace('minHeight: 56', 'minHeight: 20')).length > 0);
+check('self-test: a 20-point button is caught', judgeTargets(code(keypadFile).replace('minHeight: 56', 'minHeight: 20')).length > 0);
 
 if (failures) { console.log('\n' + failures + ' check(s) failed'); process.exit(1); }
 console.log('\nAll phone-remote checks passed');

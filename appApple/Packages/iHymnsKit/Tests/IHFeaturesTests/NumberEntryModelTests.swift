@@ -81,4 +81,23 @@ struct NumberEntryModelTests {
         #expect(memory.lastBook(in: catalogue) == "CP")
         #expect(memory.lastBook(in: catalogue.filter { $0.songbookAbbreviation != "CP" }) == nil)
     }
+
+    @Test("Go opens a song only when exactly one matches")
+    func goTarget() {
+        #expect(typed("237").goTarget(in: catalogue)?.title == "Two Three Seven")
+        #expect(typed("7").goTarget(in: catalogue) == nil)
+        #expect(typed("7", book: "CP").goTarget(in: catalogue)?.title == "Also Seven")
+        #expect(typed("999").goTarget(in: catalogue) == nil)
+        #expect(NumberEntryModel().goTarget(in: catalogue) == nil)
+    }
+
+    @Test("the TV and the Number screen remember their books separately")
+    func separateMemories() throws {
+        let defaults = try #require(UserDefaults(suiteName: "NumberEntryModelTests-\(UUID().uuidString)"))
+        NumberEntryMemory(defaults: defaults).lastBook = "CP"
+        let screen = NumberEntryMemory(defaults: defaults, key: NumberEntryMemory.screenKey)
+        #expect(screen.lastBook == nil)
+        screen.lastBook = "MP"
+        #expect(NumberEntryMemory(defaults: defaults).lastBook == "CP")
+    }
 }

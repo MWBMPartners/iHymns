@@ -7,8 +7,8 @@
 // DETAILED: R2 (#2346), on N1's shared `NumberEntryModel` (#2340). Like the TV view, it never asks
 // the server for songs: it searches only the catalogue the phone already holds, which the server
 // filtered for this reader (rule #57), so a hidden song and a number that does not exist both give
-// "No song with that number here". Keys are at least 56 points square (the minimum is 44), use the
-// system's text styles so Dynamic Type works, and carry spoken labels.
+// "No song with that number here". The number and keys are `NumberKeypad` (#2580), shared with the
+// Number screen.
 import IHModels
 import SwiftUI
 
@@ -17,7 +17,6 @@ struct PhoneNumberPadView: View {
     let onSelect: (SongID) -> Void
 
     @State private var model = NumberEntryModel()
-    private let keys: [[Int]] = [[1, 2, 3], [4, 5, 6], [7, 8, 9]]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -28,35 +27,15 @@ struct PhoneNumberPadView: View {
                 }
             }
 
-            Text(model.digits.isEmpty ? "Type a number" : model.digits)
-                .font(.largeTitle.weight(.bold)).monospacedDigit()
-                .frame(maxWidth: .infinity, alignment: .center)
-                .accessibilityLabel(model.digits.isEmpty ? "No number typed" : "Number \(model.digits)")
+            NumberKeypadDisplay(digits: model.digits)
 
-            keypad
+            NumberKeypad(model: $model) {
+                Button { model.clear() } label: { Text("Clear").numberKeyFrame() }
+                    .accessibilityLabel("Clear the number")
+            }
             matches
         }
         .padding()
-    }
-
-    private var keypad: some View {
-        VStack(spacing: 8) {
-            ForEach(keys, id: \.self) { row in
-                HStack(spacing: 8) { ForEach(row, id: \.self) { digitKey($0) } }
-            }
-            HStack(spacing: 8) {
-                Button { model.deleteLast() } label: { Image(systemName: "delete.left").keyFrame() }
-                    .accessibilityLabel("Delete last digit")
-                digitKey(0)
-                Button { model.clear() } label: { Text("Clear").keyFrame() }
-                    .accessibilityLabel("Clear the number")
-            }
-        }
-        .buttonStyle(.bordered)
-    }
-
-    private func digitKey(_ digit: Int) -> some View {
-        Button { model.append(digit: digit) } label: { Text("\(digit)").font(.title2.weight(.semibold)).keyFrame() }
     }
 
     @ViewBuilder
@@ -80,9 +59,4 @@ struct PhoneNumberPadView: View {
             }
         }
     }
-}
-
-private extension View {
-    /// A key at least 56 points square, so it is easy to hit and bigger than the 44 point minimum.
-    func keyFrame() -> some View { frame(maxWidth: .infinity, minHeight: 56) }
 }
