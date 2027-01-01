@@ -24,6 +24,7 @@ globalThis.localStorage = {
 
 /* All are classic browser scripts: loading them sets the globals. */
 require(path.join(PUB, 'manage/editor/pp7-album-text.js'));
+require(path.join(PUB, 'manage/editor/export-churches.js'));
 require(path.join(PUB, 'manage/editor/pp7-looks.js'));
 require(path.join(PUB, 'manage/editor/propresenter-export.js'));
 const looks = globalThis.iHymnsPP7Looks;
@@ -35,6 +36,8 @@ await PP.init({ protobuf, bundle: JSON.parse(fs.readFileSync(path.join(PUB, 'man
 const part = (k) => [{ k }];
 const own = (k) => ({ mode: 'own', parts: part(k) });
 const church = (id, k, on = true) => ({ id, name: 'Church ' + id, on, parts: part(k) });
+/* The same church as my_organisations sends it. */
+const org = (id, k) => ({ id, name: 'Church ' + id, exportDefaults: { pp7Album: { on: true, parts: part(k) } } });
 const resolve = (input) => album.resolve(input);
 
 let pass = 0;
@@ -90,7 +93,7 @@ async function test(name, fn) {
     });
 
     await test('a church that cannot be read, or is slow, leaves the box blank and says so', async () => {
-        looks.setChurchLoader(async () => [church(1, 'song.title')]);
+        looks.setChurchLoader(async () => [org(1, 'song.title')]);
         assert.equal((await looks.loadChurches()).length, 1);
         assert.equal(looks.churchUnread(), false);
         looks.setChurchLoader(async () => { throw new Error('offline'); });
@@ -104,7 +107,7 @@ async function test(name, fn) {
     await test('a download uses the church choice, and its closing line says when it could not', async () => {
         const song = { id: 'ZB-1', title: 'Named', songbook: 'ZB', songbookName: 'Zed', number: 1,
             components: [{ type: 'verse', number: 1, lines: ['la'] }] };
-        looks.setChurchLoader(async () => [church(1, 'song.title')]);
+        looks.setChurchLoader(async () => [org(1, 'song.title')]);
         await PP.exportSong(song, {});
         assert.ok(!/could not be read/.test(PP.howToOpen));
         looks.setChurchLoader(async () => { throw new Error('offline'); });

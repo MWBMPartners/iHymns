@@ -725,6 +725,9 @@ $pdSuggestForJs = [
     <script src="protos/pp7-proto-static.js?v=<?= filemtime(__DIR__ . '/protos/pp7-proto-static.js') ?>"></script>
     <!-- The Album box text (#2486), then the looks and remembered choices the exporter reads (#2296). -->
     <script src="pp7-album-text.js?v=<?= filemtime(__DIR__ . '/pp7-album-text.js') ?>"></script>
+    <!-- The person's churches, shared by the export settings, and lines per slide (#2569). -->
+    <script src="export-churches.js?v=<?= filemtime(__DIR__ . '/export-churches.js') ?>"></script>
+    <script src="slide-lines.js?v=<?= filemtime(__DIR__ . '/slide-lines.js') ?>"></script>
     <script src="pp7-looks.js?v=<?= filemtime(__DIR__ . '/pp7-looks.js') ?>"></script>
     <script src="propresenter-export.js?v=<?= filemtime(__DIR__ . '/propresenter-export.js') ?>"></script>
     <script src="format-export.js?v=<?= filemtime(__DIR__ . '/format-export.js') ?>"></script>

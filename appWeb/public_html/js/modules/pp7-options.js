@@ -18,27 +18,8 @@
 /* Side effects only: sets window.iHymnsPP7Album and window.iHymnsPP7Looks. */
 import '../../manage/editor/pp7-album-text.js';
 import '../../manage/editor/pp7-looks.js';
-import { apiFetch } from '../utils/api-client.js';
-import { STORAGE_AUTH_TOKEN } from '../constants.js';
-
-/* The signed-in person's churches that set an Album default (#2486). Signed
-   out answers none; any other failure is "could not be read". */
-async function readChurches() {
-    let signedIn = false;
-    try { signedIn = !!localStorage.getItem(STORAGE_AUTH_TOKEN); } catch (_e) { /* storage blocked */ }
-    /* The admin pages sign in by cookie. A signed-out visitor elsewhere is not asked about. */
-    if (!signedIn && !String(window.location?.pathname || '').startsWith('/manage/')) { return []; }
-    const res = await apiFetch('/api?action=my_organisations', {
-        headers: { 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin', auth: true,
-    });
-    if (res.status === 401) { return []; }
-    if (!res.ok) { throw new Error('HTTP ' + res.status); }
-    const data = await res.json();
-    return (data.organisations || [])
-        .filter((org) => org.exportDefaults?.pp7Album)
-        .map((org) => ({ id: org.id, name: org.name, ...org.exportDefaults.pp7Album }));
-}
-if (typeof window !== 'undefined') { window.iHymnsPP7Looks?.setChurchLoader(readChurches); }
+/* How the churches' defaults are fetched (shared with lines per slide, #2569). */
+import './export-churches.js';
 
 /* Shown where there is no one song to preview (a songbook or set list). */
 const EXAMPLE_SONG = { songbookName: 'Mission Praise', songbook: 'MP', number: 1008, title: 'Amazing grace' };

@@ -180,36 +180,30 @@
     /* A panel that shows the choice. It returns false once it is gone. */
     function onAlbumChange(fn) { albumListeners.push(fn); }
 
-    /* The churches' Album defaults (#2486). The screen says how to fetch them
-       (setChurchLoader, set by js/modules/pp7-options.js); this waits a few
-       seconds at most, so a download is never stuck. */
-    var CHURCH_WAIT_MS = 3000;
-    var churchLoader = null;
-    var churches = [];
-    var churchFailed = false;
-    var churchPending = null;
+    /* The churches' Album defaults (#2486), out of the list of the person's
+       churches that both export settings share (export-churches.js). */
+    function churchStore() {
+        if (global.iHymnsExportChurches) return global.iHymnsExportChurches;
+        if (typeof require === 'function') require('./export-churches.js');
+        return global.iHymnsExportChurches || null;
+    }
 
-    function setChurchLoader(fn) { churchLoader = fn; }
-    function albumChurches() { return churches; }
-    function churchUnread() { return churchFailed; }
+    function albumChurches() {
+        var store = churchStore();
+        return (store ? store.list() : []).filter(function (org) {
+            return org && org.exportDefaults && org.exportDefaults.pp7Album;
+        }).map(function (org) {
+            return Object.assign({ id: org.id, name: org.name }, org.exportDefaults.pp7Album);
+        });
+    }
+
+    function churchUnread() { var store = churchStore(); return store ? store.unread() : false; }
+
+    function setChurchLoader(fn) { var store = churchStore(); if (store) store.setLoader(fn); }
 
     function loadChurches(waitMs) {
-        if (!churchLoader) return Promise.resolve(churches);
-        if (churchPending) return churchPending;
-        var timer;
-        var late = new Promise(function (resolve, reject) { timer = setTimeout(reject, waitMs || CHURCH_WAIT_MS); });
-        churchPending = Promise.race([Promise.resolve().then(churchLoader), late]).then(function (list) {
-            churches = Array.isArray(list) ? list : [];
-            churchFailed = false;
-        }, function () {
-            churches = [];
-            churchFailed = true;
-        }).then(function () {
-            clearTimeout(timer);
-            churchPending = null;
-            return churches;
-        });
-        return churchPending;
+        var store = churchStore();
+        return store ? store.load(waitMs).then(albumChurches) : Promise.resolve([]);
     }
 
     /* Does the answer depend on a church? Not when the person chose for themselves. */
