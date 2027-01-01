@@ -15,3 +15,5 @@
 **Note:** this replaces what D-030 left in place until alpha feedback; the owner's trouble finding the TV remote was that feedback.
 
 **Related:** D-030.
+
+**Superseded by:** D-246 (the default five only).
