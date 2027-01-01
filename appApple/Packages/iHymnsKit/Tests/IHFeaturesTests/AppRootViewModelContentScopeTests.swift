@@ -58,6 +58,40 @@ struct AppRootViewModelContentScopeTests {
         )
     }
 
+    @Test("Sign-out drops the song list from memory, and a list asked for before it is ignored")
+    func signOutDropsTheSongListAndIgnoresALateAnswer() async throws {
+        try await MockTransportLock.shared.withLock { () async throws in
+            let (memory, suite) = Self.memory()
+            defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+            memory.save(.licensed)
+            let full = try ContractFixtures.songsIndex()
+            let calls = LockedCounter()
+            let release = DispatchSemaphore(value: 0)
+            MockURLProtocol.requestHandler = { _ in
+                if calls.increment() == 1 {
+                    _ = release.wait(timeout: .now() + 5)
+                    return (Self.response(status: 200), full)
+                }
+                return (Self.response(status: 503), Data())
+            }
+            defer { MockURLProtocol.requestHandler = nil }
+
+            let viewModel = try await makeViewModel(spy: SpySpotlightIndex())
+            let early = Task { await viewModel.loadCatalogue() }
+            for _ in 0..<300 where calls.current == 0 { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(calls.current == 1)
+            await viewModel.clearContentScopeAtSignOut(memory: memory)
+            #expect(await viewModel.loadedCatalogue.isEmpty)
+            release.signal()
+            await early.value
+            await viewModel.loadCatalogueIfNeeded()
+            await viewModel.settleCatalogueWork()
+
+            #expect(await viewModel.loadedCatalogue.isEmpty)
+            #expect(try await viewModel.offlineStore.allSongSummaries().isEmpty)
+        }
+    }
+
     @Test("Emptying removes the cached song list and clears the Spotlight index")
     func clearEmptiesStores() async throws {
         let spy = SpySpotlightIndex()

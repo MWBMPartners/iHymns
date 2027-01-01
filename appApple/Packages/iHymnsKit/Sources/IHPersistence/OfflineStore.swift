@@ -341,6 +341,19 @@ public actor OfflineStore {
         }
     }
 
+    /// Makes the stored list exactly `summaries`, in one transaction, so a song the server no
+    /// longer lists (withdrawn, or not visible to this reader) does not stay. (#2580)
+    ///
+    /// ELI5: "Throw away the old list and remember this one."
+    public func replaceAllSongSummaries(_ summaries: [SongSummary]) async throws {
+        try await dbQueue.write { database in
+            try CachedSongSummary.deleteAll(database)
+            for summary in summaries {
+                try CachedSongSummary(summary).insert(database, onConflict: .replace)
+            }
+        }
+    }
+
     /// Returns every cached song summary, ordered by songbook then display
     /// number.
     ///

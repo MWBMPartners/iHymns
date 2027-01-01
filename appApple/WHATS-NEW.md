@@ -14,6 +14,7 @@ Plain-language notes for the iPhone, iPad, Mac, Apple TV, Apple Watch and Apple 
 
 - Browse songbooks, search by title, number or songbook, and narrow results by language. See a Song of the Day.
 - Only hymns confirmed as public domain are shown.
+- Signing out clears the song list held for your account, and a song withdrawn from the catalogue no longer stays in the offline list.
 - Songs open with the words first, with the title, number and songbook at the top.
 - One **Aa** button changes the text size, letter style (including a dyslexia-friendly one), line spacing and chords. You can also pinch to resize.
 - The screen stays on while a song is open, and buttons slide away while you read (both can be switched off).

@@ -85,6 +85,7 @@ public final class AppRootViewModel {
     /// to `AppRootViewModel+Catalog.swift`, the same cross-file-extension
     /// reason `recentSearches`/`favorites` above already document.
     public internal(set) var catalogueLoadState: LoadState<[SongSummary]> = .idle
+    @ObservationIgnored var catalogueWork = CatalogueWork()  // see `+Catalog.swift`
 
     /// Local search text, bound directly to a SwiftUI `.searchable(text:)`
     /// — filtering is entirely client-side (strategy §2.2's "search text/

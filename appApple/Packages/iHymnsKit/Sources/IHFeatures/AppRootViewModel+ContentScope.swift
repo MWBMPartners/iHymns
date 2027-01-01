@@ -76,16 +76,24 @@ extension AppRootViewModel {
     /// remembered kind.
     func clearContentScopeAtSignOut(memory: ContentScopeMemory = ContentScopeMemory()) async {
         TopShelfClearing.clearNow() // H2: first thing, before the sign-out finishes its cleaning
+        // Whether any screen had asked for the song list (if none had, there is nothing to refill).
+        var listWasAskedFor = true
+        if case .idle = catalogueLoadState { listWasAskedFor = false }
         if memory.load() == .licensed {
             await clearContentScopedLocalData(post: false)
         }
         memory.forget()
+        // Always (#2580): the list in memory was filtered for the account that just left.
+        await discardCatalogue()
         // Always: the song on screen may be there only because of the account that just left.
         ContentScopeReset.post(.signedOut, on: contentScopeCenter)
+        // Fetch again as the reader now is. Not awaited: sign-out must not wait for the network.
+        if listWasAskedFor { startCatalogueLoad() }
     }
 
     /// Empties every store that can hold song titles or words for the other kind of reader.
     func clearContentScopedLocalData(post: Bool = true) async {
+        await discardCatalogue()
         try? await offlineStore.removeAllSavedSongs()
         try? await offlineStore.removeAllCachedMedia()
         try? await offlineStore.removeAllSongSummaries()

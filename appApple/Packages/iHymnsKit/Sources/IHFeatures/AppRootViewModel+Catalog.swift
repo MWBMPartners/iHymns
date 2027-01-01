@@ -40,6 +40,13 @@ import IHAPI
 import IHAppSupport
 import IHModels
 
+/// What is in flight for the song list. `generation` goes up whenever who may see what changes.
+struct CatalogueWork {
+    var generation = 0
+    var load: (generation: Int, task: Task<Void, Never>)?
+    var indexSync: Task<Void, Never>?
+}
+
 extension AppRootViewModel {
     /// Fetches the catalogue index over the network — but only if it
     /// hasn't already been fetched (or isn't currently mid-fetch). Safe to
@@ -58,20 +65,65 @@ extension AppRootViewModel {
     ///
     /// ELI5: "Go get the song list right now, even if we already tried."
     public func loadCatalogue() async {
+        await startCatalogueLoad().value
+    }
+
+    /// Starts a fetch, or joins the one already running for the same reader, so two callers
+    /// (sign-out and the TV's reset, say) make one request. (#2580)
+    @discardableResult
+    func startCatalogueLoad() -> Task<Void, Never> {
+        if let running = catalogueWork.load, running.generation == catalogueWork.generation { return running.task }
         catalogueLoadState = .loading
+        let generation = catalogueWork.generation
+        let task = Task { await self.fetchCatalogue(generation: generation) }
+        catalogueWork.load = (generation, task)
+        return task
+    }
+
+    /// An answer that arrives after who may see what has changed is thrown away.
+    private func fetchCatalogue(generation: Int) async {
         do {
             let songs = try await apiClient.songsIndex()
+            guard generation == catalogueWork.generation else { return }
             catalogueLoadState = .loaded(songs)
-            // #1415 — best-effort, fire-and-forget: a fresh catalogue is
+            // #1415 — best-effort, in the background: a fresh catalogue is
             // useful to the offline cache/Siri/Spotlight even if the app
             // itself moves on immediately; nothing here should block (or be
             // able to fail) the UI's own `.loaded` transition above.
-            Task { await self.syncSystemIndexes(songs) }
+            queueSystemIndexSync(songs)
         } catch let error as APIError {
+            guard generation == catalogueWork.generation else { return }
             catalogueLoadState = .error(error.userFacingMessage)
         } catch {
+            guard generation == catalogueWork.generation else { return }
             catalogueLoadState = .error("Something went wrong loading the song list. Please try again.")
         }
+        catalogueWork.load = nil
+    }
+
+    /// Mirrors run one after another, and one queued for an earlier reader does nothing.
+    private func queueSystemIndexSync(_ songs: [SongSummary]) {
+        let previous = catalogueWork.indexSync
+        let generation = catalogueWork.generation
+        catalogueWork.indexSync = Task {
+            await previous?.value
+            guard generation == self.catalogueWork.generation else { return }
+            await self.syncSystemIndexes(songs)
+        }
+    }
+
+    /// Drops the song list held in memory and makes sure nothing asked for before now can
+    /// write it back, then waits for any mirroring already under way.
+    func discardCatalogue() async {
+        catalogueWork.generation += 1
+        catalogueLoadState = .idle
+        await catalogueWork.indexSync?.value
+    }
+
+    /// Waits for the running fetch and mirroring (tests).
+    func settleCatalogueWork() async {
+        await catalogueWork.load?.task.value
+        await catalogueWork.indexSync?.value
     }
 
     /// Mirrors a freshly fetched catalogue into the two on-device system
@@ -82,12 +134,12 @@ extension AppRootViewModel {
     /// system-wide search for a hymn title surfaces it, and Siri can
     /// resolve a `SongEntity` by name). `internal` (not `private`) so
     /// `AppRootViewModelSystemIndexTests` can `await` it directly rather
-    /// than racing the fire-and-forget `Task` `loadCatalogue()` wraps it in.
+    /// than racing the background `Task` `queueSystemIndexSync(_:)` wraps it in.
     ///
     /// ELI5: "We just got the song list from the server — make sure the
     /// offline copy and Siri/Spotlight both know about it too."
     ///
-    /// DETAILED: `try? await offlineStore.upsert(songs)` — a cache-write
+    /// DETAILED: `try? await offlineStore.replaceAllSongSummaries(songs)` — a cache-write
     /// failure (disk full, a genuinely corrupt database) must never surface
     /// as a catalogue-load error; the network fetch already succeeded and
     /// `catalogueLoadState` is already `.loaded`, so this is purely a
@@ -98,7 +150,7 @@ extension AppRootViewModel {
     /// best-effort too (see that type's own doc comment) — nothing here
     /// needs a second layer of error handling around it.
     func syncSystemIndexes(_ songs: [SongSummary]) async {
-        try? await offlineStore.upsert(songs)
+        try? await offlineStore.replaceAllSongSummaries(songs)
         await spotlightIndexer.reindexIfNeeded(songs)
     }
 

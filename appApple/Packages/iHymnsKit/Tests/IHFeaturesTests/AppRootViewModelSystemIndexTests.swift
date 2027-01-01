@@ -122,6 +122,20 @@ struct AppRootViewModelSystemIndexTests {
         }
     }
 
+    @Test("A song the server no longer lists is removed from the stored list")
+    func withdrawnSongLeavesTheStoredList() async throws {
+        let viewModel = try await makeViewModel(spy: SpySpotlightIndex())
+        let summaries = try APIClient.decodeSongsIndex(from: ContractFixtures.songsIndex())
+        await viewModel.syncSystemIndexes(summaries)
+        #expect(try await viewModel.cachedSongSummaries().count == summaries.count)
+
+        let kept = Array(summaries.dropFirst())
+        await viewModel.syncSystemIndexes(kept)
+
+        let stored = try await viewModel.cachedSongSummaries()
+        #expect(Set(stored.map(\.id)) == Set(kept.map(\.id)))
+    }
+
     @Test("A failed catalogue load indexes nothing")
     func failedLoadIndexesNothing() async throws {
         try await MockTransportLock.shared.withLock { () async throws in

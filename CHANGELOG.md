@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- fix(apple): signing out clears the song list held in memory, and a withdrawn song no longer stays in the offline list (#2580).
 - fix(admin): the Users page buttons now pass values to the page safely, so names with apostrophes work.
 - fix(export): a verse with an empty line inside it, exported to OpenSong with "Whole section", imports back as one verse, not two (#2574 item 13). Files made elsewhere are read as before.
 - fix(setlists): saving a set list dated with a time zone mark (every new list made on the website) no longer fails on a strict database; an unreadable date is replaced by the current time (#2575).
