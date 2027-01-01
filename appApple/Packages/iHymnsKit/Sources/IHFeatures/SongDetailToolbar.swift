@@ -178,6 +178,10 @@ struct SongMoreMenu: View {
     @ViewBuilder
     private var items: some View {
         if !showsExtrasInBar { extraButtons }
+        #if os(iOS) || os(visionOS)
+        Button { presentation.isEnteringNumber = true } label: { Label("Go to Number…", systemImage: "number") }
+            .accessibilityIdentifier("song.goToNumber")
+        #endif
         SongPresentationMenuItems(songId: songId, isLoaded: isLoaded, state: presentation)
     }
 }

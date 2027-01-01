@@ -221,6 +221,8 @@ public struct RootContainerView: View {
             .sheet(isPresented: $navigationState.isPresentingKeyboardShortcutsHelp) {
                 KeyboardShortcutsOverlayView()
             }
+            .numberEntrySheet(isPresented: $navigationState.isPresentingNumberEntry, rootViewModel: viewModel,
+                              navigationState: navigationState)
             // #189 — one wiring point covers "screen appears" for every
             // top-level section: `initial: true` fires immediately for the
             // launch screen too (SwiftUI's documented `onChange(of:initial:
@@ -273,6 +275,7 @@ public struct RootContainerView: View {
         nowPlayingViewModel.isPresentingSongDetail = false
         presentedDeepLink = nil
         navigationState.isPresentingKeyboardShortcutsHelp = false
+        navigationState.isPresentingNumberEntry = false
         let section = navigationState.selectedSection.hasListAndSongSplit ? navigationState.selectedSection : .search
         navigationState.show(.song(songId), in: section)
         return true

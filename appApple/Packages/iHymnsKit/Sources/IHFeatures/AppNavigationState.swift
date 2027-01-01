@@ -58,6 +58,8 @@ public final class AppNavigationState {
     /// is currently presented — flipped `true` by the Mac ⌘/ command or a
     /// Settings row, and by the sheet's own dismissal back to `false`.
     public var isPresentingKeyboardShortcutsHelp = false
+    /// The Number screen asked for from a menu (Mac "Go to Number…", #2580).
+    public var isPresentingNumberEntry = false
 
     /// #1415 — the ONE way an App Intent (`OpenSongIntent`/
     /// `PlaySongOfTheDayIntent`, `IHFeatures/AppIntents/`) hands a resolved

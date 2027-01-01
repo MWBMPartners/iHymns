@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- feat(apple): a number pad screen (songbook, number, Go), from Home, a song's menu and the Mac Go menu (#2580).
 - fix(apple): signing out clears the song list held in memory, and a withdrawn song no longer stays in the offline list (#2580).
 - fix(admin): the Users page buttons now pass values to the page safely, so names with apostrophes work.
 - fix(export): a verse with an empty line inside it, exported to OpenSong with "Whole section", imports back as one verse, not two (#2574 item 13). Files made elsewhere are read as before.

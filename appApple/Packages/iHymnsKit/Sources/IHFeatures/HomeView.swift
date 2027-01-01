@@ -40,6 +40,7 @@ import SwiftUI
 public struct HomeView: View {
     @State private var viewModel: HomeViewModel
     private let rootViewModel: AppRootViewModel
+    @State private var isEnteringNumber = false
 
     public init(rootViewModel: AppRootViewModel) {
         self.rootViewModel = rootViewModel
@@ -52,6 +53,7 @@ public struct HomeView: View {
                 songOfTheDaySection
                 resumeSection
                 activitySummarySection
+                numberCard
                 browseSongbooksCard
                 recentlyViewedSection
             }
@@ -64,6 +66,7 @@ public struct HomeView: View {
             SongDetailView(songId: songId, rootViewModel: rootViewModel)
         }
         .task { await viewModel.loadIfNeeded() }
+        .numberEntrySheet(isPresented: $isEnteringNumber, rootViewModel: rootViewModel)
         // #185 — pull-to-refresh: Home's Song of the Day is the one
         // network-backed piece of this screen (the resume/recently-viewed
         // sections are local-only), so a manual refresh here re-fetches
@@ -172,6 +175,28 @@ public struct HomeView: View {
         let weekPart = summary.songsReadThisWeek == 1 ? "1 song this week" : "\(summary.songsReadThisWeek) songs this week"
         let streakPart = summary.currentStreak == 1 ? "1 day streak" : "\(summary.currentStreak) day streak"
         return "Your Activity. \(weekPart). \(streakPart)."
+    }
+
+    // MARK: - Go to a number
+
+    /// #2580 — opens the Number screen.
+    private var numberCard: some View {
+        Button { isEnteringNumber = true } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "number")
+                    .font(.title2)
+                    .foregroundStyle(IHColorTokens.accent)
+                Text("Go to a Song Number")
+                    .font(.headline)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .foregroundStyle(.secondary)
+            }
+            .ihGlassCard()
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("home.goToNumber")
     }
 
     // MARK: - Browse Songbooks

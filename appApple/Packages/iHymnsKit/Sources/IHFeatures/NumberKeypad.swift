@@ -25,6 +25,8 @@ struct NumberKeypadDisplay: View {
 /// Keys 1 to 9, then delete, 0 and the caller's own key.
 struct NumberKeypad<LastKey: View>: View {
     @Binding var model: NumberEntryModel
+    /// Also type with a hardware keyboard (digits and Delete). Off where a text field shares the screen.
+    var usesKeyboard = false
     @ViewBuilder let lastKey: () -> LastKey
     private let keys: [[Int]] = [[1, 2, 3], [4, 5, 6], [7, 8, 9]]
 
@@ -36,6 +38,7 @@ struct NumberKeypad<LastKey: View>: View {
             HStack(spacing: 8) {
                 Button { model.deleteLast() } label: { Image(systemName: "delete.left").numberKeyFrame() }
                     .accessibilityLabel("Delete last digit")
+                    .keypadShortcut(usesKeyboard ? "\u{7F}" : nil)
                 digitKey(0)
                 lastKey()
             }
@@ -47,10 +50,25 @@ struct NumberKeypad<LastKey: View>: View {
         Button { model.append(digit: digit) } label: {
             Text("\(digit)").font(.title2.weight(.semibold)).numberKeyFrame()
         }
+        .keypadShortcut(usesKeyboard ? Character("\(digit)") : nil)
     }
 }
 
 extension View {
+    /// A plain hardware-keyboard key for a button (none on TV and Watch, which have no such thing).
+    @ViewBuilder
+    func keypadShortcut(_ key: Character?) -> some View {
+        #if os(tvOS) || os(watchOS)
+        self
+        #else
+        if let key {
+            keyboardShortcut(key == "\u{7F}" ? .delete : KeyEquivalent(key), modifiers: [])
+        } else {
+            self
+        }
+        #endif
+    }
+
     /// A key at least 56 points high and as wide as its share, so it is easy to hit.
     func numberKeyFrame() -> some View { frame(maxWidth: .infinity, minHeight: 56) }
 }

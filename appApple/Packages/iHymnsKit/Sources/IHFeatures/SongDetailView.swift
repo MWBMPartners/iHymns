@@ -224,7 +224,7 @@ public struct SongDetailView: View {
             isPresentingPicker: $isPresentingComparePicker
         ))
         // #2283 steps 13/14 — "Show on Screen" and "Open in New Window" (one modifier, like Compare above).
-        .songPresentationActions(songId: songId, title: navigationTitleText, state: presentation)
+        .songPresentationActions(songId: songId, title: navigationTitleText, state: presentation, rootViewModel: rootViewModel)
     }
 
     /// Whether the primary load has succeeded — `SongCompareEntryModifier`'s

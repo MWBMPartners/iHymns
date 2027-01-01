@@ -21,12 +21,20 @@ import SwiftUI
 final class SongPresentationState {
     var isShowingControls = false
     var windowProblem: String?
+    /// "Go to Number…" (#2580).
+    var isEnteringNumber = false
 }
 
 extension View {
-    /// Adds the sheet and alert behind the "Show on Screen" and "Open in New Window" menu items (iOS only; no-op elsewhere).
+    /// Adds what is behind the "..." menu's "Go to Number…", and (iOS only) "Show on Screen" and "Open in New Window".
+    func songPresentationActions(songId: SongID, title: String?, state: SongPresentationState,
+                                 rootViewModel: AppRootViewModel) -> some View {
+        screenAndWindowActions(songId: songId, title: title, state: state)
+            .numberEntrySheet(isPresented: Bindable(state).isEnteringNumber, rootViewModel: rootViewModel)
+    }
+
     @ViewBuilder
-    func songPresentationActions(songId: SongID, title: String?, state: SongPresentationState) -> some View {
+    private func screenAndWindowActions(songId: SongID, title: String?, state: SongPresentationState) -> some View {
         #if os(iOS)
         modifier(SongPresentationActionsModifier(songId: songId, title: title, state: state))
         #else
