@@ -4911,7 +4911,7 @@ if ($action !== null) {
                 );
 
                 $songsJson = json_encode($cleanSongs, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-                $createdAt = (string)($list['createdAt'] ?? $now);
+                $createdAt = userSyncCreatedAt($db, $list['createdAt'] ?? null, $now);   /* #2575 */
 
                 /* Validated to the same 19-char shape as the `since`
                    watermark; anything else (including an absent key)

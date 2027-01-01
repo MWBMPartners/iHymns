@@ -3690,6 +3690,11 @@ paths:
                       createdAt:
                         type: string
                         format: date-time
+                        description: >
+                          Used when the list is first saved. With a time zone
+                          mark (Z or +01:00) it is that moment; without one it
+                          is read in the server's own time. A value that cannot
+                          be read is replaced by the current time (#2575).
                       expiresAt:
                         type: string
                         nullable: true

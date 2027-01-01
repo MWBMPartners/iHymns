@@ -397,6 +397,47 @@ if (!function_exists('userSyncNow')) {
     }
 }
 
+if (!function_exists('userSyncCreatedAt')) {
+    /**
+     * The value to store as a set list's CreatedAt, from whatever the client sent (#2575).
+     *
+     * ELI5: the website writes dates like 2027-01-01T13:01:23.546Z, which the
+     * database refuses. Turn any readable date into one it takes; anything else
+     * is dated now, so one odd date never stops the whole save.
+     *
+     * With a time zone mark (Z or +01:00) the moment is converted into the
+     * database session's own zone by the database (FROM_UNIXTIME). Without one
+     * it is the server's own spelling coming back, and is kept as written.
+     * CreatedAt is a TIMESTAMP, so only 1971 to 2037 is accepted.
+     *
+     * @param \mysqli $db       Live connection.
+     * @param mixed   $raw      The client's `createdAt`.
+     * @param string  $fallback 'YYYY-MM-DD HH:MM:SS' from userSyncNow().
+     */
+    function userSyncCreatedAt(\mysqli $db, mixed $raw, string $fallback): string
+    {
+        $shape = '/^(\d{4})-(\d{2})-(\d{2})[ T]([01]\d|2[0-3]):([0-5]\d):([0-5]\d)(?:\.\d+)?(Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?$/i';
+        if (!is_string($raw) || !preg_match($shape, trim($raw), $m)) {
+            return $fallback;
+        }
+        [, $year, $month, $day, $hour, $minute, $second] = $m;
+        if ($year < 1971 || $year > 2037 || !checkdate((int)$month, (int)$day, (int)$year)) {
+            return $fallback;
+        }
+        $written = "{$year}-{$month}-{$day} {$hour}:{$minute}:{$second}";
+        if (($m[7] ?? '') === '') {
+            return $written;
+        }
+        $epoch = (new \DateTimeImmutable($written . $m[7]))->getTimestamp();
+        $stmt = $db->prepare('SELECT FROM_UNIXTIME(?)');
+        $stmt->bind_param('i', $epoch);
+        $stmt->execute();
+        $local = (string)$stmt->get_result()->fetch_row()[0];
+        $stmt->close();
+        return substr($local, 0, 19);
+    }
+}
+
 if (!function_exists('userSyncRowNewerThanWatermark')) {
     /**
      * #1675 — is this server row too new for THIS client to overwrite?

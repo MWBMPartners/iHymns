@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- fix(setlists): saving a set list dated with a time zone mark (every new list made on the website) no longer fails on a strict database; an unreadable date is replaced by the current time (#2575).
 - fix(admin): the Licence Types page shows Edit, Disable and Delete again and lists switched-off types (#2578); saving an edit no longer switches a type back on or clears the issuing body.
 - fix(export): the Collections Export pop-up keeps its Collection after the ProPresenter Album box is closed (Export did nothing), turns its choices off while it works, and keeps keyboard focus and Escape working after questions and errors. Any shared confirm question asked from inside a pop-up now hands focus back to that pop-up (#2570).
 - fix(admin): the unsaved-changes warning works on forms that have a field named "id" (edit rows on Collections, among others); before, the page logged an error and did not warn. Forms filled by an Edit button on Membership levels, Songbook Series, Licence Types and Print Templates no longer count as changed until something is typed (#2570).
