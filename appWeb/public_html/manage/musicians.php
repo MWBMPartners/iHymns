@@ -1140,6 +1140,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') !=
                     $stmt->execute();
                     $stmt->close();
 
+                    /* #2597 - singing parts keep a copy of the name: move it on too. */
+                    musicianKeepSingerNames($db, $id);
+
                     $db->commit();
 
                     /* #1862 — every song-credit row was just re-pointed to

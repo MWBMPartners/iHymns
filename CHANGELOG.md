@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- fix(voices): another spelling of a singer's name reuses the part unchanged; a renamed musician is matched by their current name; only a new name sung on a line joins Musicians; repeated spaces and alternative names no longer make a second part or musician (#2597).
 - feat(voices): a sung part takes a role, a musician, or both, shown as "Lead: Anna Smith"; the Who sings panel has Role and Musician fields with a Musicians search and a preview; a typed name joins Musicians on Save; exports carry the role when both are given; musician merge and delete keep the singer; new `roleLabel` and `personName` fields and `musician_search` / `vocal_part_singer_register` actions (#2597, D-253, D-255).
 - fix(apple): starting the app no longer removes a signed-in licensed reader's saved songs; what a reader may see is ignored until the saved sign-in has been restored (#2602, D-257).
 - fix(admin): editing a second songbook no longer picks up the first one's language; a new main licence type no longer takes the old type's number; a refused save leaves other forms alone, opens the section holding the refused field, and Licence Types clears its message when another licence is opened (#2581, #2579).

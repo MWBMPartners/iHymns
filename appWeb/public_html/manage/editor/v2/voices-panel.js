@@ -896,7 +896,7 @@ export function buildVoicesPanel(comp, ctx) {
         (data.parts || []).filter((p) => singerQueue && singerQueue.has(p.id) && !p.musicianId).forEach((p) => {
             const note = document.createElement('div');
             note.className = 'small text-muted mt-1';
-            note.textContent = p.personName + ' will be added to Musicians when you save, unless already there.';
+            note.textContent = p.personName + ' will be added to Musicians when you save, if they sing on a line and are not already there.';
             host.appendChild(note);
         });
 
@@ -1078,6 +1078,9 @@ export function buildVoicesPanel(comp, ctx) {
                 handleErr(err);
                 return;
             }
+            /* A typed name joins Musicians only once its part is on a line, so
+               putting a part on lines asks again (the server checks at Save). */
+            queueSinger(((store.get('vocalParts') || {}).parts || []).find((p) => p.id === partId));
 
             const bg = draft.bg;
             const mode = draft.add ? 'add' : 'replace';

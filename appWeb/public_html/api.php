@@ -22195,6 +22195,9 @@ if ($action !== null) {
                     $stmt->bind_param('si', $newName, $id);
                     $stmt->execute();
                     $stmt->close();
+
+                    /* #2597 - singing parts keep a copy of the name: move it on too. */
+                    musicianKeepSingerNames($db, $id);
                     $db->commit();
                 } catch (\Throwable $txErr) {
                     $db->rollback();

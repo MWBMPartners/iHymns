@@ -2002,8 +2002,10 @@ function vocalPartsKindFromTtmlAgent(array $agent, int $personOrdinal): string
  * same `MusicianId`; or no link and the same typed name; or neither. A
  * musician-only part (`named-singer`) keeps its older rule, which ignores the
  * label. `$byLinkedName` also accepts, for a typed name with no link, a part
- * already linked to a musician of that name, so the same person cannot end up
- * as two parts. The oldest match wins (`ORDER BY Id`).
+ * linked to the musician that name means NOW (current name or alias, never the
+ * stored copy, which a rename leaves behind). Text is compared by the database,
+ * ignoring capitals and accents, as everywhere here (`vocalPartsSameText()`).
+ * The oldest match wins (`ORDER BY Id`).
  */
 function vocalPartsFindMatch(
     \mysqli $db,
@@ -2029,7 +2031,10 @@ function vocalPartsFindMatch(
     } elseif ($singerName !== null && $singerName !== '') {
         $tries = [[' AND `MusicianId` IS NULL AND `SingerName` = ?', 's', [$singerName]]];
         if ($byLinkedName) {
-            $tries[] = [' AND `MusicianId` IS NOT NULL AND `SingerName` = ?', 's', [$singerName]];
+            $linked = vocalPartsMusicianIdForName($db, $singerName);
+            if ($linked > 0) {
+                $tries[] = [' AND `MusicianId` = ?', 'i', [$linked]];
+            }
         }
     } else {
         $tries = [[" AND `MusicianId` IS NULL AND (`SingerName` IS NULL OR `SingerName` = '')", '', []]];
@@ -2046,6 +2051,67 @@ function vocalPartsFindMatch(
         }
     }
     return null;
+}
+
+/**
+ * ELI5: are these two pieces of text the same? Capitals and accents do not
+ * count. This asks the database, so it always agrees with the searches above
+ * and with how Musicians finds a name (#2597).
+ */
+function vocalPartsSameText(\mysqli $db, ?string $a, ?string $b): bool
+{
+    if ($a === null || $b === null) {
+        return $a === $b;
+    }
+    $stmt = $db->prepare('SELECT CONVERT(? USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(? USING utf8mb4) COLLATE utf8mb4_unicode_ci');
+    bindParamSafe(__FUNCTION__, $stmt, 'ss', $a, $b);
+    $stmt->execute();
+    $same = (int)($stmt->get_result()->fetch_row()[0] ?? 0) === 1;
+    $stmt->close();
+    return $same;
+}
+
+/** A typed singer name, ready to match or store: repeated spaces become one. */
+function vocalPartsNormalizeNameInput(mixed $value): ?string
+{
+    if ($value !== null) {
+        $value = preg_replace('/[\s\x{00A0}\x{202F}]+/u', ' ', (string)$value) ?? (string)$value;
+    }
+    return vocalPartsNormalizeLabelInput($value, 255);
+}
+
+/**
+ * ELI5: which musician does this typed name mean? Their own name first, then an
+ * alternative name in Musicians.
+ *
+ * Detail (#2597): search hints are not names, so they are left out.
+ *
+ * @return int  the musician's id; 0 = nobody; -1 = an alternative name that two
+ *              or more musicians share, so nobody can be chosen safely
+ */
+function vocalPartsMusicianIdForName(\mysqli $db, string $name): int
+{
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'musician_helpers.php';
+    $stmt = $db->prepare('SELECT `Id` FROM `tblMusicians` WHERE `Name` = ? ORDER BY `Id` LIMIT 1');
+    bindParamSafe(__FUNCTION__, $stmt, 's', $name);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    if ($row !== null) {
+        return (int)$row['Id'];
+    }
+    if (!musicianAliasesTableExists($db)) {
+        return 0;
+    }
+    $stmt = $db->prepare("SELECT DISTINCT `MusicianId` FROM `tblMusicianAliases` WHERE `Name` = ? AND `Type` <> 'search-hint' LIMIT 2");
+    bindParamSafe(__FUNCTION__ . ':alias', $stmt, 's', $name);
+    $stmt->execute();
+    $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+    $stmt->close();
+    if (count($rows) > 1) {
+        return -1;
+    }
+    return $rows ? (int)$rows[0]['MusicianId'] : 0;
 }
 
 /** The registry name for a musician id, or null when there is no such row. */
@@ -2117,11 +2183,13 @@ function vocalPartsFindOrCreate(
             return (int)$row['Id'];
         }
     } else {
-        $matchId = vocalPartsFindMatch($db, $lyricsId, $kind, $label, $musicianId, vocalPartsNormalizeLabelInput($singerName, 255));
+        $matchId = vocalPartsFindMatch($db, $lyricsId, $kind, $label, $musicianId, vocalPartsNormalizeNameInput($singerName));
         if ($matchId !== null) {
             return $matchId;
         }
     }
+
+    $singerName = vocalPartsNormalizeNameInput($singerName);
 
     /* A linked part also stores the musician's name: the safety copy (#2597). */
     if ($musicianId !== null) {
@@ -2183,7 +2251,7 @@ function vocalPartsUpsertFields(\mysqli $db, array $input, ?array $existing, str
 
     $singerGiven = array_key_exists('singerName', $input);
     $singerName = $singerGiven
-        ? vocalPartsNormalizeLabelInput($input['singerName'], 255)
+        ? vocalPartsNormalizeNameInput($input['singerName'])
         : ($existing !== null && $existing['SingerName'] !== null ? (string)$existing['SingerName'] : null);
 
     $musicianId = null;
@@ -2200,7 +2268,7 @@ function vocalPartsUpsertFields(\mysqli $db, array $input, ?array $existing, str
         $musicianId = (int)$existing['MusicianId'];
         $name = vocalPartsMusicianName($db, $musicianId);
         $same = static fn(?string $n): bool => $n !== null && $singerName !== null
-            && mb_strtolower($n, 'UTF-8') === mb_strtolower($singerName, 'UTF-8');
+            && vocalPartsSameText($db, $n, $singerName);
         if ($singerGiven && !$same($name) && !$same($existing['SingerName'])) {
             $musicianId = null;
         } else {
@@ -2212,34 +2280,63 @@ function vocalPartsUpsertFields(\mysqli $db, array $input, ?array $existing, str
 }
 
 /**
+ * ELI5: is this part actually sung somewhere: a line, part of a line, or a word?
+ */
+function vocalPartsIsOnALine(\mysqli $db, int $partId): bool
+{
+    $tables = ['tblLyricLineVocalParts', 'tblLyricWordVocalParts'];
+    if (vocalPartsSpansReady($db)) {
+        $tables[] = 'tblLyricLineVocalSpans';
+    }
+    foreach ($tables as $table) {
+        /* $table is one of the fixed names above, never input. */
+        $stmt = $db->prepare("SELECT 1 FROM `{$table}` WHERE `VocalPartId` = ? LIMIT 1");
+        bindParamSafe(__FUNCTION__, $stmt, 'i', $partId);
+        $stmt->execute();
+        $found = $stmt->get_result()->fetch_row() !== null;
+        $stmt->close();
+        if ($found) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
  * ELI5: on Save, make sure the person a part names by typed text is in
  * Musicians, and link the part to them (#2597, D-255: always add, the same way
  * song credits do).
  *
  * Detail: a part that has gone, is already linked or has no typed name is left
- * alone (`musicianId` 0 or the existing link), so a late Save never fails. If
- * linking would make this part a copy of another one, the musician is still
- * added and the part keeps its typed name.
+ * alone (`musicianId` 0 or the existing link), so a late Save never fails. A
+ * name that is new to Musicians is added only when the part is on a line, so a
+ * corrected typing mistake never creates a public musician page. An alternative
+ * name links its musician; one that several share links nobody. If linking would
+ * make this part a copy of another one, the part keeps its typed name.
  *
  * @return array{musicianId:int,linked:bool}
  */
 function vocalPartsRegisterSinger(\mysqli $db, string $songId, int $partId): array
 {
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'musician_helpers.php';
+    $none = ['musicianId' => 0, 'linked' => false];
     $row = vocalPartsResolvePart($db, $songId, $partId);
     if ($row === null) {
-        return ['musicianId' => 0, 'linked' => false];
+        return $none;
     }
     if ($row['MusicianId'] !== null) {
         return ['musicianId' => (int)$row['MusicianId'], 'linked' => true];
     }
-    $name = vocalPartsNormalizeLabelInput($row['SingerName'], 255);
+    $name = vocalPartsNormalizeNameInput($row['SingerName']);
     if ($name === null) {
-        return ['musicianId' => 0, 'linked' => false];
+        return $none;
     }
-    $musicianId = registerMusicianByName($db, $name);
+    $musicianId = vocalPartsMusicianIdForName($db, $name);
+    if ($musicianId === 0 && vocalPartsIsOnALine($db, $partId)) {
+        $musicianId = registerMusicianByName($db, $name);
+    }
     if ($musicianId <= 0) {
-        return ['musicianId' => 0, 'linked' => false];
+        return $none;
     }
     $canonical = vocalPartsMusicianName($db, $musicianId) ?? $name;
     $twin = vocalPartsFindMatch($db, (int)$row['LyricsId'], (string)$row['PartKind'], $row['Label'], $musicianId, $canonical, $partId, false);
@@ -2261,11 +2358,10 @@ function vocalPartsRegisterSinger(\mysqli $db, string $songId, int $partId): arr
  * `vocalPartsFindOrCreate()` already gives every other creation path (rule
  * #43), now closed here too (bug found while building the panel, see the
  * dedupe-guard block inside the function body for the fix and its match
- * ladder). A CREATE that lands on an existing match is treated exactly like
- * an EDIT of that row — any field the caller DID pass (e.g. an explicit
- * `gender`) is still applied; a field the caller left out simply keeps
- * whatever the matched row already had, same as any other omitted-means-keep
- * field on this function.
+ * ladder). A CREATE that lands on an existing match never rewrites that part's
+ * wording, name or musician (#2597: another spelling of a name must not rename
+ * a part used on other lines). An explicit `gender` or `sortOrder` still
+ * applies.
  *
  * IDOR: an `id` (given, or found by the dedupe guard) is resolved via
  * `vocalPartsResolvePart($db, $songId, $id)` (this file's own ownership
@@ -2323,16 +2419,17 @@ function vocalPartsUpsert(\mysqli $db, string $songId, array $input, ?int $userI
        vocalPartsFindMatch()'s (rule #35: the same question the import path
        asks). A DIFFERENT label stays a separate part on purpose, and so does a
        different person: naming a singer never changes another part's lines
-       (#2597). On a hit the rest of the function edits the found row, and the
-       fields the caller left out are read again FROM that row, so they are kept
-       rather than blanked. */
+       (#2597). On a hit the wording, name and musician are read FROM the found
+       row, never from the caller, so another spelling rewrites nothing (a
+       linked part still refreshes its safety copy of the name). */
     if ($id === 0) {
         $matchId = vocalPartsFindMatch($db, $lyricsId, $kind, $label, $musicianId, $singerName);
         if ($matchId !== null) {
             $id = $matchId;
             $existing = vocalPartsResolvePart($db, $songId, $id);
             if ($existing !== null) {
-                [$label, $singerName, $musicianId] = vocalPartsUpsertFields($db, $input, $existing, $kind);
+                $kept = array_diff_key($input, ['label' => 1, 'singerName' => 1, 'musicianId' => 1]);
+                [$label, $singerName, $musicianId] = vocalPartsUpsertFields($db, $kept, $existing, $kind);
             }
         }
     }
@@ -2340,16 +2437,13 @@ function vocalPartsUpsert(\mysqli $db, string $songId, array $input, ?int $userI
     /* An edit must not turn one part into a copy of another. Only checked when
        who or what the part is actually changes. */
     if ($editById) {
-        $who = static fn(string $k, ?string $l, ?int $m, ?string $n): array =>
-            [$k, $k === 'named-singer' && ($m !== null || $n !== null) ? '' : mb_strtolower((string)$l, 'UTF-8'), $m, $m === null ? mb_strtolower((string)$n, 'UTF-8') : ''];
-        $was = $who(
-            (string)$existing['PartKind'],
-            $existing['Label'],
-            $existing['MusicianId'] !== null ? (int)$existing['MusicianId'] : null,
-            vocalPartsNormalizeLabelInput($existing['SingerName'], 255)
-        );
-        if ($was !== $who($kind, $label, $musicianId, $singerName)
-            && vocalPartsFindMatch($db, $lyricsId, $kind, $label, $musicianId, $singerName, $id, false) !== null) {
+        $wasMusician = $existing['MusicianId'] !== null ? (int)$existing['MusicianId'] : null;
+        $musicianOnly = $kind === 'named-singer' && ($musicianId !== null || $singerName !== null);
+        $unchanged = $kind === (string)$existing['PartKind']
+            && $musicianId === $wasMusician
+            && ($musicianOnly || vocalPartsSameText($db, $existing['Label'], $label))
+            && ($musicianId !== null || vocalPartsSameText($db, vocalPartsNormalizeNameInput($existing['SingerName']), $singerName));
+        if (!$unchanged && vocalPartsFindMatch($db, $lyricsId, $kind, $label, $musicianId, $singerName, $id, false) !== null) {
             throw new \InvalidArgumentException('Another voice part in this song is already exactly that. Use that one instead.');
         }
     }

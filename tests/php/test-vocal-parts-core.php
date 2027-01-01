@@ -779,15 +779,19 @@ ok('mutation-proof: the "AND VocalPartId = ?" check correctly FAILS the old (pre
  *      appears TWICE in the function (once for the ordinary $id>0 edit
  *      path, once again inside the dedupe-hit branch), and the SECOND
  *      occurrence of each sits AFTER the dedupe lookup, not before it.
+ *      Since #2597 the second time is not given the caller's wording, name
+ *      or musician at all, so a found part is never rewritten.
  * ====================================================================== */
 echo "\n19 — vocalPartsUpsert() re-derives label/singerName/musicianId after a dedupe hit (bug 4)\n";
 
 $call = 'vocalPartsUpsertFields($db, $input, $existing, $kind)';
+$again = 'vocalPartsUpsertFields($db, $kept, $existing, $kind)';
 $posMatch = strpos($upsertCode, 'vocalPartsFindMatch($db');
-ok('the fields the caller left out are worked out TWICE — once from the row being edited, once again after a dedupe hit',
-    substr_count($upsertCode, $call) === 2);
-ok('the second time is AFTER the match, so it reads the FOUND duplicate, not the nulls of a new row',
-    $posMatch !== false && strrpos($upsertCode, $call) > $posMatch);
+ok('the fields are worked out TWICE — once from the row being edited, once again after a dedupe hit',
+    substr_count($upsertCode, $call) === 1 && substr_count($upsertCode, $again) === 1);
+ok('the second time is AFTER the match, and reads who the part is from the FOUND row, not the caller (#2597)',
+    $posMatch !== false && strpos($upsertCode, $again) > $posMatch
+    && str_contains($upsertCode, "array_diff_key(\$input, ['label' => 1, 'singerName' => 1, 'musicianId' => 1])"));
 
 /* ====================================================================== */
 echo "\n";

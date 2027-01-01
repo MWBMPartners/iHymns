@@ -142,8 +142,9 @@ $named = vocalPartsFindOrCreate($db, (int)$row($only['id'])['LyricsId'], 'named-
 chk('two different typed names stay two parts on import', vocalPartsFindOrCreate($db, (int)$row($only['id'])['LyricsId'], 'named-singer', singerName: 'Eve') !== $named);
 
 /* 4 - a typed name joins Musicians when registered (D-255) */
-[$s] = $newSong();
+[$s, $l] = $newSong();
 $p = vocalPartsUpsert($db, $s, ['kind' => 'lead', 'singerName' => 'Fay Newname']);
+vocalPartsAssignLines($db, $s, [$l[0]], [$p['id']]);
 $before = $count('tblMusicians');
 chk('assigning a typed name creates nothing in Musicians', $db->query("SELECT COUNT(*) FROM `tblMusicians` WHERE `Name` = 'Fay Newname'")->fetch_row()[0] === '0');
 $r = vocalPartsRegisterSinger($db, $s, $p['id']);
@@ -168,6 +169,75 @@ chk('a rename shows the new name', vocalPartsForSong($db, $s)['parts'][0]['displ
 musicianKeepSingerNames($db, $hal);
 $db->query("DELETE FROM `tblMusicians` WHERE `Id` = {$hal}");
 chk('a delete keeps the name', $row($p['id'])['MusicianId'] === null && vocalPartsForSong($db, $s)['parts'][0]['displayLabel'] === 'Lead: Hal Renamed');
+
+/* 6 - faults found by the independent check of #2597 */
+$parts = static fn(string $s): array => vocalPartsForSong($db, $s)['parts'];
+
+/* A - one comparison; a match is reused unchanged */
+[$s, $l] = $newSong();
+$jose = $musician('José Díaz');
+$p = vocalPartsUpsert($db, $s, ['kind' => 'lead', 'musicianId' => $jose]);
+$q = vocalPartsUpsert($db, $s, ['kind' => 'lead', 'singerName' => 'Jose Diaz']);
+chk('a name without its accents reuses the linked part', $q['id'] === $p['id'] && count($parts($s)) === 1);
+chk('and leaves its name and link alone', (int)$row($p['id'])['MusicianId'] === $jose && $row($p['id'])['SingerName'] === 'José Díaz');
+$z = vocalPartsUpsert($db, $s, ['singerName' => 'Zoë Brown']);
+$z2 = vocalPartsUpsert($db, $s, ['singerName' => 'zoe brown']);
+chk('a typed-only part is not rewritten by another spelling', $z2['id'] === $z['id'] && $row($z['id'])['SingerName'] === 'Zoë Brown');
+$g = vocalPartsUpsert($db, $s, ['kind' => 'choir', 'label' => 'Ladies']);
+vocalPartsUpsert($db, $s, ['kind' => 'choir', 'label' => 'ladies']);
+chk('a role wording is not rewritten by another spelling', $row($g['id'])['Label'] === 'Ladies');
+$e = vocalPartsUpsert($db, $s, ['id' => $p['id'], 'singerName' => 'Jose Diaz']);
+chk('an edit by id treats that spelling as the same person', $e['musicianId'] === $jose && $e['singerName'] === 'José Díaz');
+
+/* B - linked parts match on the musician's current name */
+[$s] = $newSong();
+$ren = $musician('Ria Before');
+$p = vocalPartsUpsert($db, $s, ['kind' => 'lead', 'musicianId' => $ren]);
+$db->query("UPDATE `tblMusicians` SET `Name` = 'Ria After' WHERE `Id` = {$ren}");
+$q = vocalPartsUpsert($db, $s, ['kind' => 'lead', 'singerName' => 'Ria After']);
+chk('the new name reuses the renamed person\'s part', $q['id'] === $p['id'] && count($parts($s)) === 1);
+chk('and refreshes the stored safety copy', $row($p['id'])['SingerName'] === 'Ria After');
+$db->query("UPDATE `tblMusicians` SET `Name` = 'Ria Third' WHERE `Id` = {$ren}");
+$old = vocalPartsUpsert($db, $s, ['kind' => 'lead', 'singerName' => 'Ria After']);
+chk('the old name does not reuse the renamed person\'s part', $old['id'] !== $p['id'] && $old['musicianId'] === null);
+foreach (['manage/musicians.php', 'api.php'] as $f) {
+    $src = (string)file_get_contents("$web/$f");
+    chk("$f: a rename refreshes the stored singer names", preg_match_all('/UPDATE tblMusicians SET Name = \? WHERE Id = \?.{0,400}?musicianKeepSingerNames\(/s', $src) === 1);
+}
+
+/* C - only a singer on a line joins Musicians */
+[$s, $l] = $newSong();
+$typo = vocalPartsUpsert($db, $s, ['singerName' => 'Typpo Name']);
+vocalPartsAssignLines($db, $s, [$l[0]], [$typo['id']]);
+$good = vocalPartsUpsert($db, $s, ['singerName' => 'Typo Name']);
+vocalPartsAssignLines($db, $s, [$l[0]], [$good['id']]);
+$before = $count('tblMusicians');
+$r = vocalPartsRegisterSinger($db, $s, $typo['id']);
+vocalPartsRegisterSinger($db, $s, $good['id']);
+chk('a corrected typo creates no musician', $r['musicianId'] === 0 && $count('tblMusicians') === $before + 1);
+$spanOnly = vocalPartsUpsert($db, $s, ['singerName' => 'Span Singer']);
+vocalPartsSpanUpsert($db, $s, ['lineId' => $l[1], 'partId' => $spanOnly['id'], 'start' => 0, 'end' => 3]);
+chk('a singer on part of a line counts as being on a line', vocalPartsRegisterSinger($db, $s, $spanOnly['id'])['linked']);
+
+/* E - repeated spaces and aliases */
+[$s, $l] = $newSong();
+$fan = $musician('Fanny Crosby');
+$before = $count('tblMusicians');
+$p = vocalPartsUpsert($db, $s, ['kind' => 'lead', 'singerName' => "  Fanny \u{00A0} Crosby\u{00A0}"]);
+chk('repeated spaces are collapsed before storing', $row($p['id'])['SingerName'] === 'Fanny Crosby', json_encode($row($p['id'])['SingerName']));
+chk('and before matching', vocalPartsUpsert($db, $s, ['kind' => 'lead', 'singerName' => 'Fanny  Crosby'])['id'] === $p['id']);
+chk('and link to the existing musician', vocalPartsRegisterSinger($db, $s, $p['id'])['musicianId'] === $fan && $count('tblMusicians') === $before);
+$db->query("INSERT INTO `tblMusicianAliases` (`MusicianId`, `Name`) VALUES ({$fan}, 'Frances van Alstyne')");
+chk('an alias reuses the linked part', vocalPartsUpsert($db, $s, ['kind' => 'lead', 'singerName' => 'Frances  van Alstyne'])['id'] === $p['id']);
+$q = vocalPartsUpsert($db, $s, ['kind' => 'choir', 'singerName' => 'Frances van Alstyne']);
+vocalPartsAssignLines($db, $s, [$l[0]], [$q['id']]);
+chk('an alias links that musician, not a second one', vocalPartsRegisterSinger($db, $s, $q['id'])['musicianId'] === $fan && $count('tblMusicians') === $before);
+$two = $musician('Other Person');
+$db->query("INSERT INTO `tblMusicianAliases` (`MusicianId`, `Name`) VALUES ({$fan}, 'Shared Alias'), ({$two}, 'Shared Alias')");
+$before = $count('tblMusicians');
+$a = vocalPartsUpsert($db, $s, ['kind' => 'duet', 'singerName' => 'Shared Alias']);
+vocalPartsAssignLines($db, $s, [$l[1]], [$a['id']]);
+chk('an alias two musicians share links neither and adds nobody', !vocalPartsRegisterSinger($db, $s, $a['id'])['linked'] && $count('tblMusicians') === $before);
 
 echo "\n$pass passed, $fail failed\n";
 exit($fail ? 1 : 0);
