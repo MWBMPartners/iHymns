@@ -178,11 +178,17 @@ function duplicateMergeRecordsApply(\mysqli $db, string $survivor, string $dupli
             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION', 's', 'tblContentRestrictions'), 'C');
         $columns = array_values(array_diff($columns, ['Id', 'EntityId']));
         $list = implode(', ', array_map(static fn(string $c): string => "`{$c}`", $columns));
+        /* One the kept song already has is not added again: the same in everything but its
+           note and its date. */
+        $from = implode(', ', array_map(static fn(string $c): string => "d.`{$c}`", $columns));
+        $same = implode(' AND ', array_map(static fn(string $c): string => "BINARY k.`{$c}` <=> BINARY d.`{$c}`",
+            array_values(array_diff($columns, ['Reason', 'CreatedAt']))));
         duplicateMergeRun($db, "INSERT INTO `tblContentRestrictions` (`EntityId`, {$list})
-             SELECT ?, {$list} FROM `tblContentRestrictions`
-              WHERE `EntityType` = 'song' AND `EntityId` = ?
-                AND NOT (BINARY `Effect` <> 'deny' AND LEFT(`RestrictionType`, 6) = 'block_') ORDER BY `Id`",
-            'ss', $survivor, $duplicate);
+             SELECT ?, {$from} FROM `tblContentRestrictions` d
+              WHERE d.`EntityType` = 'song' AND d.`EntityId` = ?
+                AND NOT (BINARY d.`Effect` <> 'deny' AND LEFT(d.`RestrictionType`, 6) = 'block_')
+                AND NOT EXISTS (SELECT 1 FROM `tblContentRestrictions` k WHERE k.`EntityId` = ? AND {$same})
+              ORDER BY d.`Id`", 'sss', $survivor, $duplicate, $survivor);
     }
     return $notKept;
 }

@@ -234,9 +234,22 @@ $crossed = static function () use ($reach, $columns, $rows, $linkKind): array {
         'lyrics' => '(SELECT y.SongId FROM tblLyrics y WHERE y.Id = t.`%s`)',
         'section' => '(SELECT c.SongId FROM tblSongComponents c WHERE c.Id = t.`%s`)',
         'arrangement' => '(SELECT a.SongId FROM tblSongArrangements a WHERE a.Id = t.`%s`)',
+        'word' => '(SELECT y.SongId FROM tblLyricWords w JOIN tblLyricLines l ON l.Id = w.LineId JOIN tblLyrics y ON y.Id = l.LyricsId WHERE w.Id = t.`%s`)',
+        'part' => '(SELECT y.SongId FROM tblVocalParts p JOIN tblLyrics y ON y.Id = p.LyricsId WHERE p.Id = t.`%s`)',
     ];
     foreach (array_keys($reach) as $table) {
-        if (!isset($columns[$table]['SongId'])) { continue; }
+        /* Without a SongId column, every link in one row must lead to one song. */
+        if (!isset($columns[$table]['SongId'])) {
+            $links = array_values(array_filter(array_keys($columns[$table]), static fn(string $c): bool => isset($owner[(string)$linkKind($c)])));
+            foreach (array_slice($links, 1) as $c) {
+                $a = sprintf($owner[$linkKind($links[0])], $links[0]);
+                $b = sprintf($owner[$linkKind($c)], $c);
+                $n = (int)($rows("SELECT COUNT(*) n FROM `{$table}` t WHERE t.`{$links[0]}` IS NOT NULL AND t.`{$c}` IS NOT NULL
+                    AND NOT ({$a} <=> {$b})")[0]['n'] ?? 0);
+                if ($n > 0) { $bad[] = "{$table}.{$links[0]}/{$c} x{$n}"; }
+            }
+            continue;
+        }
         foreach (array_keys($columns[$table]) as $c) {
             $kind = $linkKind($c);
             if ($kind === null || !isset($owner[$kind])) { continue; }

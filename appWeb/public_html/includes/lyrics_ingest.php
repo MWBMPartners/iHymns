@@ -1221,29 +1221,54 @@ function lyricsIngest_followMerge(\mysqli $db, string $songId, array $payload, s
     if ($into === null || $into === '' || $into === $songId) {
         return $songId;
     }
+    $words = lyricsIngest_sourceWords($db, $into, $payload);
+    return $words !== '' && $words !== lyricsIngest_wordsKey($lyricsText) ? null : $into;
+}
+
+/**
+ * The folded words a song holds from the sender's own source; '' when it has none,
+ * or when this install cannot read lines.
+ */
+function lyricsIngest_sourceWords(\mysqli $db, string $songId, array $payload): string
+{
+    /* @lyrics-version-exempt: it asks about the version from the sender's own source, not the shown one. */
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'lyric_lines_read.php';
     if (!lyricLinesMirrorPresent($db)) {
-        return $into;
+        return '';
     }
     $source = trim((string)($payload['source'] ?? '')) ?: 'applemusic-ttml';
     /* @deleted-visible: identity resolver. @disabled-visible: identity resolver. */
-    $st = $db->prepare('SELECT y.Id, l.LineText FROM tblLyrics y LEFT JOIN tblLyricLines l ON l.LyricsId = y.Id
-        WHERE y.SongId = ? AND y.Source = ? ORDER BY y.Id, l.SortOrder, l.Id');
-    $st->bind_param('ss', $into, $source);
+    $st = $db->prepare('SELECT l.LineText FROM tblLyrics y JOIN tblLyricLines l ON l.LyricsId = y.Id
+        WHERE y.SongId = ? AND y.Source = ? ORDER BY l.SortOrder, l.Id');
+    $st->bind_param('ss', $songId, $source);
     $st->execute();
-    $versions = [];
-    foreach ($st->get_result()->fetch_all(MYSQLI_NUM) as [$id, $text]) {
-        $versions[(int)$id][] = (string)$text;
-    }
+    $lines = array_map('strval', array_column($st->get_result()->fetch_all(MYSQLI_ASSOC), 'LineText'));
     $st->close();
-    $incoming = lyricsIngest_wordsKey($lyricsText);
-    foreach ($versions as $lines) {
-        $key = lyricsIngest_wordsKey(implode("\n", $lines));
-        if ($key !== '' && $key !== $incoming) {
-            return null;
+    return lyricsIngest_wordsKey(implode("\n", $lines));
+}
+
+/**
+ * Would this send write a merged copy's words over the kept song's different words?
+ * (#2508) True when one of these merged copies went into $kept, both hold words from
+ * this source that differ, and the words sent are not the kept song's: the code alone
+ * cannot say which of the two is being corrected.
+ *
+ * @param list<string> $mergedIds merged copies that carry the same recording code
+ */
+function lyricsIngest_mergedCopyClash(\mysqli $db, string $kept, array $mergedIds, array $payload, string $lyricsText): bool
+{
+    $mine = lyricsIngest_sourceWords($db, $kept, $payload);
+    if ($mine === '' || $mine === lyricsIngest_wordsKey($lyricsText)) {
+        return false;
+    }
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_redirects.php';
+    foreach ($mergedIds as $id) {
+        $theirs = lyricsIngest_sourceWords($db, $id, $payload);
+        if ($theirs !== '' && $theirs !== $mine && songRedirectResolve($db, $id)['target'] === $kept) {
+            return true;
         }
     }
-    return $into;
+    return false;
 }
 
 /**
@@ -1327,10 +1352,12 @@ function lyricsIngest_resolveSong(\mysqli $db, array $payload, string $lyricsTex
         $isrcMatch = $useIsrcStore
             ? '(Isrc = ? OR ' . songExternalIdUnionArmSql('SongId') . ')'
             : 'Isrc = ?';
+        /* #2508 — a merged copy keeps its code. So all holders are read: a visible song is
+           preferred; a merged copy is used only to reach the song it went into. */
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_soft_delete.php';
+        $state = songSoftDeleteReady($db) ? 'IsDeleted, DeletedReason' : '0 AS IsDeleted, NULL AS DeletedReason';
         /* @deleted-visible: identity resolver — see the marker at step 1. */
-        $st = $db->prepare(
-            "SELECT SongId FROM tblSongs WHERE {$isrcMatch} ORDER BY SongId ASC LIMIT 1"
-        );
+        $st = $db->prepare("SELECT SongId, {$state} FROM tblSongs WHERE {$isrcMatch} ORDER BY SongId ASC");
         if ($useIsrcStore) {
             $storeIdType = 'isrc';
             $st->bind_param('sss', $isrc, $storeIdType, $isrc);
@@ -1338,13 +1365,23 @@ function lyricsIngest_resolveSong(\mysqli $db, array $payload, string $lyricsTex
             $st->bind_param('s', $isrc);
         }
         $st->execute();
-        $row = $st->get_result()->fetch_assoc();
+        $holders = $st->get_result()->fetch_all(MYSQLI_ASSOC);
         $st->close();
-        if ($row !== null) {
-            $followed = lyricsIngest_followMerge($db, (string)$row['SongId'], $payload, $lyricsText);
-            if ($followed !== null) {
-                return ['songId' => $followed, 'matched' => true, 'created' => false];
+        $visible = $merged = $removed = [];
+        foreach ($holders as $h) {
+            if ((int)$h['IsDeleted'] !== 1) { $visible[] = (string)$h['SongId']; }
+            elseif ($h['DeletedReason'] === 'merged') { $merged[] = (string)$h['SongId']; }
+            else { $removed[] = (string)$h['SongId']; }
+        }
+        $first = $visible[0] ?? $merged[0] ?? $removed[0] ?? null;
+        if ($first !== null) {
+            /* Refused, never passed on to the title match: that could make a new song on
+               every send, or write over other words. */
+            $followed = lyricsIngest_followMerge($db, $first, $payload, $lyricsText);
+            if ($followed === null || lyricsIngest_mergedCopyClash($db, $followed, $merged, $payload, $lyricsText)) {
+                throw new \RuntimeException("this recording code belongs to a song that was merged, and the two copies have different words from this source; nothing was written. Send to the song's id instead");
             }
+            return ['songId' => $followed, 'matched' => true, 'created' => false];
         }
     }
 

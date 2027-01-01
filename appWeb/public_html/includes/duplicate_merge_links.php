@@ -186,10 +186,20 @@ function duplicateMergeLinksApply(\mysqli $db, string $survivor, string $duplica
             }
             if ($target === $duplicate) {
                 $section = $r['ComponentId'] === null ? null : (int)$r['ComponentId'];
-                $notes[] = ['table' => 'tblPresentationThemeAssignments'] + $r;
             }
-            duplicateMergeRun($db, 'UPDATE `tblPresentationThemeAssignments` SET `SongId` = ?, `ComponentId` = ? WHERE `Id` = ?',
-                'sii', $target, $section, $id);
+            /* A choice never points at a section or running order that is in the other song. */
+            $gone = false;
+            if ($section !== null && $owner('section', $section) !== $target) {
+                $section = $twin('section', $section, $target) ?: null;
+                $gone = $section === null;
+            }
+            if ($order !== null && $owner('arrangement', $order) !== $target) {
+                $order = null;
+                $gone = true;
+            }
+            if ($target === $duplicate || $gone) { $notes[] = ['table' => 'tblPresentationThemeAssignments'] + $r; }
+            duplicateMergeRun($db, 'UPDATE `tblPresentationThemeAssignments` SET `SongId` = ?, `ArrangementId` = ?, `ComponentId` = ?
+                WHERE `Id` = ?', 'siii', $target, $order, $section, $id);
         }
     }
 

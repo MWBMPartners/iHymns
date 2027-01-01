@@ -412,8 +412,9 @@ ok('lyricsIngest_resolveSong() existence-gates the store arm via songExternalIds
 ok('lyricsIngest_resolveSong() canonicalises the ISRC payload via ihymns_canonical_isrc(...) before matching (rule #22 — the one fold)',
     strpos($resolveSongSlice, 'ihymns_canonical_isrc(') !== false,
     'slice: ' . $resolveSongSlice);
-ok("lyricsIngest_resolveSong()'s ISRC step is deterministic under a tie (ORDER BY ... SongId ... LIMIT 1)",
-    preg_match('/ORDER\s+BY\s+SongId\s+ASC\s+LIMIT\s+1/', $resolveSongSlice) === 1,
+/* #2508 — every holder is read (a merged copy is only used to reach the song it went into). */
+ok("lyricsIngest_resolveSong()'s ISRC step is deterministic under a tie (ORDER BY SongId ASC)",
+    preg_match('/ORDER\s+BY\s+SongId\s+ASC/', $resolveSongSlice) === 1,
     'slice: ' . $resolveSongSlice);
 
 /* --- Mutation self-test: a comment-only mention of the builder call must

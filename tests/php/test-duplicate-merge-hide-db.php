@@ -160,6 +160,68 @@ $mark = $db->query('SELECT SongId, StartLineId, MetaJson FROM tblUserSongMarkup'
 chk('the note is on the kept song, unlinked, with the old line recorded', $mark['SongId'] === 'AAA-6' && $mark['StartLineId'] === null
     && (json_decode((string)$mark['MetaJson'], true)['mergedFrom']['startLineId'] ?? 0) === $line, json_encode($mark));
 
+/* A recording code shared by a merged copy and the song it went into, sent with each order of ids. */
+$version = static function (string $id, string $line) use ($db): void {
+    $db->query("INSERT INTO tblLyrics (SongId, Source) VALUES ('{$id}', 'applemusic-ttml')");
+    $lyrics = (int)$db->insert_id;
+    $db->query("INSERT INTO tblLyricLines (LyricsId, SortOrder, LineText) VALUES ({$lyrics}, 0, '{$line}')");
+};
+$count = static fn(): int => (int)$one('SELECT COUNT(*) FROM tblSongs');
+$send = static function (array $p, string $t) use ($resolve): array {
+    try { return $resolve($p + ['source' => 'applemusic-ttml'], $t); } catch (\RuntimeException $e) { return ['error' => $e->getMessage()]; }
+};
+foreach (['kept first' => ['AAA-7', 'BBB-7', 'GBAAA2600007'], 'hidden first' => ['BBB-8', 'AAA-8', 'GBAAA2600008']] as $order => [$k, $d, $code]) {
+    $title = "Slate {$code}";
+    $song($k, $title); $song($d, $title);
+    $version($k, 'the kept words'); $version($d, 'the copy words');
+    $db->query("UPDATE tblSongs SET Isrc = '{$code}' WHERE SongId IN ('{$k}', '{$d}')");
+    $merge($k, $d);
+    $n = $count();
+    $r = $send(['isrc' => $code, 'title' => $title], 'the copy words corrected');
+    chk("{$order}: corrected words of the copy are refused, no song made", str_contains($r['error'] ?? '', 'merged') && $count() === $n, json_encode($r));
+    $r = $send(['isrc' => $code], 'the kept words');
+    chk("{$order}: the kept song's own words still reach it", ($r['songId'] ?? '') === $k, json_encode($r));
+
+    /* The code is on the hidden copy only. */
+    $db->query("UPDATE tblSongs SET Isrc = '' WHERE SongId = '{$k}'");
+    $db->query("DELETE FROM tblSongExternalIds WHERE SongId = '{$k}'");
+    $r = $send(['isrc' => $code, 'title' => $title], 'the copy words corrected');
+    chk("{$order}: code only on the copy, other words: refused, no song made", str_contains($r['error'] ?? '', 'merged') && $count() === $n, json_encode($r));
+}
+/* A visible song with the code is preferred to a merged copy that sorts first. */
+$song('AAA-9', 'Brass bell'); $song('BBB-9', 'Brass bell'); $song('CCC-9', 'Brass bell two');
+$db->query("UPDATE tblSongs SET Isrc = 'GBAAA2600009' WHERE SongId IN ('AAA-9', 'CCC-9')");
+$merge('BBB-9', 'AAA-9');
+$db->query("UPDATE tblSongs SET Isrc = '' WHERE SongId = 'BBB-9'");
+$db->query("DELETE FROM tblSongExternalIds WHERE SongId = 'BBB-9'");
+$r = $send(['isrc' => 'GBAAA2600009'], $text);
+chk('a visible song with the code is used before a merged copy', ($r['songId'] ?? '') === 'CCC-9', json_encode($r));
+
+/* A theme choice left on the hidden copy points at nothing that moved. */
+$song('THM-1', 'Pewter cup', []); $song('THN-1', 'Pewter cup', []);
+lyricLinesWriteComponents($db, 'THN-1', [['type' => 'verse', 'number' => 1, 'lines' => $words], ['type' => 'verse', 'number' => 2, 'lines' => []]]);
+$empty = (int)$one("SELECT Id FROM tblSongComponents WHERE SongId = 'THN-1' ORDER BY SortOrder DESC, Id DESC LIMIT 1");
+$db->query("INSERT INTO tblSongArrangements (SongId, Name, ComponentOrderJson) VALUES ('THN-1', 'Morning', '[0]')");
+$order = (int)$db->insert_id;
+$db->query("INSERT INTO tblPresentationThemes (Id, Name) VALUES (1, 'chk')");
+$db->query("INSERT INTO tblPresentationThemeAssignments (ThemeId, AssignmentScope, SongId, ArrangementId, ComponentId) VALUES (1, 'component', 'THN-1', {$order}, {$empty})");
+$r = $merge('THM-1', 'THN-1');
+$row = $db->query('SELECT t.SongId, a.SongId AS ofOrder, c.SongId AS ofSection FROM tblPresentationThemeAssignments t
+    LEFT JOIN tblSongArrangements a ON a.Id = t.ArrangementId LEFT JOIN tblSongComponents c ON c.Id = t.ComponentId')->fetch_assoc();
+chk('theme merge went through', $r['ok'] === true, json_encode($r));
+chk('the theme choice stays with its section and does not point at what moved', $row['SongId'] === 'THN-1'
+    && $row['ofSection'] === 'THN-1' && $row['ofOrder'] !== 'THM-1', json_encode($row));
+
+/* The kept song is not given a restriction it already has. */
+$song('AAA-10', 'Willow gate'); $song('BBB-10', 'Willow gate');
+foreach (['AAA-10', 'BBB-10'] as $id) {
+    $db->query("INSERT INTO tblContentRestrictions (EntityType, EntityId, RestrictionType, Effect, Reason) VALUES ('song', '{$id}', 'require_licence', 'deny', '{$id}')");
+}
+$db->query("INSERT INTO tblContentRestrictions (EntityType, EntityId, RestrictionType, Effect, Priority) VALUES ('song', 'BBB-10', 'require_licence', 'deny', 5)");
+$merge('AAA-10', 'BBB-10');
+$have = $db->query("SELECT Priority FROM tblContentRestrictions WHERE EntityId = 'AAA-10' ORDER BY Priority")->fetch_all(MYSQLI_NUM);
+chk('a rule the kept song already has is not added again; a different one is', array_column($have, 0) == [0, 5], json_encode($have));
+
 $db->query('DROP DATABASE `' . DB_NAME . '`');
 echo "\n{$pass} passed, {$fail} failed\n";
 exit($fail ? 1 : 0);
