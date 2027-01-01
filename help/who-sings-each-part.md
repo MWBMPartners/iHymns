@@ -37,7 +37,7 @@ Where someone has recorded that for a song, iHymns shows it as real information 
      underline and a small return arrow, with no indent and no line down
      the side, because it sits in the middle of a sentence. -->
 
-- **A small label above the lines.** "Women", "Men", "All", "Choir", or a named singer, sitting just above the run of lines it applies to. These labels are shown in capitals on the page, so you will see WOMEN, MEN, ALL. If several lines in a row are sung by the same group, the label appears once above the whole run rather than on every line.
+- **A small label above the lines.** "Women", "Men", "All", "Choir", a singer's name, or both together such as "Lead: Anna Smith", sitting just above the run of lines it applies to. These labels are shown in capitals on the page, so you will see WOMEN, MEN, ALL. If several lines in a row are sung by the same group, the label appears once above the whole run rather than on every line.
 - **Echoes set apart.** When a whole line is an echo, it is set slightly in from the margin, in italics, with a dashed line down its side. When only a few words inside a line are echoed, just those words are marked — a small return arrow and a dotted underline — so you can see where the answer starts and stops.
 - **Nothing at all, for most songs.** Most entries have no voice parts recorded. That is not an error — there is simply nothing to show.
 
@@ -59,7 +59,11 @@ Each run of lines is announced together with who sings it — "Women", "Women an
 
 ## ✍️ Recording who sings what (curators)
 
-If you curate songs, open the song in the Song Editor and use the **Who sings** panel on the **Structure** tab: select a run of lines, pick a part from the list (rather than typing one), mark it as an echo if it answers another group, or set up a round. The part is chosen from a fixed list so that exports to other worship software carry the same meaning; a free-text label is available on top of it when you want to show something more specific, such as a soloist's name.
+If you curate songs, open the song in the Song Editor and use the **Who sings** panel on the **Structure** tab. Tick the lines, then choose a **Role** (from a fixed list, so that exports to other worship software carry the same meaning), a **Musician**, or both, and press **Assign**. **Readers will see** shows the words before you save them. Parts the song already has are listed under **Already in this song**, so you can reuse one with a single press. You can also mark lines as an echo, mark just a few words, or set up a round.
+
+The **Musician** box searches the Musicians list. A name that is not there can still be used: when you press **Save**, it is added to Musicians, which gives that name its own public page, and the part is linked to it. If you never save, the name stays on the part as typed.
+
+Under **Manage parts** you can change the role or the musician of a part, or give it your own wording under **Shown as**. A change applies everywhere that part is sung in the song. **Find in Musicians** appears beside a name that is not linked yet.
 
 Songs that still carry these markings as plain text in their words show up in **Voice-part suggestions** in the admin menu, where a curator can accept a suggestion (which assigns the part properly and tidies the leftover marker text) or dismiss it. An accepted suggestion can be undone from the same page.
 

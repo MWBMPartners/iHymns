@@ -419,7 +419,8 @@ declare(strict_types=1);
                         <li>
                             <strong>A small label above the lines.</strong> You&rsquo;ll see a short
                             label &mdash; &ldquo;Women&rdquo;, &ldquo;Men&rdquo;, &ldquo;All&rdquo;,
-                            &ldquo;Choir&rdquo;, or a named singer &mdash; sitting just above the run of
+                            &ldquo;Choir&rdquo;, a singer&rsquo;s name, or both together such as
+                            &ldquo;Lead: Anna Smith&rdquo; &mdash; sitting just above the run of
                             lines it applies to. These labels are shown in capitals on the page, so you
                             will see WOMEN, MEN, ALL. If several lines in a row are sung by the same
                             group, the label appears once above the whole run, not on every line.
@@ -449,7 +450,9 @@ declare(strict_types=1);
                         Not every song has this. Many older entries still carry these markings as plain
                         text inside the words themselves, left over from however the song was first typed
                         in. Curators are working through those; if you&rsquo;re an editor, you set who
-                        sings what from the <strong>Who sings</strong> panel in the Song Editor, and
+                        sings what from the <strong>Who sings</strong> panel in the Song Editor by
+                        choosing a role, a musician, or both (a name not yet in Musicians is added when
+                        you save, with its own public page), and
                         there is a review queue of suggestions under <strong>Voice-part suggestions</strong>
                         in the admin menu.
                     </p>

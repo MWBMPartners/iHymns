@@ -46,6 +46,8 @@ In the Export menu, **Lines per slide** sets how many lines of words go on each 
 - We have not yet tried these slide breaks in the programs themselves, so check a song there first.
 - For a file you mean to bring back into iHymns, choose **Whole section**. FreeShow, VideoPsalm, EasyWorship and Proclaim files do not record which slides belong together.
 
+Where a download marks who sings, a part with both a role and a name carries the role only ("Lead", not "Lead: Anna Smith"), and a part with only a name carries the name.
+
 Exact formatting (verse/chorus labels, chords, metadata) follows each program's own file layout as closely as possible — you may still want to skim through the imported song once before using it live.
 
 ---
