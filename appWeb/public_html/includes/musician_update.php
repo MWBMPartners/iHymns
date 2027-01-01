@@ -61,6 +61,16 @@ const MUSICIAN_UPDATE_LIST_KEYS = [
 function musicianCheckInputShape(array $in): void
 {
     $single = static fn(mixed $v): bool => $v === null || is_scalar($v);
+    /* true or false where text belongs would otherwise empty the stored text. */
+    $flags = ['is_group', 'is_special_case', 'is_primary'];
+    $noFlag = static function (array $values) use ($flags): void {
+        foreach ($values as $key => $v) {
+            if (is_bool($v) && !in_array($key, $flags, true)) {
+                throw new MusicianUpdateRefused("Nothing was saved. “{$key}” cannot be true or false.");
+            }
+        }
+    };
+    $noFlag(array_intersect_key($in, array_flip(MUSICIAN_UPDATE_VALUE_KEYS)));
     foreach (MUSICIAN_UPDATE_VALUE_KEYS as $key) {
         if (!$single($in[$key] ?? null)) {
             throw new MusicianUpdateRefused("Nothing was saved. “{$key}” must be a single value, not a list.");
@@ -77,6 +87,7 @@ function musicianCheckInputShape(array $in): void
         if (!$ok) {
             throw new MusicianUpdateRefused("Nothing was saved. “{$key}” must be a list of entries, each with “{$required}” and single values.");
         }
+        foreach ($rows as $row) $noFlag($row);
     }
 }
 
@@ -217,7 +228,7 @@ function musicianPlanLinks(\mysqli $db, int $id, array $posted): array
             if (array_key_exists('label', $row) && !musicianFormSame($row['label'], $s['Note'])) {
                 $c['Note'] = musTrimmed($row['label']) ?: null;
             }
-            if (array_key_exists('sort_order', $row) && (int)$row['sort_order'] !== (int)$s['SortOrder']) {
+            if (($row['sort_order'] ?? '') !== '' && (int)$row['sort_order'] !== (int)$s['SortOrder']) {
                 $c['SortOrder'] = (int)$row['sort_order'];
             }
             if ($c) $updates[(int)$s['Id']] = $c;
@@ -245,7 +256,7 @@ function musicianPlanIdentifiers(\mysqli $db, int $id, array $lists): array
             return $generic ? ($t !== 'ipi' && $t !== 'isni') : $t === $list;
         });
         $sameValue = static fn(string $a, string $b): bool => musicianFormSame($a, $b)
-            || ($list === 'isni' && canonicaliseIsni($a) === canonicaliseIsni($b));
+            || ($list === 'isni' && preg_match('/\d/', $a) === 1 && canonicaliseIsni($a) === canonicaliseIsni($b));
         [$pairs, $removed] = musicianPairRows($stored, $posted, [
             static fn(array $p, array $s): bool => $sameValue((string)$p[$field], (string)$s['IdentifierValue'])
                 && (!$generic || strtolower((string)($p['type'] ?? '')) === strtolower((string)$s['IdentifierType'])),
@@ -269,6 +280,9 @@ function musicianPlanIdentifiers(\mysqli $db, int $id, array $lists): array
                     }
                     $value = $clean[0]['value'];
                 } elseif ($list === 'isni') {
+                    if (preg_match('/\d/', $value) !== 1) {
+                        throw new MusicianUpdateRefused("Nothing was saved. The ISNI “{$value}” has no digits. Correct it or remove the row.");
+                    }
                     $value = canonicaliseIsni($value);
                 }
             }
@@ -318,14 +332,15 @@ function musicianPlanAliases(\mysqli $db, int $id, array $posted): array
                 $c[$col] = $v !== '' ? $v : null;
             }
         }
-        $type = musTrimmed($row['type'] ?? '');
-        if ($type !== '' && $type !== (string)$s['Type']) {
-            $c['Type'] = in_array($type, MUSICIAN_ALIAS_TYPE_KEYS, true) ? $type : 'other';
+        /* An unrecognised kind never changes the stored one. */
+        $type = mb_strtolower(musTrimmed($row['type'] ?? ''));
+        if (in_array($type, MUSICIAN_ALIAS_TYPE_KEYS, true) && $type !== mb_strtolower((string)$s['Type'])) {
+            $c['Type'] = $type;
         }
-        if (array_key_exists('is_primary', $row) && (int)!empty($row['is_primary']) !== (int)$s['IsPrimary']) {
+        if (($row['is_primary'] ?? '') !== '' && (int)!empty($row['is_primary']) !== (int)$s['IsPrimary']) {
             $c['IsPrimary'] = (int)!empty($row['is_primary']);
         }
-        if (array_key_exists('sort_order', $row) && (int)$row['sort_order'] !== (int)$s['SortOrder']) {
+        if (($row['sort_order'] ?? '') !== '' && (int)$row['sort_order'] !== (int)$s['SortOrder']) {
             $c['SortOrder'] = (int)$row['sort_order'];
         }
         if ($c) $updates[(int)$s['Id']] = $c;
@@ -408,6 +423,8 @@ function musicianApplyPlan(\mysqli $db, string $table, int $musicianId, array $p
 function musicianUpdateFromInput(\mysqli $db, int $id, array $in): array
 {
     musicianCheckInputShape($in);
+    $problem = musicianInputProblem($db, $in);
+    if ($problem !== null) throw new MusicianUpdateRefused($problem);
     /* Warm the schema probes before the transaction opens. */
     $hasAliases = musicianAliasesTableExists($db);
 

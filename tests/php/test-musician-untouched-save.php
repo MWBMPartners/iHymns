@@ -81,7 +81,7 @@ function drawerPost(array $p, string $csrf): array
     $post = [
         'csrf_token' => $csrf, 'action' => 'update_person', 'id' => $p['registry_id'],
         'links_sent' => '1', 'otherid_sent' => '1', 'aliases_sent' => '1', 'classification_sent' => '1',
-        'suggested_first_names' => '', 'suggested_surname' => '', 'suggested_suffix' => '',
+        'suggested_first_names' => '', 'suggested_surname' => '', 'suggested_suffix' => '', 'form_end' => '1',
         'name' => $p['name'], 'type' => $type, 'notes' => $s($p['notes']),
         'biography' => $s($p['biography']), 'disambiguation' => $s($p['disambiguation']),
         'musicbrainz_mbid' => $s($p['musicbrainz_mbid']),
@@ -172,7 +172,7 @@ try {
 
     /* A request that names nothing else keeps everything. */
     foreach ($page['people'] as $id => $p) {
-        $msg = save($ctx, $T, ['csrf_token' => $page['csrf'], 'action' => 'update_person', 'id' => $id]);
+        $msg = save($ctx, $T, ['csrf_token' => $page['csrf'], 'action' => 'update_person', 'id' => $id, 'form_end' => '1']);
         ok(str_contains($msg, 'updated') && differences($before, snapshot($db)) === [], "musician $id: a bare save changes nothing ($msg)");
     }
 

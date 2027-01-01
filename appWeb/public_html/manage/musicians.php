@@ -631,7 +631,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') ==
                  . '.';
     } catch (\Throwable $e) {
         error_log('[manage/musicians.php] bulk_register_unregistered failed: ' . $e->getMessage());
-        $error = 'Bulk register failed: ' . $e->getMessage();
+        $error = 'Bulk register failed. The details are in the server log.';
     }
 }
 
@@ -665,11 +665,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') !=
     try {
         $db = getDbMysqli();
 
+        /* The server stops reading a form after max_input_vars fields. The drawer's
+           last field is `form_end`: if it is missing, rows are missing too, and
+           saving would remove them. */
+        if (in_array($action, ['add', 'update_person'], true) && ($_POST['form_end'] ?? '') !== '1') {
+            $error = 'Nothing was saved. Only part of the form arrived: it holds more boxes than the server accepts at once. '
+                   . 'Reload the page. If this happens again, this record has too many entries to be saved here.';
+            $errorStatus = 400;
+            $action = '';
+        }
+
         switch ($action) {
             /* --------------------------------------------------------
              * add — create a new registry row (+ optional child rows)
              * -------------------------------------------------------- */
             case 'add': {
+                $problem = musicianInputProblem($db, $_POST, true);
+                if ($problem !== null) { $error = $problem; $errorStatus = 400; break; }
+
                 /* #trim — every free-text/identifier field is read via the
                    shared musTrimmed() helper (includes/musician_helpers.php)
                    so leading/trailing whitespace (spaces, tabs, newlines —
@@ -1312,7 +1325,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') !=
             }
 
             default:
-                $error = 'Unknown action.';
+                if ($error === '') $error = 'Unknown action.';
         }
     } catch (MusicianLinkAddressException $e) {
         /* Refused before anything was written; the stored links are as they were. */
@@ -1324,12 +1337,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') !=
             'action' => $action,
         ]);
         if ($error === '') {
-            /* This page is gated to global_admin — surfacing the
-               actual exception message + file:line is a UX win and
-               carries no security trade-off (global admins are
-               trusted with DB internals). Closes #635. */
-            $where = $e->getFile() ? (' ' . basename($e->getFile()) . ':' . $e->getLine()) : '';
-            $error = 'Database error: ' . $e->getMessage() . $where;
+            /* The database's own message stays in the log, never on the page. */
+            $error = 'That could not be completed. The details are in the server log.';
         }
         $errorStatus = 500;
     }
@@ -1767,8 +1776,7 @@ try {
 } catch (\Throwable $e) {
     error_log('[manage/musicians.php] load failed: ' . $e->getMessage());
     logActivityError('admin.musicians.list', 'musician', '', $e);
-    $where = $e->getFile() ? (' (' . basename($e->getFile()) . ':' . $e->getLine() . ')') : '';
-    $error = 'Could not load musicians: ' . $e->getMessage() . $where;
+    $error = 'Could not load musicians. The details are in the server log.';
 }
 
 /* ----------------------------------------------------------------------
@@ -2947,6 +2955,8 @@ try {
                     <i aria-hidden="true" class="bi bi-save me-1"></i>Save
                 </button>
             </div>
+            <!-- Keep this the LAST field: its arrival shows the whole form arrived. -->
+            <input type="hidden" name="form_end" value="1">
         </form>
     </div>
 

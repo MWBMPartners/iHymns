@@ -2952,7 +2952,7 @@ function normaliseMusicianAliases(mixed $raw): array
         if (isset($seen[$key])) continue;
         $seen[$key] = true;
 
-        $type = musTrimmed($row['type'] ?? 'other'); // #trim
+        $type = mb_strtolower(musTrimmed($row['type'] ?? 'other')); // #trim
         if (!in_array($type, MUSICIAN_ALIAS_TYPE_KEYS, true)) $type = 'other';
 
         $sortName = musTrimmed($row['sort_name'] ?? ''); // #trim
@@ -2970,6 +2970,84 @@ function normaliseMusicianAliases(mixed $raw): array
         ];
     }
     return $out;
+}
+
+/**
+ * Check what was typed or sent against what the database can hold, before
+ * anything is written. Returns the sentence to show, or null when all is well.
+ *
+ * $in uses the names of the edit form's fields (the API body's keys). Values of
+ * the wrong shape are left to the caller.
+ *
+ * @param bool $adding A new musician: every ISNI row is new, so each must hold digits.
+ */
+function musicianInputProblem(\mysqli $db, array $in, bool $adding = false): ?string
+{
+    /* Line breaks arrive as CR LF from a browser; measure the text itself. */
+    $text = static fn(mixed $v): string => is_scalar($v) ? trim(str_replace("\r", '', (string)$v)) : '';
+    $tooLong = static fn(string $label, int $max): string
+        => "Nothing was saved. “{$label}” is too long: {$max} characters at most.";
+
+    $limits = [
+        'name' => ['Name', 255], 'first_names' => ['First names', 255], 'surname' => ['Surname', 255],
+        'maiden_surname' => ['Maiden name', 100], 'suffix' => ['Suffix', 64],
+        'birth_place' => ['Place of birth', 255], 'death_place' => ['Place of death', 255],
+        'disambiguation' => ['Disambiguation', 255],
+    ];
+    foreach ($limits as $key => [$label, $max]) {
+        if (mb_strlen($text($in[$key] ?? null)) > $max) return $tooLong($label, $max);
+    }
+    /* These two columns are limited in bytes, not characters. */
+    if (strlen($text($in['notes'] ?? null)) > 65535) return $tooLong('Notes', 65535);
+    if (strlen($text($in['biography'] ?? null)) > 16777215) return $tooLong('Biography', 16777215);
+
+    /* list => [the box that makes a row count, [box => [label, most characters]]] */
+    $lists = [
+        'links'   => ['url', ['label' => ['Link note', 255]]],
+        'ipi'     => ['number', ['number' => ['IPI number', 64], 'name_used' => ['IPI name used', 255], 'notes' => ['IPI note', 255]]],
+        'isni'    => ['number', ['number' => ['ISNI', 64], 'name_used' => ['ISNI name used', 255], 'notes' => ['ISNI note', 255]]],
+        'otherid' => ['value', ['value' => ['Identifier', 64], 'name_used' => ['Identifier name used', 255], 'notes' => ['Identifier note', 255]]],
+        'aliases' => ['name', ['name' => ['Alternative name', 255], 'sort_name' => ['Alternative name sort form', 255],
+                               'locale' => ['Alternative name language', 35], 'note' => ['Alternative name note', 255]]],
+    ];
+    foreach ($lists as $list => [$main, $boxes]) {
+        foreach (is_array($in[$list] ?? null) ? $in[$list] : [] as $row) {
+            if (!is_array($row) || $text($row[$main] ?? null) === '') continue; /* a blank row is ignored */
+            if ($adding && $list === 'isni' && preg_match('/\d/', $text($row['number'])) !== 1) {
+                return "Nothing was saved. The ISNI “{$text($row['number'])}” has no digits. Correct it or remove the row.";
+            }
+            foreach ($boxes as $box => [$label, $max]) {
+                $v = $text($row[$box] ?? null);
+                /* A pasted address is cut down to the identifier before it is stored. */
+                if ($box === 'value') $v = creditIdentifierNormalise(strtolower($text($row['type'] ?? null)), $v);
+                if ($box === 'number' && $list === 'isni') $v = canonicaliseIsni($v);
+                if (mb_strlen($v) > $max) return $tooLong($label, $max);
+            }
+            $order = $text($row['sort_order'] ?? null);
+            if ($order !== '' && (preg_match('/^\d{1,10}$/', $order) !== 1 || (int)$order > 4294967295)) {
+                return 'Nothing was saved. A sort order must be a whole number from 0 upwards.';
+            }
+        }
+    }
+
+    foreach (['birth_place_id' => 'Place of birth', 'death_place_id' => 'Place of death'] as $key => $label) {
+        $v = $text($in[$key] ?? null);
+        if ($v === '' || $v === '0') continue;
+        $unknown = "Nothing was saved. “{$label}” points to a place that is not in the list. Choose the place again.";
+        if (preg_match('/^\d{1,10}$/', $v) !== 1) return $unknown;
+        try {
+            $stmt = $db->prepare('SELECT 1 FROM `tblPlaces` WHERE `Id` = ?');
+            $placeId = (int)$v;
+            $stmt->bind_param('i', $placeId);
+            $stmt->execute();
+            $found = $stmt->get_result()->fetch_row() !== null;
+            $stmt->close();
+            if (!$found) return $unknown;
+        } catch (\mysqli_sql_exception $e) {
+            if ($e->getCode() !== 1146) throw $e; /* no places table yet: nothing to check against */
+        }
+    }
+    return null;
 }
 
 /**

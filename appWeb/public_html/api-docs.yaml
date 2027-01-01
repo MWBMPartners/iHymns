@@ -32284,7 +32284,10 @@ components:
         left out keeps its stored value; for a single value, `null` or `""`
         clears it. Lists are described on the endpoint. In a list row, send
         `id` to name the stored row; without it rows are matched by what they
-        hold. A row column that is left out keeps its stored value.
+        hold. A row column that is left out keeps its stored value; so does a
+        `null` or `""` for `sort_order` or `is_primary`. `true` or `false` where
+        text belongs is refused with 400, as are a value too long to store and a
+        place id that does not exist.
       required: [id]
       properties:
         id: { type: integer }
@@ -32294,6 +32297,9 @@ components:
         type:
           type: string
           enum: [person, group, character, orchestra, other]
+          description: >-
+            Changing to `group`, `character`, `orchestra` or `other` clears the
+            first names, surname, suffix and maiden name.
         is_group:
           type: boolean
           description: A flag that is left out keeps its stored value, except that `true` here replaces a stored special case.
@@ -32363,7 +32369,12 @@ components:
               id: { type: integer }
               name: { type: string, maxLength: 255 }
               sort_name: { type: string, nullable: true }
-              type: { type: string }
+              type:
+                type: string
+                description: >-
+                  legal, artist, pseudonym, nickname, maiden, search-hint, misspelling
+                  or other (capitals do not matter). Any other value keeps the stored
+                  kind; on a new name it is stored as other.
               locale: { type: string, nullable: true }
               is_primary: { type: boolean }
               sort_order: { type: integer }

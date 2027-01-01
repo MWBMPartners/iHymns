@@ -21850,6 +21850,8 @@ if ($action !== null) {
 
             try {
                 $db = getDbMysqli();
+                $problem = musicianInputProblem($db, $body, true);
+                if ($problem !== null) { sendJson(['error' => $problem], 400); break; }
                 /* #833 — link normaliser resolves slug ↔ registry id via
                    tblExternalLinkTypes, so it needs the live mysqli. */
                 $links = normaliseMusicianLinks($db, $rawLinks);
