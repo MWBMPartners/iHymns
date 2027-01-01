@@ -294,3 +294,4 @@ machine-detectable:
 | [D-248](248-a-release-is-each-approved-move-to-a-site.md) | 2027-01-01 | A release is each approved move of work up to a site | In force |
 | [D-249](249-delete-buttons-are-outlined-beside-burgundy.md) | 2027-01-01 | Delete buttons are outlined beside burgundy main buttons | In force |
 | [D-250](250-the-musician-link-check-goes-live-with-the-data-fix.md) | 2027-01-01 | The public musician page link check goes live with the musician data fix | In force |
+| [D-251](251-song-and-songbook-link-checks-go-with-the-data-fix.md) | 2027-01-01 | The song and songbook link checks go live with the musician data fix | In force |
