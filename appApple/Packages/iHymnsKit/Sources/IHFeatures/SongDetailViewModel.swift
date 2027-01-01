@@ -193,10 +193,14 @@ public final class SongDetailViewModel {
     }
 
     private func loadPrimaryDetail() async {
+        // The load can outlive the page and the sign-in (#2580). A sign-out changes this number, and
+        // a song asked for by the person who left is then not recorded as opened.
+        let session = rootViewModel.syncMonitor.sessionNumber
         do {
             let detail = try await rootViewModel.songDetail(id: songId)
             loadState = .loaded(detail)
             isServingCachedCopy = false
+            guard session == rootViewModel.syncMonitor.sessionNumber else { return }
             // #183 — see this file's header comment for why this is the
             // "last opened song" hook, anchored to success rather than a
             // View-level `.onAppear`.
@@ -223,6 +227,7 @@ public final class SongDetailViewModel {
             if Self.isOfflineLikeFailure(error), let cached = await rootViewModel.savedSongDetail(songId) {
                 loadState = .loaded(cached)
                 isServingCachedCopy = true
+                guard session == rootViewModel.syncMonitor.sessionNumber else { return }
                 rootViewModel.recordRecentlyViewed(cached)
                 IHAnalyticsService().songOpened(songId: songId.rawValue)
                 return

@@ -106,8 +106,16 @@ struct AppRootViewModelContentScopeTests {
         #expect(await spy.deletedDomains == [SpotlightIndexer.domainIdentifier])
     }
 
-    @Test("Every sign-out empties the song list and Spotlight, and forgets the kind of reader")
+    @Test("Every sign-out empties the song list and Spotlight, and keeps only a public-domain word")
     func signOutEmptiesTheList() async throws {
+        try await MockTransportLock.shared.withLock { () async throws in
+            MockURLProtocol.requestHandler = { _ in (Self.response(status: 503), Data()) }
+            defer { MockURLProtocol.requestHandler = nil }
+            try await self.checkSignOutEmptiesTheList()
+        }
+    }
+
+    private func checkSignOutEmptiesTheList() async throws {
         let (licensedMemory, suite1) = Self.memory()
         let (publicMemory, suite2) = Self.memory()
         defer {
@@ -127,7 +135,7 @@ struct AppRootViewModelContentScopeTests {
         let b = try await makeViewModel(spy: spyB)
         await b.clearContentScopeAtSignOut(memory: publicMemory)
         #expect(await spyB.deletedDomains.count == 1)
-        #expect(publicMemory.load() == nil)
+        #expect(publicMemory.load() == .publicDomain)
     }
 
     @Test("Sign-out always tells the app to empty what it shows; a scope change does too (S1, #2333)")

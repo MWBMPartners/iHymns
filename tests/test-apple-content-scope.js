@@ -68,7 +68,9 @@ t('sign-out (and account deletion) empty a licensed reader\'s saved songs', /clo
 const liveReads = execSync('git ls-files "' + kit + '**/*.swift"', { cwd: root }).toString().split('\n').filter(Boolean)
     .flatMap((f) => read(f).replace(/\/\/.*$/gm, '').split('\n').filter((l) => /appStatus\?\.contentScope/.test(l)));
 t('found the reads of the live status word (floor 2)', liveReads.length >= 2);
-t('each falls back to the remembered word or only watches for a change', liveReads.every((l) =>
+// `== .licensed` is safe too: a missing word there only means no extra reason to empty (sign-out, D-252).
+t('each falls back to the remembered word, only watches for a change, or only adds an emptying', liveReads.every((l) =>
+    /\|\| appStatus\?\.contentScope == \.licensed$/.test(l.trim()) ||
     /appStatus\?\.contentScope \?\? ContentScopeMemory\(\)\.load\(\)/.test(l) || /\.onChange\(of: rootViewModel\.appStatus\?\.contentScope\)/.test(l)));
 t('a missing word changes nothing', /guard let next else \{ return \.none \}/.test(scope));
 

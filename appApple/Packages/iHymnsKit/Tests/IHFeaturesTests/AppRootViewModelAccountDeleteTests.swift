@@ -115,7 +115,8 @@ struct AppRootViewModelAccountDeleteTests {
 
             let seenRequest = LockedRequestBox()
             MockURLProtocol.requestHandler = { request in
-                seenRequest.set(request)
+                // Only the deletion: sign-out asks `app_status` afterwards (D-252).
+                if request.url?.query?.contains("action=account_delete") == true { seenRequest.set(request) }
                 return (Self.response(status: 200), Data(#"{"ok":true,"deleted":true}"#.utf8))
             }
             try await viewModel.deleteAccount(reauth: .password("hunter2"))

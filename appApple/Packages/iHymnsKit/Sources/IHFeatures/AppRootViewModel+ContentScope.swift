@@ -74,30 +74,52 @@ extension AppRootViewModel {
         ContentScopeReset.post(.signedIn, on: contentScopeCenter)
     }
 
-    /// Sign-out: whoever signs in next on this device may be an unlicensed reader, so if the last
-    /// kind seen was `.licensed` everything saved for a licensed reader goes. Always forgets the
-    /// remembered kind.
+    /// Sign-out (also a rejected sign-in and account deletion). Whoever uses this device next may be
+    /// unlicensed (rule 57), and saved songs must not be lost for nothing (D-252):
+    /// - heard `.licensed`: everything saved for a licensed reader goes at once;
+    /// - remembered `.publicDomain` and never heard otherwise: the word is KEPT, so the next
+    ///   "public-domain" answer is no change and saved songs and recently viewed stay;
+    /// - otherwise the word is forgotten and the server asked again before sign-out finishes.
     func clearContentScopeAtSignOut(memory: ContentScopeMemory = ContentScopeMemory()) async {
         TopShelfClearing.clearNow() // H2: first thing, before the sign-out finishes its cleaning
         // Whether any screen had asked for the song list (if none had, there is nothing to refill).
         var listWasAskedFor = true
         if case .idle = catalogueLoadState { listWasAskedFor = false }
         let asksBefore = catalogueWork.asks
-        if memory.load() == .licensed {
+        let remembered = memory.load()
+        // The live answer too: a later status read can hear of a licence without remembering it.
+        let heardLicensed = remembered == .licensed || appStatus?.contentScope == .licensed
+        let keepsWord = remembered == .publicDomain && !heardLicensed
+        if heardLicensed {
             await clearContentScopedLocalData(post: false)
         } else {
             // The app may not have heard that the account was licensed, so the list and Spotlight
             // are emptied at every sign-out (#2580).
             await forgetStoredSongList()
         }
-        memory.forget()
+        if !keepsWord { memory.forget() }
         // Always (#2580): the list in memory was filtered for the account that just left.
         await discardCatalogue()
         // Always: the song on screen may be there only because of the account that just left.
         ContentScopeReset.post(.signedOut, on: contentScopeCenter)
-        // Fetch again as the reader now is. Not awaited: sign-out must not wait for the network.
+        // Awaited, so any clearing it causes is over before the person saves anything new (D-252).
+        if !keepsWord { await askContentScopeAfterSignOut(memory: memory) }
+        // Fetch again as the reader now is. The list itself is not awaited.
         // A screen may also have asked while the clearing ran; its answer was thrown away (#2580).
         if listWasAskedFor || catalogueWork.asks != asksBefore { startCatalogueLoad() }
+    }
+
+    /// Asks which kind of reader the signed-out person is. "public-domain" with nothing remembered
+    /// empties the device once, now. A failed read (offline) leaves nothing remembered, so the next
+    /// answer that does arrive empties it then, including anything saved in between.
+    private func askContentScopeAfterSignOut(memory: ContentScopeMemory) async {
+        let session = syncMonitor.sessionNumber
+        guard let status = try? await apiClient.appStatus() else { return }
+        guard session == syncMonitor.sessionNumber else { return }
+        appStatus = status
+        guard let scope = status.contentScope else { return }
+        if scope == .publicDomain, memory.load() == nil { await clearContentScopedLocalData() }
+        memory.save(scope)
     }
 
     /// Empties every store that can hold song titles or words for the other kind of reader.
