@@ -290,3 +290,4 @@ machine-detectable:
 | [D-244](244-the-old-editor-lines-number-is-not-carried-over.md) | 2027-01-01 | The old editor lines-per-slide number is not carried over | In force |
 | [D-245](245-older-branches-get-tool-updates-with-releases.md) | 2027-01-01 | Older branches get newer build tools with the next releases | In force |
 | [D-246](246-iphone-bar-has-number-instead-of-live-and-tv.md) | 2027-01-01 | The iPhone's five bottom buttons include Number instead of Live & TV | In force |
+| [D-247](247-the-library-tab-is-called-my-library.md) | 2027-01-01 | The Library tab in the Apple apps is called "My Library" | In force |
