@@ -125,19 +125,33 @@
         return (!isNaN(n) && n > 0) ? n : 0;
     }
 
-    /* Chunk a component's lines into slides of at most `maxLines` lines for
-       presentation/lower-third export. maxLines <= 0 → a single chunk (the
-       whole component, today's behaviour). Always returns at least one
-       chunk so a component never vanishes. Hard chunking by count is the
-       predictable "no more than X lines per slide" the request asked for. */
-    function chunkLines(lines, maxLines) {
+    /* Where slides are cut is decided in one place for every format
+       (slide-lines.js, #2569, D-240, D-241). Every screen loads it first. */
+    function slideRules() {
+        if (!global.iHymnsSlideLines && typeof require === 'function') { require('./slide-lines.js'); }
+        if (!global.iHymnsSlideLines) { throw new Error('Lines per slide is not loaded.'); }
+        return global.iHymnsSlideLines;
+    }
+
+    /* A component's lines as slides, each a list of lines. With no number the
+       component is one slide, exactly as it is. When splitting, an empty line
+       ends a slide unless a chord or note sits on it. `carried` holds the
+       chord and note cells that run beside `lines`. Always at least one
+       slide, so a component never vanishes. */
+    function chunkLines(lines, options, carried) {
         var src = lines || [];
-        if (!maxLines || maxLines < 1) { return [src.slice()]; }
-        var out = [];
-        for (var i = 0; i < src.length; i += maxLines) {
-            out.push(src.slice(i, i + maxLines));
-        }
-        return out.length ? out : [[]];
+        var max = maxLinesOf(options);
+        if (!max) { return [src.slice()]; }
+        return slideRules().slideRanges(src, carried, max, options.slideLeftover).map(function (slide) {
+            return slide.map(function (i) { return src[i]; });
+        });
+    }
+
+    /* The chord and note cells of lines `from` to `to` (inclusive). */
+    function carriedOf(comp, from, to) {
+        return [comp.chords, comp.notes].map(function (cells) {
+            return Array.isArray(cells) ? cells.slice(from || 0, to === undefined ? cells.length : to + 1) : null;
+        });
     }
 
     /* ====================================================================
@@ -162,7 +176,6 @@
 
     function buildOpenSong(song, options) {
         if (!song) { throw new Error('buildOpenSong: song required'); }
-        var maxLines = maxLinesOf(options);
         var authors = []
             .concat(song.writers || [], song.composers || [])
             .filter(Boolean);
@@ -181,7 +194,7 @@
                reads any `[Word]` it doesn't recognise as a section letter
                through the shared detector (#2075) and keeps the word as a
                display label rather than discarding it — written on its own
-               line right before that run's lines, UN-split by maxLines (the
+               line right before that run's lines, UN-split by lines per slide (the
                same "never split a run" rule buildOpenLyrics() follows,
                since OpenSong has no way to say two blocks are still the
                same voice). A component with no `voices` at all walks
@@ -198,11 +211,11 @@
                     });
                     return;
                 }
-                /* Split into slides of <= maxLines; OpenSong separates slides
+                /* Split into slides; OpenSong separates slides
                    within a section with a blank line. Chunking applies only
                    to this GAP's own lines — a voice run above is never
                    split. */
-                chunkLines(segLines, maxLines).forEach(function (chunk, ci) {
+                chunkLines(segLines, options, carriedOf(comp, seg.from, seg.to)).forEach(function (chunk, ci) {
                     if (ci > 0) { lyrics += '\n'; } /* slide break */
                     chunk.forEach(function (line) {
                         /* leading space = a lyric line (vs a chord/comment row). */
@@ -279,13 +292,12 @@
 
     function buildVideoPsalm(song, options) {
         if (!song) { throw new Error('buildVideoPsalm: song required'); }
-        var maxLines = maxLinesOf(options);
         var verses = [];
         (song.components || []).forEach(function (comp) {
             var tag = vpTag(comp);
-            /* Each slide of <= maxLines becomes its own Verses entry sharing
+            /* Each slide becomes its own Verses entry sharing
                the tag (VideoPsalm projects one verse-entry per slide). */
-            chunkLines(comp.lines, maxLines).forEach(function (chunk) {
+            chunkLines(comp.lines, options, carriedOf(comp)).forEach(function (chunk) {
                 verses.push({ Tag: tag, Text: chunk.join('\n') });
             });
         });
@@ -356,14 +368,13 @@
 
     function buildFreeShow(song, options) {
         if (!song) { throw new Error('buildFreeShow: song required'); }
-        var maxLines = maxLinesOf(options);
         var slides = {};
         var layoutSlides = [];
         (song.components || []).forEach(function (comp) {
             var group = fsGroup(comp);
-            /* Each slide of <= maxLines becomes its own FreeShow slide,
+            /* Each slide becomes its own FreeShow slide,
                all sharing the component's group label. */
-            chunkLines(comp.lines, maxLines).forEach(function (chunk) {
+            chunkLines(comp.lines, options, carriedOf(comp)).forEach(function (chunk) {
                 var sid = fsId();
                 slides[sid] = {
                     group: group,
@@ -688,7 +699,6 @@
 
     function buildOpenLyrics(song, options) {
         if (!song) { throw new Error('buildOpenLyrics: song required'); }
-        var maxLines = maxLinesOf(options);
         var comps = song.components || [];
         var names = [];
         var verseXml = '';
@@ -702,9 +712,9 @@
             /* #2071 — OpenLyrics represents slides within a verse as
                multiple <lines> blocks. A component with real voice-part
                RUNS (#2073's `comp.voices`) gets ONE part-bearing <lines
-               part="…"> block per run — WHOLE, never split by maxLines,
+               part="…"> block per run — WHOLE, never split,
                since OpenLyrics has no way to say "these two blocks are
-               still the same voice" — and chunking by maxLines still
+               still the same voice" — and cutting by lines per slide still
                applies ONLY inside the gaps between runs (attribute-less
                lines), exactly as it always did. A component with no
                `voices` at all is the SAME single-segment, single-chunk-set
@@ -719,7 +729,7 @@
                     var attr = token ? (' part="' + escapeXml(token) + '"') : '';
                     return '      <lines' + attr + '>' + body + '</lines>\n';
                 }
-                return chunkLines(segLines, maxLines).map(function (chunk) {
+                return chunkLines(segLines, options, carriedOf(comp, seg.from, seg.to)).map(function (chunk) {
                     var body = chunk.map(function (line) {
                         return escapeXml(String(line == null ? '' : line));
                     }).join('<br/>');
@@ -919,13 +929,12 @@
 
     function buildPro6(song, options) {
         if (!song) { throw new Error('buildPro6: song required'); }
-        var maxLines = maxLinesOf(options);
         var groups = '';
         (song.components || []).forEach(function (comp) {
             var label = fsGroup(comp); // "Verse 1" / "Chorus" / …
-            /* Each slide of <= maxLines becomes its own <RVDisplaySlide>
+            /* Each slide becomes its own <RVDisplaySlide>
                within the grouping. */
-            var slidesXml = chunkLines(comp.lines, maxLines).map(function (chunk) {
+            var slidesXml = chunkLines(comp.lines, options, carriedOf(comp)).map(function (chunk) {
                 return '        <RVDisplaySlide><array rvXMLIvarName="displayElements">\n'
                      + '          <RVTextElement displayName="" RTFData="' + b64(buildPro6Rtf(chunk)) + '"/>\n'
                      + '        </array></RVDisplaySlide>\n';

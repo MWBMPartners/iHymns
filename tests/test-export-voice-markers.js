@@ -120,6 +120,8 @@ const IMPORTERS_PHP_PATH   = path.resolve(__dirname, '..', 'appWeb/public_html/i
    globalThis.iHymnsFormatExport (the same contract the browser consumes, and
    the exact pattern tests/test-chordpro-export.js and
    tests/test-openlyrics-export-parts.js both already use). */
+/* Where slides are cut (#2569), loaded first as every screen does. */
+require(path.join(path.dirname(FORMAT_EXPORT_PATH), 'slide-lines.js'));
 require(FORMAT_EXPORT_PATH);
 const fmt = globalThis.iHymnsFormatExport;
 const buildProclaim = fmt.proclaim.build;

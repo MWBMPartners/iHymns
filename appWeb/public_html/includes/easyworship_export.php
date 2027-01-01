@@ -76,18 +76,90 @@ function _ewExport_rtfEscape(string $text): string
 }
 }
 
+if (!function_exists('_ewExport_slideRanges')) {
+/** Does this line, chord or note cell hold anything? The twin of holds() in manage/editor/slide-lines.js. */
+function _ewExport_holds(mixed $cell): bool
+{
+    if ($cell === null) { return false; }
+    /* As JavaScript's trim(): any Unicode space, not only the ASCII ones. */
+    if (is_string($cell)) { return preg_match('/[^\s\p{Z}\x{FEFF}]/u', $cell) !== 0; }
+    if (is_array($cell) || is_object($cell)) { return (array)$cell !== []; }
+    return true;
+}
+
+/**
+ * The number of lines on each slide of one unbroken run (D-241): the twin of
+ * slideSizes() in manage/editor/slide-lines.js.
+ *
+ * @return list<int>
+ */
+function _ewExport_slideSizes(int $length, int $per, string $leftover): array
+{
+    $sizes = [];
+    for ($rest = $length; $rest > 0; $rest -= $per) { $sizes[] = min($per, $rest); }
+    $slides = count($sizes);
+    if ($leftover === 'even' && $slides > 1) {
+        $base   = intdiv($length, $slides);
+        $longer = $length % $slides;
+        return array_map(static fn(int $i): int => $i < $longer ? $base + 1 : $base, range(0, $slides - 1));
+    }
+    if ($leftover === 'join' && $per > 1 && $slides > 1 && $sizes[$slides - 1] === 1) {
+        array_pop($sizes);
+        $sizes[$slides - 2] += 1;
+    }
+    return $sizes;
+}
+
+/**
+ * Which lines go on which slide (line numbers from 0): the twin of
+ * slideRanges() in manage/editor/slide-lines.js, held to it by
+ * tests/fixtures/slide-lines-cases.json. $carried holds the chord and note
+ * arrays that run beside the lines.
+ *
+ * @return list<list<int>>
+ */
+function _ewExport_slideRanges(array $lines, array $carried, int $per, string $leftover = 'strict'): array
+{
+    $lines = array_values($lines);
+    if ($per <= 0) { return [array_keys($lines)]; }
+    $out = [];
+    $run = [];
+    $close = static function () use (&$out, &$run, $per, $leftover): void {
+        foreach (_ewExport_slideSizes(count($run), $per, $leftover) as $size) {
+            $out[] = array_splice($run, 0, $size);
+        }
+    };
+    foreach ($lines as $i => $line) {
+        $holds = _ewExport_holds($line);
+        foreach ($carried as $cells) {
+            $holds = $holds || (is_array($cells) && _ewExport_holds($cells[$i] ?? null));
+        }
+        if ($holds) { $run[] = $i; } else { $close(); }
+    }
+    $close();
+    return $out === [] ? [[]] : $out;
+}
+}
+
 if (!function_exists('_ewExport_buildRtf')) {
 /**
- * Build the EasyWorship `words` RTF for one song. Slides (chunks of <=
- * $maxLines lines, or whole components when $maxLines <= 0) are separated by
- * \par\par; lines within a slide by \par.
+ * Build the EasyWorship `words` RTF for one song. Slides (cut by
+ * _ewExport_slideRanges(), or whole components when $maxLines <= 0) are
+ * separated by \par\par; lines within a slide by \par.
  */
-function _ewExport_buildRtf(array $components, int $maxLines): string
+function _ewExport_buildRtf(array $components, int $maxLines, string $leftover = 'strict'): string
 {
     $slides = [];
     foreach ($components as $comp) {
-        $lines  = array_map('strval', (array)($comp['lines'] ?? []));
-        $chunks = ($maxLines > 0) ? array_chunk($lines, $maxLines) : [$lines];
+        $lines  = array_values(array_map('strval', (array)($comp['lines'] ?? [])));
+        $chunks = [$lines];
+        if ($maxLines > 0) {
+            $chunks = [];
+            $carried = [$comp['chords'] ?? null, $comp['notes'] ?? null];
+            foreach (_ewExport_slideRanges($lines, $carried, $maxLines, $leftover) as $range) {
+                if ($range !== []) { $chunks[] = array_map(static fn(int $i): string => $lines[$i], $range); }
+            }
+        }
         foreach ($chunks as $chunk) {
             $esc = array_map('_ewExport_rtfEscape', $chunk);
             $slides[] = implode('\\par ', $esc);
@@ -105,7 +177,7 @@ if (!function_exists('_ewExport_writeDb')) {
  * iHymns song records (the SongData::getSongs() shape). Returns the song
  * count written.
  */
-function _ewExport_writeDb(string $path, array $songs, int $maxLines): int
+function _ewExport_writeDb(string $path, array $songs, int $maxLines, string $leftover = 'strict'): int
 {
     if (!class_exists('SQLite3')) {
         throw new \RuntimeException('the SQLite3 PHP extension is not available');
@@ -131,7 +203,7 @@ function _ewExport_writeDb(string $path, array $songs, int $maxLines): int
         ))));
         $copyright = (string)($song['copyright'] ?? '');
         $refnum    = (string)($song['number'] ?? '');
-        $rtf       = _ewExport_buildRtf((array)($song['components'] ?? []), $maxLines);
+        $rtf       = _ewExport_buildRtf((array)($song['components'] ?? []), $maxLines, $leftover);
 
         $songStmt->bindValue(1, $title, SQLITE3_TEXT);
         $songStmt->bindValue(2, $author, SQLITE3_TEXT);

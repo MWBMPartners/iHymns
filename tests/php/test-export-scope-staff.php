@@ -153,6 +153,19 @@ foreach (['1', '0'] as $released) {
             $r = $api2($editor, '?action=easyworship_export&id=CP-2');
             ok($r['status'] === 403 && str_contains($r['raw'], 'songs_not_allowed'), 'the same for EasyWorship');
         }
+
+        /* #2569 — the real action reads the number and the leftover choice, and refuses others. */
+        if ($released === '1') {
+            lyricLinesWriteComponents($db, 'CP-1', [['type' => 'verse', 'number' => 1, 'lines' => ['l1', 'l2', 'l3', 'l4', 'l5']]]);
+            $ew = static fn(string $q): array => $api2($admin, '?action=easyworship_export&id=CP-1' . $q);
+            $rtf = static fn(array $r): string => str_replace('\\par ', '/', preg_match('/l1.*?l5/s', $r['raw'], $m) === 1 ? $m[0] : '');
+            ok($rtf($ew('&maxLinesPerSlide=4')) === 'l1/l2/l3/l4\\par/l5', 'EasyWorship action: 4 lines, strict: ' . $rtf($ew('&maxLinesPerSlide=4')));
+            ok($rtf($ew('&maxLinesPerSlide=4&slideLeftover=even')) === 'l1/l2/l3\\par/l4/l5', 'EasyWorship action: even');
+            ok($rtf($ew('&maxLinesPerSlide=4&slideLeftover=join')) === 'l1/l2/l3/l4/l5', 'EasyWorship action: join');
+            foreach (['&maxLinesPerSlide=21', '&maxLinesPerSlide=-1', '&maxLinesPerSlide=2x', '&maxLinesPerSlide=2&slideLeftover=odd'] as $bad) {
+                ok($ew($bad)['status'] === 422, "EasyWorship action refuses $bad");
+            }
+        }
     } finally {
         lh_stop($ctx);
     }

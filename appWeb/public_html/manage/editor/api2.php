@@ -36,7 +36,7 @@ declare(strict_types=1);
  *                               (#1679 A2 — the move target list cannot come
  *                               from the song index, or a new book is unreachable)
  *   POST export_songs {ids:[<=50]} | {abbr} -> { ok, checked, songs, kept, leftOut, wordsOnly, musicKeys, restricted } (#2439)
- *   GET  easyworship_export?id=<SongId>|abbr=<BOOK>[&maxLinesPerSlide=N] -> streams an EasyWorship Songs.db (#1059/#1678)
+ *   GET  easyworship_export?id=<SongId>|abbr=<BOOK>[&maxLinesPerSlide=N][&slideLeftover=strict|even|join] -> streams an EasyWorship Songs.db (#1059/#1678)
  *   POST bulk_verify            { songIds:[...], verified? }  -> { ok, count, verified }
  *   POST bulk_tag_attach        { songIds:[...], name }       -> { ok, tag, attached, count }
  *   POST bulk_move   { songIds:[...], targetAbbr }  -> { ok, moved:[{oldId,newId}], failed:[{id,error,status}] }
@@ -5757,7 +5757,16 @@ try {
         require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'easyworship_export.php';
         $abbr     = strtoupper(trim((string)($_GET['abbr'] ?? '')));
         $oneId    = trim((string)($_GET['id'] ?? ''));
-        $maxLines = max(0, (int)($_GET['maxLinesPerSlide'] ?? 0));
+        require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'org_export_defaults.php';
+        /* #2569 — lines per slide, and what happens to a leftover line (D-241). */
+        $rawMax   = $_GET['maxLinesPerSlide'] ?? '0';
+        $leftover = $_GET['slideLeftover'] ?? 'strict';
+        if (!is_string($rawMax) || preg_match('/^\d{1,2}$/', $rawMax) !== 1 || (int)$rawMax > ORG_EXPORT_LINES_MAX
+            || !in_array($leftover, ORG_EXPORT_LEFTOVERS, true)) {
+            ed2_respond(['ok' => false, 'error' => 'maxLinesPerSlide must be 0 to ' . ORG_EXPORT_LINES_MAX
+                . ' and slideLeftover one of ' . implode(', ', ORG_EXPORT_LEFTOVERS) . '.'], 422);
+        }
+        $maxLines = (int)$rawMax;
         try {
             /* #1765 Feature 1 — admin surface: exporting must reach a
                disabled songbook's songs. */
@@ -5786,7 +5795,7 @@ try {
                 ed2_respond(['ok' => false, 'error' => 'None of these songs can be exported with your account.', 'reason' => 'songs_not_allowed', 'leftOut' => editorExportLeftOut($leftOut)], 403);
             }
             $tmp = tempnam(sys_get_temp_dir(), 'ewexp_');
-            $n   = _ewExport_writeDb($tmp, $songs, $maxLines);
+            $n   = _ewExport_writeDb($tmp, $songs, $maxLines, $leftover);
             $fname = trim((string)preg_replace('/[^A-Za-z0-9 _\-]/', '', $stem));
             if ($fname === '') { $fname = 'EasyWorship'; }
             $fname .= ' Songs.db';

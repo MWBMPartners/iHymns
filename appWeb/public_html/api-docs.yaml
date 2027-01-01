@@ -25775,9 +25775,18 @@ paths:
           description: A songbook abbreviation — exports every song in it.
         - name: maxLinesPerSlide
           in: query
-          schema: { type: integer, default: 0 }
-          description: Optional slide line-wrap cap (0 = no wrap).
+          schema: { type: integer, default: 0, minimum: 0, maximum: 20 }
+          description: Lines per slide (0 = each section on one slide). When splitting, an empty line ends a slide.
+        - name: slideLeftover
+          in: query
+          schema: { type: string, enum: [strict, even, join], default: strict }
+          description: >-
+            What happens to a line left over: its own slide (strict), lines shared out evenly (even),
+            or added to the last slide (join).
       responses:
+        "422":
+          description: maxLinesPerSlide or slideLeftover is not one of the allowed values
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "200":
           description: "EasyWorship Songs.db (application/x-sqlite3), Content-Disposition attachment; X-Song-Count header carries the exported count"
         "404":

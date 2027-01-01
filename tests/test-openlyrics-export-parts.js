@@ -72,6 +72,8 @@ const IMPORTERS_PHP_PATH   = path.resolve(__dirname, '..', 'appWeb/public_html/i
    and the exact pattern tests/test-chordpro-export.js already uses — do
    NOT use `require()`'s own return value here, it comes back empty under
    this repo's ESM "type":"module" root package.json). */
+/* Where slides are cut (#2569), loaded first as every screen does. */
+require(path.join(path.dirname(FORMAT_EXPORT_PATH), 'slide-lines.js'));
 require(FORMAT_EXPORT_PATH);
 const fmt = globalThis.iHymnsFormatExport;
 const buildOpenLyrics = fmt.openLyrics.build;

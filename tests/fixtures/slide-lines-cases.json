@@ -1,0 +1,18 @@
+[
+  {"name": "5 at 2, strict", "lines": ["a","b","c","d","e"], "n": 2, "leftover": "strict", "slides": [[0,1],[2,3],[4]]},
+  {"name": "5 at 2, even", "lines": ["a","b","c","d","e"], "n": 2, "leftover": "even", "slides": [[0,1],[2,3],[4]]},
+  {"name": "5 at 2, join", "lines": ["a","b","c","d","e"], "n": 2, "leftover": "join", "slides": [[0,1],[2,3,4]]},
+  {"name": "5 at 4, strict", "lines": ["a","b","c","d","e"], "n": 4, "leftover": "strict", "slides": [[0,1,2,3],[4]]},
+  {"name": "5 at 4, even", "lines": ["a","b","c","d","e"], "n": 4, "leftover": "even", "slides": [[0,1,2],[3,4]]},
+  {"name": "5 at 4, join", "lines": ["a","b","c","d","e"], "n": 4, "leftover": "join", "slides": [[0,1,2,3,4]]},
+  {"name": "7 at 4, join leaves three alone", "lines": ["a","b","c","d","e","f","g"], "n": 4, "leftover": "join", "slides": [[0,1,2,3],[4,5,6]]},
+  {"name": "no number", "lines": ["a","","b"], "n": 0, "leftover": "join", "slides": [[0,1,2]]},
+  {"name": "one line a slide", "lines": ["a","b"], "n": 1, "leftover": "join", "slides": [[0],[1]]},
+  {"name": "an empty line ends a slide and is dropped", "lines": ["a","b","c","","d","e"], "n": 2, "leftover": "join", "slides": [[0,1,2],[4,5]]},
+  {"name": "empty lines around and doubled", "lines": ["","a","","","b",""], "n": 3, "leftover": "strict", "slides": [[1],[4]]},
+  {"name": "spaces of any kind are empty", "lines": ["a","\u00a0\t\u3000","b"], "n": 3, "leftover": "strict", "slides": [[0],[2]]},
+  {"name": "an empty line with a chord is kept", "lines": ["a","","b"], "chords": [null,["G"],null], "n": 3, "leftover": "strict", "slides": [[0,1,2]]},
+  {"name": "an empty line with a note is kept", "lines": ["a","","b"], "notes": [null,"soft",null], "n": 3, "leftover": "strict", "slides": [[0,1,2]]},
+  {"name": "empty chord and note cells keep nothing", "lines": ["a","","b"], "chords": [null,[],null], "notes": [null,"  ",null], "n": 3, "leftover": "strict", "slides": [[0],[2]]},
+  {"name": "nothing at all", "lines": ["",""], "n": 2, "leftover": "even", "slides": [[]]}
+]
