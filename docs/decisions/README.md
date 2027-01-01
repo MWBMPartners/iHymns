@@ -288,3 +288,4 @@ machine-detectable:
 | [D-242](242-collections-get-a-slide-export-straight-after.md) | 2027-01-01 | Collections get a presentation export straight after | In force |
 | [D-243](243-a-merge-warning-is-kept-with-the-kept-song.md) | 2027-01-01 | What a merge must remember is recorded with the kept song | In force |
 | [D-244](244-the-old-editor-lines-number-is-not-carried-over.md) | 2027-01-01 | The old editor lines-per-slide number is not carried over | In force |
+| [D-245](245-older-branches-get-tool-updates-with-releases.md) | 2027-01-01 | Older branches get newer build tools with the next releases | In force |
