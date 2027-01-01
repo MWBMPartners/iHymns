@@ -491,8 +491,8 @@ export class Router {
      * Normalise a song ID to its canonical zero-padded format.
      *
      * Accepts flexible formats like 'MP-1', 'MP-01', 'MP-001' and
-     * normalises them to the canonical 4-digit padded form 'MP-0001'.
-     * This ensures consistent URLs for SEO and caching.
+     * pads them to at least 4 digits ('MP-0001'). IDs that already have 4 or
+     * more digits are kept as they are, including six-digit ones.
      *
      * @param {string} id Song ID in any format (e.g., 'MP-1', 'mp-01')
      * @returns {string} Canonical ID (e.g., 'MP-0001') or original if not parseable
@@ -501,15 +501,17 @@ export class Router {
         if (!id) return id;
 
         /* Match pattern: letters, hyphen, digits */
-        const match = id.match(/^([A-Za-z]+)-0*(\d+)$/);
+        const match = id.match(/^([A-Za-z]+)-(\d+)$/);
         if (!match) return id;
 
         const prefix = match[1].toUpperCase();
-        const number = match[2];
 
-        /* Pad the number to 4 digits (the canonical format) */
-        const padded = number.padStart(4, '0');
-        return `${prefix}-${padded}`;
+        /* Only PAD a short number (MP-8 → MP-0008). Four or more digits are
+           kept exactly: a song saved without a number has a six-digit ID
+           (MISC-000005), and stripping its zeros asked for a song that does
+           not exist. The server tries the exact ID first and then forgives
+           extra zeros itself (SongData::getSongById). */
+        return `${prefix}-${match[2].padStart(4, '0')}`;
     }
 
     /**

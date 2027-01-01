@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- fix(web): songs with six-digit IDs (saved without a number) open again; the router no longer strips their leading zeros (#2598).
 - fix(api): `admin_organisation_update` keeps fields that are left out; `null`, `''` or `[]` clears; changing the main licence keeps the others (#2581).
 - fix(admin): Print Templates and the songbook edit box warn about unsaved changes; Organisations, Collections and Licence Types keep typed values when a save is refused (#2579, #2377).
 - fix(apple): opening a second song no longer shows "Couldn't Load Song" with the tab bar over its buttons; a first "public-domain only" answer now clears the stored list and saved songs (#2580).
