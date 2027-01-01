@@ -36,16 +36,11 @@ extension AppRootViewModel {
     /// `SongEntityQuery.entities(matching:)`/`entities(for:)` have no good
     /// way to surface a thrown error to the Shortcuts/Siri UI anyway.
     public func songSummariesForIntents() async -> [SongSummary] {
-        if case .loaded(let songs) = catalogueLoadState {
-            return songs
-        }
-        if let cached = try? await offlineStore.allSongSummaries(), !cached.isEmpty {
-            return cached
-        }
+        // The same pool the number pad and shuffle use (`+SongPool.swift`).
+        let known = await songPool().songs
+        if case .loaded = catalogueLoadState { return known }
+        if !known.isEmpty { return known }
         await loadCatalogueIfNeeded()
-        if case .loaded(let songs) = catalogueLoadState {
-            return songs
-        }
-        return []
+        return await songPool().songs
     }
 }
