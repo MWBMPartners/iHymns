@@ -90,11 +90,13 @@ function duplicateMergeRows(\mysqli $db, string $sql, string $types, mixed ...$v
 /**
  * Move the duplicate's records to the survivor.
  *
+ * `$moveHolders` is false when the person said no to its copyright: its holders stay on it.
+ *
  * @return list<array<string,mixed>> rows of the duplicate that could not be kept as
  *         they were (the kept song already had its own); the caller records them.
  * @throws \mysqli_sql_exception so the whole merge rolls back.
  */
-function duplicateMergeRecordsApply(\mysqli $db, string $survivor, string $duplicate): array
+function duplicateMergeRecordsApply(\mysqli $db, string $survivor, string $duplicate, bool $moveHolders = true): array
 {
     $notKept = [];
 
@@ -150,7 +152,7 @@ function duplicateMergeRecordsApply(\mysqli $db, string $survivor, string $dupli
         duplicateMergeRun($db, 'UPDATE IGNORE `tblSongRoyaltyIds` SET `SongId` = ? WHERE `SongId` = ?', 'ss', $survivor, $duplicate);
     }
 
-    if (duplicateMergeTableExists($db, 'tblSongCopyrightHolders')) {
+    if ($moveHolders && duplicateMergeTableExists($db, 'tblSongCopyrightHolders')) {
         $notKept = array_merge($notKept, duplicateMergeHolders($db, $survivor, $duplicate));
     }
 

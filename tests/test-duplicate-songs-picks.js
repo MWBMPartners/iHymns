@@ -264,7 +264,7 @@ async function press(selector, ticked, keep, yes = false) {
         && !stays.posts[1].has('confirmWordsLost') && !stays.posts[1].has('confirmChordsLost'));
 
     /* 4e. #2508, D-238 — one question for the whole run about the details nobody can be sure of. */
-    async function mergeAsking({ choices, ticked = false, stale = false, ids = ['A-1', 'B-1', 'C-1', 'D-1'] }) {
+    async function mergeAsking({ choices, ticked = false, stale = false, dropped = false, ids = ['A-1', 'B-1', 'C-1', 'D-1'] }) {
         const seen = { posts: [], dialogs: [], previews: 0, notes: [] };
         let click = null;
         const picks = ids.map((value) => ({ value, dataset: { book: value.split('-')[0] } }));
@@ -291,7 +291,7 @@ async function press(selector, ticked, keep, yes = false) {
                 const id = sent.get('duplicate_id');
                 if (sent.get('action') === 'merge_preview') {
                     seen.previews++;
-                    return Promise.resolve({ ok: true, json: () => Promise.resolve({ success: true, arriving: [], details: { ask: ask(id), stay: [{ label: 'Tune of ' + id }] } }) });
+                    return Promise.resolve({ ok: true, json: () => Promise.resolve({ success: true, arriving: [], details: { ask: ask(id).concat(dropped ? [{ key: 'field_copyright:' + id, kind: 'field_copyright', label: 'Copyright of ' + id, why: 'x' }] : []), stay: [{ label: 'Tune of ' + id }] } }) });
                 }
                 seen.posts.push(sent);
                 const again = stale && seen.posts.length === 1;
@@ -329,6 +329,13 @@ async function press(selector, ticked, keep, yes = false) {
     check('a changed question is asked again for that song only', changed.dialogs.length === 2
         && changed.dialogs[1].title.includes('B-1') && changed.posts.length === 4 && changed.posts[1].get('detailsShown') === 'subtitle:B-1x'
         && changed.posts[1].get('detailsCopy') === '' && changed.posts[2].get('detailsCopy') === 'subtitle:C-1');
+    const first = /only the first/i;
+    check('two songs offering the same detail: the box says only the first is used', first.test(all.dialogs[0].body)
+        && each.dialogs.slice(1, 3).every((d) => first.test(d.body)));
+    check('and says nothing of it for one song', !first.test(one.dialogs[0].body));
+    const gone = await mergeAsking({ choices: ['none', 'all'], stale: true, dropped: true });
+    check('a no to a question that has gone is still sent', gone.posts[1].get('detailsShown') === 'subtitle:B-1x,field_copyright:B-1'
+        && gone.posts[1].get('detailsCopy') === 'subtitle:B-1x');
 
     /* 5. #2441 step 6 — Auto-link lists first, ticks nothing, then sends the ticked groups. */
     const made = [];

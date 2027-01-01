@@ -26354,13 +26354,16 @@ if ($action !== null) {
          * ----------------------------------------------------------------- */
 
         /* POST body: { survivor_id, duplicate_id, force?: bool, confirmDifferent?: bool,
-                        preview?: bool, arrivingPublicDomain?: "yes"|"no", arrivingShown?: string[], confirmChordsLost?: bool }
+                        preview?: bool, arrivingPublicDomain?: "yes"|"no", arrivingShown?: string[],
+                        detailsShown?: string[], detailsCopy?: string[] }
            preview: true changes nothing and lists the files and chords the merge would put under
            the survivor's music public-domain confirmation (D-236). No answer = "no".
-           A 409 `chords_lost` lists, in `chordsLost`, chords that cannot be moved and would be
-           deleted; confirmChordsLost accepts that (D-237).
-           A 409 `words_differ` / `words_lost` lists the words, notes or singing parts in `lost`;
-           confirmDifferent / confirmWordsLost accept them (#2441).
+           A merge deletes nothing (D-238): confirmWordsLost and confirmChordsLost are accepted and
+           ignored. A 409 `words_differ` is answered with confirmDifferent; `lost` and `chordsLost`
+           list what would stay on the hidden copy.
+           A 409 `details_ask` lists the questions in `details.ask`; send their keys in
+           `detailsShown` and those answered yes in `detailsCopy`. Send a key answered no even if
+           its question has since gone: titles and copyright holders then stay on the other copy.
            force=1 is the #1218 §2 type-to-confirm escape hatch for a
            same-official-songbook pair — the confirm ceremony itself lives
            client-side; the server only re-checks the boolean + re-derives

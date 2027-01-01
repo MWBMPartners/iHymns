@@ -328,8 +328,8 @@ chk('the year is copied; ISWC and copyright wording wait for an answer', $r['ok'
 $pub = $add('tblPublishers', ['Name' => 'Lantern Press', 'Slug' => 'lantern-press']);
 [$a, $b] = $pair($two(), $two(), [], ['Copyright' => 'Public words']);
 $holder = $add('tblSongCopyrightHolders', ['SongId' => $b, 'PublisherId' => $pub]);
-$r = $merge($a, $b);
-chk('the copyright holder row itself arrives, not a remade one', $r['ok']
+$r = mergeAnswering($db, true, $a, $b, true, 1, true, true, null, true);
+chk('yes: the copyright holder row itself arrives, not a remade one', $r['ok']
     && (string)$one("SELECT SongId FROM tblSongCopyrightHolders WHERE Id = {$holder}") === $a, json_encode($r));
 
 /* Alternative titles of the other copy arrive once. */

@@ -797,11 +797,34 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 var text = questions.map(function (q) { return '• ' + q.label + (q.why ? ' (' + q.why + ')' : ''); }).join('\n');
                 return stays.length ? text + '\nStays on the removed copy either way:\n' + stays.map(function (x) { return x.label; }).join('\n') : text;
             }
+            /* Two songs offering one detail: the first merged fills it, the next keeps its own.
+                   Alternative titles are added to, so both are used. */
+            function shared(found) {
+                var seen = {};
+                return dups.some(function (id) {
+                    return found[id] && found[id].details.ask.some(function (q) {
+                        if (q.kind === 'field_altTitles') { return false; }
+                        if (seen[q.kind] && seen[q.kind] !== id) { return true; }
+                        seen[q.kind] = id;
+                        return false;
+                    });
+                });
+            }
+            var onlyFirst = '';
+            /* A question asked again replaces the earlier answers of its kind. The others are
+               still sent, so a "no" is not forgotten when its question has gone. */
+            function keepEarlier(before, now) {
+                var kind = function (k) { return k.split(':')[0]; };
+                var kinds = now.shown.map(kind);
+                var older = before.shown.filter(function (k) { return kinds.indexOf(kind(k)) === -1; });
+                return { shown: now.shown.concat(older),
+                    copy: now.copy.concat(before.copy.filter(function (k) { return older.indexOf(k) !== -1; })) };
+            }
             async function askOne(dup, details) {
                 var choice = await window.iHymnsConfirm.choose({
                     title: 'Copy these details from ' + nameOf(dup) + '?',
                     body: 'It is not certain they belong on ' + nameOf(survivor) + '.\n\n' + listed(details.ask, details.stay)
-                        + '\n\nWhat is not copied stays on ' + nameOf(dup) + ', in Deleted songs.',
+                        + '\n\nWhat is not copied stays on ' + nameOf(dup) + ', in Deleted songs.' + onlyFirst,
                     choices: [{ id: 'all', label: 'Copy these' }, { id: 'none', label: 'Do not copy', primary: true }, { id: 'stay', label: 'Do not merge this one' }]
                 });
                 if (choice === 'stay') { return false; }
@@ -813,6 +836,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 var asking = dups.filter(function (id) { return found[id].details.ask.length; });
                 dups.forEach(function (id) { answers[id] = { shown: keysOf(found[id].details.ask), copy: [] }; });
                 if (!asking.length) { return answers; }
+                onlyFirst = shared(found) ? '\n\nWhere two of these songs offer the same detail, only the first one\'s is used.' : '';
                 var choice = 'all';
                 if (!quick || !quick.checked) {
                     var choices = [{ id: 'all', label: 'Copy all' }];
@@ -822,7 +846,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                         title: 'Copy these details too?',
                         body: 'It is not certain these belong on ' + nameOf(survivor) + '.\n\n'
                             + asking.map(function (id) { return nameOf(id) + ':\n' + listed(found[id].details.ask, found[id].details.stay); }).join('\n\n')
-                            + '\n\nWhat is not copied stays on the removed copy, in Deleted songs.',
+                            + '\n\nWhat is not copied stays on the removed copy, in Deleted songs.' + onlyFirst,
                         choices: choices
                     });
                 }
@@ -899,10 +923,11 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                         /* D-238 — a question changed since it was asked: ask again for this song only. */
                         if (res.reason === 'details_ask') {
                             askedAgain++;
-                            details = quick && quick.checked
+                            var again = quick && quick.checked
                                 ? { shown: keysOf(res.details.ask), copy: keysOf(res.details.ask) }
                                 : await askOne(dups[i], res.details);
-                            if (details === false) { declined = true; break; }
+                            if (again === false) { declined = true; break; }
+                            details = keepEarlier(details, again);
                             answer = await arrivingFor(dups[i], await preview(dups[i]), details);
                             if (answer === false) { declined = true; break; }
                             res = await mergeOne(dups[i], yesDifferent, answer, details);

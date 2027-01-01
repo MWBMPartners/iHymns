@@ -19286,6 +19286,10 @@ paths:
         answers do not stand for `confirmDifferent` or
         `arrivingPublicDomain`. What is not copied stays on the hidden copy
         and is listed in `leftOnRemoved`.
+        A "no" to the copyright question keeps the other copy's copyright holders
+        on it, and a "no" to the alternative titles question keeps its titles.
+        Send a key answered no even if its question has since gone. Where two
+        merges offer the same detail, the first is used.
         When the survivor's MUSIC is confirmed as public domain, media and
         chords moving onto it would come under that confirmation. Send
         `preview: true` first (nothing is changed) to get the list. Then send

@@ -56,13 +56,16 @@ const DUPLICATE_MERGE_LINKED_FIELDS = ['tune', 'firstPublishedYear', 'iswc', 'or
  *
  * @param array<string,mixed> $words from duplicateMergeWordsPlan()
  * @return array{copy:list<string>, ask:list<array{key:string,kind:string,label:string,why:string}>,
- *         stay:list<string>, asks:array<string,array<string,mixed>>, run:list<\Closure>, late:list<\Closure>}
- *   `copy` and `stay` are lines a person can read. `ask` is one question for each kind of
+ *         stay:list<string>, asks:array<string,array<string,mixed>>, run:list<\Closure>, late:list<\Closure>,
+ *         held:array{titles:string,holders:string}}
+ *   `held`: how the other copy's own title and copyright holder rows are listed when they are
+ *   not to move ('' = it has none). `copy` and `stay` are lines a person can read. `ask` is one question for each kind of
  *   detail; `asks` holds what a yes to each does, by the question's key.
  */
 function duplicateMergeDetailsPlan(\mysqli $db, string $survivor, string $duplicate, array $words, ?int $userId): array
 {
-    $out = ['copy' => [], 'ask' => [], 'stay' => [], 'asks' => [], 'run' => [], 'late' => []];
+    $out = ['copy' => [], 'ask' => [], 'stay' => [], 'asks' => [], 'run' => [], 'late' => [],
+        'held' => duplicateMergeHeld($db, $duplicate)];
     /* Text of a kind => how many times, so "Translation" is listed once with a count. */
     $count = ['copy' => [], 'stay' => []];
     $say = static function (string $to, string $what, int $n = 1) use (&$count): void {
@@ -348,7 +351,7 @@ function duplicateMergeDetailsPlan(\mysqli $db, string $survivor, string $duplic
         $label = $from['label'] ?? null;
         if (!$blank($label) && (string)$label !== (string)($into['label'] ?? '')) {
             if (!$blank($into['label'] ?? null)) {
-                $say('stay', 'Section names');
+                $say('stay', "Section names: {$label}");
             } elseif ($from['type'] !== $into['type']) {
                 $ask('section_names', 'Section names', 'the sections are of different types', [$b, $label],
                     ['changes' => [$b => ['label' => $label]]]);
@@ -363,12 +366,12 @@ function duplicateMergeDetailsPlan(\mysqli $db, string $survivor, string $duplic
                 $changes[$b]['sourceWorkId'] = $work;
                 $say('copy', 'The work a section comes from');
             } else {
-                $say('stay', 'The work a section comes from');
+                $say('stay', duplicateMergeWorkLabel($db, [$work]));
             }
         }
         if ($from['language'] !== null && $from['language'] !== $into['language']) {
             if ($into['language'] !== null) {
-                $say('stay', 'Section languages');
+                $say('stay', "Section languages: {$from['language']}");
             } elseif (!$sameLanguage) {
                 $ask('section_languages', 'Section languages', 'the two songs are not in the same language', [$b, $from['language']],
                     ['changes' => [$b => ['language' => $from['language']]]]);
@@ -380,7 +383,7 @@ function duplicateMergeDetailsPlan(\mysqli $db, string $survivor, string $duplic
         foreach ($from['lines'] as $i => $_) {
             $theirs = $from['languages'][$i] ?? null;
             if ($theirs === null || ($into['languages'][$i] ?? null) === $theirs) { continue; }
-            if (($into['languages'][$i] ?? null) !== null) { $say('stay', 'Line languages'); continue; }
+            if (($into['languages'][$i] ?? null) !== null) { $say('stay', "Line languages: {$theirs}"); continue; }
             if (!$sameLanguage) {
                 $ask('line_languages', 'Line languages', 'the two songs are not in the same language', [$b, $i, $theirs],
                     ['changes' => [$b => ['languages' => [$i => $theirs]]]]);
@@ -444,7 +447,8 @@ function duplicateMergeDetailsPlan(\mysqli $db, string $survivor, string $duplic
     if ($main === null && !$words['moveIn']) {
         foreach (['label' => 'Section names', 'sourceWorkId' => 'The work a section comes from', 'language' => 'Section languages'] as $key => $name) {
             $theirs = array_filter(array_column($goneSections, $key), static fn(mixed $v): bool => !$blank($v));
-            if (array_diff($theirs, array_column($keptSections, $key), $asked[$key]) !== []) { $say('stay', $name); }
+            $only = array_values(array_unique(array_diff($theirs, array_column($keptSections, $key), $asked[$key])));
+            if ($only !== []) { $say('stay', $key === 'sourceWorkId' ? duplicateMergeWorkLabel($db, $only) : $name . ': ' . implode(', ', $only)); }
         }
     }
     $out['sections'] = ['song' => $survivor, 'changes' => $changes, 'chords' => $words['chordsOnto']];
@@ -523,7 +527,7 @@ function duplicateMergeDetailsPlan(\mysqli $db, string $survivor, string $duplic
             $out['run'][] = $run('UPDATE tblSongs SET Genre = ? WHERE SongId = ?', 'ss', $d['Genre'], $survivor);
             $say('copy', 'Genre');
         } else {
-            $say('stay', 'Genre');
+            $say('stay', "Genre: {$d['Genre']}");
         }
     }
     /* The licence needed for the words and for the music: asked only when the kept song names
@@ -547,7 +551,7 @@ function duplicateMergeDetailsPlan(\mysqli $db, string $survivor, string $duplic
             $ask('subtitle', "Subtitle: {$d['Subtitle']}", 'the song you keep has none', (string)$d['Subtitle'],
                 ['run' => [$run('UPDATE `tblSongs` SET `Subtitle` = ? WHERE `SongId` = ?', 'ss', $d['Subtitle'], $survivor)]]);
         } else {
-            $say('stay', 'Subtitle');
+            $say('stay', "Subtitle: {$d['Subtitle']}");
         }
     }
     if (!$blank($d['Upc']) && (string)$d['Upc'] !== (string)$s['Upc']) {
@@ -555,13 +559,13 @@ function duplicateMergeDetailsPlan(\mysqli $db, string $survivor, string $duplic
             $out['run'][] = $run('UPDATE tblSongs SET Upc = ? WHERE SongId = ?', 'ss', $d['Upc'], $survivor);
             $say('copy', 'UPC barcode number');
         } else {
-            $say('stay', 'UPC barcode number');
+            $say('stay', "UPC barcode number: {$d['Upc']}");
         }
     }
     $language = (string)$d['Language'];
     if ($language !== 'und' && $language !== '' && !$sameLanguage) {
         if ((string)$s['Language'] !== 'und') {
-            $say('stay', 'Song language');
+            $say('stay', "Song language: {$language}");
         } else {
             /* The editor's path: the title follows its new language (D-232). */
             $set = static function () use ($db, $survivor, $language, $userId): void {
@@ -577,7 +581,7 @@ function duplicateMergeDetailsPlan(\mysqli $db, string $survivor, string $duplic
         }
     }
 
-    duplicateMergeLinkedPlan($db, $survivor, $duplicate, $userId, $say, $out['late'], $ask);
+    duplicateMergeLinkedPlan($db, $survivor, $duplicate, $userId, $say, $out['late'], $ask, $out['held']);
 
     foreach ($count as $to => $list) {
         foreach ($list as $what => $n) { $out[$to][] = $n > 1 ? "{$what} ({$n})" : (string)$what; }
@@ -613,8 +617,7 @@ function duplicateMergePreview(\mysqli $db, string $survivor, string $duplicate,
     $words = duplicateMergeWordsPlan($db, $survivor, $duplicate);
     $plan = duplicateMergeDetailsPlan($db, $survivor, $duplicate, $words, $userId);
     $out = $none;
-    $out['details'] = duplicateMergeDetailsPublic($plan['copy'], $plan['ask'], array_values(array_unique(array_merge(
-        $words['lostLines'], duplicateMergeDetailsLeft($plan), $words['chordsLost']))));
+    $out['details'] = duplicateMergeDetailsPublic($plan['copy'], $plan['ask'], duplicateMergeStayEitherWay($plan, $words));
     if (duplicateMergeMusicConfirmed($db, $survivor)) {
         $chords = $words['chordsAsk'];
         if ($chords['from'] > 0) { $words['chordsFrom'] = $chords['from']; }
@@ -654,7 +657,7 @@ function duplicateMergeDetailsChoose(array $plan, array $accepted): array
         array_push($plan['run'], ...$a['run']);
         array_push($plan['late'], ...$a['late']);
         $plan['sections']['changes'] = array_replace_recursive($plan['sections']['changes'], $a['changes']);
-        $plan['stay'] = array_values(array_diff($plan['stay'], $a['unstay']));
+        $plan['stay'] = duplicateMergeUnstay($plan['stay'], $a['unstay']);
         if ($a['chords'] !== null) {
             $plan['chords'] = $a['chords'];
             $plan['sections']['chords'] = $a['chords']['onto'];
@@ -760,12 +763,12 @@ function duplicateMergeKeyPlan(\mysqli $db, string $survivor, string $duplicate,
             $later[] = $run('UPDATE tblSongKeys SET Tempo = ? WHERE SongId = ?', 'is', (int)$d['Tempo'], $survivor);
             $say('copy', 'Tempo');
         } else {
-            $say('stay', 'Tempo');
+            $say('stay', "Tempo: {$d['Tempo']}");
         }
     }
     if ($key !== '' && $key !== trim((string)$s['OriginalKey'])) {
         if (trim((string)$s['OriginalKey']) !== '') {
-            $say('stay', 'Key');
+            $say('stay', "Key: {$key}");
         } elseif ($keptChords) {
             $ask('key', "Key: {$key}", 'the chords of the song you keep will be shown as this key', $key,
                 ['late' => [$run('UPDATE `tblSongKeys` SET `OriginalKey` = ? WHERE `SongId` = ?', 'ss', $key, $survivor)]]);
@@ -780,7 +783,7 @@ function duplicateMergeKeyPlan(\mysqli $db, string $survivor, string $duplicate,
             $ask('time_signature', "Time signature: {$d['TimeSignature']}", 'the song you keep says 4/4, which may only be the default',
                 $d['TimeSignature'], ['run' => [$run('UPDATE `tblSongKeys` SET `TimeSignature` = ? WHERE `SongId` = ?', 'ss', $d['TimeSignature'], $survivor)]]);
         } else {
-            $say('stay', 'Time signature');
+            $say('stay', "Time signature: {$d['TimeSignature']}");
         }
     }
 }
@@ -789,7 +792,8 @@ function duplicateMergeKeyPlan(\mysqli $db, string $survivor, string $duplicate,
  * The details linked songs share, decided by the same rule that copies them between
  * linked songs (linkedDetailsPlan(): offered, and ticked). No second rule here.
  */
-function duplicateMergeLinkedPlan(\mysqli $db, string $survivor, string $duplicate, ?int $userId, \Closure $say, array &$later, \Closure $ask): void
+function duplicateMergeLinkedPlan(\mysqli $db, string $survivor, string $duplicate, ?int $userId, \Closure $say, array &$later, \Closure $ask,
+    array $held): void
 {
     $loaded = linkedDetailsLoad($db, [$survivor, $duplicate]);
     $source = $loaded['songs'][$duplicate] ?? null;
@@ -805,7 +809,7 @@ function duplicateMergeLinkedPlan(\mysqli $db, string $survivor, string $duplica
         $offer = isset($r['offers']['fill']) ? 'fill' : (isset($r['offers']['add']) ? 'add' : null);
         if (!$sure && $offer === null) {
             if (!linkedDetailsBlank($key, $source['values'][$key]) && !linkedDetailsSameValue($key, $source, $target)) {
-                $say('stay', $field['label']);
+                $say('stay', $field['label'] . duplicateMergeValueText($key, $source['values'][$key]));
             }
             continue;
         }
@@ -824,10 +828,94 @@ function duplicateMergeLinkedPlan(\mysqli $db, string $survivor, string $duplica
             $later[] = $step;
             $say('copy', $field['label']);
         } else {
-            $value = is_scalar($after) ? ": {$after}" : '';
-            $ask("field_{$key}", $field['label'] . $value, $r['warning'] ?? 'the two songs may not share this detail', $after, ['late' => [$step]]);
+            /* The question names what it decides: the holders and titles too, as their rows follow the answer. */
+            $name = $key === 'copyright' && $held['holders'] !== '' ? $held['holders'] : $field['label'] . duplicateMergeValueText($key,
+                $key === 'altTitles' ? array_slice($after, count($r['before'])) : $after);
+            $ask("field_{$key}", $name, $r['warning'] ?? 'the two songs may not share this detail',
+                $key === 'copyright' ? [$after, $held['holders']] : $after, ['late' => [$step]]);
         }
     }
+}
+
+/** A detail's value as it follows its name in a list: ": 1901". '' when there is nothing short to show. */
+function duplicateMergeValueText(string $key, mixed $value): string
+{
+    $text = match (true) {
+        is_scalar($value) => (string)$value,
+        $key === 'altTitles' => implode(', ', array_column((array)$value, 'title')),
+        $key === 'copyright' => implode(', ', array_filter([(string)($value['statement'] ?? ''), (string)($value['years'] ?? ''),
+            implode(', ', array_column($value['holders'] ?? [], 'name'))], 'strlen')),
+        default => (string)($value['name'] ?? ''),
+    };
+    return trim($text) === '' ? '' : ": {$text}";
+}
+
+/** @param list<int|string> $ids work ids */
+function duplicateMergeWorkLabel(\mysqli $db, array $ids): string
+{
+    $names = !duplicateMergeTableExists($db, 'tblWorks') ? [] : array_column(
+        $db->query('SELECT `Title` FROM `tblWorks` WHERE `Id` IN (' . implode(',', array_map('intval', $ids)) . ') ORDER BY `Id`')
+            ->fetch_all(MYSQLI_ASSOC), 'Title');
+    return 'The work a section comes from' . ($names === [] ? '' : ': ' . implode(', ', $names));
+}
+
+/**
+ * The rows that follow a question's answer rather than moving with the merge's other
+ * records: the other copy's alternative titles and copyright holders, named.
+ *
+ * @return array{titles:string,holders:string}
+ */
+function duplicateMergeHeld(\mysqli $db, string $duplicate): array
+{
+    $of = static fn(string $table, string $sql): array => duplicateMergeTableExists($db, $table)
+        ? array_column(duplicateMergeRows($db, $sql, 's', $duplicate), 'n') : [];
+    $titles = $of('tblSongAlternativeTitles', 'SELECT `Title` AS `n` FROM `tblSongAlternativeTitles` WHERE `SongId` = ? ORDER BY `SortOrder`, `Title`');
+    $holders = !duplicateMergeTableExists($db, 'tblPublishers') ? [] : $of('tblSongCopyrightHolders',
+        'SELECT p.`Name` AS `n` FROM `tblSongCopyrightHolders` h JOIN `tblPublishers` p ON p.`Id` = h.`PublisherId`
+          WHERE h.`SongId` = ? ORDER BY h.`SortOrder`, h.`Id`');
+    return ['titles' => $titles === [] ? '' : 'Alternative titles: ' . implode(', ', $titles),
+        'holders' => $holders === [] ? '' : 'Copyright (holders: ' . implode(', ', $holders) . ')'];
+}
+
+/**
+ * Which of those rows stay on the other copy. A "no" keeps them there, even when the
+ * question has since gone. Holders also stay when a copyright question was shown but is no
+ * longer current (an earlier merge in the run filled it: the first one is used). A question
+ * never shown changes nothing.
+ *
+ * @param list<string> $current the keys of the questions as they are now
+ * @return array{titles:bool,holders:bool}
+ */
+function duplicateMergeHolds(array $shown, array $copy, array $current): array
+{
+    $of = static fn(array $keys, string $kind): array => array_values(array_filter($keys,
+        static fn(string $k): bool => str_starts_with($k, "{$kind}:")));
+    $holders = $of($shown, 'field_copyright');
+    return ['titles' => array_diff($of($shown, 'field_altTitles'), $copy) !== [],
+        'holders' => $holders !== [] && array_intersect($holders, $copy, $current) === []];
+}
+
+/** `$stay` without the headings a question covers ("Key" also covers "Key: G"). */
+function duplicateMergeUnstay(array $stay, array $names): array
+{
+    return array_values(array_filter($stay, static fn(string $line): bool => array_filter($names,
+        static fn(string $n): bool => $line === $n || str_starts_with($line, "{$n}:")) === []));
+}
+
+/**
+ * What stays whatever the answers are, for the question box: nothing a question asks about.
+ *
+ * @return list<string>
+ */
+function duplicateMergeStayEitherWay(array $plan, array $words): array
+{
+    $asked = [];
+    foreach ($plan['asks'] as $a) {
+        $plan['stay'] = duplicateMergeUnstay($plan['stay'], $a['unstay']);
+        array_push($asked, ...($a['chords']['lost'] ?? []));
+    }
+    return array_values(array_unique(array_merge($words['lostLines'], duplicateMergeDetailsLeft($plan),
+        array_diff($words['chordsLost'], $asked))));
 }
 
 /**

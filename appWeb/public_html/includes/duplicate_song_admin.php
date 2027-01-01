@@ -422,10 +422,22 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
         $db->rollback();
         return ['ok' => false, 'status' => 409, 'reason' => 'details_ask',
             'error' => "Not merged: some details of {$duplicate} need an answer first.",
-            'details' => duplicateMergeDetailsPublic($details['copy'], $details['ask'], array_values(array_unique(array_merge(
-                $plan['lostLines'], duplicateMergeDetailsLeft($details), $plan['chordsLost']))))];
+            'details' => duplicateMergeDetailsPublic($details['copy'], $details['ask'], duplicateMergeStayEitherWay($details, $plan))];
     }
+    $holds = duplicateMergeHolds($detailsShown ?? [], $detailsCopy, $keys);
     $details = duplicateMergeDetailsChoose($details, array_values(array_intersect($detailsCopy, $detailsShown ?? [], $keys)));
+    /* Rows that stay are listed by name, unless the question's own line already says so. */
+    $stayTables = [];
+    foreach (['titles' => ['tblSongAlternativeTitles', 'Alternative titles'], 'holders' => ['tblSongCopyrightHolders', 'Copyright']] as $what => [$table, $heading]) {
+        $line = $details['held'][$what];
+        if (!$holds[$what] || $line === '') { continue; }
+        $stayTables[] = $table;
+        if ($what === 'holders') {
+            if (!in_array($line, $details['stay'], true)) { $details['stay'] = [...duplicateMergeUnstay($details['stay'], [$heading]), $line]; }
+        } elseif (duplicateMergeUnstay($details['stay'], [$heading]) === $details['stay']) {
+            $details['stay'][] = $line;
+        }
+    }
     if ($details['chords'] !== null) {
         $plan['chordsOnto'] = $details['chords']['onto'];
         $plan['chordsFrom'] = $details['chords']['from'];
@@ -468,7 +480,8 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
         $musicUnconfirmed = $arriving !== [] && $arrivingPublicDomain === null
             && pdUnconfirm($db, [$survivor], 'music') !== [];
         /* #2520 — records that are not in the lists below. */
-        $notKept = array_merge($ccli['notKept'], duplicateMergeRecordsApply($db, $survivor, $duplicate));
+        $notKept = array_merge($ccli['notKept'], duplicateMergeRecordsApply($db, $survivor, $duplicate,
+            !in_array('tblSongCopyrightHolders', $stayTables, true)));
 
         /* A person who had both keeps one favourite, with the themes of both. */
         $tags = static fn(?string $json): array => is_array($list = json_decode((string)$json, true)) ? $list : [];
@@ -483,6 +496,7 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
 
         /* Single-column FK tables. A row that cannot move (the kept song has its own) stays. */
         foreach (DUPLICATE_SONG_MERGE_FK_TABLES_SINGLE as $t) {
+            if (in_array($t, $stayTables, true)) { continue; }   /* the person said no */
             if (in_array($t, DUPLICATE_SONG_MERGE_CREDIT_TABLES, true)) {
                 /* No unique key here, so a name the kept song already has is not added twice. */
                 $sql = "UPDATE `{$t}` d LEFT JOIN `{$t}` k ON k.`SongId` = ? AND BINARY k.`Name` = BINARY d.`Name`

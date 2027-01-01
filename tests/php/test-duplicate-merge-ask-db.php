@@ -214,6 +214,81 @@ foreach ([true, false] as $yes) {
     }
 }
 
+/* #2508 review — an answer of no keeps alternative titles and copyright holders where they are. */
+$alt = static fn(string $song, string $title) => $add('tblSongAlternativeTitles', ['SongId' => $song, 'Title' => $title]);
+$titles = static fn(string $song): string => (string)$one("SELECT GROUP_CONCAT(Title ORDER BY Title SEPARATOR '|') FROM tblSongAlternativeTitles WHERE SongId = '{$song}'");
+$pub = [];
+foreach (['Alpha Music', 'Beta Press'] as $i => $name) {
+    $pub[] = $add('tblPublishers', ['Name' => $name, 'Slug' => 'pub-' . $i]);
+}
+$holder = static fn(string $song, int $p) => $add('tblSongCopyrightHolders', ['SongId' => $song, 'PublisherId' => $pub[$p], 'Role' => 'holder']);
+$holders = static fn(string $song): int => (int)$one("SELECT COUNT(*) FROM tblSongCopyrightHolders WHERE SongId = '{$song}'");
+$other = static fn(): array => [$sec(array_replace($v1, [0 => 'one candle by the gate'])), $sec($v2, [], 2)];
+$rightsPair = static function (array $going = ['Copyright' => 'Copyright 1901 Alpha']) use ($pair, $two, $other, $alt, $holder): array {
+    /* One line differs, so the words are not a plain fact and the title is a question. */
+    [$a, $b] = $pair($two(), $other(), [], $going);
+    $alt($b, 'Lantern song');
+    $holder($b, 0);
+    $holder($b, 1);
+    return [$a, $b];
+};
+foreach ([false, true] as $yes) {
+    [$a, $b] = $rightsPair();
+    $r = $merge($a, $b);
+    $labels = implode(' / ', array_column($r['details']['ask'] ?? [], 'label'));
+    chk('the copyright question names the holders', str_contains($labels, 'Alpha Music') && str_contains($labels, 'Beta Press'), $labels);
+    chk('the titles question names the title', str_contains($labels, 'Lantern song'), $labels);
+    $r = $merge($a, $b, $keysFor($r), $yes ? $keysFor($r) : []);
+    $state = json_encode([$titles($a), $titles($b), $holders($a), $holders($b), $r]);
+    if ($yes) {
+        chk('yes: the title and the holders are on the kept song', $r['ok'] && $titles($a) === 'Lantern song' && $holders($a) === 2 && $holders($b) === 0, $state);
+    } else {
+        chk('no: the title stays on the removed copy', $r['ok'] && $titles($a) === '' && $titles($b) === 'Lantern song', $state);
+        chk('no: the holders stay on the removed copy', $holders($a) === 0 && $holders($b) === 2 && (string)$value($a, 'CopyrightHolder') === '', $state);
+        chk('and both are listed by name', $listed($r, 'Copyright (holders: Alpha Music, Beta Press)') && $listed($r, 'Alternative titles: Lantern song'), $state);
+    }
+}
+/* Nothing asked about them: they move, as before. */
+[$a, $b] = $pair($two(), $two());
+$alt($b, 'Wicker lantern');
+$holder($b, 0);
+$r = $merge($a, $b, []);
+chk('not asked: the title and holder rows move as before', $r['ok'] && $titles($a) === 'Wicker lantern' && $holders($a) === 1,
+    json_encode([$r, $titles($a), $holders($a)]));
+
+/* Two songs offer the same: the first is used, the second is listed with its value and keeps its rows. */
+[$a, $b] = $rightsPair(['Copyright' => 'Copyright 1901 Alpha', 'Subtitle' => 'Evening setting']);
+[, $c] = $pair($two(), $other(), [], ['Copyright' => 'Copyright 1950 Beta', 'Subtitle' => 'Another setting']);
+$holder($c, 1);
+$ofB = $keysFor(duplicateMergePreview($db, $a, $b, 1));
+$ofC = $keysFor(duplicateMergePreview($db, $a, $c, 1));
+$merge($a, $b, $ofB, $ofB);
+$r = $merge($a, $c, $ofC, $ofC);
+chk('the second is listed with its value', $r['ok'] && $listed($r, 'Subtitle: Another setting'), json_encode($r));
+chk('and its holders, not used, stay on it', $holders($c) === 1 && $holders($a) === 2 && $listed($r, 'Copyright (holders: Beta Press)'),
+    json_encode([$r, $holders($a), $holders($c)]));
+/* A no stays a no when the question has gone by the time of the merge. */
+[$a, $b] = $rightsPair();
+$asked = $keysFor($merge($a, $b));
+$db->query("UPDATE tblSongs SET Copyright = 'Their own wording' WHERE SongId = '{$a}'");
+$r = $merge($a, $b, $asked, []);
+$r = ($r['ok'] ?? false) ? $r : $merge($a, $b, array_merge($asked, $keysFor($r)), []);
+chk('a no still holds when the question is gone', $r['ok'] && $holders($b) === 2 && $holders($a) === 0, json_encode([$r, $holders($a), $holders($b)]));
+
+/* What is asked about, or will be copied, is not listed as staying either way. */
+$stays = static fn(array $r): string => implode(' / ', array_column($r['details']['stay'] ?? [], 'label'));
+[$a, $b] = $pair($two(), $two(['chords' => ['G', 'D', null, null, null, null]]), [], []);
+$add('tblSongKeys', ['SongId' => $a, 'OriginalKey' => 'C']);
+$add('tblSongKeys', ['SongId' => $b, 'OriginalKey' => 'G']);
+foreach (['preview' => duplicateMergePreview($db, $a, $b, 1), '409' => $merge($a, $b)] as $where => $r) {
+    chk("{$where}: the key and chords asked about are not listed as staying", $kinds($r) === ['chords']
+        && !preg_match('/(^| \/ )Key|G - /', $stays($r)), $stays($r));
+}
+[$a, $b] = $pair($two(), $two(), $confirmed);
+$add('tblLyricLineTranslations', ['LineId' => $lineId($b), 'LyricsId' => $lyrics($b), 'TargetLanguage' => 'cy', 'Text' => 'Un']);
+$r = duplicateMergePreview($db, $a, $b, 1);
+chk('preview: a translation asked about is not listed as staying', !str_contains($stays($r), 'Translation'), $stays($r));
+
 $db->query('DROP DATABASE `' . DB_NAME . '`');
 echo "\n{$pass} passed, {$fail} failed\n";
 exit($fail ? 1 : 0);
