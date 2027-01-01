@@ -302,6 +302,7 @@ export const editorApi = {
 
     /* Musician names for the Voices panel (#2597). */
     searchMusicians:   (q, limit)                => getJson('musician_search', { q: q || '', limit: limit || 10 }),
+    registerVocalSinger: (songId, partId)        => postJson('vocal_part_singer_register', { songId: songId, partId: partId }),
 
     /* Publisher registry typeahead + the ONE copyright-holder write (#1862,
        activating the #1864 dormant CopyrightHolderId FK). searchPublishers

@@ -29322,6 +29322,49 @@ paths:
           description: The vocal-part tables (#1137) are not migrated
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
+  /manage/editor/api2.php?action=vocal_part_singer_register:
+    post:
+      operationId: editorVocalPartSingerRegister
+      tags: [Editor API v2]
+      summary: Add a part's typed singer name to Musicians and link it (#2597)
+      description: |
+        POST, editor role only (`edit_songs` entitlement). The editor calls this
+        on Save. A name already in Musicians is linked, not added again. A part
+        that no longer exists or is already linked succeeds and changes nothing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [songId, partId]
+              properties:
+                songId: { type: string }
+                partId: { type: integer }
+      responses:
+        "200":
+          description: Done
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  musicianId: { type: integer, description: "0 when there was nothing to add." }
+                  vocalParts: { type: object }
+        "400":
+          description: Missing songId or partId
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: The edit_songs entitlement is required
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: Song not found
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: The vocal-part tables are not migrated
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
   /manage/editor/api2.php?action=vocal_part_delete:
     post:
       operationId: editorVocalPartDelete

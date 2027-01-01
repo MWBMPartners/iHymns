@@ -6399,6 +6399,32 @@ try {
         break;
     }
 
+    /* ---- vocal_part_singer_register (POST, #2597) - { songId, partId }. The
+           Save half of a typed singer name: add it to Musicians if it is not
+           there (the same way credits do, D-255) and link the part. A part that
+           has gone or is already linked is a quiet success, so a later Save is
+           never stuck on it. ---- */
+    case 'vocal_part_singer_register': {
+        $songId = trim((string)($body['songId'] ?? ''));
+        $partId = (int)($body['partId'] ?? 0);
+        if ($songId === '' || $partId <= 0) { ed2_respond(['ok' => false, 'error' => 'songId + partId are required.'], 400); }
+        ed2_requireEntitlement('edit_songs');
+        if (!ed2_songExists($db, $songId)) { ed2_respond(['ok' => false, 'error' => 'Song not found.'], 404); }
+        if (!vocalPartsTablesReady($db)) { ed2_respond(['ok' => false, 'error' => 'Vocal-part tables are not migrated.'], 409); }
+        $db->begin_transaction();
+        try {
+            $result = vocalPartsRegisterSinger($db, $songId, $partId);
+            if ($result['linked']) { ed2_touchRevision($db, $songId, $ed2UserId, 'vocal_parts'); }
+            $db->commit();
+        } catch (\Throwable $e) {
+            $db->rollback();
+            throw $e;
+        }
+        logActivity('song.vocalParts.singer', 'song', $songId, ['id' => $partId, 'musicianId' => $result['musicianId']]);
+        ed2_respond(['ok' => true, 'musicianId' => $result['musicianId'], 'vocalParts' => vocalPartsForSong($db, $songId)]);
+        break;
+    }
+
     /* ---- vocal_part_delete (POST) — { songId, id }. FK CASCADE drops its
            own line/span/word rows too; a round voice that named this part
            becomes an un-named "Voice N" rather than being deleted itself

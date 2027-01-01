@@ -26,7 +26,7 @@
  *       a REAL `case '...':` in api2.php — the same property
  *       tests/php/test-editor-api2-contract.php proves from the PHP side,
  *       parsed fresh here from THIS feature's own methods. A floor-AND-ceiling
- *       count of exactly eight, so a deleted method is caught as surely as a
+ *       count of exactly nine, so a deleted method is caught as surely as a
  *       renamed one.
  *   (3) `editor2.php` serves the vocal-part-kind vocabulary from the ONE PHP
  *       core (`vocalPartsKindsProjection()`), gated on `vocalPartsTablesReady()`
@@ -140,7 +140,7 @@ check('parsed a plausible number of api2.php server cases (>= 20)', serverAction
 const clientMethods = Array.from(
     client.matchAll(/(\w+)\s*:\s*\([^)]*\)\s*=>\s*postJson\(\s*'((?:vocal_|round_)[a-z0-9_]+)'/gi)
 );
-check(`api-client.js exposes exactly eight vocal/round methods (found ${clientMethods.length})`, clientMethods.length === 8);
+check(`api-client.js exposes exactly nine vocal/round methods (found ${clientMethods.length})`, clientMethods.length === 9);
 for (const [, method, action] of clientMethods) {
     check(`api2.php has a real \`case '${action}':\` for api-client.editorApi.${method} (a mismatch here 404s/400s at click time with no build-time signal)`,
         serverActions.has(action));
@@ -169,30 +169,35 @@ let panelForVocabCheck = panel.replace(/const\s+FALLBACK_KINDS\s*=\s*\[[\s\S]*?\
    flag it. */
 panelForVocabCheck = panelForVocabCheck.replace(/'role'\s*,\s*'group'/g, '');
 
-const ALLOWED_EXTRA = { 'named-singer': 2, group: 1 };
+const ALLOWED_EXTRA = { group: 1 };
 for (const key of realKeys) {
     const re = new RegExp("'" + key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + "'", 'g');
     const count = (panelForVocabCheck.match(re) || []).length;
     const allowed = ALLOWED_EXTRA[key] || 0;
     check(`voices-panel.js: '${key}' appears outside FALLBACK_KINDS no more than its allowance (${count} <= ${allowed})`, count <= allowed);
 }
-check("voices-panel.js contains the ONE allowed comparison kind === 'named-singer'", /kind\s*===\s*'named-singer'/.test(panel));
+check("the server's personOnly flag, not a typed kind name, decides what the Role list leaves out", /filter\(\(k\) => !k\.personOnly\)/.test(panel));
 check("voices-panel.js contains the ONE allowed comparison kind === 'group'", /kind\s*===\s*'group'/.test(panel));
 
 /* ---- 5. the part picker is a REAL <select>, never free text (#43) ------ */
 
-check("voices-panel.js builds the part picker as document.createElement('select') (never a text input a curator could type an arbitrary kind into)",
-    /const partSelect = document\.createElement\('select'\)/.test(panel));
+check("voices-panel.js builds the Role picker as document.createElement('select') (never a text input a curator could type an arbitrary kind into)",
+    /const roleSelect = document\.createElement\('select'\)/.test(panel));
 
-/* ---- 6. client-side part dedupe runs BEFORE minting a new part -------- */
+/* ---- 6. #2597: the server decides whether a choice is an existing part -- */
 
-check('resolvePartSelection() checks findExistingPartForKind( before ever calling api.upsertVocalPart( (never mints a duplicate "Women" part on a second Assign)',
-    (() => {
-        const body = (panel.match(/async function resolvePartSelection\([\s\S]*?\n    \}\n/) || [''])[0];
-        const iFind = body.indexOf('findExistingPartForKind(');
-        const iMint = body.indexOf('api.upsertVocalPart(');
-        return iFind !== -1 && iMint !== -1 && iFind < iMint;
-    })());
+const resolveBody = (panel.match(/async function resolvePartSelection\([\s\S]*?\n    \}\n/) || [''])[0];
+check('the panel holds no part-matching rule of its own', !/findExistingPartForKind/.test(panel) && !/\.find\(\(p\)/.test(resolveBody));
+check('nothing chosen is refused before any call', resolveBody.indexOf('throw new VoicesUiError') !== -1
+    && resolveBody.indexOf('throw new VoicesUiError') < resolveBody.indexOf('api.upsertVocalPart('));
+check('only what was chosen is sent (role, musician id, else typed name)',
+    /partInput\.kind = draft\.kind/.test(resolveBody) && /partInput\.musicianId = draft\.musicianId/.test(resolveBody) && /else if \(name\) \{ partInput\.singerName = name/.test(resolveBody));
+check('the Musician box is the shared search, never a plain text box into Musicians (#43)',
+    /iHymnsPlaceSearch\.attach\(input,/.test(panel) && /action=musician_search/.test(panel));
+check('adding a name to Musicians only happens from the Save queue (#58)',
+    (panel.match(/api\.registerVocalSinger\(/g) || []).length === 1 && /singerQueue\.queue\(partId, \(\) => api\.registerVocalSinger\(/.test(panel));
+check('structure-tab.js gives that queue the registry phase and no auto-save timer',
+    /tab: 'structure-singers', phase: 'registry', onAutoSave: null/.test(struct) && /registerPending\(pwSingers\)/.test(struct));
 
 /* ---- 7. D3 auto-save ordering, checked PER WRITE CALL ------------------
  *
@@ -279,9 +284,9 @@ console.log('\nAll v2 "Who sings" panel contract assertions passed.');
  *       assertion (4)'s per-key loop fails (count 1 > allowance 0).
  *   m6  Change the part picker from `document.createElement('select')` to
  *       a `document.createElement('input')` -> assertion (5) fails.
- *   m7  In voices-panel.js, move the `api.upsertVocalPart(` call in
- *       resolvePartSelection() to BEFORE the `findExistingPartForKind(`
- *       check -> assertion (6) fails.
+ *   m7  In voices-panel.js, move the `throw new VoicesUiError` line in
+ *       resolvePartSelection() below the `api.upsertVocalPart(` call ->
+ *       assertion (6) fails.
  *   m8  In the line-assign branch only, move the `api.assignVocalLines(`
  *       call to BEFORE its own `const resolved = await ensureAndResolveIds(
  *       indexes);`/`if (!resolved.ok)` pair -> assertion (7)'s SECOND

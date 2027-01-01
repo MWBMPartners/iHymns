@@ -957,7 +957,7 @@ $pdSuggestForJs = [
                     for (const phase of ['registry', 'identity']) {
                         const queues = pendings.filter((q) => q.phase === phase);
                         if (failed) {
-                            if (queues.some((q) => q.size() > 0)) { held.push(phase === 'registry' ? 'tune, holder and work' : 'songbook and number'); }
+                            if (queues.some((q) => q.size() > 0)) { held.push(phase === 'registry' ? 'tune, holder, work and singer' : 'songbook and number'); }
                             continue;
                         }
                         for (const pwq of queues) { failed += Number(await pwq.flush({ pressedAt })) || 0; }
@@ -997,7 +997,7 @@ $pdSuggestForJs = [
                 if (sending && !lastFailed) { linkedSongs.saved(forSong); }
                 /* #2287 P7 — registry and identity changes never go out from a timer. Say what is waiting. */
                 const waiting = [];
-                if (pendings.some((q) => q.phase === 'registry' && q.size() > 0)) { waiting.push('tune, holder, work'); }
+                if (pendings.some((q) => q.phase === 'registry' && q.size() > 0)) { waiting.push('tune, holder, work, singer'); }
                 if (pendings.some((q) => q.phase === 'identity' && q.size() > 0)) { waiting.push('songbook, number'); }
                 if (waiting.length) { status('Waiting for Save: ' + waiting.join(', ') + '.', 'info'); }
                 refreshSaveState();

@@ -72,12 +72,8 @@
  *  contains no second, hand-typed copy of the 21-kind list (guarded by
  *  `tests/test-v2-voices-ui.js`, mirroring the enrichment panel's own
  *  `LINE_TRANSLATION_KINDS`/`LINE_ANNOTATION_TYPES` lockstep). The ONE
- *  vocabulary member with no fixed word at all — `named-singer` — still
- *  never becomes a free-text box into the vocabulary itself; it is a
- *  free-text NAME for a person, exactly as `tblVocalParts.SingerName`
- *  (a real, first-class column sitting beside the `MusicianId` FK) already
- *  models it. See "NAMED SINGER" below for why this file does not attempt
- *  a live musician-ID search.
+ *  vocabulary member with no fixed word at all, `named-singer`, is not offered
+ *  as a role: it is what a musician with no role is stored as.
  *
  *  ECHO: a whole line's echo/background flag rides the SAME
  *  `vocal_lines_assign`/`vocal_lines_clear` calls as a lead-voice
@@ -95,50 +91,17 @@
  *  save, and a pre-migration install) — each is a code comment right next
  *  to the branch that handles it, not a general essay here.
  *
- *  NAMED SINGER — a flagged, deliberate scope decision: the "Design pass 4"
- *  draft this task names sketches a live `credit_search`-backed musician
- *  picker for this control. Checked against the REAL, shipped
- *  `credit_search` action (api2.php) before writing any of this: it
- *  returns `{name, usage, kinds}` — union-deduplicated NAMES across every
- *  song-credit table plus `tblMusicians`, with NO `Id` in the response at
- *  all. There is no existing endpoint this file is allowed to call (the
- *  task's file list does not include api2.php) that resolves a typed name
- *  to a real `tblMusicians.Id`. `vocalPartsUpsert()`'s own validation
- *  (`vocalPartsValidateNamedSingerInputs()`) already treats a plain typed
- *  `singerName` as fully legitimate on its own — `MusicianId` is an
- *  OPTIONAL enrichment, not a requirement — so this control is a plain,
- *  clearly labelled text input for the singer's name. Wiring a picker to
- *  an endpoint that cannot actually return an id would be theatre, not a
- *  fix; a REAL id-returning musician search is a natural, separate,
- *  trivially-addable follow-up (flagged in this commit's own report) once
- *  such an endpoint exists — it would slot in here as a straight
- *  `window.iHymnsPlaceSearch.attach({pickMode:'value', ...})` call exactly
- *  like `structure-tab.js`'s own "Source work" input two panels up.
+ *  A ROLE, A MUSICIAN, OR BOTH (#2597, D-253) — two fields side by side, neither
+ *  required, plus "Already in this song" buttons to reuse a part. The Musician
+ *  box searches the Musicians list (`musician_search`) through place-search.js;
+ *  a name that is not there can still be used. The panel sends only what was
+ *  chosen and the SERVER decides whether that is an existing part (this file
+ *  holds no matching rule). Readers will see the preview from voice-label.js.
  *
- *  CLIENT-SIDE PART DEDUPE — this used to be the ONLY thing standing
- *  between a curator and a duplicate "Women" part: `vocal_part_upsert`'s
- *  create branch (`vocalPartsUpsert()` with no `id`) used to always INSERT
- *  a new `tblVocalParts` row, with no dedupe of its own — ticking a second
- *  run of lines and picking "Add a new part → Women" a second time minted a
- *  SECOND "Women" part, splitting one voice's lines across two rows with no
- *  error anywhere. THAT HOLE IS NOW CLOSED SERVER-SIDE: `vocalPartsUpsert()`
- *  itself now runs the same match ladder its sibling `vocalPartsFindOrCreate()`
- *  always has (see that function's own doc-block in `includes/vocal_parts.php`
- *  for the exact rules, including what happens when the label differs —
- *  "Women" and "Ladies" stay two separate rows on purpose). That means a
- *  script, a future native app, or anyone hitting the API directly is
- *  ALSO safe now, which this browser-only check never could make them.
- *  `findExistingPartForKind()` below is KEPT, deliberately, but now purely
- *  as a nicety: it saves the one network round trip for the everyday
- *  "assign Women again" gesture and lets the Assign button resolve
- *  instantly instead of waiting on a request whose answer is already
- *  known locally. It is NOT required for correctness any more — if this
- *  file's copy of the matching rule ever drifts from the server's, the
- *  worst case is one wasted `vocal_part_upsert` call that the server then
- *  correctly folds into the existing part anyway, never a duplicate.
- *  (Removing it outright, and the one existing test asserting it runs
- *  before `api.upsertVocalPart()`, is a reasonable small follow-up, but is
- *  outside this fix's file list — flagged here rather than done quietly.)
+ *  ADDING A NAME TO MUSICIANS (D-255) waits for Save (rule #58): the part is
+ *  saved with the typed name straight away, and a registry-phase entry in
+ *  `ctx.singerQueue` adds the musician and links the part on Save. If Save never
+ *  happens the typed name stays.
  *
  *  #2287 P8 (D-024) — THIS PANEL NO LONGER SAVES A SECTION BEHIND THE PERSON'S BACK.
  *  Assigning a voice to a line whose section has not saved yet (a new section, or
@@ -156,7 +119,7 @@
  *    comp : one row from the store's `components` slice (structure-tab.js's
  *           own object — `comp.lines`/`comp.lineIds` are read here, never
  *           mutated; this panel owns no field on `comp` itself).
- *    ctx  : { store, api, songId, toast, hasPendingSave, onSaved, voiceQueue }   (#2287 P8: ensureSaved is gone; this panel never saves a section itself)
+ *    ctx  : { store, api, songId, toast, hasPendingSave, onSaved, voiceQueue, singerQueue }   (#2287 P8: ensureSaved is gone; this panel never saves a section itself)
  *           store          — the shared reactive store (store.js). Reads/
  *                            writes the `vocalParts` slice (the WHOLE
  *                            song's parts/lineAssignments/spans/rounds,
@@ -195,6 +158,7 @@
 import { componentLineId } from './enrichment-panel.js';
 import { iconBtn } from './ui-helpers.js';
 import { straightAwayNote } from './pending-host.js';
+import { voiceShownAs } from './voice-label.js';
 import { confirmDialog } from '../../../js/utils/confirm-dialog.js';
 
 /**
@@ -208,8 +172,8 @@ import { confirmDialog } from '../../../js/utils/confirm-dialog.js';
  * below) — this is never shown alongside real data.
  *
  * `tests/test-v2-voices-ui.js` asserts this file contains NO OTHER kind-key
- * string literal anywhere outside this block and the two `=== 'named-singer'`
- * / `=== 'group'` comparisons the two kinds needing extra input require
+ * string literal anywhere outside this block and the one `=== 'group'`
+ * comparison the kind needing a number requires
  * (rule #43 — a hardcoded second copy of the vocabulary is exactly the
  * regression this guards).
  */
@@ -253,6 +217,11 @@ let panelSeq = 0;
  *  server-thrown error so onAssign() can show it inline without pretending
  *  a network call was ever made. */
 class VoicesUiError extends Error {}
+
+/** The one kind that takes a number ("Group 2"). */
+const isGroup = (kind) => kind === 'group';
+
+const CHOOSE_MESSAGE = 'Choose a role, a musician, or both.';
 
 /** smallBtn(label, onClick) — matches enrichment-panel.js's identical
  *  helper exactly (a compact inline text button); duplicated rather than
@@ -324,6 +293,8 @@ export function buildVoicesPanel(comp, ctx) {
     /* #2287 P8 — the shell's waiting list for a voice assignment that must wait for its section to save.
        Without it (a test harness) the old "retry when the section next saves" behaviour is all there is. */
     const voiceQueue = ctx.voiceQueue || null;
+    /* #2597 — names typed here that Save adds to Musicians. */
+    const singerQueue = ctx.singerQueue || null;
 
     const uid = 'v2-voices-' + (++panelSeq);
 
@@ -335,6 +306,13 @@ export function buildVoicesPanel(comp, ctx) {
     let offPendingSaveListener = null;
     let roundForm = null;           // {editingId, kind, label, timesThrough, endingMode, startLineId, endLineId, codaStartLineId, codaEndLineId, voices:[...]} | null
     let inlineAlertText = '';
+    /* What is chosen in the two fields, kept across redraws (#2597). */
+    const draft = { kind: '', group: 1, partId: 0, musicianId: null, name: '', bg: false, add: false };
+    let chooseError = false;
+    let rowErrors = {};             // partId -> message shown under that row in "Manage parts"
+    let legendOpen = false;
+    let rendering = false;          // true while the old controls are being thrown away
+    let searchDetaches = [];
 
     /* ---- small store/shape helpers ---- */
     function vp() {
@@ -351,42 +329,6 @@ export function buildVoicesPanel(comp, ctx) {
         return p ? p.displayLabel : ('Part ' + id);
     }
     function lineIdAt(i) { return componentLineId(comp, i); }
-
-    /**
-     * Reuse an existing song part rather than minting a duplicate — see this
-     * file's own "CLIENT-SIDE PART DEDUPE" header note for WHY this is kept
-     * even though `vocal_part_upsert` now does the same check server-side
-     * (a local guess that saves the one round trip on the everyday
-     * "assign Women again" gesture; the server's own copy is what actually
-     * makes this safe, this one is purely a nicety). Mirrors the match
-     * ladder `vocalPartsUpsert()`'s own dedupe guard uses server-side: a
-     * named-singer matches by musicianId first, then by a case-folded
-     * singerName; every other kind matches by an exact (case-folded)
-     * Label when one is given, else the first part of that kind carrying
-     * NO custom label/singer at all (the generic "the Women part").
-     */
-    function findExistingPartForKind(kind, opts) {
-        const parts = vp().parts || [];
-        opts = opts || {};
-        if (kind === 'named-singer') {
-            if (opts.musicianId) {
-                const byId = parts.find((p) => p.kind === kind && p.musicianId === opts.musicianId);
-                if (byId) { return byId; }
-            }
-            if (opts.singerName) {
-                const norm = opts.singerName.trim().toLowerCase();
-                const byName = parts.find((p) => p.kind === kind && !p.musicianId
-                    && (p.singerName || '').trim().toLowerCase() === norm);
-                if (byName) { return byName; }
-            }
-            return null;
-        }
-        if (opts.label) {
-            const norm = opts.label.trim().toLowerCase();
-            return parts.find((p) => p.kind === kind && (p.label || '').trim().toLowerCase() === norm) || null;
-        }
-        return parts.find((p) => p.kind === kind && !p.label && !p.singerName) || null;
-    }
 
     /* ==================================================================
      * D3 — AUTO-SAVE. See file header. Resolves the REAL tblLyricLines.Id
@@ -536,6 +478,12 @@ export function buildVoicesPanel(comp, ctx) {
     box.className = 'mt-1 v2-voices-body';
     box.hidden = true;
     toggle.setAttribute('aria-controls', box.id);
+
+    /* Stays in the page across redraws, so a screen reader hears it. */
+    const announcer = document.createElement('span');
+    announcer.className = 'visually-hidden';
+    announcer.setAttribute('role', 'status');
+    announcer.setAttribute('aria-live', 'polite');
     toggle.setAttribute('aria-expanded', 'false');
 
     /* Auto-expand when this component already has at least one voice
@@ -578,8 +526,31 @@ export function buildVoicesPanel(comp, ctx) {
      *  on: toggle-open, any `vocalParts` store write, a selection change,
      *  and `refresh()` (structure-tab.js's lyrics-textarea input handler).
      * ================================================================== */
+    function detachSearchBoxes() {
+        searchDetaches.forEach((fn) => { try { fn(); } catch (_e) { /* already gone */ } });
+        searchDetaches = [];
+    }
+
+    /** Redraw, keeping the keyboard where it was. */
     function renderBody() {
+        const active = document.activeElement;
+        const focusId = active && box.contains(active) ? active.id : '';
+        rendering = true;
+        detachSearchBoxes();
         box.innerHTML = '';
+        rendering = false;
+        drawBody();
+        if (focusId) { restoreFocus(focusId); }
+    }
+
+    function restoreFocus(id) {
+        const find = (x) => box.querySelector('#' + x);
+        let el = find(id);
+        if (!el || el.disabled) { el = find(uid + '-all'); }
+        if (el) { el.focus({ preventScroll: true }); }
+    }
+
+    function drawBody() {
         const data = vp();
 
         if (!data.ready) {
@@ -718,7 +689,7 @@ export function buildVoicesPanel(comp, ctx) {
 
                 assigns.forEach((a) => {
                     const chipEl = document.createElement('span');
-                    chipEl.className = 'badge bg-secondary-subtle text-secondary-emphasis me-1 mb-1 fw-normal v2-voice-chip' + (a.bg ? ' v2-voice-chip--bg' : '');
+                    chipEl.className = 'badge bg-secondary-subtle text-secondary-emphasis me-1 mb-1 fw-normal text-wrap text-start v2-voice-chip' + (a.bg ? ' v2-voice-chip--bg' : '');
                     chipEl.textContent = partLabel(a.partId) + (a.bg ? ' (echo) ' : ' ');
                     const x = document.createElement('button');
                     x.type = 'button';
@@ -731,7 +702,7 @@ export function buildVoicesPanel(comp, ctx) {
                 });
                 spans.forEach((s) => {
                     const chipEl = document.createElement('span');
-                    chipEl.className = 'badge bg-secondary-subtle text-secondary-emphasis me-1 mb-1 fw-normal fst-italic v2-voice-span-chip' + (s.bg ? ' v2-voice-chip--bg' : '');
+                    chipEl.className = 'badge bg-secondary-subtle text-secondary-emphasis me-1 mb-1 fw-normal fst-italic text-wrap text-start v2-voice-span-chip' + (s.bg ? ' v2-voice-chip--bg' : '');
                     chipEl.textContent = partLabel(s.partId) + ' on “' + codePointSlice(text, s.start, s.end) + '”' + (s.bg ? ' (echo)' : '') + ' ';
                     const x = document.createElement('button');
                     x.type = 'button';
@@ -778,6 +749,7 @@ export function buildVoicesPanel(comp, ctx) {
     function renderToolbar(host, data, lines) {
         const selectAllBtn = document.createElement('button');
         selectAllBtn.type = 'button';
+        selectAllBtn.id = uid + '-all';
         selectAllBtn.className = 'btn btn-sm btn-outline-secondary';
         const allSelected = lines.length > 0 && selected.size === lines.length;
         selectAllBtn.textContent = allSelected ? 'Clear selection' : 'Select all lines';
@@ -807,139 +779,285 @@ export function buildVoicesPanel(comp, ctx) {
             host.appendChild(alert);
         }
 
+        renderExistingParts(host, data);
+
+        const fields = document.createElement('div');
+        fields.className = 'mt-2';
+        fields.setAttribute('role', 'group');
+        fields.setAttribute('aria-labelledby', uid + '-hint');
+        const hint = document.createElement('div');
+        hint.id = uid + '-hint';
+        hint.className = 'small text-muted';
+        hint.textContent = CHOOSE_MESSAGE;
+
         const row = document.createElement('div');
-        row.className = 'd-flex flex-wrap align-items-end gap-2 mt-1 v2-voices-assign';
+        row.className = 'd-flex flex-wrap align-items-end gap-2 v2-voices-assign';
 
-        const partWrap = document.createElement('div');
-        const partLbl = document.createElement('label');
-        partLbl.className = 'form-label small mb-0';
-        partLbl.htmlFor = uid + '-part';
-        partLbl.textContent = 'Assign selected lines to';
-        const partSelect = document.createElement('select');
-        partSelect.id = uid + '-part';
-        partSelect.className = 'form-select form-select-sm';
-        const existingGroup = document.createElement('optgroup');
-        existingGroup.label = "This song's parts";
-        (data.parts || []).forEach((p) => {
-            const o = document.createElement('option');
-            o.value = 'p:' + p.id;
-            o.textContent = p.displayLabel;
-            existingGroup.appendChild(o);
-        });
-        const newGroup = document.createElement('optgroup');
-        newGroup.label = 'Add a new part';
-        resolveKinds().forEach((k) => {
-            const o = document.createElement('option');
-            o.value = 'k:' + k.key;
-            o.textContent = k.label;
-            newGroup.appendChild(o);
-        });
-        if (existingGroup.children.length) { partSelect.appendChild(existingGroup); }
-        partSelect.appendChild(newGroup);
-        partWrap.append(partLbl, partSelect);
+        const roleSelect = buildRoleSelect(uid + '-role', draft.kind);
+        const roleWrap = labelled('Role', roleSelect);
 
-        const namedWrap = document.createElement('div');
-        namedWrap.className = 'v2-voices-named' + (partSelect.value.startsWith('k:named-singer') ? '' : ' d-none');
-        const namedLbl = document.createElement('label');
-        namedLbl.className = 'form-label small mb-0';
-        namedLbl.htmlFor = uid + '-singer';
-        namedLbl.textContent = "Singer's name";
-        const namedInput = document.createElement('input');
-        namedInput.type = 'text';
-        namedInput.id = uid + '-singer';
-        namedInput.className = 'form-control form-control-sm';
-        namedInput.placeholder = 'e.g. Thandiwe M.';
-        /* #2073 — see the file header's "NAMED SINGER" note: a plain
-           labelled text field, matching tblVocalParts.SingerName's own
-           first-class, musicianId-optional column. */
-        namedWrap.append(namedLbl, namedInput);
-
-        const ordWrap = document.createElement('div');
-        ordWrap.className = 'v2-voices-ordinal' + (partSelect.value.startsWith('k:group') ? '' : ' d-none');
-        const ordLbl = document.createElement('label');
-        ordLbl.className = 'form-label small mb-0';
-        ordLbl.htmlFor = uid + '-ord';
-        ordLbl.textContent = 'Group number';
         const ordInput = document.createElement('input');
         ordInput.type = 'number';
         ordInput.id = uid + '-ord';
         ordInput.min = '1';
         ordInput.max = '9';
-        ordInput.value = '1';
+        ordInput.value = String(draft.group);
         ordInput.className = 'form-control form-control-sm';
         ordInput.style.width = '5rem';
-        ordWrap.append(ordLbl, ordInput);
+        const ordWrap = labelled('Group number', ordInput);
+        ordWrap.classList.toggle('d-none', !isGroup(draft.kind));
 
-        partSelect.addEventListener('change', () => {
-            namedWrap.classList.toggle('d-none', !partSelect.value.startsWith('k:named-singer'));
-            ordWrap.classList.toggle('d-none', !partSelect.value.startsWith('k:group'));
+        const search = buildMusicianBox(uid + '-musician', draft.name, draft.musicianId);
+        const clearBtn = smallBtn('Clear', () => {
+            draft.partId = 0; draft.kind = ''; draft.musicianId = null; draft.name = '';
+            chooseError = false;
+            renderBody();
+            const role = box.querySelector('#' + uid + '-role');
+            if (role) { role.focus(); }
+        });
+        clearBtn.id = uid + '-clear';
+        row.append(roleWrap, ordWrap, search.wrap, clearBtn);
+        fields.append(hint, row);
+
+        if (chooseError) {
+            const err = document.createElement('div');
+            err.id = uid + '-choose-error';
+            err.className = 'text-danger small';
+            err.setAttribute('role', 'alert');
+            err.textContent = CHOOSE_MESSAGE;
+            [roleSelect, search.input].forEach((el) => {
+                el.setAttribute('aria-invalid', 'true');
+                el.setAttribute('aria-describedby', err.id);
+            });
+            fields.appendChild(err);
+        }
+
+        const preview = document.createElement('div');
+        preview.className = 'small mt-1';
+        const showPreview = (announce) => {
+            const text = previewText();
+            preview.textContent = text ? 'Readers will see: ' + text : '';
+            if (announce) { announcer.textContent = preview.textContent; }
+        };
+        showPreview(false);
+        fields.appendChild(preview);
+        host.appendChild(fields);
+
+        /* A choice in either field replaces a pressed "Already in this song" button. */
+        const chose = () => {
+            chooseError = false;
+            if (draft.partId) { draft.partId = 0; renderBody(); }
+        };
+        roleSelect.addEventListener('change', () => {
+            draft.kind = roleSelect.value;
+            ordWrap.classList.toggle('d-none', !isGroup(draft.kind));
+            chose();
+            showPreview(true);
+        });
+        ordInput.addEventListener('input', () => {
+            draft.group = Math.max(1, Math.min(9, parseInt(ordInput.value, 10) || 1));
+            showPreview(false);
+        });
+        search.input.addEventListener('input', () => {
+            draft.name = search.input.value;
+            draft.musicianId = null;
+            chooseError = false;
+            if (draft.partId) { draft.partId = 0; renderBody(); return; }
+            showPreview(false);
+        });
+        search.input.addEventListener('change', () => { if (!rendering) { showPreview(true); } });
+        search.hidden.addEventListener('change', () => {
+            if (rendering || !search.hidden.value) { return; }
+            draft.musicianId = Number(search.hidden.value);
+            draft.name = search.input.value;
+            chose();
+            showPreview(true);
         });
 
-        const bgWrap = document.createElement('div');
-        bgWrap.className = 'form-check';
-        const bgCheck = document.createElement('input');
-        bgCheck.type = 'checkbox';
-        bgCheck.className = 'form-check-input';
-        bgCheck.id = uid + '-bg';
-        const bgLbl = document.createElement('label');
-        bgLbl.className = 'form-check-label small';
-        bgLbl.htmlFor = bgCheck.id;
-        bgLbl.textContent = 'Echo / background';
-        bgWrap.append(bgCheck, bgLbl);
-
-        const addWrap = document.createElement('div');
-        addWrap.className = 'form-check';
-        const addCheck = document.createElement('input');
-        addCheck.type = 'checkbox';
-        addCheck.className = 'form-check-input';
-        addCheck.id = uid + '-add';
-        const addLbl = document.createElement('label');
-        addLbl.className = 'form-check-label small';
-        addLbl.htmlFor = addCheck.id;
-        /* Default UNCHECKED -> mode 'replace', matching
-           vocalPartsAssignLines()'s own server-side default exactly, so a
-           curator who never touches this checkbox gets the same behaviour
-           the API would give them anyway if this field were simply
-           omitted. */
-        addLbl.textContent = 'Add to any voices already on these lines';
-        addWrap.append(addCheck, addLbl);
+        const bgWrap = checkbox(uid + '-bg', 'Echo / background', draft.bg, (on) => { draft.bg = on; showPreview(true); });
+        /* Default UNCHECKED -> mode 'replace', matching vocalPartsAssignLines()'s
+           own server-side default. */
+        const addWrap = checkbox(uid + '-add', 'Add to any voices already on these lines', draft.add, (on) => { draft.add = on; });
 
         const assignBtn = document.createElement('button');
         assignBtn.type = 'button';
+        assignBtn.id = uid + '-assign';
         assignBtn.className = 'btn btn-sm btn-primary';
-        assignBtn.textContent = pressedWords.size ? 'Assign to words' : 'Assign';
+        assignBtn.textContent = pressedWords.size ? 'Assign to words'
+            : (selected.size ? 'Assign to ' + selected.size + ' line' + (selected.size === 1 ? '' : 's') : 'Assign');
         assignBtn.disabled = (selected.size === 0);
 
-        row.append(partWrap, namedWrap, ordWrap, bgWrap, addWrap, assignBtn);
-        host.appendChild(row);
+        const actions = document.createElement('div');
+        actions.className = 'd-flex flex-wrap align-items-center gap-3 mt-1';
+        actions.append(bgWrap, addWrap, assignBtn);
+        host.appendChild(actions);
 
-        assignBtn.addEventListener('click', () => onAssign({
-            partSelect: partSelect, namedInput: namedInput, ordInput: ordInput,
-            bgCheck: bgCheck, addCheck: addCheck, assignBtn: assignBtn,
+        /* Names waiting to be added to Musicians. */
+        (data.parts || []).filter((p) => singerQueue && singerQueue.has(p.id) && !p.musicianId).forEach((p) => {
+            const note = document.createElement('div');
+            note.className = 'small text-muted mt-1';
+            note.textContent = p.personName + ' will be added to Musicians when you save, unless already there.';
+            host.appendChild(note);
+        });
+
+        assignBtn.addEventListener('click', () => onAssign({ assignBtn: assignBtn }));
+    }
+
+    /** "Already in this song": one press picks a part that exists. */
+    function renderExistingParts(host, data) {
+        const parts = data.parts || [];
+        if (!parts.some((p) => p.id === draft.partId)) { draft.partId = 0; }
+        if (!parts.length) { return; }
+        const group = document.createElement('div');
+        group.className = 'd-flex flex-wrap align-items-center gap-1 mt-2';
+        group.setAttribute('role', 'group');
+        group.setAttribute('aria-labelledby', uid + '-existing');
+        const title = document.createElement('span');
+        title.id = uid + '-existing';
+        title.className = 'small text-muted';
+        title.textContent = 'Already in this song:';
+        group.appendChild(title);
+        parts.forEach((p) => {
+            const on = draft.partId === p.id;
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.id = uid + '-p' + p.id;
+            b.className = 'btn btn-sm btn-outline-secondary' + (on ? ' active' : '');
+            b.setAttribute('aria-pressed', on ? 'true' : 'false');
+            b.textContent = (on ? '✓ ' : '') + p.displayLabel;
+            b.addEventListener('click', () => {
+                draft.partId = on ? 0 : p.id;
+                if (draft.partId) { draft.kind = ''; draft.musicianId = null; draft.name = ''; }
+                chooseError = false;
+                announcer.textContent = draft.partId ? 'Readers will see: ' + previewText() : '';
+                renderBody();
+            });
+            group.appendChild(b);
+        });
+        host.appendChild(group);
+    }
+
+    function previewText() {
+        if (draft.partId) { return partLabel(draft.partId) + (draft.bg ? ' (echo)' : ''); }
+        const kind = resolveKinds().find((k) => k.key === draft.kind);
+        return voiceShownAs({
+            personOnly: !draft.kind,
+            kindLabel: kind ? kind.label : '',
+            label: isGroup(draft.kind) ? 'Group ' + draft.group : '',
+            person: draft.name,
+            echo: draft.bg,
+        });
+    }
+
+    function labelled(text, control) {
+        const w = document.createElement('div');
+        const l = document.createElement('label');
+        l.className = 'form-label small mb-0';
+        l.htmlFor = control.id;
+        l.textContent = text;
+        w.append(l, control);
+        return w;
+    }
+
+    function checkbox(id, text, checked, onChange) {
+        const w = document.createElement('div');
+        w.className = 'form-check';
+        const c = document.createElement('input');
+        c.type = 'checkbox';
+        c.className = 'form-check-input';
+        c.id = id;
+        c.checked = checked;
+        c.addEventListener('change', () => onChange(c.checked));
+        const l = document.createElement('label');
+        l.className = 'form-check-label small';
+        l.htmlFor = id;
+        l.textContent = text;
+        w.append(c, l);
+        return w;
+    }
+
+    /** The Role picker: the served vocabulary, with "No role" first (rule #43). */
+    function buildRoleSelect(id, current) {
+        const roleSelect = document.createElement('select');
+        roleSelect.id = id;
+        roleSelect.className = 'form-select form-select-sm';
+        const none = document.createElement('option');
+        none.value = '';
+        none.textContent = 'No role';
+        roleSelect.appendChild(none);
+        resolveKinds().filter((k) => !k.personOnly).forEach((k) => {
+            const o = document.createElement('option');
+            o.value = k.key;
+            o.textContent = k.label;
+            roleSelect.appendChild(o);
+        });
+        roleSelect.value = current;
+        if (roleSelect.selectedIndex < 0) { roleSelect.value = ''; }
+        return roleSelect;
+    }
+
+    /**
+     * The Musician box: searches from two letters. A pick fills the hidden id;
+     * typing empties it, so a name that is not in the list is sent as typed.
+     */
+    function buildMusicianBox(id, name, musicianId) {
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.id = id;
+        input.className = 'form-control form-control-sm';
+        input.placeholder = 'Search Musicians...';
+        input.autocomplete = 'off';
+        input.maxLength = 255;
+        input.value = name || '';
+        const hidden = document.createElement('input');
+        hidden.type = 'hidden';
+        hidden.value = musicianId ? String(musicianId) : '';
+        const wrap = labelled('Musician', input);
+        wrap.className = 'position-relative';
+        wrap.appendChild(hidden);
+        if (window.iHymnsPlaceSearch && typeof window.iHymnsPlaceSearch.attach === 'function') {
+            searchDetaches.push(window.iHymnsPlaceSearch.attach(input, {
+                hiddenIdInput: hidden,
+                minChars: 2,
+                pickMode: 'value',
+                noun: { singular: 'musician', plural: 'musicians' },
+                searchUrl: (q) => '/manage/editor/api2?action=musician_search&q=' + encodeURIComponent(q) + '&limit=10',
+                parseResults: (d) => (d.suggestions || []).map((m) => ({
+                    id: m.id, display_name: m.name, hint: m.id ? '' : 'in song credits only',
+                })),
+            }));
+        }
+        return { wrap: wrap, input: input, hidden: hidden };
+    }
+
+    /** Add a typed name to Musicians when Save is pressed (D-255, rule #58). */
+    function queueSinger(part) {
+        if (!singerQueue || !part) { return; }
+        const partId = part.id;
+        if (part.musicianId || !part.personName) { singerQueue.cancel(partId); return; }
+        singerQueue.queue(partId, () => api.registerVocalSinger(songId, partId).then((res) => {
+            store.set('vocalParts', res.vocalParts);
+            setTimeout(() => { if (!box.hidden) { renderBody(); } }, 0);   // the waiting note has gone
+            return true;
         }));
     }
 
-    /** Resolve the picked/created part id. Throws VoicesUiError for a
-     *  curator-fixable problem (never calls the network for that case);
-     *  otherwise may call `api.upsertVocalPart()` once. */
-    async function resolvePartSelection(ctl) {
-        const v = ctl.partSelect.value;
-        if (v.indexOf('p:') === 0) { return Number(v.slice(2)); }
-        const kind = v.slice(2);
-        const opts = {};
-        if (kind === 'named-singer') {
-            const name = (ctl.namedInput.value || '').trim();
-            if (!name) { throw new VoicesUiError("Pick or type the singer's name."); }
-            opts.singerName = name;
-        }
-        if (kind === 'group') {
-            const n = Math.max(1, Math.min(9, parseInt(ctl.ordInput.value, 10) || 1));
-            opts.label = 'Group ' + n;
-        }
-        const existing = findExistingPartForKind(kind, opts);
-        if (existing) { return existing.id; }
-        const partInput = Object.assign({ kind: kind }, opts);
+    /** Resolve the chosen/created part id. Throws VoicesUiError when nothing is
+     *  chosen (never calls the network for that case); otherwise may call
+     *  `api.upsertVocalPart()` once. The server decides whether the choice is a
+     *  part the song already has. */
+    async function resolvePartSelection() {
+        if (draft.partId) { return draft.partId; }
+        const name = draft.name.trim();
+        if (!draft.kind && !name) { throw new VoicesUiError(CHOOSE_MESSAGE); }
+        const partInput = {};
+        if (draft.kind) { partInput.kind = draft.kind; }
+        if (isGroup(draft.kind)) { partInput.label = 'Group ' + draft.group; }
+        if (draft.musicianId) { partInput.musicianId = draft.musicianId; }
+        else if (name) { partInput.singerName = name; }
+        const typed = !!partInput.singerName;
         const r = await api.upsertVocalPart(songId, partInput);
+        if (typed) { queueSinger(r.part); }
         store.set('vocalParts', r.vocalParts);
         return r.part.id;
     }
@@ -947,21 +1065,22 @@ export function buildVoicesPanel(comp, ctx) {
     /** The Assign click — exact control flow (D3 lives here). */
     async function onAssign(ctl) {
         if (selected.size === 0) { return; }
-        inlineAlert('');
+        chooseError = false;
+        inlineAlertText = '';
         ctl.assignBtn.disabled = true;
         ctl.assignBtn.setAttribute('aria-busy', 'true');
         try {
             let partId;
             try {
-                partId = await resolvePartSelection(ctl);
+                partId = await resolvePartSelection();
             } catch (err) {
-                if (err instanceof VoicesUiError) { inlineAlert(err.message); return; }
+                if (err instanceof VoicesUiError) { chooseError = true; return; }
                 handleErr(err);
                 return;
             }
 
-            const bg = ctl.bgCheck.checked;
-            const mode = ctl.addCheck.checked ? 'add' : 'replace';
+            const bg = draft.bg;
+            const mode = draft.add ? 'add' : 'replace';
             const indexes = Array.from(selected).sort((a, b) => a - b);
 
             if (pressedWords.size) {
@@ -1001,6 +1120,9 @@ export function buildVoicesPanel(comp, ctx) {
             handleErr(err);
         } finally {
             renderBody();
+            /* The button was disabled while saving, which drops focus to the top
+               of the page: put it back (or on "Select all" if nothing is left). */
+            if (!box.contains(document.activeElement)) { restoreFocus(uid + '-assign'); }
         }
     }
 
@@ -1035,6 +1157,7 @@ export function buildVoicesPanel(comp, ctx) {
         tokens.forEach((tok, ti) => {
             const b = document.createElement('button');
             b.type = 'button';
+            b.id = uid + '-w' + ti;
             b.className = 'btn btn-sm btn-outline-secondary me-1 mb-1';
             b.textContent = tok.text;
             b.setAttribute('aria-pressed', pressedWords.has(ti) ? 'true' : 'false');
@@ -1404,45 +1527,110 @@ export function buildVoicesPanel(comp, ctx) {
     function renderPartsLegend(host, data) {
         const details = document.createElement('details');
         details.className = 'mt-2';
+        details.open = legendOpen;
+        details.addEventListener('toggle', () => { legendOpen = details.open; });
         const summary = document.createElement('summary');
+        summary.id = uid + '-manage';
         summary.className = 'small text-muted';
         summary.textContent = 'Manage parts (' + (data.parts || []).length + ')';
         details.appendChild(summary);
+        if ((data.parts || []).length) {
+            const everywhere = document.createElement('div');
+            everywhere.className = 'small text-muted';
+            everywhere.textContent = 'A change here applies everywhere the part is sung in this song.';
+            details.appendChild(everywhere);
+        }
 
-        (data.parts || []).forEach((p) => {
-            const row = document.createElement('div');
-            row.className = 'v2-voice-legend-row d-flex align-items-center gap-2 mt-1';
-            const kindBadge = document.createElement('span');
-            kindBadge.className = 'badge bg-secondary-subtle text-secondary-emphasis';
-            kindBadge.textContent = p.kind;
-            const labelInput = document.createElement('input');
-            labelInput.type = 'text';
-            labelInput.className = 'form-control form-control-sm';
-            labelInput.style.maxWidth = '220px';
-            labelInput.maxLength = 120;
-            labelInput.value = p.label || '';
-            labelInput.placeholder = p.displayLabel;
-            labelInput.setAttribute('aria-label', 'Label for ' + p.displayLabel);
-            labelInput.addEventListener('change', () => {
-                api.upsertVocalPart(songId, { id: p.id, label: labelInput.value }).then((res) => {
-                    store.set('vocalParts', res.vocalParts);
-                }).catch(handleErr);
-            });
-            const lineCount = Object.values(data.lineAssignments || {}).reduce((n, rows) => n + rows.filter((a) => a.partId === p.id).length, 0);
-            const delBtn = iconBtn('bi-trash', 'Delete ' + p.displayLabel, false, async () => {
-                const msg = lineCount
-                    ? ('Delete ' + p.displayLabel + '? It is sung on ' + lineCount + ' line' + (lineCount === 1 ? '' : 's') + ' — those assignments will be removed too.')
-                    : ('Delete ' + p.displayLabel + '?');
-                if (!(await confirmDialog({ body: msg, confirmLabel: 'Delete' }))) { return; }
-                api.deleteVocalPart(songId, p.id).then((res) => { store.set('vocalParts', res.vocalParts); renderBody(); }).catch(handleErr);
-            }, { className: 'btn btn-sm btn-outline-danger' });
-            row.append(kindBadge, labelInput, delBtn);
-            details.appendChild(row);
-        });
+        (data.parts || []).forEach((p) => { details.appendChild(buildPartRow(data, p)); });
 
         /* #2287 P8 — part definitions, removals, spans and rounds on a saved section are not held for Save. */
-        details.appendChild(straightAwayNote('Renaming or deleting a voice part, removing an assignment, and rounds happen straight away. Choosing a voice for lines that have not saved yet waits for Save.'));
+        details.appendChild(straightAwayNote('Changing or deleting a voice part, removing an assignment, and rounds happen straight away. Choosing a voice for lines that have not saved yet, and adding a new name to Musicians, wait for Save.'));
         host.appendChild(details);
+    }
+
+    /** Change one part. An error is shown under its own row. */
+    function savePart(input, typed) {
+        api.upsertVocalPart(songId, input).then((res) => {
+            delete rowErrors[input.id];
+            if (typed) { queueSinger(res.part); }
+            else if ('musicianId' in input && singerQueue) { singerQueue.cancel(input.id); }
+            store.set('vocalParts', res.vocalParts);
+        }).catch((err) => {
+            if (err && err.status === 400) { rowErrors[input.id] = err.message; renderBody(); return; }
+            handleErr(err);
+        });
+    }
+
+    function buildPartRow(data, p) {
+        const row = document.createElement('div');
+        row.className = 'v2-voice-legend-row d-flex flex-wrap align-items-end gap-2 mt-2';
+
+        const roleSelect = buildRoleSelect(uid + '-mr' + p.id, p.kind);
+        roleSelect.addEventListener('change', () => {
+            const input = { id: p.id, kind: roleSelect.value || null };
+            if (isGroup(p.kind)) { input.label = null; }   // "Group 2" was the old role's wording
+            savePart(input, false);
+        });
+
+        const search = buildMusicianBox(uid + '-mm' + p.id, p.personName, p.musicianId);
+        search.input.setAttribute('aria-label', 'Musician for ' + p.displayLabel);
+        search.hidden.addEventListener('change', () => {
+            if (!rendering && search.hidden.value) { savePart({ id: p.id, musicianId: Number(search.hidden.value) }, false); }
+        });
+        search.input.addEventListener('change', () => {
+            if (rendering || search.hidden.value) { return; }   // a pick has already saved
+            const name = search.input.value.trim();
+            savePart({ id: p.id, singerName: name || null, musicianId: null }, !!name);
+        });
+
+        const labelInput = document.createElement('input');
+        labelInput.type = 'text';
+        labelInput.id = uid + '-ml' + p.id;
+        labelInput.className = 'form-control form-control-sm';
+        labelInput.style.maxWidth = '220px';
+        labelInput.maxLength = 120;
+        labelInput.value = p.label || '';
+        labelInput.placeholder = p.displayLabel;
+        labelInput.addEventListener('change', () => {
+            if (!rendering) { savePart({ id: p.id, label: labelInput.value }, false); }
+        });
+
+        const lineCount = Object.values(data.lineAssignments || {}).reduce((n, rows) => n + rows.filter((a) => a.partId === p.id).length, 0);
+        const delBtn = iconBtn('bi-trash', 'Delete ' + p.displayLabel, false, async () => {
+            const msg = lineCount
+                ? ('Delete ' + p.displayLabel + '? It is sung on ' + lineCount + ' line' + (lineCount === 1 ? '' : 's') + ' — those assignments will be removed too.')
+                : ('Delete ' + p.displayLabel + '?');
+            if (!(await confirmDialog({ body: msg, confirmLabel: 'Delete' }))) { return; }
+            api.deleteVocalPart(songId, p.id).then((res) => {
+                if (singerQueue) { singerQueue.cancel(p.id); }
+                store.set('vocalParts', res.vocalParts);
+                renderBody();
+            }).catch(handleErr);
+        }, { className: 'btn btn-sm btn-outline-danger' });
+        delBtn.id = uid + '-md' + p.id;
+
+        row.append(labelled('Role', roleSelect), search.wrap, labelled('Shown as', labelInput), delBtn);
+
+        if (p.personName && !p.musicianId) {
+            const note = document.createElement('div');
+            note.className = 'w-100 small text-muted';
+            note.textContent = 'Not in Musicians ';
+            const find = smallBtn('Find in Musicians', () => {
+                search.input.focus();
+                search.input.dispatchEvent(new Event('input', { bubbles: true }));
+            });
+            find.id = uid + '-mf' + p.id;
+            note.appendChild(find);
+            row.appendChild(note);
+        }
+        if (rowErrors[p.id]) {
+            const err = document.createElement('div');
+            err.className = 'w-100 small text-danger';
+            err.setAttribute('role', 'alert');
+            err.textContent = rowErrors[p.id];
+            row.appendChild(err);
+        }
+        return row;
     }
 
     /* ==================================================================
@@ -1461,10 +1649,13 @@ export function buildVoicesPanel(comp, ctx) {
 
     function destroy() {
         offStore();
+        rendering = true;
+        detachSearchBoxes();
         if (offPendingSaveListener) { offPendingSaveListener(); offPendingSaveListener = null; }
         if (statusTimer) { clearTimeout(statusTimer); }
     }
 
-    wrap.append(toggle, box);
+    wrap.append(toggle, box, announcer);
+    if (!box.hidden) { renderBody(); }
     return { el: wrap, refresh: refresh, destroy: destroy };
 }

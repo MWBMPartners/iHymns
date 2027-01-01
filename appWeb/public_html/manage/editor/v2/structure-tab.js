@@ -305,6 +305,9 @@ export function mountStructureTab(container, opts) {
     const pw = createPendingWrites(Object.assign({ tab: 'structure', phase: 'content', restore: restoreQueued, currentBase: (k) => baseByKey.get(k) }, opts.pendingOptions || {}));
     const pwOps = createPendingWrites(Object.assign({ tab: 'structure-ops', phase: 'content' }, opts.pendingOptions || {}));
     const pwVoices = createPendingWrites(Object.assign({ tab: 'structure-voices', phase: 'content' }, opts.pendingOptions || {}));
+    /* #2597 — names typed in "Who sings" that Save adds to Musicians. Registry
+       phase: never sent by a timer. */
+    const pwSingers = createPendingWrites(Object.assign({}, opts.pendingOptions || {}, { tab: 'structure-singers', phase: 'registry', onAutoSave: null }));
     let newSectionSeq = 0;
     opts.sectionLists = [pw, pwOps, pwVoices];   // Paste & Reflow sends these before it replaces the sections
     /* comp._key -> what the server held for its lyrics/chords (for a private draft). */
@@ -412,6 +415,7 @@ export function mountStructureTab(container, opts) {
     registerPending(pwOps);
     registerFlush(flushVoices);
     registerPending(pwVoices);
+    registerPending(pwSingers);   // sent by the shell's Save, after every content queue succeeded
 
     /* #2073 commit 7, D3 — comp._key -> the in-flight save Promise<boolean>
        for that component, so a SECOND caller wanting the same component
@@ -954,6 +958,11 @@ export function mountStructureTab(container, opts) {
                 flush: () => pwVoices.flushKey(comp._key),
                 has: () => pwVoices.has(comp._key),
             },
+            singerQueue: {
+                queue: (partId, send) => pwSingers.queue('singer:' + partId, { partId: partId }, send),
+                cancel: (partId) => pwSingers.cancel('singer:' + partId),
+                has: (partId) => pwSingers.has('singer:' + partId),
+            },
         });
         body.appendChild(voices.el);
         voicesPanelDestroyFns.push(voices.destroy);
@@ -1067,6 +1076,7 @@ export function mountStructureTab(container, opts) {
         pw.discard();   // #1846 — no lingering references once the tab is gone
         pwOps.discard();
         pwVoices.discard();
+        pwSingers.discard();
         /* #1860 Phase 5 §4.3 — detach every still-mounted "Source work"
            picker; see the matching comment at the top of render() above for
            why this can't be skipped (body-level nodes container.innerHTML

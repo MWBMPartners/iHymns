@@ -114,6 +114,11 @@ for (const name of REGISTRY_WRITES) {
     }
     check(`api.${name}( is only called from a registry-queue send`, n > 0 && bad.length === 0, bad.join('; ') || 'no call found');
 }
+/* #2597 - the one registry write made from a panel rather than the Metadata tab. */
+const singerSrc = code(path.join(V2, 'voices-panel.js'));
+check('registerVocalSinger is a real write method and not straight-away', writes.has('registerVocalSinger') && !STRAIGHT_AWAY_ACTIONS.includes('registerVocalSinger'));
+check('api.registerVocalSinger( is only called from the singer queue', (singerSrc.match(/\bapi\.registerVocalSinger\(/g) || []).length === 1 && /singerQueue\.queue\([^;]{0,200}api\.registerVocalSinger\(/.test(singerSrc));
+check('the singer queue is a registry queue the shell is handed', /phase:\s*'registry',\s*onAutoSave:\s*null/.test(struct) && /registerPending\(pwSingers\)/.test(struct));
 // the metadata write core is reached only through a queue
 const saveCalls = Array.from(meta.matchAll(/(.{0,12})\bsave\(/g)).map((m) => m[1]);
 const stray = saveCalls.filter((pre) => !/(function\s|=>\s|return\s)$/.test(pre));
