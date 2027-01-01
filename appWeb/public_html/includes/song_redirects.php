@@ -72,7 +72,7 @@ function songRedirectsTableReady(\mysqli $db, bool $strict = false): bool
     try {
         $stmt = $db->prepare(
             "SELECT 1 FROM INFORMATION_SCHEMA.TABLES
-              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tblSongRedirects' LIMIT 1"
+              WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'tblSongRedirects' LIMIT 1"
         );
         $stmt->execute();
         $ready = $stmt->get_result()->fetch_row() !== null;
@@ -155,7 +155,8 @@ function songRedirectFollow(callable $lookup, string $oldId, int $maxHops = 16):
 function songRedirectLookup(\mysqli $db): callable
 {
     return static function (string $id) use ($db) {
-        $st = $db->prepare('SELECT NewSongId FROM tblSongRedirects WHERE OldSongId = ? LIMIT 1');
+        /* A merge mark (below) is a record, not an address (#2572). */
+        $st = $db->prepare("SELECT `NewSongId` FROM `tblSongRedirects` WHERE `OldSongId` = ? AND `Reason` <> 'merge-words' LIMIT 1");
         $st->bind_param('s', $id);
         $st->execute();
         $row = $st->get_result()->fetch_assoc();
@@ -231,20 +232,21 @@ function songRedirectResolve(\mysqli $db, string $oldId): array
 }
 
 /**
- * Upsert a redirect: OldSongId -> NewSongId (or NULL for a tombstone). Reason is
- * merge, delete, move, rename, or merge-words (D-243: not an address, see the merge mark below).
- * Caller MUST ensure
- * $newId exists in tblSongs or is null (NewSongId is an FK). No-ops if the
- * table isn't migrated, or for an empty / self-referential redirect.
+ * Upsert a redirect: OldSongId -> NewSongId (or NULL for a tombstone).
+ *
+ * Reason is merge, delete, move, rename, or merge-words (D-243: not an address,
+ * see the merge mark below). Caller MUST ensure $newId exists in tblSongs or is
+ * null (NewSongId is an FK). No-ops if the table isn't migrated, or for an empty
+ * or self-referential redirect.
  */
 function songRedirectWrite(\mysqli $db, string $oldId, ?string $newId, string $reason, ?int $userId, string $note = ''): bool
 {
     if ($oldId === '' || $oldId === $newId || !songRedirectsTableReady($db)) { return false; }
     $stmt = $db->prepare(
-        'INSERT INTO tblSongRedirects (OldSongId, NewSongId, Reason, Note, CreatedBy)
+        'INSERT INTO `tblSongRedirects` (`OldSongId`, `NewSongId`, `Reason`, `Note`, `CreatedBy`)
          VALUES (?, ?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE NewSongId = VALUES(NewSongId), Reason = VALUES(Reason),
-                                 Note = VALUES(Note), CreatedBy = VALUES(CreatedBy)'
+         ON DUPLICATE KEY UPDATE `NewSongId` = VALUES(`NewSongId`), `Reason` = VALUES(`Reason`),
+                                 `Note` = VALUES(`Note`), `CreatedBy` = VALUES(`CreatedBy`)'
     );
     $stmt->bind_param('ssssi', $oldId, $newId, $reason, $note, $userId);
     $stmt->execute();
@@ -271,7 +273,7 @@ function songMergeMarkKey(\mysqli $db, string $songId): ?string
     if ($songId === '' || !songPublicId_columnReady($db)) { return null; }
     /* @deleted-visible: the song asked about is usually the hidden copy.
        @disabled-visible: identity resolver — the same song, whatever its book. */
-    $st = $db->prepare('SELECT PublicId FROM tblSongs WHERE SongId = ? LIMIT 1');
+    $st = $db->prepare('SELECT `PublicId` FROM `tblSongs` WHERE `SongId` = ? LIMIT 1');
     $st->bind_param('s', $songId);
     $st->execute();
     $publicId = (string)($st->get_result()->fetch_row()[0] ?? '');
@@ -308,10 +310,10 @@ function songMergeUnmarkedCopy(\mysqli $db, string $kept): bool
     if (!songSoftDeleteReady($db) || !songPublicId_columnReady($db)) { return false; }
     /* @deleted-visible: merged copies are what is asked for.
        @disabled-visible: identity resolver — the same song, whatever its book. */
-    $st = $db->prepare("SELECT 1 FROM tblSongRedirects r
-          JOIN tblSongs s ON s.PublicId = r.OldSongId AND s.IsDeleted = 1 AND s.DeletedReason = 'merged'
-          LEFT JOIN tblSongRedirects m ON m.OldSongId = CONCAT('mw:', s.PublicId) AND m.Reason = 'merge-words'
-         WHERE r.NewSongId = ? AND r.Reason = 'merge' AND m.OldSongId IS NULL LIMIT 1");
+    $st = $db->prepare("SELECT 1 FROM `tblSongRedirects` r
+          JOIN `tblSongs` s ON s.`PublicId` = r.`OldSongId` AND s.`IsDeleted` = 1 AND s.`DeletedReason` = 'merged'
+          LEFT JOIN `tblSongRedirects` m ON m.`OldSongId` = CONCAT('mw:', s.`PublicId`) AND m.`Reason` = 'merge-words'
+         WHERE r.`NewSongId` = ? AND r.`Reason` = 'merge' AND m.`OldSongId` IS NULL LIMIT 1");
     $st->bind_param('s', $kept);
     $st->execute();
     $found = $st->get_result()->fetch_row() !== null;
@@ -323,7 +325,7 @@ function songMergeUnmarkedCopy(\mysqli $db, string $kept): bool
 function songMergeMarksAt(\mysqli $db, string $kept): array
 {
     if ($kept === '' || !songRedirectsTableReady($db)) { return []; }
-    $st = $db->prepare("SELECT OldSongId, Note FROM tblSongRedirects WHERE NewSongId = ? AND Reason = 'merge-words'");
+    $st = $db->prepare("SELECT `OldSongId`, `Note` FROM `tblSongRedirects` WHERE `NewSongId` = ? AND `Reason` = 'merge-words'");
     $st->bind_param('s', $kept);
     $st->execute();
     $rows = array_column($st->get_result()->fetch_all(MYSQLI_ASSOC), 'Note', 'OldSongId');
@@ -380,8 +382,8 @@ function songMergeKept(\mysqli $db, string $songId, string $source): array
     if (!songRedirectsTableReady($db)) { return ['kept' => null, 'differ' => false]; }
     /* @deleted-visible: the question is whether the song reached is itself a merged copy.
        @disabled-visible: identity resolver — the same song, whatever its book. */
-    $merged = $db->prepare("SELECT 1 FROM tblSongs WHERE SongId = ? AND IsDeleted = 1 AND DeletedReason = 'merged' LIMIT 1");
-    $read = $db->prepare("SELECT Note FROM tblSongRedirects WHERE OldSongId = ? AND Reason = 'merge-words' LIMIT 1");
+    $merged = $db->prepare("SELECT 1 FROM `tblSongs` WHERE `SongId` = ? AND `IsDeleted` = 1 AND `DeletedReason` = 'merged' LIMIT 1");
+    $read = $db->prepare("SELECT `Note` FROM `tblSongRedirects` WHERE `OldSongId` = ? AND `Reason` = 'merge-words' LIMIT 1");
     $cur = $songId;
     $seen = [];
     $differ = false;
@@ -421,14 +423,14 @@ function songMergeMarksPurging(\mysqli $db, string $purged, string $target, bool
     if ($marks === []) { return; }
     $own = null;
     if ($wasMergedIntoTarget && ($key = songMergeMarkKey($db, $purged)) !== null) {
-        $st = $db->prepare("SELECT Note FROM tblSongRedirects WHERE OldSongId = ? AND Reason = 'merge-words' LIMIT 1");
+        $st = $db->prepare("SELECT `Note` FROM `tblSongRedirects` WHERE `OldSongId` = ? AND `Reason` = 'merge-words' LIMIT 1");
         $st->bind_param('s', $key);
         $st->execute();
         $own = json_decode((string)($st->get_result()->fetch_row()[0] ?? ''), true);
         $st->close();
     }
     $join = static fn(mixed $a, mixed $b): array|string => is_array($a) && is_array($b) ? array_merge($a, $b) : '*';
-    $st = $db->prepare('UPDATE tblSongRedirects SET Note = ? WHERE OldSongId = ?');
+    $st = $db->prepare('UPDATE `tblSongRedirects` SET `Note` = ? WHERE `OldSongId` = ?');
     foreach ($marks as $key => $note) {
         $was = json_decode($note, true);
         $new = songMergeMarkNote((string)($was['id'] ?? ''),
@@ -449,7 +451,7 @@ function songMergeMarksPurging(\mysqli $db, string $purged, string $target, bool
 function songRedirectRepoint(\mysqli $db, string $from, string $to): void
 {
     if ($from === '' || $to === '' || $from === $to || !songRedirectsTableReady($db)) { return; }
-    $stmt = $db->prepare('UPDATE tblSongRedirects SET NewSongId = ? WHERE NewSongId = ?');
+    $stmt = $db->prepare('UPDATE `tblSongRedirects` SET `NewSongId` = ? WHERE `NewSongId` = ?');
     $stmt->bind_param('ss', $to, $from);
     $stmt->execute();
     $stmt->close();

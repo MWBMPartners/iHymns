@@ -180,7 +180,8 @@ final class GateRecorderMysqli extends \mysqli
     #[\ReturnTypeWillChange]
     public function prepare(string $query): mixed
     {
-        $sql = trim((string)preg_replace('/\s+/', ' ', $query));
+        /* Backticks dropped (as phpUnitsNormaliseSql does) so a pattern matches a quoted name too. */
+        $sql = trim((string)preg_replace('/\s+/', ' ', str_replace('`', '', $query)));
 
         /* INFORMATION_SCHEMA probes are handled FIRST: I_S itself always
            exists, and the probe-failure mode makes exactly these throw.

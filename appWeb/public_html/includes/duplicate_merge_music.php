@@ -32,7 +32,7 @@ function duplicateMergeMusicConfirmed(\mysqli $db, string $songId): bool
 {
     if (!pdConfirmColsReady($db)) { return false; }
     /* @deleted-visible: @disabled-visible: the merge's own kept song, already checked (#1694). */
-    $st = $db->prepare('SELECT 1 FROM tblSongs WHERE SongId = ? AND MusicPdConfirmedAt IS NOT NULL FOR UPDATE');
+    $st = $db->prepare('SELECT 1 FROM `tblSongs` WHERE `SongId` = ? AND `MusicPdConfirmedAt` IS NOT NULL FOR UPDATE');
     $st->bind_param('s', $songId);
     $st->execute();
     $yes = $st->get_result()->fetch_row() !== null;
@@ -49,8 +49,8 @@ function duplicateMergeArriving(\mysqli $db, string $duplicate, array $plan): ar
     $out = [];
     if (duplicateMergeTableExists($db, 'tblSongMedia')) {
         /* A curator's list, so admin-only files are listed too (and marked): they can be published later. */
-        $st = $db->prepare('SELECT Id, Kind, FileName' . songMediaVisibilitySelectFragment($db)
-            . ' FROM tblSongMedia WHERE SongId = ? ORDER BY Id FOR UPDATE');
+        $st = $db->prepare('SELECT `Id`, `Kind`, `FileName`' . songMediaVisibilitySelectFragment($db)
+            . ' FROM `tblSongMedia` WHERE `SongId` = ? ORDER BY `Id` FOR UPDATE');
         $st->bind_param('s', $duplicate);
         $st->execute();
         foreach ($st->get_result()->fetch_all(MYSQLI_ASSOC) as $f) {
@@ -60,7 +60,7 @@ function duplicateMergeArriving(\mysqli $db, string $duplicate, array $plan): ar
         }
         $st->close();
     }
-    $st = $db->prepare('SELECT ChordsJson FROM tblLyricLines WHERE LyricsId = ? ORDER BY SortOrder, Id FOR UPDATE');
+    $st = $db->prepare('SELECT `ChordsJson` FROM `tblLyricLines` WHERE `LyricsId` = ? ORDER BY `SortOrder`, `Id` FOR UPDATE');
     foreach (array_filter(array_merge($plan['move'], [$plan['chordsFrom']])) as $lyricsId) {
         $lyricsId = (int)$lyricsId;
         $st->bind_param('i', $lyricsId);

@@ -231,8 +231,8 @@ function seimFindIsrcWriteSites(string $dir): array
            write site (rule #34). */
         $src  = seimStripComments((string)file_get_contents($path));
         $isWrite =
-            preg_match('/INSERT\s+INTO\s+tblSongs\b[^;]{0,600}\bIsrc\b/is', $src) === 1
-            || preg_match('/UPDATE\s+tblSongs\b[^;]{0,700}\bIsrc\s*=/is', $src) === 1;
+            preg_match('/INSERT\s+INTO\s+`?tblSongs\b[^;]{0,600}\bIsrc\b/is', $src) === 1
+            || preg_match('/UPDATE\s+`?tblSongs\b[^;]{0,700}\bIsrc`?\s*=/is', $src) === 1;
         if ($isWrite) {
             $hits[] = str_replace($dir . DIRECTORY_SEPARATOR, '', $path);
         }
@@ -942,10 +942,10 @@ if ($mergeSlice === '') {
     if (strpos($mergeSlice, 'songExternalIdsTableExists(') === false) {
         $failures[] = "duplicateSongMergeExecute() touches tblSongExternalIds without an existence gate (songExternalIdsTableExists()) — an un-migrated install would STRICT-throw (rule #9)";
     }
-    if (!preg_match('/UPDATE\s+IGNORE\s+tblSongExternalIds\b/i', $mergeSlice)) {
+    if (!preg_match('/UPDATE\s+IGNORE\s+`?tblSongExternalIds\b/i', $mergeSlice)) {
         $failures[] = "duplicateSongMergeExecute() does not repoint tblSongExternalIds rows via an UPDATE IGNORE — the duplicate's store rows would be lost to the ON DELETE CASCADE (#1755)";
     }
-    if (!preg_match('/SourceRef\s*=\s*IF\s*\(\s*IdType\s*=\s*\'isrc\'/', $mergeSlice)) {
+    if (!preg_match('/SourceRef`?\s*=\s*IF\s*\(\s*`?IdType`?\s*=\s*\'isrc\'/', $mergeSlice)) {
         $failures[] = "duplicateSongMergeExecute() does not DEMOTE the duplicate's own isrc marker row (SourceRef = IF(IdType = 'isrc' ... NULL ...)) — the survivor could end up with two marker rows (§2.1 anomaly)";
     }
     if (strpos($mergeSlice, 'songExternalIdSyncIsrcDenorm(') === false) {

@@ -53,7 +53,7 @@ function duplicateMergeNorm(string $text): string
 
 function duplicateMergeTableExists(\mysqli $db, string $table): bool
 {
-    $st = $db->prepare('SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? LIMIT 1');
+    $st = $db->prepare('SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = ? LIMIT 1');
     $st->bind_param('s', $table);
     $st->execute();
     $yes = $st->get_result()->fetch_row() !== null;
@@ -110,20 +110,16 @@ function duplicateMergeWordsDiffer(\mysqli $db, string $survivor, string $duplic
     return $out;
 }
 
-/**
- * The kept song names an original key and the removed one names another, or none: its
- * chords must not be shown under that key.
- */
-function duplicateMergeKeysClash(\mysqli $db, string $survivor, string $duplicate): bool
+/** The song's original key as it names it, '' when it does not. */
+function duplicateMergeSongKey(\mysqli $db, string $songId): string
 {
-    if (!duplicateMergeTableExists($db, 'tblSongKeys')) { return false; }
-    $st = $db->prepare("SELECT 1 FROM tblSongKeys s LEFT JOIN tblSongKeys d ON d.SongId = ?
-        WHERE s.SongId = ? AND TRIM(s.OriginalKey) <> '' AND TRIM(COALESCE(d.OriginalKey, '')) <> TRIM(s.OriginalKey)");
-    $st->bind_param('ss', $duplicate, $survivor);
+    if (!duplicateMergeTableExists($db, 'tblSongKeys')) { return ''; }
+    $st = $db->prepare('SELECT TRIM(`OriginalKey`) FROM `tblSongKeys` WHERE `SongId` = ?');
+    $st->bind_param('s', $songId);
     $st->execute();
-    $clash = $st->get_result()->fetch_row() !== null;
+    $key = (string)($st->get_result()->fetch_row()[0] ?? '');
     $st->close();
-    return $clash;
+    return $key;
 }
 
 /**
@@ -142,9 +138,9 @@ function duplicateMergeKeysClash(\mysqli $db, string $survivor, string $duplicat
  * @return array{onto:array<int,mixed>, from:int, lost:list<string>,
  *         ask:array{onto:array<int,mixed>, from:int, setKey:string, why:string, lost:list<string>}}
  *   `onto`: kept line id => chords, moved without asking. `ask`: the same, for chords a person
- *   must say yes to (D-238): the kept song names a key the other copy does not share, or the
- *   words are not the same but every chorded line is certainly paired. `setKey`: the key a
- *   yes gives the kept song, '' to leave it.
+ *   must say yes to (D-238): the kept song names a key and the other names a different one or
+ *   none (#2572), or the words are not the same but every chorded line is certainly paired.
+ *   `setKey`: the key a yes gives the kept song, '' to leave it.
  */
 function duplicateMergeChordsPlan(\mysqli $db, string $survivor, string $duplicate, array $kept, array $dropped, ?array $mainKept, ?array $mainGone): array
 {
@@ -156,7 +152,7 @@ function duplicateMergeChordsPlan(\mysqli $db, string $survivor, string $duplica
     $why = '';
     if ($chordy) {
         /* A line outside the song's sections would be lost by writing the sections back. */
-        $st = $db->prepare('SELECT Id FROM tblSongComponents WHERE SongId = ?');
+        $st = $db->prepare('SELECT `Id` FROM `tblSongComponents` WHERE `SongId` = ?');
         $st->bind_param('s', $survivor);
         $st->execute();
         $sections = array_map('intval', array_column($st->get_result()->fetch_all(MYSQLI_NUM), 0));
@@ -175,7 +171,12 @@ function duplicateMergeChordsPlan(\mysqli $db, string $survivor, string $duplica
         }
         if ($whole && $paired && $map !== []) {
             $onto = array_column($map, 1, 0);
-            $clash = duplicateMergeKeysClash($db, $survivor, $duplicate);
+            /* The kept song names a key and the other names a different one, or none (#2572): the
+               chords would be shown under a key nobody checked them against. A kept song with no
+               key takes the other's together with the chords, so D-237 holds. */
+            $mine = duplicateMergeSongKey($db, $survivor);
+            $theirs = duplicateMergeSongKey($db, $duplicate);
+            $clash = $mine !== '' && mb_strtolower($mine) !== mb_strtolower($theirs);
             if ($exact && !$clash) {
                 $plan['onto'] = $onto;
                 $plan['from'] = $mainGone['id'];
@@ -184,16 +185,6 @@ function duplicateMergeChordsPlan(\mysqli $db, string $survivor, string $duplica
                 $plan['ask']['from'] = $mainGone['id'];
                 $reasons = $exact ? [] : ['only some lines match; each line with chords appears once in both songs'];
                 if ($clash) {
-                    $keyOf = static function (string $id) use ($db): string {
-                        $st = $db->prepare('SELECT TRIM(`OriginalKey`) FROM `tblSongKeys` WHERE `SongId` = ?');
-                        $st->bind_param('s', $id);
-                        $st->execute();
-                        $key = (string)($st->get_result()->fetch_row()[0] ?? '');
-                        $st->close();
-                        return $key;
-                    };
-                    $mine = $keyOf($survivor);
-                    $theirs = $keyOf($duplicate);
                     $plan['ask']['setKey'] = $theirs;
                     $reasons[] = $theirs !== ''
                         ? "copying them also sets the key to {$theirs} (now {$mine})"
@@ -235,14 +226,14 @@ function duplicateMergeChordsPlan(\mysqli $db, string $survivor, string $duplica
 function duplicateMergeVersions(\mysqli $db, string $songId): array
 {
     /* @lyrics-version-exempt: every version is wanted here, not only the primary one. */
-    $st = $db->prepare('SELECT Id, Source, Status FROM tblLyrics WHERE SongId = ? ORDER BY Id FOR UPDATE');
+    $st = $db->prepare('SELECT `Id`, `Source`, `Status` FROM `tblLyrics` WHERE `SongId` = ? ORDER BY `Id` FOR UPDATE');
     $st->bind_param('s', $songId);
     $st->execute();
     $rows = $st->get_result()->fetch_all(MYSQLI_ASSOC);
     $st->close();
 
     $out = [];
-    $lines = $db->prepare('SELECT Id, ComponentId, LineText, ChordsJson, Note FROM tblLyricLines WHERE LyricsId = ? ORDER BY SortOrder, Id');
+    $lines = $db->prepare('SELECT `Id`, `ComponentId`, `LineText`, `ChordsJson`, `Note` FROM `tblLyricLines` WHERE `LyricsId` = ? ORDER BY `SortOrder`, `Id`');
     foreach ($rows as $r) {
         $id = (int)$r['Id'];
         $lines->bind_param('i', $id);
@@ -291,21 +282,22 @@ function duplicateMergeLineExtras(\mysqli $db, array $lyricsIds): array
     $rows = static fn(string $sql): array => $db->query($sql)->fetch_all(MYSQLI_ASSOC);
     $has = static fn(string ...$tables): bool => array_filter($tables, static fn(string $t): bool => !duplicateMergeTableExists($db, $t)) === [];
     $out = [];
-    $add = static function (string $entry, array $same, ?string $sum = null, int $unit = 0) use (&$out): void {
-        $out[] = ['key' => implode('|', array_map('duplicateMergeNorm', $same)), 'entry' => $entry, 'sum' => $sum, 'unit' => $unit];
+    $add = static function (string $kind, string $entry, array $same, ?string $sum = null, int $unit = 0) use (&$out): void {
+        $out[] = ['kind' => $kind, 'key' => implode('|', array_map('duplicateMergeNorm', $same)), 'entry' => $entry, 'sum' => $sum, 'unit' => $unit];
     };
 
-    foreach ([['tblLyricLineTranslations', 'Text', 'Translation'], ['tblLyricLineAnnotations', 'Body', 'Note on a line']] as [$table, $column, $label]) {
+    foreach ([['tblLyricLineTranslations', 'Text', 'Translation', 'translations'],
+            ['tblLyricLineAnnotations', 'Body', 'Note on a line', 'annotations']] as [$table, $column, $label, $kind]) {
         if (!$has($table)) { continue; }
         foreach ($rows("SELECT `{$column}` AS `t` FROM `{$table}` WHERE `LyricsId` IN ({$in}) ORDER BY `Id`") as $r) {
             $text = trim((string)$r['t']);
-            if ($text !== '') { $add("{$label}: {$text}", [$label, $text]); }
+            if ($text !== '') { $add($kind, "{$label}: {$text}", [$label, $text]); }
         }
     }
 
     foreach ($rows("SELECT `LineText`, `Note` FROM `tblLyricLines` WHERE `LyricsId` IN ({$in}) ORDER BY `SortOrder`, `Id`") as $r) {
         $note = trim((string)$r['Note']);
-        if ($note !== '') { $add("Presenter note: {$note}" . duplicateMergeOnLine($r['LineText']), ['note', $note, $r['LineText']]); }
+        if ($note !== '') { $add('notes', "Presenter note: {$note}" . duplicateMergeOnLine($r['LineText']), ['note', $note, $r['LineText']]); }
     }
 
     /* A singing part's name, as the editor shows it. */
@@ -326,7 +318,7 @@ function duplicateMergeLineExtras(\mysqli $db, array $lyricsIds): array
     if ($has('tblVocalParts', 'tblLyricLineVocalParts')) {
         foreach ($rows("SELECT m.`VocalPartId`, m.`IsBackground`, l.`LineText` FROM `tblLyricLineVocalParts` m
             JOIN `tblLyricLines` l ON l.`Id` = m.`LineId` WHERE l.`LyricsId` IN ({$in}) ORDER BY l.`SortOrder`, l.`Id`, m.`SortOrder`") as $r) {
-            $add('Singing part: ' . $name($r) . duplicateMergeOnLine($r['LineText']), ['part', $name($r), $r['LineText']]);
+            $add('parts', 'Singing part: ' . $name($r) . duplicateMergeOnLine($r['LineText']), ['part', $name($r), $r['LineText']]);
         }
     }
     if ($has('tblVocalParts', 'tblLyricLineVocalSpans')) {
@@ -334,7 +326,7 @@ function duplicateMergeLineExtras(\mysqli $db, array $lyricsIds): array
             JOIN `tblLyricLines` l ON l.`Id` = m.`LineId` WHERE l.`LyricsId` IN ({$in}) ORDER BY l.`SortOrder`, l.`Id`, m.`StartOffset`") as $r) {
             /* Offsets count characters, not bytes. */
             $words = mb_substr((string)$r['LineText'], (int)$r['StartOffset'], (int)$r['EndOffset'] - (int)$r['StartOffset'], 'UTF-8');
-            $add('Singing part: ' . $name($r) . " on \"{$words}\"" . duplicateMergeOnLine($r['LineText']),
+            $add('parts', 'Singing part: ' . $name($r) . " on \"{$words}\"" . duplicateMergeOnLine($r['LineText']),
                 ['span', $name($r), (string)$r['StartOffset'], $words, $r['LineText']]);
         }
     }
@@ -348,7 +340,7 @@ function duplicateMergeLineExtras(\mysqli $db, array $lyricsIds): array
                 . ': ' . (int)$r['TimesThrough'] . " times through, from \"{$r['first']}\""
                 . ($r['last'] !== null ? " to \"{$r['last']}\"" : '')
                 . ($r['coda'] !== null ? ", ending from \"{$r['coda']}\"" : '');
-            $add($entry, ['round', $entry, (string)$r['EndingMode']]);
+            $add('parts', $entry, ['round', $entry, (string)$r['EndingMode']]);
         }
     }
     if ($has('tblLyricWords')) {
@@ -358,13 +350,13 @@ function duplicateMergeLineExtras(\mysqli $db, array $lyricsIds): array
             $timed[(int)$r['LineId']] ??= ['timing', (string)$r['LineText']];
             array_push($timed[(int)$r['LineId']], (string)$r['WordText'], (string)$r['StartTimeMs'], (string)$r['EndTimeMs']);
         }
-        foreach ($timed as $lineId => $same) { $add('', $same, 'Word timings on %d line', $lineId); }
+        foreach ($timed as $lineId => $same) { $add('word_timings', '', $same, 'Word timings on %d line', $lineId); }
     }
     if ($has('tblVocalParts', 'tblLyricWords', 'tblLyricWordVocalParts')) {
         foreach ($rows("SELECT m.`VocalPartId`, m.`IsBackground`, w.`Id` AS `word`, w.`SortOrder` AS `at`, w.`WordText`, l.`LineText`
             FROM `tblLyricWordVocalParts` m JOIN `tblLyricWords` w ON w.`Id` = m.`WordId` JOIN `tblLyricLines` l ON l.`Id` = w.`LineId`
             WHERE l.`LyricsId` IN ({$in}) ORDER BY l.`SortOrder`, l.`Id`, w.`SortOrder`, m.`SortOrder`") as $r) {
-            $add('', ['wordpart', $name($r), (string)$r['at'], (string)$r['WordText'], (string)$r['LineText']], 'Singing parts on %d word', (int)$r['word']);
+            $add('parts', '', ['wordpart', $name($r), (string)$r['at'], (string)$r['WordText'], (string)$r['LineText']], 'Singing parts on %d word', (int)$r['word']);
         }
     }
     return $out;
@@ -374,19 +366,24 @@ function duplicateMergeLineExtras(\mysqli $db, array $lyricsIds): array
  * The entries of `$dropped` that `$held` has no match for. Each held item matches one dropped
  * item, so a mark made on two lines with the same words is not covered by one.
  *
+ * @param array<string,string> $kinds filled with each returned entry's fixed kind word
  * @return list<string>
  */
-function duplicateMergeExtrasLost(array $dropped, array $held): array
+function duplicateMergeExtrasLost(array $dropped, array $held, array &$kinds = []): array
 {
     $have = array_count_values(array_column($held, 'key'));
     $lost = [];
     $counted = [];
     foreach ($dropped as $x) {
         if (($have[$x['key']] ?? 0) > 0) { $have[$x['key']]--; continue; }
-        if ($x['sum'] === null) { $lost[] = $x['entry']; } else { $counted[$x['sum']][$x['unit']] = true; }
+        if ($x['sum'] === null) { $lost[] = $x['entry']; $kinds[$x['entry']] = $x['kind']; continue; }
+        $counted[$x['sum']][$x['unit']] = true;
+        $sumKind[$x['sum']] = $x['kind'];
     }
     foreach ($counted as $sum => $units) {
-        $lost[] = sprintf($sum, count($units)) . (count($units) === 1 ? '' : 's');
+        $line = sprintf($sum, count($units)) . (count($units) === 1 ? '' : 's');
+        $lost[] = $line;
+        $kinds[$line] = $sumKind[$sum];
     }
     return $lost;
 }
@@ -514,7 +511,7 @@ function duplicateMergeWordsApply(\mysqli $db, string $survivor, string $duplica
     $follow = static function (int $lyricsId, string $song) use ($db, $run): void {
         foreach (['tblLyricsReviewQueue', 'tblVocalPartSuggestions'] as $table) {
             if (duplicateMergeTableExists($db, $table)) {
-                $run("UPDATE `{$table}` SET SongId = ? WHERE LyricsId = ?", 'si', $song, $lyricsId);
+                $run("UPDATE `{$table}` SET `SongId` = ? WHERE `LyricsId` = ?", 'si', $song, $lyricsId);
             }
         }
     };
@@ -523,15 +520,15 @@ function duplicateMergeWordsApply(\mysqli $db, string $survivor, string $duplica
        so the arriving one of the same name has somewhere to go. */
     $givenUp = [];
     foreach ($plan['remove'] as $id) {
-        $givenUp[(int)$id] = (string)($rows('SELECT Source FROM tblLyrics WHERE Id = ?', 'i', (int)$id)[0]['Source'] ?? '');
-        $run("UPDATE tblLyrics SET Source = CONCAT('swap-', Id) WHERE Id = ?", 'i', (int)$id);
+        $givenUp[(int)$id] = (string)($rows('SELECT `Source` FROM `tblLyrics` WHERE `Id` = ?', 'i', (int)$id)[0]['Source'] ?? '');
+        $run("UPDATE `tblLyrics` SET `Source` = CONCAT('swap-', `Id`) WHERE `Id` = ?", 'i', (int)$id);
     }
     foreach ($plan['move'] as $id) {
-        $run('UPDATE tblLyrics SET SongId = ? WHERE Id = ?', 'si', $survivor, (int)$id);
+        $run('UPDATE `tblLyrics` SET `SongId` = ? WHERE `Id` = ?', 'si', $survivor, (int)$id);
         $follow((int)$id, $survivor);
     }
     foreach ($givenUp as $id => $source) {
-        $run('UPDATE tblLyrics SET SongId = ?, Source = ? WHERE Id = ?', 'ssi', $duplicate, $source, $id);
+        $run('UPDATE `tblLyrics` SET `SongId` = ?, `Source` = ? WHERE `Id` = ?', 'ssi', $duplicate, $source, $id);
         $follow($id, $duplicate);
     }
     if ($keptBefore === null) { return false; }
@@ -540,8 +537,8 @@ function duplicateMergeWordsApply(\mysqli $db, string $survivor, string $duplica
        from a song whose own words nobody confirmed need confirming again (#2280). */
     $unconfirmed = false;
     if (pdConfirmColsReady($db)) {
-        $st = $db->prepare('UPDATE tblSongs s, tblSongs d SET s.LyricsPdConfirmedAt = NULL, s.LyricsPdConfirmedBy = NULL
-             WHERE s.SongId = ? AND d.SongId = ? AND d.LyricsPdConfirmedAt IS NULL AND s.LyricsPdConfirmedAt IS NOT NULL');
+        $st = $db->prepare('UPDATE `tblSongs` s, `tblSongs` d SET s.`LyricsPdConfirmedAt` = NULL, s.`LyricsPdConfirmedBy` = NULL
+             WHERE s.`SongId` = ? AND d.`SongId` = ? AND d.`LyricsPdConfirmedAt` IS NULL AND s.`LyricsPdConfirmedAt` IS NOT NULL');
         $st->bind_param('ss', $survivor, $duplicate);
         $st->execute();
         $unconfirmed = $st->affected_rows > 0;
@@ -549,24 +546,24 @@ function duplicateMergeWordsApply(\mysqli $db, string $survivor, string $duplica
     }
 
     /* The main running order and the search copy of the words swap too: read both first. */
-    $swap = array_column($rows("SELECT COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
-        AND TABLE_NAME = 'tblSongs' AND COLUMN_NAME IN (?, ?, ?)", 'sss', 'ArrangementJson', 'LyricsText', 'LyricsTextFolded'), 'c');
+    $swap = array_column($rows("SELECT `COLUMN_NAME` AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE `TABLE_SCHEMA` = DATABASE()
+        AND `TABLE_NAME` = 'tblSongs' AND `COLUMN_NAME` IN (?, ?, ?)", 'sss', 'ArrangementJson', 'LyricsText', 'LyricsTextFolded'), 'c');
     $was = [];
     /* @deleted-visible: a merge reads both songs whatever their state.
        @disabled-visible: the same, whatever their songbook. */
     foreach ($swap as $column) {
         foreach ([$survivor, $duplicate] as $song) {
-            $was[$column][$song] = $rows("SELECT `{$column}` AS v FROM tblSongs WHERE SongId = ?", 's', $song)[0]['v'] ?? null;
+            $was[$column][$song] = $rows("SELECT `{$column}` AS v FROM `tblSongs` WHERE `SongId` = ?", 's', $song)[0]['v'] ?? null;
         }
     }
 
     /* The kept song's sections that hold none of the words it still has go to the other copy. */
-    $leaving = array_map('intval', array_column($rows('SELECT c.Id FROM tblSongComponents c WHERE c.SongId = ?
-        AND NOT EXISTS (SELECT 1 FROM tblLyricLines l JOIN tblLyrics y ON y.Id = l.LyricsId
-                         WHERE l.ComponentId = c.Id AND y.SongId = c.SongId)
-        ORDER BY c.SortOrder, c.Id', 's', $survivor), 'Id'));
-    $arriving = array_map('intval', array_column($rows('SELECT c.Id FROM tblSongComponents c WHERE c.SongId = ?
-        AND EXISTS (SELECT 1 FROM tblLyricLines l WHERE l.ComponentId = c.Id AND l.LyricsId = ?) ORDER BY c.SortOrder, c.Id',
+    $leaving = array_map('intval', array_column($rows('SELECT c.`Id` FROM `tblSongComponents` c WHERE c.`SongId` = ?
+        AND NOT EXISTS (SELECT 1 FROM `tblLyricLines` l JOIN `tblLyrics` y ON y.`Id` = l.`LyricsId`
+                         WHERE l.`ComponentId` = c.`Id` AND y.`SongId` = c.`SongId`)
+        ORDER BY c.`SortOrder`, c.`Id`', 's', $survivor), 'Id'));
+    $arriving = array_map('intval', array_column($rows('SELECT c.`Id` FROM `tblSongComponents` c WHERE c.`SongId` = ?
+        AND EXISTS (SELECT 1 FROM `tblLyricLines` l WHERE l.`ComponentId` = c.`Id` AND l.`LyricsId` = ?) ORDER BY c.`SortOrder`, c.`Id`',
         'si', $duplicate, $main), 'Id'));
 
     /* Named running orders. A name both songs use swaps, through a passing name. This is done
@@ -574,23 +571,23 @@ function duplicateMergeWordsApply(\mysqli $db, string $survivor, string $duplica
     $arrivingOrders = [];
     $sameName = [];
     if (duplicateMergeTableExists($db, 'tblSongArrangements')) {
-        $arrivingOrders = array_map('intval', array_column($rows('SELECT Id FROM tblSongArrangements WHERE SongId = ?', 's', $duplicate), 'Id'));
-        $sameName = $rows('SELECT s.Id, s.Name FROM tblSongArrangements s JOIN tblSongArrangements d ON d.Name = s.Name AND d.SongId = ?
-            WHERE s.SongId = ?', 'ss', $duplicate, $survivor);
+        $arrivingOrders = array_map('intval', array_column($rows('SELECT `Id` FROM `tblSongArrangements` WHERE `SongId` = ?', 's', $duplicate), 'Id'));
+        $sameName = $rows('SELECT s.`Id`, s.`Name` FROM `tblSongArrangements` s JOIN `tblSongArrangements` d ON d.`Name` = s.`Name` AND d.`SongId` = ?
+            WHERE s.`SongId` = ?', 'ss', $duplicate, $survivor);
         foreach ($sameName as $r) {
-            $run("UPDATE tblSongArrangements SET SongId = ?, Name = CONCAT('swap-', Id) WHERE Id = ?", 'si', $duplicate, (int)$r['Id']);
+            $run("UPDATE `tblSongArrangements` SET `SongId` = ?, `Name` = CONCAT('swap-', `Id`) WHERE `Id` = ?", 'si', $duplicate, (int)$r['Id']);
         }
     }
 
     $place = static function (array $ids, string $song) use ($run): void {
         foreach ($ids as $position => $id) {
-            $run('UPDATE tblSongComponents SET SongId = ?, SortOrder = ? WHERE Id = ?', 'sii', $song, $position, (int)$id);
+            $run('UPDATE `tblSongComponents` SET `SongId` = ?, `SortOrder` = ? WHERE `Id` = ?', 'sii', $song, $position, (int)$id);
         }
     };
     $staying = array_values(array_diff(array_map('intval', array_column(
-        $rows('SELECT Id FROM tblSongComponents WHERE SongId = ? ORDER BY SortOrder, Id', 's', $survivor), 'Id')), $leaving));
+        $rows('SELECT `Id` FROM `tblSongComponents` WHERE `SongId` = ? ORDER BY `SortOrder`, `Id`', 's', $survivor), 'Id')), $leaving));
     $otherStays = array_values(array_diff(array_map('intval', array_column(
-        $rows('SELECT Id FROM tblSongComponents WHERE SongId = ? ORDER BY SortOrder, Id', 's', $duplicate), 'Id')), $arriving));
+        $rows('SELECT `Id` FROM `tblSongComponents` WHERE `SongId` = ? ORDER BY `SortOrder`, `Id`', 's', $duplicate), 'Id')), $arriving));
     $place(array_merge($arriving, $staying), $survivor);
     $place(array_merge($leaving, $otherStays), $duplicate);
 
@@ -602,20 +599,20 @@ function duplicateMergeWordsApply(\mysqli $db, string $survivor, string $duplica
 
     if ($arrivingOrders !== []) {
         /* The arriving default, if there is one, is the merged song's default. */
-        $run('UPDATE tblSongArrangements s JOIN (SELECT COUNT(*) n FROM tblSongArrangements WHERE SongId = ? AND IsDefault = 1) d
-            SET s.IsDefault = 0 WHERE s.SongId = ? AND d.n > 0', 'ss', $duplicate, $survivor);
+        $run('UPDATE `tblSongArrangements` s JOIN (SELECT COUNT(*) n FROM `tblSongArrangements` WHERE `SongId` = ? AND `IsDefault` = 1) d
+            SET s.`IsDefault` = 0 WHERE s.`SongId` = ? AND d.n > 0', 'ss', $duplicate, $survivor);
         foreach ($arrivingOrders as $id) {
-            $run('UPDATE tblSongArrangements SET SongId = ? WHERE Id = ?', 'si', $survivor, $id);
+            $run('UPDATE `tblSongArrangements` SET `SongId` = ? WHERE `Id` = ?', 'si', $survivor, $id);
         }
     }
     foreach ($sameName as $r) {
-        $run('UPDATE tblSongArrangements SET Name = ? WHERE Id = ?', 'si', (string)$r['Name'], (int)$r['Id']);
+        $run('UPDATE `tblSongArrangements` SET `Name` = ? WHERE `Id` = ?', 'si', (string)$r['Name'], (int)$r['Id']);
     }
 
     foreach ($swap as $column) {
         $value = $column === 'ArrangementJson' ? 'CONVERT(? USING utf8mb4)' : '?';
         foreach ([$survivor => $duplicate, $duplicate => $survivor] as $to => $from) {
-            $run("UPDATE tblSongs SET `{$column}` = {$value} WHERE SongId = ?", 'ss', $was[$column][$from], (string)$to);
+            $run("UPDATE `tblSongs` SET `{$column}` = {$value} WHERE `SongId` = ?", 'ss', $was[$column][$from], (string)$to);
         }
     }
     /* Both songs' folded search copies follow the words they now hold. */
@@ -623,7 +620,7 @@ function duplicateMergeWordsApply(\mysqli $db, string $survivor, string $duplica
     if (in_array('LyricsText', $swap, true)) {
         foreach ([$survivor, $duplicate] as $song) {
             /* @deleted-visible: as above. @disabled-visible: as above. */
-            $row = $rows('SELECT Title, LyricsText FROM tblSongs WHERE SongId = ?', 's', $song)[0] ?? null;
+            $row = $rows('SELECT `Title`, `LyricsText` FROM `tblSongs` WHERE `SongId` = ?', 's', $song)[0] ?? null;
             if ($row !== null) { searchFoldSyncSong($db, $song, (string)$row['Title'], (string)$row['LyricsText']); }
         }
     }

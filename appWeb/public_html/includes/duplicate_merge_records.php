@@ -35,7 +35,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_editor_core.php';        /* t
 function duplicateMergeColumnExists(\mysqli $db, string $table, string $column): bool
 {
     return duplicateMergeRows($db, 'SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
-        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?', 'ss', $table, $column) !== [];
+        WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = ? AND `COLUMN_NAME` = ?', 'ss', $table, $column) !== [];
 }
 
 /**
@@ -176,8 +176,8 @@ function duplicateMergeRecordsApply(\mysqli $db, string $survivor, string $dupli
        its own, so restoring it does not open it up either. A rule that only lets people in
        (a "block" rule set to allow) is not copied, so merging never widens access. */
     if (duplicateMergeTableExists($db, 'tblContentRestrictions')) {
-        $columns = array_column(duplicateMergeRows($db, 'SELECT COLUMN_NAME AS `C` FROM INFORMATION_SCHEMA.COLUMNS
-            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION', 's', 'tblContentRestrictions'), 'C');
+        $columns = array_column(duplicateMergeRows($db, 'SELECT `COLUMN_NAME` AS `C` FROM INFORMATION_SCHEMA.COLUMNS
+            WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = ? ORDER BY ORDINAL_POSITION', 's', 'tblContentRestrictions'), 'C');
         $columns = array_values(array_diff($columns, ['Id', 'EntityId']));
         $list = implode(', ', array_map(static fn(string $c): string => "`{$c}`", $columns));
         /* One the kept song already has is not added again: the same in everything but its
@@ -268,8 +268,8 @@ function duplicateMergeHolders(\mysqli $db, string $survivor, string $duplicate)
         $first = duplicateMergeRows($db, 'SELECT p.`Id`, p.`Name` FROM `tblSongCopyrightHolders` h
               JOIN `tblPublishers` p ON p.`Id` = h.`PublisherId`
              WHERE h.`SongId` = ? ORDER BY h.`SortOrder`, h.`Id` LIMIT 1', 's', $survivor)[0] ?? null;
-        $columns = array_column(duplicateMergeRows($db, "SELECT COLUMN_NAME AS `C` FROM INFORMATION_SCHEMA.COLUMNS
-             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME IN ('CopyrightHolder', 'CopyrightHolderId')",
+        $columns = array_column(duplicateMergeRows($db, "SELECT `COLUMN_NAME` AS `C` FROM INFORMATION_SCHEMA.COLUMNS
+             WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = ? AND `COLUMN_NAME` IN ('CopyrightHolder', 'CopyrightHolderId')",
             's', 'tblSongs'), 'C');
         if ($first !== null && in_array('CopyrightHolder', $columns, true)) {
             $name = (string)$first['Name'];

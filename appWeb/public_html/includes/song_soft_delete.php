@@ -712,14 +712,15 @@ function songRestore(\mysqli $db, string $songId, ?int $userId): array
                 $del->bind_param('ss', $songId, $other);
                 $del->execute();
                 $del->close();
-                /* Renumbered since the merge: the old number still leads to the kept song.
+                /* Renumbered since the merge: the old number still leads to the kept song, or,
+                   when that song has since been removed for good, to nothing (#2572).
                    Give it back, unless a song has that number now.
                    @deleted-visible: any row holding the number counts, hidden or not.
                    @disabled-visible: identity check — a number is taken whatever its songbook. */
-                if ($was !== '' && $was !== $songId && $merged['mergedInto'] !== null) {
-                    $u = $db->prepare("UPDATE tblSongRedirects SET NewSongId = ?, Reason = 'rename'
-                          WHERE OldSongId = ? AND Reason = 'merge' AND NewSongId = ?
-                            AND NOT EXISTS (SELECT 1 FROM tblSongs WHERE SongId = ?)");
+                if ($was !== '' && $was !== $songId) {
+                    $u = $db->prepare("UPDATE `tblSongRedirects` SET `NewSongId` = ?, `Reason` = 'rename'
+                          WHERE `OldSongId` = ? AND `Reason` = 'merge' AND `NewSongId` <=> ?
+                            AND NOT EXISTS (SELECT 1 FROM `tblSongs` WHERE `SongId` = ?)");
                     $u->bind_param('ssss', $songId, $was, $merged['mergedInto'], $was);
                     $u->execute();
                     $u->close();

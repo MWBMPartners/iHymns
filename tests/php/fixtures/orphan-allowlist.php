@@ -838,7 +838,7 @@ return [
            caller claims — so it is no longer writer-with-no-reader. Same
            F5/F6/1g/1h/1i/1j/tblVocalParts self-cleaning pattern this file's
            history already proves out. */
-        'tblLyricSyllables' => 'deliberate — per-syllable timing accrues at ingest (lyrics_ingest.php:362) for the future karaoke/sync read path; see .claude/lyrics-normalisation-strategy.md',
+        /* tblLyricSyllables: reader since #2572 (the merge recounts the timing marks). */
     ],
 
     /* =====================================================================

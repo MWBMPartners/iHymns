@@ -76,7 +76,7 @@ function duplicateMergePairs(array $kept, array $gone, array $keptSections): arr
         $pairs = [];
         foreach ($bySection as $id => $texts) {
             if ($id > 0 && array_filter($texts, static fn(string $t): bool => trim($t) !== '') !== []) {
-                $pairs[] = [(string)json_encode($texts), $id];
+                $pairs[] = [json_encode($texts, JSON_THROW_ON_ERROR), $id];   /* never one key for two */
             }
         }
         return $once($pairs);

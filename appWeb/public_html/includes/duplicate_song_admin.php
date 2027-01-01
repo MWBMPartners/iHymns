@@ -190,7 +190,7 @@ const DUPLICATE_SONG_MERGE_CREDIT_TABLES = [
 function duplicateMergeSongCounts(\mysqli $db, string $songId): array
 {
     $present = [];
-    foreach ($db->query('SELECT TABLE_NAME, COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE()')->fetch_all(MYSQLI_NUM) as $c) {
+    foreach ($db->query('SELECT `TABLE_NAME`, `COLUMN_NAME` FROM INFORMATION_SCHEMA.COLUMNS WHERE `TABLE_SCHEMA` = DATABASE()')->fetch_all(MYSQLI_NUM) as $c) {
         $present[$c[0] . '.' . $c[1]] = true;
     }
     $keys = array_keys(DUPLICATE_SONG_MERGE_MOVED_ELSEWHERE);
@@ -207,6 +207,29 @@ function duplicateMergeSongCounts(\mysqli $db, string $songId): array
         $out[$key] = (int)(duplicateMergeRows($db, "SELECT COUNT(*) AS `N` FROM `{$table}` WHERE `{$column}` = ?", 's', $songId)[0]['N'] ?? 0);
     }
     return $out;
+}
+
+/**
+ * The kept song's own recording code (ISRC) gets its row in the store of outside codes before the
+ * store is copied back over the field (#2572): a code with no row would be blanked, or replaced by
+ * another stored one. Rows with other codes are kept.
+ */
+function duplicateMergeKeepIsrc(\mysqli $db, string $songId): void
+{
+    /* @deleted-visible: a merge reads both songs whatever their state.
+       @disabled-visible: the same, whatever their songbook. */
+    $code = trim((string)(duplicateMergeRows($db, 'SELECT `Isrc` FROM `tblSongs` WHERE `SongId` = ?', 's', $songId)[0]['Isrc'] ?? ''));
+    if ($code === '') { return; }
+    $mark = SONG_EXTERNAL_ID_ISRC_MIRROR_SOURCE_REF;
+    duplicateMergeRun($db, "UPDATE `tblSongExternalIds` SET `SourceRef` = NULL
+        WHERE `SongId` = ? AND `IdType` = 'isrc' AND `SourceRef` = ? AND `IdValue` <> ?", 'sss', $songId, $mark, $code);
+    $row = duplicateMergeRows($db, "SELECT `Id` FROM `tblSongExternalIds`
+        WHERE `SongId` = ? AND `IdType` = 'isrc' AND `IdValue` = ? LIMIT 1", 'ss', $songId, $code)[0] ?? null;
+    if ($row === null) {
+        songExternalIdMirrorIsrc($db, $songId, $code);
+        return;
+    }
+    duplicateMergeRun($db, 'UPDATE `tblSongExternalIds` SET `SourceRef` = ? WHERE `Id` = ?', 'si', $mark, (int)$row['Id']);
 }
 
 /** Plain names for what moved, for the log and the Deleted songs page. */
@@ -306,7 +329,7 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
 
     /* Both must exist AND be visible (#1694) — a soft-deleted song is never
        OFFERED for merge, so a merge naming one is a stale request. */
-    $chk = $db->prepare('SELECT SongId FROM tblSongs WHERE SongId IN (?, ?) AND ' . songVisibleSql($db, ''));
+    $chk = $db->prepare('SELECT `SongId` FROM `tblSongs` WHERE `SongId` IN (?, ?) AND ' . songVisibleSql($db, ''));
     $chk->bind_param('ss', $survivor, $duplicate);
     $chk->execute();
     $found = [];
@@ -321,10 +344,10 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
        title are almost always DIFFERENT hymns. Refuse unless force=1. */
     if (!$force) {
         $bstmt = $db->prepare(
-            'SELECT s.SongId, s.SongbookAbbr, COALESCE(sb.IsOfficial, 0) AS IsOfficial
-               FROM tblSongs s
-               LEFT JOIN tblSongbooks sb ON sb.Abbreviation = s.SongbookAbbr
-              WHERE s.SongId IN (?, ?)'
+            'SELECT s.`SongId`, s.`SongbookAbbr`, COALESCE(sb.`IsOfficial`, 0) AS `IsOfficial`
+               FROM `tblSongs` s
+               LEFT JOIN `tblSongbooks` sb ON sb.`Abbreviation` = s.`SongbookAbbr`
+              WHERE s.`SongId` IN (?, ?)'
         );
         $bstmt->bind_param('ss', $survivor, $duplicate);
         $bstmt->execute();
@@ -348,7 +371,7 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
        their stored counts can be refreshed afterwards (a merge
        that hides a book's last song must make the book "not found"). */
     $bookAbbrs = [];
-    $bk = $db->prepare('SELECT SongbookAbbr FROM tblSongs WHERE SongId IN (?, ?)');
+    $bk = $db->prepare('SELECT `SongbookAbbr` FROM `tblSongs` WHERE `SongId` IN (?, ?)');
     $bk->bind_param('ss', $survivor, $duplicate);
     $bk->execute();
     $bkr = $bk->get_result();
@@ -358,15 +381,15 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
     /* D-193 — the merge must not carry the duplicate's link over to a song whose songbook the group already
        holds: that would be a new link between two songs of one book. Refused, so nothing is lost. */
     $st = $db->prepare(
-        'SELECT m.SongId, o.SongbookAbbr
-           FROM tblSongLinks d
-           JOIN tblSongLinks l ON l.GroupId = d.GroupId AND l.SongId <> d.SongId
-           JOIN tblSongs m ON m.SongId = l.SongId
-           JOIN tblSongs o ON o.SongId = d.SongId
-           JOIN tblSongs s ON s.SongId = ?
-          WHERE d.SongId = ? AND m.SongbookAbbr = s.SongbookAbbr AND o.SongbookAbbr <> s.SongbookAbbr
-            AND m.SongId <> s.SongId
-            AND NOT EXISTS (SELECT 1 FROM tblSongLinks x WHERE x.SongId = s.SongId)
+        'SELECT m.`SongId`, o.`SongbookAbbr`
+           FROM `tblSongLinks` d
+           JOIN `tblSongLinks` l ON l.`GroupId` = d.`GroupId` AND l.`SongId` <> d.`SongId`
+           JOIN `tblSongs` m ON m.`SongId` = l.`SongId`
+           JOIN `tblSongs` o ON o.`SongId` = d.`SongId`
+           JOIN `tblSongs` s ON s.`SongId` = ?
+          WHERE d.`SongId` = ? AND m.`SongbookAbbr` = s.`SongbookAbbr` AND o.`SongbookAbbr` <> s.`SongbookAbbr`
+            AND m.`SongId` <> s.`SongId`
+            AND NOT EXISTS (SELECT 1 FROM `tblSongLinks` x WHERE x.`SongId` = s.`SongId`)
           LIMIT 1'
     );
     $st->bind_param('ss', $survivor, $duplicate);
@@ -383,7 +406,7 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
        transaction. A failure here refuses: nothing has been checked. */
     $db->begin_transaction();
     try {
-        $st = $db->prepare('SELECT SongId FROM tblSongs WHERE SongId IN (?, ?) ORDER BY SongId FOR UPDATE');
+        $st = $db->prepare('SELECT `SongId` FROM `tblSongs` WHERE `SongId` IN (?, ?) ORDER BY `SongId` FOR UPDATE');
         $st->bind_param('ss', $survivor, $duplicate);
         $st->execute();
         $st->get_result()->free();
@@ -395,6 +418,11 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
         $clash = duplicateMergeRulesClash($db, $survivor, $duplicate);
         /* D-238 — what is certain enough to copy, and what to ask, decided before anything moves. */
         $details = duplicateMergeDetailsPlan($db, $survivor, $duplicate, $plan, $userId);
+    } catch (\JsonException $e) {
+        try { $db->rollback(); } catch (\Throwable $_) {}
+        error_log('[duplicate merge] details not readable: ' . $e->getMessage());
+        return ['ok' => false, 'status' => 500, 'reason' => 'details_unreadable',
+            'error' => 'Not merged: some details of these songs could not be read. Nothing was changed.'];
     } catch (\Throwable $e) {
         try { $db->rollback(); } catch (\Throwable $_) {}
         error_log('[duplicate merge] words not compared: ' . $e->getMessage());
@@ -422,7 +450,8 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
         $db->rollback();
         return ['ok' => false, 'status' => 409, 'reason' => 'details_ask',
             'error' => "Not merged: some details of {$duplicate} need an answer first.",
-            'details' => duplicateMergeDetailsPublic($details['copy'], $details['ask'], duplicateMergeStayEitherWay($details, $plan))];
+            'details' => duplicateMergeDetailsPublic($details['copy'], $details['ask'], duplicateMergeStayEitherWay($details, $plan),
+                duplicateMergeKinds($details, $plan))];
     }
     $holds = duplicateMergeHolds($detailsShown ?? [], $detailsCopy, $keys);
     $holds['holders'] = $holds['holders'] || $details['holdersStay'];
@@ -519,12 +548,14 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
            to a plain second-recording row (SourceRef -> NULL) as part of the
            SAME UPDATE, so the survivor never ends up with TWO marker rows. */
         if (songExternalIdsTableExists($db)) {
+            /* #2572 — before the sync below takes the store's word for it. */
+            duplicateMergeKeepIsrc($db, $survivor);
             $isrcMirrorSourceRef = SONG_EXTERNAL_ID_ISRC_MIRROR_SOURCE_REF;
             $extIdMove = $db->prepare(
-                "UPDATE IGNORE tblSongExternalIds
-                    SET SongId = ?,
-                        SourceRef = IF(IdType = 'isrc' AND SourceRef <=> ?, NULL, SourceRef)
-                  WHERE SongId = ?"
+                "UPDATE IGNORE `tblSongExternalIds`
+                    SET `SongId` = ?,
+                        `SourceRef` = IF(`IdType` = 'isrc' AND `SourceRef` <=> ?, NULL, `SourceRef`)
+                  WHERE `SongId` = ?"
             );
             $extIdMove->bind_param('sss', $survivor, $isrcMirrorSourceRef, $duplicate);
             $extIdMove->execute();
@@ -559,8 +590,8 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
            other song's, so undo must never write them onto the kept one.
            Answers and accepted differences about the duplicate are NOT moved (they
            were about other words and values). */
-        if ($db->query("SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE()
-                         AND TABLE_NAME = 'tblSongDetailBatchItems'")->fetch_row() !== null) {
+        if ($db->query("SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE `TABLE_SCHEMA` = DATABASE()
+                         AND `TABLE_NAME` = 'tblSongDetailBatchItems'")->fetch_row() !== null) {
             $u = $db->prepare("UPDATE `tblSongDetailBatchItems`
                                   SET `SongId` = ?, `UndoStatus` = IF(`UndoStatus` = 'restored', 'restored', 'merged')
                                 WHERE `SongId` = ?");
@@ -582,7 +613,7 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
            left as they are: they are followed through it, and restoring it then works again.
            #1343-B: its opaque PublicId address too. D-243: and the mark of what this merge
            saw about the words, keyed on that id, so a copy without one is given one. */
-        $mp = $db->prepare('SELECT PublicId FROM tblSongs WHERE SongId = ? LIMIT 1');
+        $mp = $db->prepare('SELECT `PublicId` FROM `tblSongs` WHERE `SongId` = ? LIMIT 1');
         $mp->bind_param('s', $duplicate);
         $mp->execute();
         $dupPubId = (string)($mp->get_result()->fetch_assoc()['PublicId'] ?? '');
@@ -606,8 +637,9 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
         require_once __DIR__ . DIRECTORY_SEPARATOR . 'songbook_count.php';
         songbookRecomputeSongCount($db, ...$bookAbbrs);
         /* Listed from what each song holds now, so nothing copied is called left behind. */
+        $kinds = duplicateMergeKinds($details, $plan);
         $left = array_values(array_unique(array_merge($plan['lostLines'],
-            duplicateMergeExtrasLost(duplicateMergeLineExtras($db, $plan['droppedIds']), duplicateMergeLineExtras($db, $plan['heldIds'])),
+            duplicateMergeExtrasLost(duplicateMergeLineExtras($db, $plan['droppedIds']), duplicateMergeLineExtras($db, $plan['heldIds']), $kinds),
             duplicateMergeDetailsLeft($details), $plan['chordsLost'])));
         if ($ccli['carried'] || $details['copy'] !== [] || $plan['chordsOnto'] !== []) { ed2_touchRevision($db, $survivor, $userId, 'merge', true, true); }
 
@@ -652,7 +684,7 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
             'tables'     => count(DUPLICATE_SONG_MERGE_FK_TABLES_SINGLE)
                           + count(DUPLICATE_SONG_MERGE_FK_TABLES_PAIR)
                           + count(DUPLICATE_SONG_MERGE_SOFT_REFS),
-            'details'    => duplicateMergeDetailsPublic($details['copy'], [], $left),
+            'details'    => duplicateMergeDetailsPublic($details['copy'], [], $left, $kinds),
         ] + ($left !== [] ? ['leftOnRemoved' => $left] : [])
           + ($details['copy'] !== [] ? ['detailsCopied' => $details['copy']] : [])
           + ($unconfirmed ? ['wordsConfirmationRemoved' => true] : [])
@@ -687,8 +719,8 @@ function duplicateSongRebuildSuggestions(): array
 /** WordsMatch arrived with the "linked song details" migration. */
 function duplicateSongHasWordsColumn(\mysqli $db): bool
 {
-    return $db->query("SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
-        AND TABLE_NAME = 'tblSongLinkSuggestions' AND COLUMN_NAME = 'WordsMatch'")->fetch_row() !== null;
+    return $db->query("SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE `TABLE_SCHEMA` = DATABASE()
+        AND `TABLE_NAME` = 'tblSongLinkSuggestions' AND `COLUMN_NAME` = 'WordsMatch'")->fetch_row() !== null;
 }
 
 /** Memory to allow for each listed pair (gathering and grouping), and how often to ask for it. */
@@ -723,8 +755,8 @@ function duplicateSongListData(\mysqli $db): array
 {
     $has = static function (string $table, ?string $column = null) use ($db): bool {
         $sql = $column === null
-            ? 'SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? LIMIT 1'
-            : 'SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ? LIMIT 1';
+            ? 'SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = ? LIMIT 1'
+            : 'SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = ? AND `COLUMN_NAME` = ? LIMIT 1';
         $st = $db->prepare($sql);
         if ($column === null) { $st->bind_param('s', $table); } else { $st->bind_param('ss', $table, $column); }
         $st->execute();
@@ -736,10 +768,10 @@ function duplicateSongListData(\mysqli $db): array
     /* @disabled-visible: admin surface (#1765) — curators see every book. */
     $songs = [];
     $res = $db->query(
-        'SELECT s.SongId, s.Title, s.NormalizedTitle, s.SongbookAbbr, s.Number, s.Verified,
-                s.Isrc, s.Iswc, s.Ccli, COALESCE(sb.IsOfficial, 0) AS IsOfficial
-           FROM tblSongs s
-           LEFT JOIN tblSongbooks sb ON sb.Abbreviation = s.SongbookAbbr
+        'SELECT s.`SongId`, s.`Title`, s.`NormalizedTitle`, s.`SongbookAbbr`, s.`Number`, s.`Verified`,
+                s.`Isrc`, s.`Iswc`, s.`Ccli`, COALESCE(sb.`IsOfficial`, 0) AS `IsOfficial`
+           FROM `tblSongs` s
+           LEFT JOIN `tblSongbooks` sb ON sb.`Abbreviation` = s.`SongbookAbbr`
           WHERE ' . songVisibleSql($db, 's')   /* #1694 — a hidden song is never offered */
     );
     $titles = [];   // song id => its exact title fold
@@ -752,14 +784,14 @@ function duplicateSongListData(\mysqli $db): array
 
     $dismissed = [];
     if ($has('tblSongLinkSuggestionsDismissed')) {
-        foreach ($db->query('SELECT SongIdA, SongIdB FROM tblSongLinkSuggestionsDismissed')->fetch_all(MYSQLI_NUM) as [$a, $b]) {
+        foreach ($db->query('SELECT `SongIdA`, `SongIdB` FROM `tblSongLinkSuggestionsDismissed`')->fetch_all(MYSQLI_NUM) as [$a, $b]) {
             $dismissed[duplicateSongPairKey((string)$a, (string)$b)] = true;
         }
     }
     $groupOf = [];
     $linked = [];
     if ($has('tblSongLinks')) {
-        foreach ($db->query('SELECT SongId, GroupId FROM tblSongLinks ORDER BY GroupId, SongId')->fetch_all(MYSQLI_NUM) as [$id, $group]) {
+        foreach ($db->query('SELECT `SongId`, `GroupId` FROM `tblSongLinks` ORDER BY `GroupId`, `SongId`')->fetch_all(MYSQLI_NUM) as [$id, $group]) {
             if (!isset($songs[$id])) { continue; }
             $groupOf[(string)$id] = (int)$group;
             $linked[(int)$group][] = (string)$id;
@@ -783,14 +815,14 @@ function duplicateSongListData(\mysqli $db): array
         $known = [];
         foreach ($songs as $id => $row) { $known[$id][ihymns_sim_normalise((string)$row['Title'])] = true; }
         if ($has('tblSongAlternativeTitles')) {
-            foreach ($db->query('SELECT SongId, Title FROM tblSongAlternativeTitles')->fetch_all(MYSQLI_NUM) as [$id, $title]) {
+            foreach ($db->query('SELECT `SongId`, `Title` FROM `tblSongAlternativeTitles`')->fetch_all(MYSQLI_NUM) as [$id, $title]) {
                 if (isset($known[$id])) { $known[$id][ihymns_sim_normalise((string)$title)] = true; }
             }
         }
         $words  = duplicateSongHasWordsColumn($db) ? 's.WordsMatch' : "'unknown'";
         $signal = $has('tblSongLinkSuggestions', 'Signal') ? 's.`Signal`' : "'fuzzy'";
         /* Read row by row (MYSQLI_USE_RESULT): a buffered copy of a large table counts against the memory limit. */
-        $res = $db->query("SELECT s.SongIdA, s.SongIdB, s.Score, {$signal} AS Sig, {$words} AS Words FROM tblSongLinkSuggestions s", MYSQLI_USE_RESULT);
+        $res = $db->query("SELECT s.`SongIdA`, s.`SongIdB`, s.`Score`, {$signal} AS Sig, {$words} AS Words FROM `tblSongLinkSuggestions` s", MYSQLI_USE_RESULT);
         while ($r = $res->fetch_assoc()) {
             $a = (string)$r['SongIdA'];
             $b = (string)$r['SongIdB'];
@@ -831,8 +863,8 @@ function duplicateSongListData(\mysqli $db): array
     }
     foreach ($by as $ids) { $shared($ids); }
     if ($has('tblSongExternalLinks')) {   /* optional table (#833) */
-        $res = $db->query('SELECT GROUP_CONCAT(x.SongId) FROM tblSongExternalLinks x
-                            GROUP BY x.LinkTypeId, x.Url HAVING COUNT(DISTINCT x.SongId) > 1 LIMIT 1000');
+        $res = $db->query('SELECT GROUP_CONCAT(x.`SongId`) FROM `tblSongExternalLinks` x
+                            GROUP BY x.`LinkTypeId`, x.`Url` HAVING COUNT(DISTINCT x.`SongId`) > 1 LIMIT 1000');
         while ($row = $res->fetch_row()) {
             $shared(array_values(array_filter(array_unique(explode(',', (string)$row[0])), static fn(string $id): bool => isset($songs[$id]))));
         }
@@ -842,13 +874,13 @@ function duplicateSongListData(\mysqli $db): array
     $index = ['ready' => songMatchReady($db), 'built' => 0, 'outdated' => 0, 'titlesTooCommon' => 0];
     if ($index['ready']) {
         $version = SONG_MATCH_RULES_VERSION;
-        $st = $db->prepare('SELECT COUNT(*), COALESCE(SUM(RulesVersion <> ?), 0) FROM tblSongMatchState');
+        $st = $db->prepare('SELECT COUNT(*), COALESCE(SUM(`RulesVersion` <> ?), 0) FROM `tblSongMatchState`');
         $st->bind_param('i', $version);
         $st->execute();
         [$built, $old] = $st->get_result()->fetch_row();
         $st->close();
         $limit = SONG_MATCH_TITLE_LIMIT;
-        $st = $db->prepare("SELECT COUNT(*) FROM (SELECT KeyHash FROM tblSongMatchKeys WHERE KeyType = 'title' GROUP BY KeyHash HAVING COUNT(*) > ?) t");
+        $st = $db->prepare("SELECT COUNT(*) FROM (SELECT `KeyHash` FROM `tblSongMatchKeys` WHERE `KeyType` = 'title' GROUP BY `KeyHash` HAVING COUNT(*) > ?) t");
         $st->bind_param('i', $limit);
         $st->execute();
         $index = ['ready' => true, 'built' => (int)$built, 'outdated' => (int)$old, 'titlesTooCommon' => (int)$st->get_result()->fetch_row()[0]];
@@ -866,13 +898,13 @@ function duplicateSongListData(\mysqli $db): array
  */
 function duplicateSongStoredPairAgrees(\mysqli $db, string $a, string $b): bool
 {
-    $has = $db->query("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
-        AND TABLE_NAME = 'tblSongLinkSuggestions'")->fetch_all(MYSQLI_NUM);
+    $has = $db->query("SELECT `COLUMN_NAME` FROM INFORMATION_SCHEMA.COLUMNS WHERE `TABLE_SCHEMA` = DATABASE()
+        AND `TABLE_NAME` = 'tblSongLinkSuggestions'")->fetch_all(MYSQLI_NUM);
     $has = array_column($has, 0);
     if (!in_array('WordsMatch', $has, true)) { return false; }
     $signal = in_array('Signal', $has, true) ? '`Signal`' : "'fuzzy'";
     [$a, $b] = explode('|', duplicateSongPairKey($a, $b), 2);
-    $st = $db->prepare("SELECT WordsMatch, {$signal}, Score FROM tblSongLinkSuggestions WHERE SongIdA = ? AND SongIdB = ?");
+    $st = $db->prepare("SELECT `WordsMatch`, {$signal}, `Score` FROM `tblSongLinkSuggestions` WHERE `SongIdA` = ? AND `SongIdB` = ?");
     $st->bind_param('ss', $a, $b);
     $st->execute();
     $row = $st->get_result()->fetch_row();
@@ -896,13 +928,13 @@ function duplicateSongCompareShown(\mysqli $db, array $cards): array
     $ids = array_values(array_unique($ids));
     $songs = [];
     $translated = [];
-    $translations = $db->query("SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE()
-        AND TABLE_NAME = 'tblSongTranslations'")->fetch_row() !== null;
+    $translations = $db->query("SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE `TABLE_SCHEMA` = DATABASE()
+        AND `TABLE_NAME` = 'tblSongTranslations'")->fetch_row() !== null;
     foreach (array_chunk($ids, SONG_MATCH_BATCH) as $chunk) {
         $songs += songMatchLoad($db, $chunk);
         if (!$translations) { continue; }
         $ph = implode(',', array_fill(0, count($chunk), '?'));
-        $st = $db->prepare("SELECT SourceSongId, TranslatedSongId FROM tblSongTranslations WHERE SourceSongId IN ({$ph})");
+        $st = $db->prepare("SELECT `SourceSongId`, `TranslatedSongId` FROM `tblSongTranslations` WHERE `SourceSongId` IN ({$ph})");
         $st->bind_param(str_repeat('s', count($chunk)), ...$chunk);
         $st->execute();
         foreach ($st->get_result()->fetch_all(MYSQLI_NUM) as [$a, $b]) { $translated[duplicateSongPairKey((string)$a, (string)$b)] = true; }
