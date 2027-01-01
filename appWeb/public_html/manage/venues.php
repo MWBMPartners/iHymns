@@ -493,7 +493,7 @@ function venuesUrl(array $overrides = []): string
                                         <i class="bi bi-pencil" aria-hidden="true"></i>
                                     </a>
                                     <form method="post" action="/manage/venues" class="d-inline"
-                                          onsubmit="return confirm('Delete venue “<?= htmlspecialchars(addslashes($v['Name'])) ?>” and all its service times?');">
+                                          data-v0="<?= htmlspecialchars($v['Name'], ENT_QUOTES) ?>" onsubmit="return confirm('Delete venue “' + this.dataset.v0 + '” and all its service times?');">
                                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                                         <input type="hidden" name="action" value="venue_delete">
                                         <input type="hidden" name="org_id" value="<?= $selectedOrgId ?>">
