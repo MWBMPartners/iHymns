@@ -325,6 +325,15 @@ export function armDocument(doc = document, win = window, { toast = null, userId
         Promise.resolve(src.save()).catch(() => {});
     });
 
+    /* The browser itself refused a save (an empty required box, say): nothing is leaving
+       the page, so warn again, and forget the "go to this link after saving" note (#2579).
+       `invalid` does not bubble, hence the capture phase.
+       https://developer.mozilla.org/en-US/docs/Web/API/HTMLInputElement/invalid_event */
+    on(doc, 'invalid', () => {
+        selfSubmitting = false;
+        try { win.sessionStorage.removeItem(CONTINUE_KEY); } catch (_e) { /* ignore */ }
+    }, true);
+
     on(doc, 'submit', (e) => {
         const form = e.target;
         if (!form || !form.matches || !form.matches('form[data-unsaved]:not([data-unsaved="off"])')) return;

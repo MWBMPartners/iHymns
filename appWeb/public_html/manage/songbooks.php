@@ -4103,7 +4103,7 @@ $ietfPickerVer    = is_file($_ietfPickerPath) ? (string)filemtime($_ietfPickerPa
     <div class="modal fade" id="editModal" tabindex="-1" aria-labelledby="editModal-label">
         <div class="modal-dialog">
             <div class="modal-content" style="background: var(--ih-surface); color: var(--ih-text); border-color: var(--ih-border);">
-                <form data-unsaved="off" data-unsaved-reason="Button-only action: nothing is typed into this form, so nothing can be lost" method="POST">
+                <form method="POST" id="songbook-edit-form" data-unsaved data-unsaved-label="Songbook details" data-edit-guard="songbooks">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
                     <input type="hidden" name="action" value="update">
                     <input type="hidden" name="id" id="edit-id">
@@ -4676,9 +4676,9 @@ $ietfPickerVer    = is_file($_ietfPickerPath) ? (string)filemtime($_ietfPickerPa
                typeahead endpoints). Falls through silently if the
                picker isn't booted yet — an empty saved tag opens
                the modal with all three fields blank. */
-            if (typeof window.editIetfPicker?.setTag === 'function') {
-                window.editIetfPicker.setTag(row.language || '');
-            }
+            const languageFilled = (typeof window.editIetfPicker?.setTag === 'function')
+                ? window.editIetfPicker.setTag(row.language || '')
+                : null;
 
             /* #873 — wire the "Apply this language to all songs" block.
                Stash the row metadata on the button so the click handler
@@ -4881,9 +4881,24 @@ $ietfPickerVer    = is_file($_ietfPickerPath) ? (string)filemtime($_ietfPickerPa
             /* Stash the current row's abbreviation on the modal for the
                "Pick distinctive colour" button below — the button reads
                it and POSTs to /manage/songbooks?action=pick_colour. */
-            document.getElementById('editModal').dataset.editAbbr = row.abbreviation || '';
-            new bootstrap.Modal(document.getElementById('editModal')).show();
+            const modalEl = document.getElementById('editModal');
+            modalEl.dataset.editAbbr = row.abbreviation || '';
+            /* #2579 — the language boxes are filled after a lookup. Take the "nothing
+               changed yet" state only once they are in (or after 3 seconds), then show. */
+            Promise.race([Promise.resolve(languageFilled).catch(() => {}), new Promise((done) => setTimeout(done, 3000))])
+                .then(() => {
+                    if (!songbookEditGuard && window.iHymnsEditGuard) {
+                        /* userId 0: warn only, no on-device draft for this box. */
+                        songbookEditGuard = window.iHymnsEditGuard.attachEditGuard(document.getElementById('songbook-edit-form'), modalEl, {
+                            scope: 'songbooks', kind: 'modal', userId: 0,
+                        });
+                    }
+                    if (songbookEditGuard) songbookEditGuard.opened(row.id);
+                    /* One instance per pop-up, or the X and Cancel stop working on the second open. */
+                    bootstrap.Modal.getOrCreateInstance(modalEl).show();
+                });
         }
+        let songbookEditGuard = null;
 
         /* Per-songbook auto-colour button (#772). Wires once on DOM
            ready; reads the current edit-modal's data-edit-abbr to know
@@ -4964,6 +4979,8 @@ $ietfPickerVer    = is_file($_ietfPickerPath) ? (string)filemtime($_ietfPickerPa
             submit.disabled = typed !== expect;
         };
     </script>
+
+    <script type="module" src="/js/modules/edit-form-guard.js?v=<?= filemtime(dirname(__DIR__) . '/js/modules/edit-form-guard.js') ?>"></script>
 
     <!-- Sortable table headers (#644). -->
     <script type="module">

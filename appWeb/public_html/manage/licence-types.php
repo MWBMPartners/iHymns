@@ -23,6 +23,7 @@ declare(strict_types=1);
  */
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'form-refill.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'db_mysql.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'licence_registry.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'licence_type_admin.php';
@@ -205,6 +206,7 @@ $coverageKinds = LICENCE_COVERAGE_KINDS; // slug => human label
                                 <td data-col-priority="primary" class="text-end">
                                     <?php if ($gates['hasTable'] && isset($lt['id'])): ?>
                                         <button type="button" class="btn btn-sm btn-outline-info lt-edit"
+                                                data-refill-open="update:<?= (int)$lt['id'] ?>"
                                                 data-lt='<?= htmlspecialchars((string)json_encode($lt), ENT_QUOTES) ?>'>Edit</button>
                                         <form data-unsaved="off" data-unsaved-reason="Button-only action: nothing is typed into this form, so nothing can be lost" method="POST" class="d-inline">
                                             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
@@ -368,6 +370,7 @@ $coverageKinds = LICENCE_COVERAGE_KINDS; // slug => human label
     </script>
     <?php endif; ?>
 
+    <?= adminFormRefill($error, $_POST) /* #2579: a refused save keeps what was typed */ ?>
     <?php require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-footer.php'; ?>
 </body>
 </html>

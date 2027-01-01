@@ -978,7 +978,16 @@ if ($hasSchema) {
         // contrast/ink-saver, accent) so the preview stays faithful. Colour is
         // applied via preview-skin classes + a --pt-accent variable rather than
         // printCss (which isn't exported); structure comes from the shared renderer.
+        /* The block list and page options live in script; the form (and the "unsaved
+           changes" warning, which reads the form's fields) only sees them here (#2579). */
+        function syncHidden() {
+            $('#pt-blocks-json').value       = JSON.stringify(working.blocks);
+            $('#pt-page-options-json').value = JSON.stringify(working.pageOptions);
+        }
+
+        // Every change to `working` ends here, so the hidden fields are kept current too.
         function renderPreview() {
+            syncHidden();
             const po = working.pageOptions || {};
             previewEl.style.fontSize   = (parseInt(po.fontPt, 10) || 12) + 'pt';
             previewEl.style.lineHeight = po.lineHeight === 'tight' ? '1.2'
@@ -1099,6 +1108,7 @@ if ($hasSchema) {
         /* Both forms here are filled by script: take what is in them now as the
            "nothing changed yet" state (#2570, js/modules/unsaved-changes.js). */
         function acceptEditor() {
+            syncHidden();
             ['#pt-form', '#pt-layout-form'].forEach((id) => {
                 if ($(id)) { window.iHymnsUnsaved?.rebaseline($(id)); }
             });
@@ -1163,8 +1173,7 @@ if ($hasSchema) {
                 return;
             }
             // working.pageOptions is kept current by onPageOptMutate; just serialise.
-            $('#pt-blocks-json').value        = JSON.stringify(working.blocks);
-            $('#pt-page-options-json').value   = JSON.stringify(working.pageOptions);
+            syncHidden();
             // name + is_active submit as native form fields.
         });
 
