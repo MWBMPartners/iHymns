@@ -1,4 +1,4 @@
-# D-245: The older branches get newer build tools with the next releases
+# D-245 · The older branches get newer build tools with the next releases
 
 - **Date:** 2027-01-01
 - **Status:** In force
