@@ -34,13 +34,15 @@ export async function exportWholeSongbook({ api, abbr, name, key, songCount, toa
     if (!(await confirmLargeExport(songCount))) { return false; }
     /* The answer of slideLinesFor(), from the box in the modal (#2569). */
     const lines = slides ? slides.lines : 0;
+    const slideLeftover = slides ? slides.leftover : 'strict';
     const note = slides ? slideLinesNote(key, slides) : '';
     if (key === 'easyWorship') {
         /* #2439 — a plain download cannot show a refusal, so ask first. */
         if (!(await askBeforeServerFile({ abbr: abbr }))) { return false; }
         const a = document.createElement('a');
         a.href = '/manage/editor/api2?action=easyworship_export&abbr=' + encodeURIComponent(abbr)
-            + '&maxLinesPerSlide=' + encodeURIComponent(String(lines));
+            + '&maxLinesPerSlide=' + encodeURIComponent(String(lines))
+            + '&slideLeftover=' + encodeURIComponent(slideLeftover);
         a.rel = 'noopener';
         document.body.appendChild(a);
         a.click();
@@ -54,7 +56,7 @@ export async function exportWholeSongbook({ api, abbr, name, key, songCount, toa
         return true;
     }
     const data = await api.songbookExport(abbr);
-    const result = await buildSongbookExport(data, abbr, key, lines, songCount > 0 ? songCount : NaN, { songbookName: name, songbookAbbr: abbr });
+    const result = await buildSongbookExport(data, abbr, key, lines, songCount > 0 ? songCount : NaN, { songbookName: name, songbookAbbr: abbr, slideLeftover });
     const how = result && key === 'proPresenter7' ? window.iHymnsProPresenter.howToOpen || '' : '';
     const said = [result ? note : '', how].filter(Boolean).join(' ');
     if (said) { toast(said, 'info'); }

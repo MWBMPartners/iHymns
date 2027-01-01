@@ -54,7 +54,7 @@ await test('with no church and nothing saved: whole section, 1 to 8, mounted onc
     assert.ok(box.usual.hidden && box.ask.hidden);
     ui.mountSlideLines(box.menu);
     assert.equal(box.menu.querySelectorAll('.slide-lines').length, 1);
-    assert.deepEqual(await ui.slideLinesFor(box.menu), { lines: 0, note: '' });
+    assert.deepEqual(await ui.slideLinesFor(box.menu), { lines: 0, leftover: 'strict', note: '' });
     assert.ok(box.select.closest('label').textContent.includes('Lines per slide'), 'the list has a name');
 });
 
@@ -63,7 +63,7 @@ await test('the church is followed and named', async () => {
     assert.equal(box.select.value, 'org');
     assert.equal(box.texts()[0], 'My church’s setting (2 lines)');
     assert.equal(box.source.textContent, 'From Hope Church');
-    assert.deepEqual(await ui.slideLinesFor(box.menu), { lines: 2, note: '2 lines per slide, from Hope Church.' });
+    assert.deepEqual(await ui.slideLinesFor(box.menu), { lines: 2, leftover: 'strict', note: '2 lines per slide, from Hope Church.' });
 });
 
 await test('a change is for this download only, until made the usual; whole section beats the church', async () => {
@@ -117,7 +117,7 @@ await test('a saved number is used without asking about churches; an unreadable 
     let box = await mount([]);
     let asked = 0;
     churches.setLoader(async () => { asked++; throw new Error('offline'); });
-    assert.deepEqual(await ui.slideLinesFor(box.menu), { lines: 3, note: '3 lines per slide.' });
+    assert.deepEqual(await ui.slideLinesFor(box.menu), { lines: 3, leftover: 'strict', note: '3 lines per slide.' });
     assert.equal(asked, 0);
     localStorage.clear();
     const answer = await ui.slideLinesFor(box.menu);
@@ -144,13 +144,50 @@ await test('in Settings a change is saved as the usual, and "not set" can be cho
     assert.equal(select.value, 'org');
 });
 
+await test('the leftover line: shown from 2 lines, changed for this download, kept with another number', async () => {
+    const box = await mount([]);
+    const line = box.menu.querySelector('.slide-lines-leftover');
+    const radio = (word) => line.querySelector(`input[value="${word}"]`);
+    const choose = (word) => { radio(word).checked = true; radio(word).dispatchEvent(new window.Event('change')); };
+    assert.ok(line.hidden, 'whole section has no leftover');
+    box.pick('1');
+    assert.ok(line.hidden, 'nor has one line per slide');
+    box.pick('2');
+    assert.deepEqual([line.hidden, line.open], [false, false]);
+    assert.equal(line.querySelector('summary').textContent, 'Leftover line: on its own slide');
+    assert.equal(radio('join').parentElement.textContent, 'Add it to the last slide (5 lines: 2, 3)');
+    choose('join');
+    assert.equal(line.querySelector('summary').textContent, 'Leftover line: add it to the last slide');
+    box.pick('4');
+    assert.ok(radio('join').checked, 'another number keeps it');
+    assert.equal(localStorage.getItem(rules.KEY), null);
+    assert.deepEqual(await ui.slideLinesFor(box.menu),
+        { lines: 4, leftover: 'join', note: '4 lines per slide, a leftover line added to the last slide.' });
+    box.usual.click();
+    assert.deepEqual(JSON.parse(localStorage.getItem(rules.KEY)), { mode: 'own', lines: 4, leftover: 'join' });
+    assert.ok(box.usual.hidden);
+    choose('even');
+    assert.equal(box.usual.hidden, false, 'a different leftover can be made the usual');
+});
+
+await test('churches that differ only in the leftover are not asked about, nor one of them picked', async () => {
+    const two = [org(1, 'Hope', 2), org(2, 'Grace', 2)];
+    two[1].exportDefaults.linesPerSlide.leftover = 'join';
+    two[0].exportDefaults.linesPerSlide.leftover = 'even';
+    const box = await mount(two);
+    assert.ok(box.ask.hidden);
+    assert.equal((await ui.slideLinesFor(box.menu)).leftover, 'strict');
+    box.pick('org');
+    assert.deepEqual([(await ui.slideLinesFor(box.menu)).lines, (await ui.slideLinesFor(box.menu)).leftover], [2, 'strict']);
+});
+
 await test('formats that cannot be promised to split say so', () => {
-    const two = { lines: 2, note: '2 lines per slide.' };
+    const two = { lines: 2, leftover: 'strict', note: '2 lines per slide.' };
     assert.equal(ui.slideLinesNote('proPresenter7', two), two.note);
     assert.match(ui.slideLinesNote('chordPro', two), /does not use slides/);
     assert.match(ui.slideLinesNote('proclaim', two), /not available/);
     assert.match(ui.slideLinesNote('openSong', two), /may not split/);
-    assert.equal(ui.slideLinesNote('chordPro', { lines: 0, note: '' }), '');
+    assert.equal(ui.slideLinesNote('chordPro', { lines: 0, leftover: 'strict', note: '' }), '');
     assert.equal(ui.slideLinesNote('ihymns', two), '');
 });
 

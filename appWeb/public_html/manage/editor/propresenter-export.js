@@ -612,7 +612,7 @@
         var registry = looksRegistry();
         var lookKey = registry ? registry.findLook(options.look).key : 'plain';
 
-        return { linesPerSlide: lps, preSlideOrder: pso, look: lookKey, backgroundMedia: options.backgroundMedia || null,
+        return { linesPerSlide: lps, slideLeftover: options.slideLeftover || 'strict', preSlideOrder: pso, look: lookKey, backgroundMedia: options.backgroundMedia || null,
             padNumber: options.padNumber, presentationName: options.presentationName,
             album: options.album || null, albumOnce: options.albumOnce || null,
             albumChurches: options.albumChurches || [] };
@@ -621,25 +621,25 @@
     /* Where to cut is decided once for every slide format (slide-lines.js,
        #2569), which every screen loads before this file. Asked to split
        without it, fail rather than quietly write whole sections. */
-    function slideRanges(lines, carried, linesPerSlide) {
+    function slideRanges(lines, carried, linesPerSlide, leftover) {
         if (!global.iHymnsSlideLines && typeof require === 'function') require('./slide-lines.js');
         if (!global.iHymnsSlideLines) throw new Error('Lines per slide is not loaded.');
-        return global.iHymnsSlideLines.slideRanges(lines, carried, linesPerSlide);
+        return global.iHymnsSlideLines.slideRanges(lines, carried, linesPerSlide, leftover);
     }
 
     /* The line numbers of each slide. With 0 or null every line is on one
        slide; splitting follows slide-lines.js, where `carried` are the chords
        and notes that keep an otherwise empty line. */
-    function slidesOf(lines, linesPerSlide, carried) {
+    function slidesOf(lines, linesPerSlide, carried, leftover) {
         if (!linesPerSlide || linesPerSlide <= 0) return [lines.map(function (l, i) { return i; })];
-        return slideRanges(lines, carried, linesPerSlide);
+        return slideRanges(lines, carried, linesPerSlide, leftover);
     }
 
     /* A lines array cut into slides. Always returns at least one chunk so a
        component with no text still produces one slide. */
-    function chunkLines(lines, linesPerSlide, carried) {
+    function chunkLines(lines, linesPerSlide, carried, leftover) {
         if (!Array.isArray(lines) || lines.length === 0) return [['']];
-        return slidesOf(lines, linesPerSlide, carried).map(function (slide) {
+        return slidesOf(lines, linesPerSlide, carried, leftover).map(function (slide) {
             return slide.length ? slide.map(function (i) { return lines[i]; }) : [''];
         });
     }
@@ -953,12 +953,12 @@
        (#1968 P6). `alsoCarried` is the other parallel array, so both calls cut
        in the same places. A short or absent `cells` gives a short chunk, which
        chordCellPositions() treats as "no chords on this line". */
-    function chunkParallel(lines, cells, linesPerSlide, alsoCarried) {
+    function chunkParallel(lines, cells, linesPerSlide, alsoCarried, leftover) {
         var safeCells = Array.isArray(cells) ? cells : [];
         var carried = [safeCells].concat(alsoCarried || []);
-        var lineChunks = chunkLines(lines, linesPerSlide, carried);
+        var lineChunks = chunkLines(lines, linesPerSlide, carried, leftover);
         var slides = Array.isArray(lines) && lines.length
-            ? slidesOf(lines, linesPerSlide, carried) : [[0]];
+            ? slidesOf(lines, linesPerSlide, carried, leftover) : [[0]];
         var cellChunks = slides.map(function (slide) {
             return slide.filter(function (i) { return i < safeCells.length; })
                 .map(function (i) { return safeCells[i]; });
@@ -1617,11 +1617,12 @@
             var style = slideStyle(options.look, sectionType);
             var compChords = Array.isArray(comp.chords) ? comp.chords : [];
             var compNotes = Array.isArray(comp.notes) ? comp.notes : [];
-            var chunked = chunkParallel(getComponentLines(comp), compChords, options.linesPerSlide, [compNotes]);
+            var chunked = chunkParallel(getComponentLines(comp), compChords, options.linesPerSlide, [compNotes],
+                options.slideLeftover);
             var lineChunks = chunked.lineChunks;
             /* Operator notes (one per line) go on the slide that shows the line. */
             var noteChunks = chunkParallel(getComponentLines(comp), compNotes, options.linesPerSlide,
-                [compChords]).cellChunks;
+                [compChords], options.slideLeftover).cellChunks;
 
             var memberCueIds = [];
             for (var c = 0; c < lineChunks.length; c++) {

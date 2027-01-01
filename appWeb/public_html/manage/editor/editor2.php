@@ -1666,7 +1666,7 @@ $pdSuggestForJs = [
                     r = everyDetailFile(songs, sidebar.getAllSongs(), sidebar.getSongbooks(), new Date().toISOString().slice(0, 10));
                     downloadEveryDetail(r);
                 } else {
-                    r = fmt.exportSongbook(songs, { maxLinesPerSlide: slides.lines });
+                    r = fmt.exportSongbook(songs, { maxLinesPerSlide: slides.lines, slideLeftover: slides.leftover });
                 }
                 progressEl.textContent = '';
                 if (bulkExportModal) { bulkExportModal.hide(); }

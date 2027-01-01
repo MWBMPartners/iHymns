@@ -6,7 +6,8 @@
  *
  *  ELI5: the one box beside every export: "My church's setting", "Whole
  *  section" or 1 to 8 lines, with where the number comes from and a button to
- *  make it your usual. Changing it counts for this download only.
+ *  make it your usual. Changing it counts for this download only. At 2 lines
+ *  or more, a closed line below says what happens to a line left over (D-241).
  *
  *  Detail: every screen that calls an exporter mounts this and asks
  *  slideLinesFor() when the button is pressed (tests/test-slide-lines-screens.js
@@ -27,6 +28,13 @@ const unread = () => !!window.iHymnsExportChurches?.unread();
 const loadChurches = () => window.iHymnsExportChurches?.load() || Promise.resolve([]);
 
 const counted = (n) => (n === 1 ? '1 line' : n + ' lines');
+/* The three choices: [stored word, short name, said after a download]. */
+const LEFTOVER = [
+    ['strict', 'On its own slide', ''],
+    ['even', 'Share lines out evenly', 'lines shared out evenly'],
+    ['join', 'Add it to the last slide', 'a leftover line added to the last slide'],
+];
+let groups = 0;   /* each box needs its own radio group: tiles repeat it */
 const ASK = 'Your churches use different numbers, so each section is on one slide.';
 const UNREAD = 'Your church’s setting could not be read, so each section is on one slide.';
 /* Formats that cannot be promised to split. */
@@ -73,6 +81,50 @@ export function mountSlideLines(parent, where = {}) {
     const usual = make('button', 'btn btn-outline-secondary btn-sm slide-lines-usual mb-1', 'Make this my usual');
     usual.type = 'button';
     usual.hidden = true;
+
+    /* Shut in an export menu, open in Settings. */
+    const leftover = make('details', 'slide-lines-leftover small mb-1');
+    leftover.open = !!where.settings;
+    leftover.hidden = true;
+    const summary = make('summary', '');
+    const set = make('fieldset', '');
+    set.append(make('legend', 'visually-hidden', 'What happens to a leftover line'));
+    const name = 'slide-lines-leftover-' + (groups += 1);
+    const radios = LEFTOVER.map(([word]) => {
+        const row = make('label', 'd-block');
+        const radio = make('input', 'form-check-input me-1');
+        radio.type = 'radio';
+        radio.name = name;
+        radio.value = word;
+        const text = make('span', '');
+        row.append(radio, text);
+        set.append(row);
+        radio.addEventListener('change', () => { if (radio.checked) { setLeftover(word); } });
+        return { radio, text };
+    });
+    leftover.append(summary, set);
+
+    const inForce = () => rules().resolve({
+        once: panel.slideLinesOnce, saved: rules().readSaved(), churches: churchList(),
+    });
+    const setLeftover = (word) => {
+        const choice = { mode: 'own', lines: inForce().lines, leftover: word };
+        if (where.settings) { rules().saveUsual(choice); } else { panel.slideLinesOnce = choice; }
+        refresh();
+    };
+    /* Each choice with what it does to a verse one line longer than two slides. */
+    const showLeftover = (answer) => {
+        leftover.hidden = answer.lines < 2;
+        if (leftover.hidden) { return; }
+        const example = answer.lines * 2 + 1;
+        LEFTOVER.forEach(([word, label_], i) => {
+            radios[i].radio.checked = word === answer.leftover;
+            radios[i].text.textContent =
+                `${label_} (${example} lines: ${rules().slideSizes(example, answer.lines, word).join(', ')})`;
+        });
+        summary.textContent = 'Leftover line: '
+            + LEFTOVER.find(([word]) => word === answer.leftover)[1].toLowerCase();
+    };
 
     /* "Just this time": held by this box until the page is left. */
     panel.slideLinesOnce = null;
@@ -139,28 +191,36 @@ export function mountSlideLines(parent, where = {}) {
         source.hidden = source.textContent === '';
         ask.hidden = !answer.ask;
         if (answer.ask) { askWhich(churchList()); }
+        showLeftover(answer);
         usual.hidden = !once || (once.mode === 'own'
-            ? saved?.mode === 'own' && saved.lines === once.lines
+            ? saved?.mode === 'own' && saved.lines === once.lines && saved.leftover === once.leftover
             : saved === null || saved.mode === 'org');
     };
 
     select.addEventListener('change', () => {
+        /* Another number keeps the leftover then in force (D-241). */
+        const own = { mode: 'own', lines: Number(select.value), leftover: inForce().leftover };
         if (where.settings) {
-            rules().saveUsual(select.value === 'org' ? null : { mode: 'own', lines: Number(select.value) });
+            rules().saveUsual(select.value === 'org' ? null : own);
             refresh();
             return;
         }
-        const church = churchAnswer().church;
-        panel.slideLinesOnce = select.value === 'org' && church
-            ? { mode: 'org', org: church.id }
-            : { mode: 'own', lines: Number(select.value) };
+        const answer = churchAnswer();
+        const church = answer.church;
+        if (select.value !== 'org' || !church) { panel.slideLinesOnce = own; }
+        /* Churches that differ only in the leftover are not followed by name:
+           that would pick one church's leftover. */
+        else if (answer.leftover === (church.leftover || 'strict')
+            && churchList().find((c) => c.id === church.id)?.leftover === church.leftover) {
+            panel.slideLinesOnce = { mode: 'org', org: church.id };
+        } else { panel.slideLinesOnce = { mode: 'own', lines: church.lines }; }
         refresh();
     });
     usual.addEventListener('click', () => {
         const once = panel.slideLinesOnce;
         if (!once) { return; }
         /* Following the church is "not set", unless the person's churches differ. */
-        const differ = new Set(churchList().map((c) => c.lines)).size > 1;
+        const differ = new Set(churchList().map((c) => c.lines + ' ' + (c.leftover || 'strict'))).size > 1;
         panel.slideLinesOnce = null;
         rules().saveUsual(once.mode === 'own' || differ ? once : null);
         refresh();
@@ -179,7 +239,7 @@ export function mountSlideLines(parent, where = {}) {
         return true;
     });
 
-    panel.append(label, source, ask, usual);
+    panel.append(label, leftover, source, ask, usual);
     parent.insertBefore(panel, where.before || null);
     refresh();
     loadThenRefresh();
@@ -190,11 +250,11 @@ export function mountSlideLines(parent, where = {}) {
  * The number to export with, asked when the button is pressed. The church is
  * only waited for (a few seconds at most) when the answer depends on it.
  * @param {Element|null} parent where the box was mounted
- * @returns {Promise<{lines: number, note: string}>} note: what to tell the person
+ * @returns {Promise<{lines: number, leftover: string, note: string}>} note: what to tell the person
  */
 export async function slideLinesFor(parent) {
     const panel = parent?.querySelector?.('.slide-lines');
-    if (!panel) { return { lines: 0, note: '' }; }
+    if (!panel) { return { lines: 0, leftover: 'strict', note: '' }; }
     const once = rules().normalise(panel.slideLinesOnce);
     const saved = rules().readSaved();
     const needsChurch = (once || saved)?.mode !== 'own';
@@ -202,14 +262,16 @@ export async function slideLinesFor(parent) {
     const answer = rules().resolve({ once, saved, churches: churchList() });
     let note = '';
     if (answer.lines) {
+        const said = LEFTOVER.find(([word]) => word === answer.leftover)[2];
         note = counted(answer.lines) + ' per slide'
+            + (said ? ', ' + said : '')
             + (answer.from === 'church' ? ', from ' + answer.church.name : '') + '.';
     } else if (answer.ask) {
         note = ASK;
     } else if (needsChurch && unread()) {
         note = UNREAD;
     }
-    return { lines: answer.lines, note };
+    return { lines: answer.lines, leftover: answer.leftover, note };
 }
 
 /** What to say after a download in `format`. */

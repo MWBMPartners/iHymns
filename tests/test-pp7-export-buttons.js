@@ -128,7 +128,7 @@ await test('the song editor (v2) passes lines per slide to ProPresenter', () => 
     const src = read('manage', 'editor', 'v2', 'export.js');
     /* The song is the one on screen, after the export check (#2439). */
     assert.match(src, /allowedScreenSongs\(\[buildExportSong\(store\)\]\)/);
-    assert.match(src, /const song = await screenSong\(\);[\s\S]{0,80}const slides = await slideLinesFor\(menuEl\);[\s\S]{0,80}pp7\.exportSong\(song, \{ linesPerSlide: slides\.lines \}\)/);
+    assert.match(src, /const song = await screenSong\(\);[\s\S]{0,80}const slides = await slideLinesFor\(menuEl\);[\s\S]{0,80}pp7\.exportSong\(song, \{ linesPerSlide: slides\.lines, slideLeftover: slides\.leftover \}\)/);
 });
 
 await test('the song editor (v2) passes lines per slide for a whole songbook', () => {

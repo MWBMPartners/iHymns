@@ -94,6 +94,48 @@ await test('when splitting, an empty line ends the slide and is dropped, unless 
     assert.deepEqual(lines.slideRanges([], [], 2), [[]]);
 });
 
+await test('a leftover line: on its own slide, shared out evenly, or on the last slide (D-241)', () => {
+    const sizes = (count, n, leftover) => lines.slideRanges(Array.from({ length: count }, (_, i) => 'l' + i), [], n, leftover)
+        .map((r) => r.length);
+    for (const [count, n, strict, even, join] of [
+        [5, 2, [2, 2, 1], [2, 2, 1], [2, 3]],
+        [5, 4, [4, 1], [3, 2], [5]],
+        [7, 4, [4, 3], [4, 3], [4, 3]],
+        [9, 4, [4, 4, 1], [3, 3, 3], [4, 5]],
+        [6, 4, [4, 2], [3, 3], [4, 2]],
+        [1, 4, [1], [1], [1]],
+        [3, 1, [1, 1, 1], [1, 1, 1], [1, 1, 1]],
+    ]) {
+        assert.deepEqual([sizes(count, n, 'strict'), sizes(count, n, 'even'), sizes(count, n, 'join')],
+            [strict, even, join], count + ' at ' + n);
+        assert.deepEqual(sizes(count, n), strict);
+        assert.deepEqual(sizes(count, n, 'nonsense'), strict);
+    }
+    /* Each side of an empty line is worked out on its own. */
+    assert.deepEqual(lines.slideRanges(['a', 'b', 'c', '', 'd', 'e', 'f'], [], 2, 'join'), [[0, 1, 2], [4, 5, 6]]);
+});
+
+await test('the leftover travels with whoever gave the number', () => {
+    const joined = (n) => ({ mode: 'own', lines: n, leftover: 'join' });
+    const pick = (input) => { const a = lines.resolve(input); return [a.lines, a.leftover]; };
+    const list = [Object.assign(church(1, 2), { leftover: 'even' })];
+    assert.deepEqual(pick({ churches: list }), [2, 'even']);
+    assert.deepEqual(pick({ saved: own(4), churches: list }), [4, 'strict']);
+    assert.deepEqual(pick({ saved: joined(4), churches: list }), [4, 'join']);
+    assert.deepEqual(pick({ once: own(3), saved: joined(4), churches: list }), [3, 'strict']);
+    assert.deepEqual(pick({ churches: [list[0], Object.assign(church(2, 2), { leftover: 'even' })] }), [2, 'even']);
+    const differ = lines.resolve({ churches: [list[0], Object.assign(church(2, 2), { leftover: 'join' })] });
+    assert.deepEqual([differ.lines, differ.leftover, differ.ask], [2, 'strict', false]);
+    assert.deepEqual(pick({ saved: { mode: 'org', org: 2 }, churches: [list[0], Object.assign(church(2, 2), { leftover: 'join' })] }),
+        [2, 'join']);
+    assert.deepEqual(lines.normalise(joined(2)), joined(2));
+    for (const dropped of [joined(1), joined(0), { mode: 'own', lines: 2, leftover: 'strict' }, { mode: 'own', lines: 2, leftover: 'x' }]) {
+        assert.equal(lines.normalise(dropped).leftover, undefined, JSON.stringify(dropped));
+    }
+    assert.deepEqual(lines.churchesFrom([{ id: 3, name: 'Hope', exportDefaults: { linesPerSlide: { lines: 2, leftover: 'join' } } }]),
+        [{ id: 3, name: 'Hope', lines: 2, leftover: 'join' }]);
+});
+
 await test('the churches are fetched once for everyone, and never hold up a download', async () => {
     let asked = 0;
     churches.setLoader(async () => { asked++; return [{ id: 1, name: 'Hope' }]; });

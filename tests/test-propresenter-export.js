@@ -702,6 +702,25 @@ function listZipEntryNames(bytes) {
         const chorded = slides(2).map((t) => (t.attributes?.custom_attributes || []).map((a) => [a.chord, a.range.start]));
         assert.deepEqual(JSON.parse(JSON.stringify(chorded)), [[], [], [['G', 0]]]);
     });
+    await test('each leftover choice cuts words, chords and notes in the same places (D-241)', () => {
+        const song = { title: 'x', components: [{
+            type: 'verse', number: 1, lines: ['l1', 'l2', 'l3', 'l4', 'l5'],
+            chords: ['', '', '', '', 'G'], notes: ['', '', '', '', 'slow'],
+        }] };
+        const slides = (n, leftover) => {
+            const p = exporter._internal.buildPresentationPayload(song, { linesPerSlide: n, slideLeftover: leftover });
+            return Array.from(p.cues, (c) => {
+                const slide = c.actions[0].slide.presentation;
+                const t = slide.base_slide.elements[0].element.text;
+                const words = Buffer.from(t.rtf_data).toString().match(/l\d/g).join(' ');
+                const chords = (t.attributes?.custom_attributes || []).map((a) => a.chord).join('');
+                return [words, chords, Buffer.from(slide.notes?.rtf_data || []).toString().includes('slow')];
+            });
+        };
+        assert.deepEqual(slides(2, 'strict'), [['l1 l2', '', false], ['l3 l4', '', false], ['l5', 'G', true]]);
+        assert.deepEqual(slides(2, 'join'), [['l1 l2', '', false], ['l3 l4 l5', 'G', true]]);
+        assert.deepEqual(slides(4, 'even'), [['l1 l2 l3', '', false], ['l4 l5', 'G', true]]);
+    });
     await test('whole section: the slide text is exactly the section, empty lines and all', () => {
         const chunks = exporter._internal.chunkLines(['a', '', 'b', ''], 0);
         assert.deepEqual(JSON.parse(JSON.stringify(chunks)), [['a', '', 'b', '']]);

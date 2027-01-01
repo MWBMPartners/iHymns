@@ -253,7 +253,7 @@ async function test(name, fn) {
         /* #1918: the meta now also carries the exporter's lines-per-slide
            option (0 = all-on-one-slide default) — format-export reads it as
            `maxLinesPerSlide`. */
-        assert.deepEqual(exportSongbookCalls[0].meta, { songbookName: 'Carol Praise', songbookAbbr: 'CP', maxLinesPerSlide: 0 });
+        assert.deepEqual(exportSongbookCalls[0].meta, { songbookName: 'Carol Praise', songbookAbbr: 'CP', maxLinesPerSlide: 0, slideLeftover: 'strict' });
     });
 
     await test('rejects (toasts, does not call the format spy) when songbook_export returns no songs', async () => {

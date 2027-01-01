@@ -241,12 +241,13 @@ function exportFailureMessage(err, what) {
  * only has to be added to this one function.
  * @param {string} fmtKey
  * @param {number} linesPerSlide
- * @returns {{linesPerSlide: number}|{maxLinesPerSlide: number}}
+ * @param {string} [slideLeftover] what happens to a leftover line (D-241)
+ * @returns {{linesPerSlide: number, slideLeftover: string}|{maxLinesPerSlide: number, slideLeftover: string}}
  */
-function exportOptionsFor(fmtKey, linesPerSlide) {
+function exportOptionsFor(fmtKey, linesPerSlide, slideLeftover = 'strict') {
     return fmtKey === 'proPresenter7'
-        ? { linesPerSlide: linesPerSlide }
-        : { maxLinesPerSlide: linesPerSlide };
+        ? { linesPerSlide: linesPerSlide, slideLeftover }
+        : { maxLinesPerSlide: linesPerSlide, slideLeftover };
 }
 
 /** Lines per slide and the ProPresenter choices, just above the list of formats. */
@@ -288,7 +289,7 @@ export function initSongExport(songId) {
                 toast('Preparing export…', 'info');
                 /* Asked at click time, so a change in the box counts at once. */
                 const slides = await slideLinesFor(menu);
-                const options = exportOptionsFor(fmtKey, slides.lines);
+                const options = exportOptionsFor(fmtKey, slides.lines, slides.leftover);
                 const note = slideLinesNote(fmtKey, slides);
                 const said = note ? note + ' ' : '';
                 const got = await fetchSongsForExport([songId]);
@@ -356,7 +357,8 @@ export function initSongExport(songId) {
  */
 async function exportSongbookAs(abbr, fmtKey, slides, knownSongCount) {
     const data = await fetchJson('/api?action=songbook_export&abbr=' + encodeURIComponent(abbr));
-    const result = await buildSongbookExport(data, abbr, fmtKey, slides.lines, knownSongCount);
+    const result = await buildSongbookExport(data, abbr, fmtKey, slides.lines, knownSongCount,
+        { slideLeftover: slides.leftover });
     const note = slideLinesNote(fmtKey, slides);
     if (result && fmtKey === 'proPresenter7') {
         toast('Downloaded. ' + (note ? note + ' ' : '') + (window.iHymnsProPresenter.howToOpen || ''), 'success', 6000);
@@ -411,6 +413,7 @@ export async function buildSongbookExport(data, abbr, fmtKey, linesPerSlide, kno
             songbookAbbrev: meta.songbookAbbr,
             songbookName:   meta.songbookName,
             linesPerSlide:  options.linesPerSlide,
+            slideLeftover:  options.slideLeftover,
             onProgress:     makeExportProgressToast(songs.length),
         });
     }

@@ -200,7 +200,7 @@ export function mountExportMenu(menuEl, opts) {
             const song = await screenSong();
             if (!song) { return; }
             const slides = await slideLinesFor(menuEl);
-            const r = fmt[key].exportSong(song, { maxLinesPerSlide: slides.lines });
+            const r = fmt[key].exportSong(song, { maxLinesPerSlide: slides.lines, slideLeftover: slides.leftover });
             const note = slideLinesNote(key, slides);
             toast('Exported ' + r.filename + (note ? '. ' + note : ''), 'success');
         } catch (e) {
@@ -214,7 +214,7 @@ export function mountExportMenu(menuEl, opts) {
             const song = await screenSong();
             if (!song) { return; }
             const slides = await slideLinesFor(menuEl);
-            const r = await pp7.exportSong(song, { linesPerSlide: slides.lines });
+            const r = await pp7.exportSong(song, { linesPerSlide: slides.lines, slideLeftover: slides.leftover });
             toast('Exported ' + r.filename + '. ' + (slides.note ? slides.note + ' ' : '') + (pp7.howToOpen || ''), 'success');
         } catch (e) {
             toast('ProPresenter 7 export failed: ' + e.message, 'danger');
@@ -259,7 +259,8 @@ export function mountExportMenu(menuEl, opts) {
         const slides = await slideLinesFor(menuEl);
         if (slides.note) { toast(slides.note, 'info'); }
         const url = '/manage/editor/api2?action=easyworship_export&id=' + encodeURIComponent(songId)
-            + '&maxLinesPerSlide=' + encodeURIComponent(String(slides.lines));
+            + '&maxLinesPerSlide=' + encodeURIComponent(String(slides.lines))
+            + '&slideLeftover=' + encodeURIComponent(slides.leftover);
         const a = document.createElement('a');
         a.href = url;
         a.rel = 'noopener';

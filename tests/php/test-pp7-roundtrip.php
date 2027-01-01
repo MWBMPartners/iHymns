@@ -382,6 +382,17 @@ foreach ([0, 1, 2, 4] as $perSlide) {
     }
     ok("at {$perSlide} lines per slide the song comes back exactly as at 0", $song !== null && $song === $whole);
 }
+/* D-241: the other two ways of handling a leftover line. */
+foreach ([[2, 'even'], [2, 'join'], [4, 'even'], [4, 'join']] as [$perSlide, $leftover]) {
+    $out = $longSongPath . ".{$perSlide}.{$leftover}.pro";
+    $lines = [];
+    $code = 1;
+    exec(escapeshellarg('node') . ' ' . escapeshellarg($generatorScript) . ' ' . escapeshellarg($out) . ' ' . $perSlide . ' '
+        . escapeshellarg($longSongPath) . ' ' . escapeshellarg($leftover) . ' 2>&1', $lines, $code);
+    $song = ($code === 0 && is_file($out)) ? _bulkImport_parsePro7((string)file_get_contents($out))[0] : null;
+    @unlink($out);
+    ok("at {$perSlide} lines per slide, leftover {$leftover}, the song comes back exactly as at 0", $song !== null && $song === $whole);
+}
 @unlink($longSongPath);
 
 /* ============================================================================================ */

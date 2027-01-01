@@ -217,8 +217,8 @@ await test('the playlist has the shape of a real one', async () => {
 await test('the set-list screen offers lines per slide and passes it on', async () => {
     const js = fs.readFileSync(path.join(ROOT, 'appWeb', 'public_html', 'js', 'modules', 'setlist.js'), 'utf8');
     assert.match(js, /mountSlideLines\(pp7Button\.parentElement/);
-    assert.match(js, /slideLinesFor\(pp7Button\.parentElement\)[\s\S]{0,120}exportAsProplaylist\(list, slides\.lines, slides\.note\)/);
-    assert.match(js, /exportSetlistAsProplaylist\(list, songs, \{ linesPerSlide \}\)/);
+    assert.match(js, /slideLinesFor\(pp7Button\.parentElement\)[\s\S]{0,120}exportAsProplaylist\(list, slides\.lines, slides\.note, slides\.leftover\)/);
+    assert.match(js, /exportSetlistAsProplaylist\(list, songs, \{ linesPerSlide, slideLeftover \}\)/);
 });
 
 await test('the message still says how to open the file when songs were skipped', async () => {

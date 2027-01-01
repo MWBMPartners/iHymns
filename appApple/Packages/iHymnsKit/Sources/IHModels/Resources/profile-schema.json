@@ -708,6 +708,14 @@
                     "step": 1,
                     "from": 0
                 },
+                "leftover": {
+                    "type": "enum",
+                    "allowed": [
+                        "strict",
+                        "even",
+                        "join"
+                    ]
+                },
                 "org": {
                     "type": "int",
                     "min": 1,

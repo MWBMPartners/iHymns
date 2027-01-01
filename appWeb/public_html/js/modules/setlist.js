@@ -2292,7 +2292,7 @@ export class SetList {
         }
         pp7Button?.addEventListener('click', async () => {
             const slides = await slideLinesFor(pp7Button.parentElement);
-            this.exportAsProplaylist(list, slides.lines, slides.note);
+            this.exportAsProplaylist(list, slides.lines, slides.note, slides.leftover);
         });
 
         /* Copy to clipboard */
@@ -5686,7 +5686,7 @@ export class SetList {
      * @param {number} [linesPerSlide] 0 keeps each section on one slide
      * @param {string} [note] what to say about the number used (#2569)
      */
-    async exportAsProplaylist(list, linesPerSlide = 0, note = '') {
+    async exportAsProplaylist(list, linesPerSlide = 0, note = '', slideLeftover = 'strict') {
         if (!list || !Array.isArray(list.songs) || list.songs.length === 0) {
             this.app.showToast('This set list has no songs to export', 'warning', 2500);
             return;
@@ -5697,7 +5697,7 @@ export class SetList {
             const got = await this._songsForExport(list.songs, 'export');
             if (!got) return;
             const songs = got.songs;
-            const result = await window.iHymnsProPresenter.exportSetlistAsProplaylist(list, songs, { linesPerSlide });
+            const result = await window.iHymnsProPresenter.exportSetlistAsProplaylist(list, songs, { linesPerSlide, slideLeftover });
             /* Songs the export check left out were already reported above. */
             const told = new Set(got.leftOut.songs.map((s) => s.id));
             const skipped = (result && Array.isArray(result.skipped)) ? result.skipped.filter((id) => !told.has(id)) : [];

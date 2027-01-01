@@ -307,12 +307,14 @@ function profileRegistry(): array
             'claim' => true, 'since' => 6,
         ]),
         /* #2569 (D-240), schema version 7: the person's usual lines per slide for presentation exports. `own` with a number (0 is the
-           whole section), or `org` with the number of the church to follow. Removed means not set, which follows the church. It can
+           whole section) and, if not the strict count,
+           what happens to a leftover line (D-241); or `org` with the number of the church to follow. Removed means not set, which follows the church. It can
            name a church, so it is set aside at sign-out (PERSONAL_DATA_KEYS). Web only. */
         _profileAccount('export', 'linesPerSlide', 'json', [
             'shape' => [
                 'mode'  => ['type' => 'enum', 'allowed' => ['own', 'org']],
                 'lines' => ['type' => 'int', 'min' => 0, 'max' => 20, 'step' => 1, 'from' => 0],
+                'leftover' => ['type' => 'enum', 'allowed' => ['strict', 'even', 'join']],
                 'org'   => ['type' => 'int', 'min' => 1, 'max' => 2147483647, 'step' => 1, 'from' => 1],
             ],
             'maxBytes' => 128, 'default' => null, 'platforms' => ['web'], 'legacyWebKey' => 'ihymns_lines_per_slide',

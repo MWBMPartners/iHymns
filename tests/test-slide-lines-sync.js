@@ -50,6 +50,8 @@ await test('the account takes every choice the rules make, and hands it back unc
     assert.equal(entry.shape.lines.max, rules.LIMITS.max);
     const choices = [{ mode: 'org', org: 7 }];
     for (let n = 0; n <= rules.LIMITS.max; n++) { choices.push({ mode: 'own', lines: n }); }
+    assert.deepEqual(entry.shape.leftover.allowed, rules.LEFTOVERS);
+    for (const leftover of rules.LEFTOVERS) { choices.push({ mode: 'own', lines: 3, leftover }); }
     for (const c of choices) {
         const made = rules.normalise(c);
         assert.ok(made, JSON.stringify(c));

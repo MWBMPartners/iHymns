@@ -63,6 +63,18 @@ test('no screen passes a number of its own, or reads the old editor setting', ()
     }
 });
 
+test('a screen that passes the number passes the leftover too (D-241)', () => {
+    for (const [name, src] of screens) {
+        /* The variable or answer holding the number, then each place it is handed on. */
+        const numbers = (src.match(/\b(?:maxLinesPerSlide|linesPerSlide)\b\s*(?::|=')|(?:options|options\b)\.linesPerSlide|\{ linesPerSlide\b/g) || []).length;
+        const leftovers = (src.match(/\bslideLeftover\b\s*(?::|=')|options\.slideLeftover|linesPerSlide, slideLeftover\b/g) || []).length;
+        assert.ok(leftovers >= numbers, `${name}: ${numbers} places pass the number, ${leftovers} the leftover`);
+        if (/buildSongbookExport\(data,/.test(src)) {
+            assert.match(src, /buildSongbookExport\(data,[^;]*\bslideLeftover\b/, name);
+        }
+    }
+});
+
 test('both editor boxes have the box, and the whole-songbook one is handed the answer', () => {
     const src = code(path.join(PUB, 'manage/editor/editor2.php'));
     assert.equal((src.match(/\bmountSlideLines\(/g) || []).length, 2);
