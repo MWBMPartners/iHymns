@@ -341,5 +341,37 @@ check('a part needs no more speed than one request did for any file read in part
     IA_WORDBOX_PART_BYTES / IA_PART_TIMEOUT <= IA_WORDBOX_PARTS_OVER / IA_CURL_TIMEOUT_FULLTEXT
     && IA_WORDBOX_TOTAL_SECONDS >= IA_CURL_TIMEOUT_FULLTEXT);
 
+/* A first server that never answers costs its whole time limit each time it is asked. */
+$file = str_repeat('y', 13000000);
+$m    = $bigMeta;
+$last = count($m['files']) - 1;
+$m['files'][$last]['size'] = (string)strlen($file);
+$m['files'][$last]['md5']  = md5($file);
+$m['server'] = 'ia600000.us.archive.org';
+$m['d1']     = 'ia800000.us.archive.org';
+$clock = 0.0;
+$dead  = 0;
+/* The real address, so the two servers stay apart (the local stand-in makes them one). The test
+   transport answers, so nothing goes on the network. */
+$stub = $memory['ia_base_url'];
+$memory['ia_base_url'] = IA_DEFAULT_BASE_URL;
+$GLOBALS['ia_test_clock'] = static function () use (&$clock): float {
+    return $clock;
+};
+$GLOBALS['ia_test_transport'] = static function (string $url, ?string $range, int $limit) use ($file, &$clock, &$dead): ?array {
+    if (str_contains($url, 'ia600000')) {
+        $dead++;
+        $clock += $limit;
+        return null;
+    }
+    [$from, $to] = array_map('intval', explode('-', (string)$range));
+    $clock += ($to - $from + 1) / 200000; /* 200 KB/s */
+    return ['status' => 206, 'bytes' => substr($file, $from, $to - $from + 1), 'retryAfter' => null];
+};
+check('with a dead first server a 13 MB file arrives inside 120 s, paying for it once',
+    iaFetchWordBoxes('ia-fixture-hymnal', $m) === $file && $dead === 1 && $clock <= IA_WORDBOX_TOTAL_SECONDS);
+unset($GLOBALS['ia_test_clock']);
+$memory['ia_base_url'] = $stub;
+
 echo "\n" . ($failures === 0 ? "All checks passed.\n" : "$failures check(s) FAILED.\n");
 exit($failures === 0 ? 0 : 1);

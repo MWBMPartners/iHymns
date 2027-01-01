@@ -138,7 +138,8 @@ const IA_PART_TIMEOUT = 25;
 /* Compare a scan reads the word-position file in parts too (#2546), of the size above, with
    one limit for the whole file. A file of 5 MiB or less is still one request: 60 seconds for
    it asks less speed than 25 seconds for one part. Any bigger file needed more speed in one
-   request than a part needs, so no speed that fetched a file before loses it now. */
+   request than a part needs, so at a steady speed the parts are not the tighter limit. This
+   leaves out the start-up delay each part pays, so very near the old limit a file can still be lost. */
 const IA_WORDBOX_PART_BYTES    = IA_PART_BYTES;
 const IA_WORDBOX_PARTS_OVER    = 5 * 1048576;
 const IA_WORDBOX_TOTAL_SECONDS = 120;
@@ -784,17 +785,21 @@ function iaFetchWordBoxes(string $identifier, array $metadata, int $totalSeconds
         if ($size > IA_MAX_WORDBOX_BYTES) {
             return null;
         }
-        $until = microtime(true) + $totalSeconds;
+        $until = _iaNow() + $totalSeconds;
         $bytes = '';
         $have  = 0;
         while ($have < $size) {
             $part = null;
             /* Each part is tried twice. */
             for ($try = 0; $try < 2 && $part === null; $try++) {
-                if (microtime(true) >= $until) {
+                if (_iaNow() >= $until) {
                     return null;
                 }
-                $part = iaFetchPart($identifier, $metadata, $picked, $have, min(IA_WORDBOX_PART_BYTES, $size - $have));
+                $part = iaFetchPart($identifier, $metadata, $picked, $have, min(IA_WORDBOX_PART_BYTES, $size - $have), $good);
+                if ($good !== null) {
+                    /* Ask that server first from now on, so a dead one is paid for once. */
+                    $picked['urls'] = array_values(array_unique(array_merge([$good], $picked['urls'])));
+                }
             }
             if ($part === null) {
                 return null;
@@ -822,9 +827,11 @@ function iaFetchWordBoxes(string $identifier, array $metadata, int $totalSeconds
  * whole file (200) only when the whole file was asked for.
  *
  * @param array{fileName:string,size:int,md5:?string,urls:list<string>} $picked from iaPickWordBoxFile()
+ * @param ?string $good set to the address (one of $picked['urls']) that gave the part, or null
  */
-function iaFetchPart(string $identifier, array $metadata, array $picked, int $from, int $length): ?string
+function iaFetchPart(string $identifier, array $metadata, array $picked, int $from, int $length, ?string &$good = null): ?string
 {
+    $good = null;
     if ($from < 0 || $length < 1 || iaAccessRefusal($metadata) !== null) {
         return null;
     }
@@ -837,10 +844,18 @@ function iaFetchPart(string $identifier, array $metadata, array $picked, int $fr
         $resp = _iaHttpGet($dial, IA_PART_TIMEOUT, $length, $from . '-' . ($from + $length - 1));
         if ($resp !== null && strlen($resp['bytes']) === $length
             && ($resp['status'] === 206 || ($whole && $resp['status'] === 200))) {
+            $good = $url;
             return $resp['bytes'];
         }
     }
     return null;
+}
+
+/** The clock for the overall limit; `$GLOBALS['ia_test_clock']` replaces it in tests only. */
+function _iaNow(): float
+{
+    $clock = $GLOBALS['ia_test_clock'] ?? null;
+    return $clock !== null ? (float)$clock() : microtime(true);
 }
 
 /**
