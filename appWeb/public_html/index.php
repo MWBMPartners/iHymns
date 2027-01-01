@@ -514,10 +514,12 @@ try {
                external-link URLs as authority signals; e.g. a
                linked Hymnary.org page reinforces the song identity. */
             if (!empty($ogSong['links']) && is_array($ogSong['links'])) {
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'external_link_helpers.php';
+                /* Only web addresses are offered to search engines. */
                 $sameAs = array_values(array_filter(array_map(
-                    static fn($l) => is_array($l) ? (string)($l['url'] ?? '') : '',
+                    static fn($l) => is_array($l) ? trim((string)($l['url'] ?? '')) : '',
                     $ogSong['links']
-                )));
+                ), static fn(string $u): bool => externalLinkRowUsable(1, $u)));
                 if (!empty($sameAs)) {
                     $musicComposition['sameAs'] = $sameAs;
                 }
@@ -643,10 +645,12 @@ try {
                 ));
             }
             if (!empty($ogBook['links']) && is_array($ogBook['links'])) {
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'external_link_helpers.php';
+                /* Only web addresses are offered to search engines. */
                 $albumSameAs = array_values(array_filter(array_map(
-                    static fn($l) => is_array($l) ? (string)($l['url'] ?? '') : '',
+                    static fn($l) => is_array($l) ? trim((string)($l['url'] ?? '')) : '',
                     $ogBook['links']
-                )));
+                ), static fn(string $u): bool => externalLinkRowUsable(1, $u)));
                 if (!empty($albumSameAs)) {
                     $musicAlbum['sameAs'] = $albumSameAs;
                 }
@@ -781,10 +785,12 @@ try {
                     } catch (\Throwable $_e) { /* legacy table missing */ }
                 }
                 if (!empty($personLinks)) {
+                    require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'external_link_helpers.php';
+                    /* Only web addresses are offered to search engines. */
                     $personSameAs = array_values(array_filter(array_map(
-                        static fn($l) => (string)($l['Url'] ?? $l['url'] ?? ''),
+                        static fn($l) => trim((string)($l['Url'] ?? $l['url'] ?? '')),
                         $personLinks
-                    )));
+                    ), static fn(string $u): bool => externalLinkRowUsable(1, $u)));
                     if (!empty($personSameAs)) {
                         $personJsonLd['sameAs'] = $personSameAs;
                     }
@@ -847,10 +853,12 @@ try {
                         $stmt->execute();
                         $linkRows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
                         $stmt->close();
+                        require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'external_link_helpers.php';
+                        /* Only web addresses are offered to search engines. */
                         $sameAs = array_values(array_filter(array_map(
-                            static fn($l) => (string)($l['Url'] ?? ''),
+                            static fn($l) => trim((string)($l['Url'] ?? '')),
                             $linkRows
-                        )));
+                        ), static fn(string $u): bool => externalLinkRowUsable(1, $u)));
                         if (!empty($sameAs)) {
                             $workJsonLd['sameAs'] = $sameAs;
                         }

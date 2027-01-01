@@ -708,8 +708,9 @@ if ($hasSchema) {
                             </div>
                             <div class="mb-3">
                                 <label class="form-label" for="edit-description">Description (optional)</label>
-                                <input type="text" name="description" id="edit-description"
-                                       class="form-control" maxlength="255">
+                                <!-- A multi-line box: a one-line one drops stored line breaks on save. -->
+                                <textarea name="description" id="edit-description" rows="2"
+                                          class="form-control" maxlength="255"></textarea>
                             </div>
                             <div class="mb-3">
                                 <!-- #1181 — shared series colour. All member songbooks
