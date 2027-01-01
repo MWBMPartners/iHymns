@@ -272,7 +272,8 @@ foreach (['api.php', 'manage/ia-reconcile.php'] as $file) {
 }
 
 echo "--- a big word-position file is read in parts (#2546) ---\n";
-$big = str_repeat('a', IA_WORDBOX_PART_BYTES) . str_repeat('b', IA_WORDBOX_PART_BYTES) . str_repeat('c', 1048576);
+$big = str_repeat('a', 2097152) . str_repeat('b', 2097152) . str_repeat('c', 2097152)
+    . str_repeat('d', 2097152) . str_repeat('e', 1048576);
 $bigMeta = $meta;
 $bigMeta['files'][count($bigMeta['files']) - 1] = ['name' => 'ia-fixture-hymnal_djvu.xml', 'format' => 'Djvu XML',
     'size' => (string)strlen($big), 'md5' => md5($big)];
@@ -288,16 +289,16 @@ $serve = function (string $url, ?string $range = null) use (&$ranges, &$fail, $b
     return ['status' => 206, 'bytes' => substr($big, $from, $to - $from + 1), 'retryAfter' => null];
 };
 $GLOBALS['ia_test_transport'] = $serve;
-$three = ['0-4194303', '4194304-8388607', '8388608-9437183'];
-check('a 9 MB file arrives in three parts and joins', iaFetchWordBoxes('ia-fixture-hymnal', $bigMeta) === $big && $ranges === $three);
+$five = ['0-2097151', '2097152-4194303', '4194304-6291455', '6291456-8388607', '8388608-9437183'];
+check('a 9 MB file arrives in five parts and joins', iaFetchWordBoxes('ia-fixture-hymnal', $bigMeta) === $big && $ranges === $five);
 $ranges = [];
 $fail = [2];
 check('a failed part is asked for once more', iaFetchWordBoxes('ia-fixture-hymnal', $bigMeta) === $big
-    && $ranges === [$three[0], $three[1], $three[1], $three[2]]);
+    && $ranges === [$five[0], $five[1], $five[1], $five[2], $five[3], $five[4]]);
 $ranges = [];
 $fail = [2, 3];
 check('a part that fails twice gives nothing', iaFetchWordBoxes('ia-fixture-hymnal', $bigMeta) === null
-    && $ranges === [$three[0], $three[1], $three[1]]);
+    && $ranges === [$five[0], $five[1], $five[1]]);
 $fail = [];
 $wrong = $bigMeta;
 $wrong['files'][count($wrong['files']) - 1]['md5'] = md5('something else');
@@ -313,6 +314,32 @@ $GLOBALS['ia_test_transport'] = function (string $url, ?string $range = null) us
     return ['status' => 200, 'bytes' => $music, 'retryAfter' => null];
 };
 check('a small file is still one request', iaFetchWordBoxes('ia-fixture-hymnal', $meta) === $music && $ranges === [null]);
+
+/* A slow Archive, modelled: an answer arrives only if it can at this speed inside its time limit.
+   The overall 120 s clock is not modelled here; the last check below is its arithmetic. */
+$slow = function (int $size, int $bytesPerSecond) use ($bigMeta): bool {
+    $file = str_repeat('z', $size);
+    $m    = $bigMeta;
+    $last = count($m['files']) - 1;
+    $m['files'][$last]['size'] = (string)$size;
+    $m['files'][$last]['md5']  = md5($file);
+    $GLOBALS['ia_test_transport'] = static function (string $url, ?string $range, int $limit) use ($file, $bytesPerSecond): ?array {
+        [$from, $to] = $range === null ? [0, strlen($file) - 1] : array_map('intval', explode('-', $range));
+        if (($to - $from + 1) / $bytesPerSecond > $limit) {
+            return null;
+        }
+        return ['status' => $range === null ? 200 : 206, 'bytes' => substr($file, $from, $to - $from + 1), 'retryAfter' => null];
+    };
+    return iaFetchWordBoxes('ia-fixture-hymnal', $m) === $file;
+};
+check('a 7 MB file arrives at 130 KB/s', $slow(7000000, 130000));
+check('a 4 MB file arrives at 75 KB/s, as one request did', $slow(4194304, 75000));
+check('the largest one-request file and the smallest in parts both arrive at their old slowest speed',
+    $slow(IA_WORDBOX_PARTS_OVER, intdiv(IA_WORDBOX_PARTS_OVER, IA_CURL_TIMEOUT_FULLTEXT) + 1)
+    && $slow(IA_WORDBOX_PARTS_OVER + 1, intdiv(IA_WORDBOX_PARTS_OVER, IA_CURL_TIMEOUT_FULLTEXT) + 1));
+check('a part needs no more speed than one request did for any file read in parts',
+    IA_WORDBOX_PART_BYTES / IA_PART_TIMEOUT <= IA_WORDBOX_PARTS_OVER / IA_CURL_TIMEOUT_FULLTEXT
+    && IA_WORDBOX_TOTAL_SECONDS >= IA_CURL_TIMEOUT_FULLTEXT);
 
 echo "\n" . ($failures === 0 ? "All checks passed.\n" : "$failures check(s) FAILED.\n");
 exit($failures === 0 ? 0 : 1);

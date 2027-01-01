@@ -135,9 +135,12 @@ const IA_FULLTEXT_TTL_SECONDS = 2592000;  /* 30 days — a finished scan's OCR i
    same size of file, so the book import fetches it piece by piece (#1766). */
 const IA_PART_BYTES   = 2097152;
 const IA_PART_TIMEOUT = 25;
-/* Compare a scan reads the word-position file in parts too (#2546): bigger parts, as it
-   is all in one request, and one limit for the whole file. */
-const IA_WORDBOX_PART_BYTES    = 4194304;
+/* Compare a scan reads the word-position file in parts too (#2546), of the size above, with
+   one limit for the whole file. A file of 5 MiB or less is still one request: 60 seconds for
+   it asks less speed than 25 seconds for one part. Any bigger file needed more speed in one
+   request than a part needs, so no speed that fetched a file before loses it now. */
+const IA_WORDBOX_PART_BYTES    = IA_PART_BYTES;
+const IA_WORDBOX_PARTS_OVER    = 5 * 1048576;
 const IA_WORDBOX_TOTAL_SECONDS = 120;
 /** One page picture (#1766 step 5). */
 const IA_PICTURE_TIMEOUT = 30;
@@ -499,7 +502,7 @@ function _iaNoteSlowDown(?string $retryAfter): void
  * to, and remember it if we are told now.
  * WHY: one door, so no caller can forget the slow-down rule.
  * `$GLOBALS['ia_test_transport']` replaces the network in tests only; nothing a
- * visitor sends can set it.
+ * visitor sends can set it. It is given the time limit too, so a test can model speed.
  *
  * @return array{status:int,bytes:string,retryAfter:?string}|null
  */
@@ -509,7 +512,7 @@ function _iaHttpGet(string $url, int $timeoutSeconds, int $maxBytes, ?string $ra
         return null;
     }
     $transport = $GLOBALS['ia_test_transport'] ?? null;
-    $response  = $transport !== null ? $transport($url, $range) : _iaCurlGet($url, $timeoutSeconds, $maxBytes, $range);
+    $response  = $transport !== null ? $transport($url, $range, $timeoutSeconds) : _iaCurlGet($url, $timeoutSeconds, $maxBytes, $range);
     if ($response !== null && ($response['status'] === 429 || $response['status'] === 503)) {
         _iaNoteSlowDown($response['retryAfter']);
     }
@@ -764,9 +767,9 @@ function iaPickWordBoxFile(string $identifier, array $metadata): ?array
  * found in, used to split a book into hymns (#1766). Not cached: it is large.
  * The book is checked first, exactly as for the text.
  *
- * A big file is read in parts (#2546): one long request stopped at 60 seconds, and
- * the Archive can be slow. A small file, or one whose size the Archive does not
- * say, is still one request. Null means the caller uses the plain text.
+ * A file over IA_WORDBOX_PARTS_OVER is read in parts (#2546): one long request stopped
+ * at 60 seconds, and the Archive can be slow. A smaller file, or one whose size
+ * the Archive does not say, is still one request. Null means the caller uses the plain text.
  *
  * @param int $totalSeconds no new part is asked for after this long
  */
@@ -777,7 +780,7 @@ function iaFetchWordBoxes(string $identifier, array $metadata, int $totalSeconds
         return null;
     }
     $size = $picked['size'];
-    if ($size > IA_WORDBOX_PART_BYTES) {
+    if ($size > IA_WORDBOX_PARTS_OVER) {
         if ($size > IA_MAX_WORDBOX_BYTES) {
             return null;
         }
