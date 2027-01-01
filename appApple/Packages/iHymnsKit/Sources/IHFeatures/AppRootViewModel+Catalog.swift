@@ -85,12 +85,24 @@ extension AppRootViewModel {
         do {
             let songs = try await apiClient.songsIndex()
             guard generation == catalogueWork.generation else { return }
-            catalogueLoadState = .loaded(songs)
-            // #1415 — best-effort, in the background: a fresh catalogue is
-            // useful to the offline cache/Siri/Spotlight even if the app
-            // itself moves on immediately; nothing here should block (or be
-            // able to fail) the UI's own `.loaded` transition above.
-            queueSystemIndexSync(songs)
+            // An empty answer does not wipe a list already held (#2580). When the songs this person
+            // may see change, the held list is removed first (rule 57), so empty then stays empty.
+            var held: [SongSummary] = []
+            if songs.isEmpty {
+                await catalogueWork.indexSync?.value
+                held = (try? await offlineStore.allSongSummaries()) ?? []
+                guard generation == catalogueWork.generation else { return }
+            }
+            if held.isEmpty {
+                catalogueLoadState = .loaded(songs)
+                // #1415 — best-effort, in the background: a fresh catalogue is
+                // useful to the offline cache/Siri/Spotlight even if the app
+                // itself moves on immediately; nothing here should block (or be
+                // able to fail) the UI's own `.loaded` transition above.
+                queueSystemIndexSync(songs)
+            } else {
+                catalogueLoadState = .loaded(held)
+            }
         } catch let error as APIError {
             guard generation == catalogueWork.generation else { return }
             catalogueLoadState = .error(error.userFacingMessage)

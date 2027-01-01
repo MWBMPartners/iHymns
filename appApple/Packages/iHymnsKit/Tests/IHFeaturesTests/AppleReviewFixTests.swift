@@ -157,4 +157,35 @@ struct AppleReviewFixTests {
             #expect(await spy.deletes >= 1)
         }
     }
+
+    @Test("An empty answer keeps a held list and Spotlight")
+    @MainActor
+    func emptyAnswerKeepsTheHeldList() async throws {
+        let spy = SpySpotlight()
+        let viewModel = try makeViewModel(spy: spy, status: 200, body: Self.emptyIndex)
+        let summaries = try Self.summaries()
+        try await viewModel.offlineStore.replaceAllSongSummaries(summaries)
+
+        await viewModel.loadCatalogue()
+        await viewModel.settleCatalogueWork()
+
+        #expect(viewModel.loadedCatalogue.count == summaries.count)
+        #expect(try await viewModel.offlineStore.allSongSummaries().count == summaries.count)
+        #expect(await spy.deletes == 0)
+    }
+
+    @Test("After the allowed songs change, an empty answer leaves nothing held (rule 57)")
+    @MainActor
+    func emptyAnswerAfterAScopeChange() async throws {
+        let spy = SpySpotlight()
+        let viewModel = try makeViewModel(spy: spy, status: 200, body: Self.emptyIndex)
+        try await viewModel.offlineStore.replaceAllSongSummaries(try Self.summaries())
+
+        await viewModel.applyContentScope(.publicDomain, memory: Self.memory(.licensed))
+        await viewModel.settleCatalogueWork()
+
+        #expect(viewModel.loadedCatalogue.isEmpty)
+        #expect(try await viewModel.offlineStore.allSongSummaries().isEmpty)
+        #expect(await spy.deletes >= 1)
+    }
 }
