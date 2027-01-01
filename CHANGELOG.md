@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- fix(merge): the kept song's ISRC is no longer blanked; chords with an unmatched key and section names on confirmed public-domain words are asked about; timing marks, the 'stays' list and restored old numbers are corrected (#2572).
 - fix(musicians): swapping or passing on identifiers and alternative names now saves; the API update actions change only what they are sent, and `[]` removes a list (#2582).
 - fix(import): Compare a scan reads large word-position files in parts, trying the server that last answered first, and two songs with the same title and first line get a row each (#2546, #2458).
 - fix(service): a change to the order, round step or a clear made from an out-of-date leader screen is refused (409 `state_moved`) instead of overwriting another leader's change; `service_broadcast` takes an optional `expectedRevision` (#2436).
