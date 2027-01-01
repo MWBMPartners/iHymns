@@ -38,7 +38,7 @@ const test = (name, fn) => { fn(); passed++; console.log('  PASS  ' + name); };
 
 test('the screens are found', () => {
     for (const known of ['js/modules/export-ui.js', 'js/modules/setlist.js', 'manage/editor/editor2.php',
-        'manage/editor/v2/export.js', 'manage/editor/v2/book-export.js']) {
+        'manage/editor/v2/export.js', 'manage/editor/v2/book-export.js', 'js/modules/collection-export.js']) {
         assert.ok(screens.some(([name]) => name === known), known);
     }
 });

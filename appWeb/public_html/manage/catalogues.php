@@ -38,12 +38,15 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
    callers (rule #22/#35). `marcxml_import` stays page-only (out of scope —
    see includes/catalogue_admin.php's doc-block); it does NOT delegate here. */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'catalogue_admin.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'export_formats.php';   /* #2570 */
 
 adminRequireSignedIn();
 $currentUser = getCurrentUser();
 if (!$currentUser || !userHasEntitlement('manage_songbooks', $currentUser['role'] ?? null)) {
     adminDenyEntitlement('manage_songbooks');
 }
+/* #2570 — offered only to people the editor API also accepts: it is what checks and builds the files. */
+$canExportCollections = hasRole((string)($currentUser['role'] ?? ''), 'editor');
 $activePage = 'catalogues';
 
 $error   = '';
@@ -569,6 +572,7 @@ if ($hasSchema && !empty($catalogues)) {
                         </tr></thead>
                         <tbody>
                         <?php foreach ($catalogues as $c): ?>
+                            <?php $members = $membersByCatalogueId[(int)$c['Id']] ?? []; ?>
                             <tr>
                                 <td><strong><?= htmlspecialchars($c['Title']) ?></strong></td>
                                 <td><code class="small"><?= htmlspecialchars($c['Slug']) ?></code></td>
@@ -594,6 +598,19 @@ if ($hasSchema && !empty($catalogues)) {
                                         <i class="bi bi-filetype-xml" aria-hidden="true"></i>
                                         <span class="visually-hidden">Export MARCXML</span>
                                     </a>
+                                    <?php if ($canExportCollections): ?>
+                                    <!-- #2570 — export for presentation software (one pop-up below serves every row). -->
+                                    <button type="button" class="btn btn-sm btn-outline-secondary cat-export-button"
+                                            data-bs-toggle="modal" data-bs-target="#cat-export"
+                                            data-collection-id="<?= (int)$c['Id'] ?>"
+                                            data-collection-title="<?= htmlspecialchars($c['Title'], ENT_QUOTES) ?>"
+                                            data-collection-songs="<?= count($members) ?>"
+                                            <?= $members === [] ? 'disabled' : '' ?>
+                                            title="Export for presentation software"
+                                            aria-label="Export collection &quot;<?= htmlspecialchars($c['Title'], ENT_QUOTES) ?>&quot; for presentation software">
+                                        <i class="bi bi-box-arrow-down" aria-hidden="true"></i>
+                                    </button>
+                                    <?php endif; ?>
                                     <button type="button" class="btn btn-sm btn-outline-secondary"
                                             data-bs-toggle="collapse"
                                             data-bs-target="#cat-members-<?= (int)$c['Id'] ?>"
@@ -687,7 +704,6 @@ if ($hasSchema && !empty($catalogues)) {
                                 </td>
                             </tr>
                             <!-- Members row -->
-                            <?php $members = $membersByCatalogueId[(int)$c['Id']] ?? []; ?>
                             <tr class="collapse" id="cat-members-<?= (int)$c['Id'] ?>">
                                 <td colspan="6" class="bg-body-secondary">
                                     <h3 class="h6 mb-2"><i aria-hidden="true" class="bi bi-music-note-list me-1"></i>Members of "<?= htmlspecialchars($c['Title']) ?>"</h3>
@@ -758,6 +774,56 @@ if ($hasSchema && !empty($catalogues)) {
     <?php endif; /* hasSchema */ ?>
 
 </div>
+
+<?php $showCollectionExport = $canExportCollections && $hasSchema && !empty($catalogues); ?>
+<?php if ($showCollectionExport): ?>
+<!-- #2570 — the one Export pop-up, wired by js/modules/collection-export.js. -->
+<div class="modal fade" id="cat-export" tabindex="-1" aria-hidden="true" aria-labelledby="cat-export-title">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title h5" id="cat-export-title" data-export-part="title">Export</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close" data-export-part="close"></button>
+            </div>
+            <div class="modal-body">
+                <label class="form-label small mb-0" for="cat-export-format">Format</label>
+                <select class="form-select form-select-sm mb-2" id="cat-export-format" data-export-part="format">
+                    <?php
+                    /* Names and order from the one list the public Export menu uses. Two entries are
+                       this screen's own: ProPresenter as a playlist, and EasyWorship (server-built). */
+                    $catalogueExportFormats = [];
+                    foreach (IHYMNS_EXPORT_FORMATS as $fmtKey => $fmtLabel) {
+                        if ($fmtKey === 'proPresenter7') {
+                            /* D-029 — neither has been opened in the real program yet. */
+                            $catalogueExportFormats[$fmtKey] = $fmtLabel . ', songs only (Experimental)';
+                            $catalogueExportFormats['proPresenter7Playlist'] = $fmtLabel . ', as a playlist (Experimental)';
+                            continue;
+                        }
+                        $catalogueExportFormats[$fmtKey] = $fmtLabel
+                            . (in_array($fmtKey, IHYMNS_EXPORT_UNPROVEN, true) ? ' (Experimental)' : '');
+                    }
+                    $catalogueExportFormats['easyWorship'] = 'EasyWorship'
+                        . (in_array('easyWorship', IHYMNS_EXPORT_UNPROVEN, true) ? ' (Experimental)' : '');
+                    foreach ($catalogueExportFormats as $fmtKey => $fmtLabel): ?>
+                        <option value="<?= htmlspecialchars($fmtKey) ?>"><?= htmlspecialchars($fmtLabel) ?></option>
+                    <?php endforeach; ?>
+                </select>
+                <div data-export-part="options"></div>
+                <div class="small text-body-secondary mt-2" role="status" data-export-part="progress"></div>
+                <div class="alert alert-danger small mt-2 mb-0" role="alert" data-export-part="error" hidden></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal" data-export-part="cancel">Cancel</button>
+                <button type="button" class="btn btn-sm btn-info" data-export-part="go">Export</button>
+            </div>
+        </div>
+    </div>
+</div>
+<script type="module">
+    import { initCollectionExport } from '/js/modules/collection-export.js?v=<?= filemtime(dirname(__DIR__) . '/js/modules/collection-export.js') ?>';
+    initCollectionExport(document.getElementById('cat-export'));
+</script>
+<?php endif; ?>
 
 <!-- Sortable table headers (#1786 sweep). -->
 <script type="module">
