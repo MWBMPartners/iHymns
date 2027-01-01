@@ -133,7 +133,8 @@
         return global.iHymnsSlideLines;
     }
 
-    /* A component's lines as slides, each a list of lines. With no number the
+    /* A component's lines as slides, each a list of lines, for the formats that
+       write words only. With no number the
        component is one slide, exactly as it is. When splitting, an empty line
        ends a slide unless a chord or note sits on it. `carried` holds the
        chord and note cells that run beside `lines`. Always at least one
@@ -147,11 +148,33 @@
         });
     }
 
-    /* The chord and note cells of lines `from` to `to` (inclusive). */
-    function carriedOf(comp, from, to) {
-        return [comp.chords, comp.notes].map(function (cells) {
-            return Array.isArray(cells) ? cells.slice(from || 0, to === undefined ? cells.length : to + 1) : null;
-        });
+    /* The chord and note cells that run beside a component's lines. */
+    function carriedOf(comp) {
+        return [comp.chords, comp.notes];
+    }
+
+    /* A component as slides, each a list of pieces {part, indexes[]}: the
+       lines of one slide, divided where the singing group changes. A group
+       that runs over a cut is therefore named again on the next slide (D-240
+       covers every export, so a run is no longer kept whole). With no number
+       there is one slide holding every run and gap exactly as they are. */
+    function slidePieces(comp, options) {
+        var segments = voiceLineSegments(comp);
+        var range = function (from, to) {
+            var out = [];
+            for (var i = from; i <= to; i++) { out.push(i); }
+            return out;
+        };
+        var max = maxLinesOf(options);
+        if (!max) {
+            return [segments.map(function (seg) { return { part: seg.part, indexes: range(seg.from, seg.to) }; })];
+        }
+        return slideRules().slideRanges(comp.lines || [], carriedOf(comp), max, options.slideLeftover)
+            .map(function (slide) {
+                return segments.map(function (seg) {
+                    return { part: seg.part, indexes: slide.filter(function (i) { return i >= seg.from && i <= seg.to; }) };
+                }).filter(function (piece) { return piece.indexes.length > 0; });
+            }).filter(function (pieces) { return pieces.length > 0; });
     }
 
     /* ====================================================================
@@ -188,38 +211,22 @@
         (song.components || []).forEach(function (comp) {
             lyrics += openSongMarker(comp) + '\n';
             var lines = comp.lines || [];
-            /* #2073 commit 13 — a component with real voice-part RUNS
-               (`comp.voices`) gets a `[MARKER]` bracket tag — OpenSong's OWN
-               marker syntax, `_bulkImport_parseOpenSongLyrics()` already
-               reads any `[Word]` it doesn't recognise as a section letter
-               through the shared detector (#2075) and keeps the word as a
-               display label rather than discarding it — written on its own
-               line right before that run's lines, UN-split by lines per slide (the
-               same "never split a run" rule buildOpenLyrics() follows,
-               since OpenSong has no way to say two blocks are still the
-               same voice). A component with no `voices` at all walks
-               voiceLineSegments()'s own single "gap the whole component"
-               segment, so this is BYTE-IDENTICAL to the pre-#2073 output in
-               that case — the same safety property buildOpenLyrics() has. */
-            voiceLineSegments(comp).forEach(function (seg) {
-                var segLines = lines.slice(seg.from, seg.to + 1);
-                if (seg.part) {
-                    var marker = markerKeyword(seg.part, groupOrdinalOf);
+            /* #2073 commit 13 — a voice-part run (`comp.voices`) gets a
+               `[MARKER]` bracket tag, OpenSong's own marker syntax, on its own
+               line before that run's lines. Slides within a section are ended
+               with `||` on the slide's last line, OpenSong's own forced slide
+               break (an empty line, used here before #2569, ends the section
+               in our importer and is skipped by others). With no number and no
+               voices the output is the lines and nothing else. */
+            var slides = slidePieces(comp, options);
+            slides.forEach(function (pieces, s) {
+                pieces.forEach(function (piece, p) {
+                    var marker = piece.part ? markerKeyword(piece.part, groupOrdinalOf) : null;
                     if (marker) { lyrics += '[' + marker + ']\n'; }
-                    segLines.forEach(function (line) {
-                        lyrics += ' ' + String(line == null ? '' : line) + '\n';
-                    });
-                    return;
-                }
-                /* Split into slides; OpenSong separates slides
-                   within a section with a blank line. Chunking applies only
-                   to this GAP's own lines — a voice run above is never
-                   split. */
-                chunkLines(segLines, options, carriedOf(comp, seg.from, seg.to)).forEach(function (chunk, ci) {
-                    if (ci > 0) { lyrics += '\n'; } /* slide break */
-                    chunk.forEach(function (line) {
+                    piece.indexes.forEach(function (i, n) {
+                        var cut = s < slides.length - 1 && p === pieces.length - 1 && n === piece.indexes.length - 1;
                         /* leading space = a lyric line (vs a chord/comment row). */
-                        lyrics += ' ' + String(line == null ? '' : line) + '\n';
+                        lyrics += ' ' + String(lines[i] == null ? '' : lines[i]) + (cut ? '||' : '') + '\n';
                     });
                 });
             });
@@ -697,6 +704,9 @@
         return segments;
     }
 
+    /* OpenLP's own "forced split" (openlyricsxml.py, NEWPAGETAG). */
+    var OL_SLIDE_BREAK = '<p style="page-break-after: always;"/>';
+
     function buildOpenLyrics(song, options) {
         if (!song) { throw new Error('buildOpenLyrics: song required'); }
         var comps = song.components || [];
@@ -709,31 +719,23 @@
             var vname = olVerseName(comp, vIdx);
             names.push(vname);
             var lines = comp.lines || [];
-            /* #2071 — OpenLyrics represents slides within a verse as
-               multiple <lines> blocks. A component with real voice-part
-               RUNS (#2073's `comp.voices`) gets ONE part-bearing <lines
-               part="…"> block per run — WHOLE, never split,
-               since OpenLyrics has no way to say "these two blocks are
-               still the same voice" — and cutting by lines per slide still
-               applies ONLY inside the gaps between runs (attribute-less
-               lines), exactly as it always did. A component with no
-               `voices` at all is the SAME single-segment, single-chunk-set
-               path as before this fix — byte-identical output. */
-            var blocks = voiceLineSegments(comp).map(function (seg) {
-                var segLines = lines.slice(seg.from, seg.to + 1);
-                if (seg.part) {
-                    var token = openLyricsPartToken(seg.part, groupOrdinalOf);
-                    var body = segLines.map(function (line) {
-                        return escapeXml(String(line == null ? '' : line));
+            /* #2071 — one <lines> block per voice run or gap, with
+               `part="…"` on a run. #2569: when splitting, each slide is its own
+               block or blocks, and every slide but the last ends with OpenLP's
+               forced slide break. It must be the LAST thing inside its block:
+               OpenLP 2.9.5+ drops any words after it in the same <lines>. It
+               is not part of the OpenLyrics standard, so it is written only
+               when splitting. */
+            var slides = slidePieces(comp, options);
+            var blocks = slides.map(function (pieces, s) {
+                return pieces.map(function (piece, p) {
+                    var token = piece.part ? openLyricsPartToken(piece.part, groupOrdinalOf) : null;
+                    var body = piece.indexes.map(function (i) {
+                        return escapeXml(String(lines[i] == null ? '' : lines[i]));
                     }).join('<br/>');
+                    if (s < slides.length - 1 && p === pieces.length - 1) { body += OL_SLIDE_BREAK; }
                     var attr = token ? (' part="' + escapeXml(token) + '"') : '';
                     return '      <lines' + attr + '>' + body + '</lines>\n';
-                }
-                return chunkLines(segLines, options, carriedOf(comp, seg.from, seg.to)).map(function (chunk) {
-                    var body = chunk.map(function (line) {
-                        return escapeXml(String(line == null ? '' : line));
-                    }).join('<br/>');
-                    return '      <lines>' + body + '</lines>\n';
                 }).join('');
             }).join('');
             verseXml += '    <verse name="' + escapeXml(vname) + '">\n'

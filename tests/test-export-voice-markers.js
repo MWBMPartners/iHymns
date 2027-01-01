@@ -502,9 +502,9 @@ const PINNED_OPENSONG_CHUNK2 =
     '  <copyright>Public Domain</copyright>\n' +
     '  <ccli>12345</ccli>\n' +
     '  <hymn_number>12</hymn_number>\n' +
-    '  <lyrics>[V1]\n Amazing grace, how sweet the sound\n That saved a wretch like me\n[C0]\n Chorus line one\n Chorus line two\n\n Chorus line three\n Chorus line four\n</lyrics>\n' +
+    '  <lyrics>[V1]\n Amazing grace, how sweet the sound\n That saved a wretch like me\n[C0]\n Chorus line one\n Chorus line two||\n Chorus line three\n Chorus line four\n</lyrics>\n' +
     '</song>\n';
-test('…and BYTE-IDENTICAL with maxLinesPerSlide chunking too — this commit adds a channel, it does not change the old one', () => {
+test('with maxLinesPerSlide, a slide ends with || (#2569) and nothing else changes', () => {
     assert.equal(buildOpenSong(PLAIN_SONG, { maxLinesPerSlide: 2 }), PINNED_OPENSONG_CHUNK2);
 });
 
@@ -583,9 +583,9 @@ const MIXED_SONG = {
         voices: [{ from: 3, to: 3, parts: [{ id: 10, kind: 'cantor' }] }],
     }],
 };
-test('OpenSong chunking still applies WITHIN the gaps around a run, and NEVER splits the run itself', () => {
+test('OpenSong cuts the whole section, runs included (#2569)', () => {
     const xml = buildOpenSong(MIXED_SONG, { maxLinesPerSlide: 2 });
-    assert.match(xml, / Gap one\n Gap two\n\n Gap three\n\[CANTOR\]\n Voiced line\n Tail one\n Tail two\n/);
+    assert.match(xml, / Gap one\n Gap two\|\|\n Gap three\n\[CANTOR\]\n Voiced line\|\|\n Tail one\n Tail two\n/);
 });
 
 console.log(`\nExport voice markers: ${passed} passed, ${failed} failed, ${skipped} skipped`);

@@ -235,7 +235,9 @@ await test('formats that cannot be promised to split say so', () => {
     assert.equal(ui.slideLinesNote('proPresenter7', two), two.note);
     assert.match(ui.slideLinesNote('chordPro', two), /does not use slides/);
     assert.match(ui.slideLinesNote('proclaim', two), /not available/);
-    assert.match(ui.slideLinesNote('openSong', two), /may not split/);
+    assert.match(ui.slideLinesNote('openSong', two), /2 lines per slide\. Not yet tried in OpenSong/);
+    assert.match(ui.slideLinesNote('openLyrics', two), /Not yet tried in OpenLP/);
+    assert.equal(ui.slideLinesNote('openSong', { lines: 0, leftover: 'strict', note: '' }), '');
     assert.equal(ui.slideLinesNote('chordPro', { lines: 0, leftover: 'strict', note: '' }), '');
     assert.equal(ui.slideLinesNote('ihymns', two), '');
 });

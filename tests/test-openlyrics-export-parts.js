@@ -273,7 +273,7 @@ const PINNED_CHUNK_2 =
     '      <lines>Amazing grace, how sweet the sound<br/>That saved a wretch like me</lines>\n' +
     '    </verse>\n' +
     '    <verse name="c">\n' +
-    '      <lines>Chorus line one<br/>Chorus line two</lines>\n' +
+    '      <lines>Chorus line one<br/>Chorus line two<p style="page-break-after: always;"/></lines>\n' +
     '      <lines>Chorus line three<br/>Chorus line four</lines>\n' +
     '    </verse>\n' +
     '  </lyrics>\n' +
@@ -282,7 +282,7 @@ const PINNED_CHUNK_2 =
 test('a voice-less song is BYTE-IDENTICAL to the pre-#2071 output (no chunking option)', () => {
     assert.equal(buildOpenLyrics(PLAIN_SONG, {}), PINNED_NO_CHUNK);
 });
-test('…and BYTE-IDENTICAL with maxLinesPerSlide chunking too — this fix adds a channel, it does not change the old one', () => {
+test('with maxLinesPerSlide, a slide ends with the forced break (#2569) and nothing else changes', () => {
     assert.equal(buildOpenLyrics(PLAIN_SONG, { maxLinesPerSlide: 2 }), PINNED_CHUNK_2);
 });
 
@@ -326,9 +326,9 @@ const MIXED_SONG = {
         voices: [{ from: 3, to: 3, parts: [{ id: 10, kind: 'cantor' }] }],
     }],
 };
-test('chunking still applies WITHIN the attribute-less gaps around a run, and NEVER splits the run itself', () => {
+test('slides are cut across the whole section, runs included (#2569)', () => {
     const xml = buildOpenLyrics(MIXED_SONG, { maxLinesPerSlide: 2 });
-    assert.match(xml, /<lines>Gap one<br\/>Gap two<\/lines>\s*<lines>Gap three<\/lines>\s*<lines part="cantor">Voiced line<\/lines>\s*<lines>Tail one<br\/>Tail two<\/lines>/);
+    assert.match(xml, /<lines>Gap one<br\/>Gap two<p [^>]*\/><\/lines>\s*<lines>Gap three<\/lines>\s*<lines part="cantor">Voiced line<p [^>]*\/><\/lines>\s*<lines>Tail one<br\/>Tail two<\/lines>/);
 });
 
 test('a component with an EMPTY voices array behaves exactly like one with none at all', () => {

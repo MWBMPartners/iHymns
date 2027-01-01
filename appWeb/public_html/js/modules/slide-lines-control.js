@@ -49,8 +49,11 @@ const UNREAD = 'Your church’s setting could not be read, so each section is on
 const NOT_SPLIT = {
     chordPro: 'ChordPro does not use slides.',
     proclaim: 'Lines per slide is not available for Proclaim yet.',
-    openSong: 'Lines per slide may not split slides in OpenSong yet.',
-    openLyrics: 'Lines per slide may not split slides in OpenLP yet.',
+};
+/* Formats whose files are marked, where something is still to be said. */
+const ALSO_SAY = {
+    openSong: 'Not yet tried in OpenSong itself. OpenLP may ignore these breaks, so use the OpenLP file there.',
+    openLyrics: 'Not yet tried in OpenLP itself, and OpenLP 2.4 ignores these breaks.',
 };
 
 /**
@@ -292,5 +295,6 @@ export async function slideLinesFor(parent) {
 /** What to say after a download in `format`. */
 export function slideLinesNote(format, answer) {
     if (NOT_SPLIT[format]) { return answer.lines ? NOT_SPLIT[format] : ''; }
-    return format === 'ihymns' || format === 'every-detail' ? '' : answer.note;
+    if (format === 'ihymns' || format === 'every-detail') { return ''; }
+    return answer.lines && ALSO_SAY[format] ? answer.note + ' ' + ALSO_SAY[format] : answer.note;
 }

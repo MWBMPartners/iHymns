@@ -3160,6 +3160,16 @@ function _bulkImport_parseOpenSongLyrics(string $lyrics): array
         if (isset($line[0]) && $line[0] === ' ') {
             $line = substr($line, 1);
         }
+        /* `||` ends a slide and `|` starts a new line on it (#2569). Neither
+           is a word, and a slide break does not end the section. */
+        if (str_contains($line, '|')) {
+            foreach (explode('|', $line) as $part) {
+                if (trim($part) !== '') {
+                    $current['lines'][] = trim($part);
+                }
+            }
+            continue;
+        }
         $current['lines'][] = rtrim($line);
     }
 
@@ -3967,11 +3977,26 @@ function _bulkImport_openLyricsVerseType(string $name): array
  * <br/> separates lines; <comment>/<chord>/<tag> and any other inline markup
  * is stripped (iHymns is lyrics-only).
  */
+/**
+ * OpenLP's forced slide break, `<p style="page-break-after: always;"/>` (ours
+ * and OpenLP's own files, #2569), separates two lines as `<br/>` does. Beside a
+ * `<br/>` it must not add an empty line.
+ */
+function _bulkImport_openLyricsSlideBreaks(string $inner): string
+{
+    return (string)preg_replace(
+        '#(?:<br\s*/?>\s*)?<p\b[^>]*page-break-after[^>]*?(?:/>|>\s*</p>)(?:\s*<br\s*/?>)?#i',
+        '<br/>',
+        $inner
+    );
+}
+
 function _bulkImport_openLyricsLinesToArray(\SimpleXMLElement $linesNode): array
 {
     $inner = (string)$linesNode->asXML();
     $inner = (string)preg_replace('#^<lines\b[^>]*>#i', '', $inner);
     $inner = (string)preg_replace('#</lines>\s*$#i', '', $inner);
+    $inner = _bulkImport_openLyricsSlideBreaks($inner);
     /* Self-closing or paired <br> → newline. */
     $inner = (string)preg_replace('#<br\s*/?>#i', "\n", $inner);
     /* Drop comments wholesale (including their text), then any remaining
@@ -4005,6 +4030,7 @@ function _bulkImport_openLyricsParseLines(\SimpleXMLElement $linesNode): array
     $inner = (string)$linesNode->asXML();
     $inner = (string)preg_replace('#^<lines\b[^>]*>#i', '', $inner);
     $inner = (string)preg_replace('#</lines>\s*$#i', '', $inner);
+    $inner = _bulkImport_openLyricsSlideBreaks($inner);
 
     /* <br> is the OpenLyrics physical line separator. */
     $segments = preg_split('#<br\s*/?>#i', $inner) ?: [];
