@@ -18,12 +18,15 @@ echo "1. every writer checks the person may act on the church (read from the cod
 $api = (string)file_get_contents($web . '/api.php');
 $case = substr($api, (int)strpos($api, "case 'org_admin_settings_update'"));
 $gate = strpos($case, 'userCanActOnOrg($authUser, $orgId)');
-t('the API checks before it saves', $gate !== false && $gate < strpos($case, 'orgExportDefaultsSavePp7Album('));
+t('the API checks before it saves', $gate !== false && $gate < strpos($case, 'orgExportDefaultsSave('));
 t('the API answers "not available yet" without the column',
     (bool)preg_match('/!orgExportDefaultsReady\(\$db\)\)\s*\{\s*sendJson\(\[\'error\' => \'Not available[^\]]*\], 503\)/', $case));
 $page = (string)file_get_contents($web . '/manage/my-organisations.php');
 $gate = strpos($page, 'if (!$canActOnOrg($orgId))');
-t('the page checks before it saves', $gate !== false && $gate < strpos($page, 'orgExportDefaultsSavePp7Album('));
+t('the page checks before it saves', $gate !== false && $gate < strpos($page, 'orgExportDefaultsSave('));
+$mine = substr($api, (int)strpos($api, "case 'my_organisations'"), 6000);
+t('members are sent the church\'s lines per slide', str_contains($mine, "'linesPerSlide' => orgExportDefaultsLinesPerSlide("));
+
 $others = [];
 foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($web, FilesystemIterator::SKIP_DOTS)) as $f) {
     $p = $f->getPathname();
@@ -75,12 +78,45 @@ echo "3. saving and reading back\n";
 $album = orgExportDefaultsCheckPp7Album(['on' => true, 'parts' => [['k' => 'text', 'v' => 'Grace ✝ "x"'], ['k' => 'song.number', 'join' => ' ']]]);
 t('the column is there', orgExportDefaultsReady($db));
 t('nothing to begin with', orgExportDefaultsPp7Album($db, 1) === null);
-t('what is saved is what comes back', orgExportDefaultsSavePp7Album($db, 1, $album) === $album);
+orgExportDefaultsSave($db, 1, ['pp7Album' => $album]);
+t('what is saved is what comes back', orgExportDefaultsPp7Album($db, 1) === $album);
 t('another church is untouched', orgExportDefaultsPp7Album($db, 2) === null);
 $db->query("UPDATE `tblOrganisations` SET `ExportDefaultsJson` = '{\"later\":1,\"pp7Album\":{\"on\":true,\"parts\":[{\"k\":\"nope\"}]}}' WHERE `Id` = 1");
 t('a damaged stored value counts as none', orgExportDefaultsPp7Album($db, 1) === null);
-orgExportDefaultsSavePp7Album($db, 1, null);
+orgExportDefaultsSave($db, 1, ['pp7Album' => null]);
 t('removing keeps other export defaults', orgExportDefaultsStored($db, 1) === ['later' => 1]);
+
+echo "4. lines per slide (#2569)\n";
+$check = 'orgExportDefaultsCheckLinesPerSlide';
+t('0, 2 with a leftover, and 20 are taken', $check(['lines' => 0]) === ['lines' => 0]
+    && $check(['lines' => 2, 'leftover' => 'join']) === ['lines' => 2, 'leftover' => 'join'] && $check(['lines' => 20]) === ['lines' => 20]);
+t('a leftover that says nothing is not stored', $check(['lines' => 2, 'leftover' => 'strict']) === ['lines' => 2]
+    && $check(['lines' => 1, 'leftover' => 'even']) === ['lines' => 1]);
+$refused = [null, 2, [], ['lines' => -1], ['lines' => 21], ['lines' => '2'], ['lines' => 2.5], ['lines' => 2, 'leftover' => 'odd'],
+    ['lines' => 2, 'leftover' => null], ['lines' => 2, 'extra' => 1]];
+t('anything else is refused whole', array_filter($refused, static fn($v): bool => $check($v) !== null) === []);
+orgExportDefaultsSave($db, 1, ['pp7Album' => $album]);
+orgExportDefaultsSave($db, 1, ['linesPerSlide' => ['lines' => 2, 'leftover' => 'even']]);
+t('saving the lines keeps the Album', orgExportDefaultsPp7Album($db, 1) === $album
+    && orgExportDefaultsLinesPerSlide($db, 1) === ['lines' => 2, 'leftover' => 'even']);
+orgExportDefaultsSave($db, 1, ['pp7Album' => null]);
+t('removing the Album keeps the lines', orgExportDefaultsLinesPerSlide($db, 1) === ['lines' => 2, 'leftover' => 'even']);
+
+/* Another save, part-way through, holds the row and commits a second later. Without the lock our save
+   would have read the value from before it and written it back over the top. */
+orgExportDefaultsSave($db, 1, ['linesPerSlide' => null]);
+$other = '$db = new mysqli(' . var_export($hh, true) . ', ' . var_export($us, true) . ', ' . var_export($pw, true) . ', '
+    . var_export($name, true) . ', ' . $pt . ');'
+    . '$db->begin_transaction();'
+    . '$db->query(\'UPDATE `tblOrganisations` SET `ExportDefaultsJson` = JSON_OBJECT("later", 2) WHERE `Id` = 1\');'
+    . 'echo "held\n"; flush(); sleep(1); $db->commit();';
+$proc = proc_open([PHP_BINARY, '-r', $other], [1 => ['pipe', 'w']], $pipes);
+$held = trim((string)fgets($pipes[1])) === 'held';
+orgExportDefaultsSave($db, 1, ['linesPerSlide' => ['lines' => 3]]);
+fclose($pipes[1]);
+proc_close($proc);
+t('two saves at once keep both settings', $held
+    && orgExportDefaultsStored($db, 1) == ['later' => 2, 'linesPerSlide' => ['lines' => 3]]);
 $db->query('ALTER TABLE `tblOrganisations` DROP COLUMN `ExportDefaultsJson`');
 t('before the database change: not ready, no error', !orgExportDefaultsReady($db));
 

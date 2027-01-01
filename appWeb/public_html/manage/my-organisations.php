@@ -485,7 +485,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'on' => true, 'parts' => json_decode((string)($_POST['album_parts'] ?? ''), true),
                 ]);
                 if ($album === null) { $error = 'That Album box choice could not be saved: a part is unknown or too long.'; break; }
-                orgExportDefaultsSavePp7Album($db, $orgId, $album);
+                orgExportDefaultsSave($db, $orgId, ['pp7Album' => $album]);
                 logActivity('org_admin.export_default_save', 'organisation', (string)$orgId, ['pp7Album' => $album]);
                 $success = "Saved as the church's default.";
                 break;
@@ -493,8 +493,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             case 'export_default_remove': {
                 if (!orgExportDefaultsReady($db)) { $error = 'Not available on this environment yet.'; break; }
-                orgExportDefaultsSavePp7Album($db, $orgId, null);
+                orgExportDefaultsSave($db, $orgId, ['pp7Album' => null]);
                 logActivity('org_admin.export_default_remove', 'organisation', (string)$orgId);
+                $success = "The church's default was removed.";
+                break;
+            }
+
+            case 'export_lines_save': {
+                /* #2569 — the church's lines per slide. */
+                if (!orgExportDefaultsReady($db)) { $error = 'Not available on this environment yet.'; break; }
+                $rawLines = (string)($_POST['lines'] ?? '');
+                $slide = orgExportDefaultsCheckLinesPerSlide([
+                    'lines'    => ctype_digit($rawLines) ? (int)$rawLines : null,
+                    'leftover' => (string)($_POST['leftover'] ?? 'strict'),
+                ]);
+                if ($slide === null) { $error = 'Choose how many lines go on each slide.'; break; }
+                orgExportDefaultsSave($db, $orgId, ['linesPerSlide' => $slide]);
+                logActivity('org_admin.export_lines_save', 'organisation', (string)$orgId, ['linesPerSlide' => $slide]);
+                $success = "Saved as the church's default.";
+                break;
+            }
+
+            case 'export_lines_remove': {
+                if (!orgExportDefaultsReady($db)) { $error = 'Not available on this environment yet.'; break; }
+                orgExportDefaultsSave($db, $orgId, ['linesPerSlide' => null]);
+                logActivity('org_admin.export_lines_remove', 'organisation', (string)$orgId);
                 $success = "The church's default was removed.";
                 break;
             }
@@ -1132,6 +1155,49 @@ $csrf = csrfToken();
                 <p class="text-muted small mb-0">
                     What goes in the Album box of a ProPresenter file when a member has not chosen for themselves.
                 </p>
+
+                <!-- #2569 — the church's lines per slide. -->
+                <?php
+                    $exportLines = orgExportDefaultsLinesPerSlide($db, $orgId);
+                    $exportLeftover = $exportLines['leftover'] ?? 'strict';
+                ?>
+                <h3 class="h6 mt-3 mb-2">Lines per slide</h3>
+                <form data-unsaved method="POST" class="small org-lines-default">
+                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
+                    <input type="hidden" name="action" value="export_lines_save">
+                    <input type="hidden" name="org_id" value="<?= $orgId ?>">
+                    <label class="d-block mb-1">
+                        <span class="d-block">Lines on each slide</span>
+                        <select name="lines" class="form-select form-select-sm w-auto" required>
+                            <?php if ($exportLines === null): ?><option value="" selected>No church default</option><?php endif; ?>
+                            <?php for ($n = 0; $n <= ORG_EXPORT_LINES_MAX; $n++): ?>
+                            <option value="<?= $n ?>"<?= ($exportLines['lines'] ?? null) === $n ? ' selected' : '' ?>><?=
+                                $n === 0 ? 'Whole section' : ($n === 1 ? '1 line' : $n . ' lines') ?></option>
+                            <?php endfor; ?>
+                        </select>
+                    </label>
+                    <fieldset class="mb-1 org-lines-leftover">
+                        <legend class="small mb-1 fs-6">A line left over (used at 2 lines or more)</legend>
+                        <?php foreach (['strict' => 'On its own slide', 'even' => 'Share lines out evenly', 'join' => 'Add it to the last slide'] as $word => $label): ?>
+                        <label class="d-block">
+                            <input type="radio" class="form-check-input me-1" name="leftover" value="<?= $word ?>"<?= $exportLeftover === $word ? ' checked' : '' ?>>
+                            <?= htmlspecialchars($label) ?> <span class="text-muted org-lines-example"></span>
+                        </label>
+                        <?php endforeach; ?>
+                    </fieldset>
+                    <button type="submit" class="btn btn-sm btn-outline-secondary">Save</button>
+                </form>
+                <?php if ($exportLines !== null): ?>
+                <form data-unsaved="off" data-unsaved-reason="Button-only action: nothing is typed into this form, so nothing can be lost" method="POST" class="d-inline">
+                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
+                    <input type="hidden" name="action" value="export_lines_remove">
+                    <input type="hidden" name="org_id" value="<?= $orgId ?>">
+                    <button type="submit" class="btn btn-sm btn-outline-secondary mt-1">Remove</button>
+                </form>
+                <?php endif; ?>
+                <p class="text-muted small mb-0">
+                    Used for members' presentation downloads when they have not chosen a number for themselves.
+                </p>
                 <?php endif; ?>
 
                 <?php /* #1830 — renders '' (nothing) on an un-migrated install (rule #19). */
@@ -1148,6 +1214,23 @@ $csrf = csrfToken();
 </script>
 
 <?php if ($orgExportColsExist): ?>
+<!-- #2569 — what each leftover choice does at the number picked. -->
+<script src="/manage/editor/slide-lines.js?v=<?= filemtime(__DIR__ . '/editor/slide-lines.js') ?>"></script>
+<script type="module">
+    document.querySelectorAll('.org-lines-default').forEach((form) => {
+        const show = () => {
+            const lines = Number(form.elements.lines.value);
+            form.querySelectorAll('.org-lines-leftover input').forEach((radio) => {
+                const example = lines * 2 + 1;
+                radio.parentElement.querySelector('.org-lines-example').textContent = lines < 2 ? ''
+                    : `(${example} lines: ${window.iHymnsSlideLines.slideSizes(example, lines, radio.value).join(', ')})`;
+            });
+        };
+        form.elements.lines.addEventListener('change', show);
+        show();
+    });
+</script>
+
 <!-- #2486 — the Album builder for the church default. -->
 <script src="/manage/editor/pp7-album-text.js?v=<?= filemtime(__DIR__ . '/editor/pp7-album-text.js') ?>"></script>
 <script type="module">

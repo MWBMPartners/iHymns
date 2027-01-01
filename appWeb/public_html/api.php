@@ -11656,7 +11656,10 @@ if ($action !== null) {
             foreach ($orgs as &$org) {
                 $org['id'] = (int)$org['id'];
                 if ($orgExportReady) {
-                    $org['exportDefaults'] = ['pp7Album' => orgExportDefaultsPp7Album($db, $org['id'])];
+                    $org['exportDefaults'] = [
+                        'pp7Album'      => orgExportDefaultsPp7Album($db, $org['id']),
+                        'linesPerSlide' => orgExportDefaultsLinesPerSlide($db, $org['id']),
+                    ];
                 }
                 $org['parentOrgId'] = $org['parentOrgId'] ? (int)$org['parentOrgId'] : null;
                 $org['isActive'] = (bool)$org['isActive'];
@@ -21112,18 +21115,26 @@ if ($action !== null) {
             }
 
             /* #2486 — checked before anything is written, so a bad value saves nothing. */
-            $exportAlbum = null;
+            $exportChanges = [];
             if ($wantsExport) {
                 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'org_export_defaults.php';
                 $sent = $body['export_defaults'];
-                if (!is_array($sent) || array_keys($sent) !== ['pp7Album']) {
-                    sendJson(['error' => 'export_defaults must be {"pp7Album": …}.'], 400);
+                if (!is_array($sent) || $sent === [] || array_diff(array_keys($sent), ['pp7Album', 'linesPerSlide'])) {
+                    sendJson(['error' => 'export_defaults must hold "pp7Album", "linesPerSlide" or both.'], 400);
                     break;
                 }
-                if ($sent['pp7Album'] !== null) {
-                    $exportAlbum = orgExportDefaultsCheckPp7Album($sent['pp7Album']);
-                    if ($exportAlbum === null) {
+                if (array_key_exists('pp7Album', $sent)) {
+                    $exportChanges['pp7Album'] = $sent['pp7Album'] === null ? null : orgExportDefaultsCheckPp7Album($sent['pp7Album']);
+                    if ($sent['pp7Album'] !== null && $exportChanges['pp7Album'] === null) {
                         sendJson(['error' => 'That Album box choice has an unknown part or is over a limit.'], 400);
+                        break;
+                    }
+                }
+                if (array_key_exists('linesPerSlide', $sent)) {
+                    $exportChanges['linesPerSlide'] = $sent['linesPerSlide'] === null
+                        ? null : orgExportDefaultsCheckLinesPerSlide($sent['linesPerSlide']);
+                    if ($sent['linesPerSlide'] !== null && $exportChanges['linesPerSlide'] === null) {
+                        sendJson(['error' => 'Lines per slide must be a whole number from 0 to 20, with a leftover of strict, even or join.'], 400);
                         break;
                     }
                 }
@@ -21202,7 +21213,7 @@ if ($action !== null) {
                         sendJson(['error' => 'Not available on this environment yet.'], 503);
                         break;
                     }
-                    orgExportDefaultsSavePp7Album($db, $orgId, $exportAlbum);
+                    orgExportDefaultsSave($db, $orgId, $exportChanges);
                     $changed[] = 'export_defaults';
                 }
 
@@ -21224,7 +21235,10 @@ if ($action !== null) {
                 $row = $stmt->get_result()->fetch_assoc() ?: [];
                 $stmt->close();
 
-                sendJson(($wantsExport ? ['exportDefaults' => ['pp7Album' => orgExportDefaultsPp7Album($db, $orgId)]] : []) + [
+                sendJson(($wantsExport ? ['exportDefaults' => [
+                    'pp7Album'      => orgExportDefaultsPp7Album($db, $orgId),
+                    'linesPerSlide' => orgExportDefaultsLinesPerSlide($db, $orgId),
+                ]] : []) + [
                     'ok'                        => true,
                     'org_id'                    => $orgId,
                     'liveIdleTimeoutMins'        => array_key_exists('LiveIdleTimeoutMins', $row) && $row['LiveIdleTimeoutMins'] !== null ? (int)$row['LiveIdleTimeoutMins'] : null,

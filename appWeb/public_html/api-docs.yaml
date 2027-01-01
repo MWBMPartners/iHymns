@@ -13070,7 +13070,8 @@ paths:
                           type: object
                           description: >-
                             What this church sets for exports. `pp7Album` is null, `{"on": false}` or
-                            `{"on": true, "parts": [...]}`.
+                            `{"on": true, "parts": [...]}`. `linesPerSlide` (#2569) is null or
+                            `{"lines": 0-20, "leftover"?: "even" | "join"}`.
                         logos:
                           type: array
                           description: Present only when the org-logo table exists (#1830). Absent, not empty/null, on an un-migrated install.
@@ -14751,6 +14752,10 @@ paths:
         `LIVE_FOLLOW_IDLE_TIMEOUT_MIN_MINUTES`/`_MAX_MINUTES` +
         `serviceMode_orgIdleColumnsExist()`; `includes/setlist_collab.php`'s
         `setlistOrgAudienceColumnsExist()`. Echoes the STORED row back.
+
+        `export_defaults` may hold `pp7Album`, `linesPerSlide` or both; only
+        what is sent changes, and `export_lines_save` / `export_lines_remove`
+        (#2569) are the page's twins of the second.
       security:
         - bearerAuth: []
       parameters:
@@ -14782,9 +14787,22 @@ paths:
                 export_defaults:
                   type: object
                   description: >-
-                    What the church sets for its members' exports. `{"pp7Album": null}` removes it. A value with an unknown
-                    part, a control character or anything over a limit is refused (400) and nothing is saved.
+                    What the church sets for its members' exports. Send either key or both; null removes that one and a key
+                    not sent is left as it is. An unknown key, part or word, a control character or anything out of range is
+                    refused (400) and nothing is saved.
                   properties:
+                    linesPerSlide:
+                      type: object
+                      nullable: true
+                      required: [lines]
+                      properties:
+                        lines: { type: integer, minimum: 0, maximum: 20, description: "0 keeps each section on one slide." }
+                        leftover:
+                          type: string
+                          enum: [strict, even, join]
+                          description: >-
+                            A line left over: on its own slide (default), shared out evenly, or added to the last slide.
+                            Not stored when it is strict or lines is under 2.
                     pp7Album:
                       type: object
                       nullable: true
@@ -14808,7 +14826,7 @@ paths:
                   enforceSetlistEditAudience: { type: boolean }
                   exportDefaults:
                     type: object
-                    description: Present only when export_defaults was sent. What is now stored.
+                    description: Present only when export_defaults was sent. What is now stored (`pp7Album` and `linesPerSlide`).
         "400":
           description: Neither settable-key group supplied
         "401":
