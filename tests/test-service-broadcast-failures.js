@@ -7,6 +7,7 @@
  */
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createPretendService } from './lib/pretend-service.js';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'appWeb', 'public_html');
 let failed = 0;
 const ok = (c, m) => { if (!c) { failed++; console.log('FAIL: ' + m); } };
@@ -53,6 +54,88 @@ async function runTimers() { for (const t of pending()) { t.ran = true; await t.
   ok(h.ended === 1, 'a retry that learns the service ended closes the controls'); }
 // 7. 429 / 503 with an empty body retry
 { timers.length = 0; const h = make([{}]); await h.b.broadcast('CP-1', 0); ok(h.ended === 0 && pending().length === 1, 'an empty answer (busy server) retries'); }
+
+// 8. two leaders (#2436): the server refuses a state-only change based on an out-of-date state number
+const SET = { id: '5', name: 'S', songs: [{ id: 'CP-1', title: 'One' }, { id: 'CP-2', title: 'Two' }] };
+function leader(srv, opts) {
+    opts = opts || {};
+    const sent = []; const notes = []; const statuses = [];
+    const h = { sent, notes, statuses, before: null, lose: false };
+    const b = new ServiceBroadcaster({
+        sessionId: 7, mount: null, runEnabled: opts.runEnabled !== false,
+        apiCall: async (action, o) => {
+            if (action === 'song_detail') { const id = decodeURIComponent(String(o.query).replace('&id=', '')); return { song: { id, title: id, components: [{ type: 'verse', number: 1, lines: ['x'] }, { type: 'verse', number: 2, lines: ['y'] }] } }; }
+            if (action === 'service_code_current') { return srv.read(); }
+            if (action === 'service_broadcast') {
+                if (h.before) { const f = h.before; h.before = null; await f(); }
+                sent.push(JSON.parse(JSON.stringify(o.body)));
+                const r = srv.broadcast(o.body);
+                if (h.lose) { h.lose = false; throw new Error('answer lost'); }
+                return r;
+            }
+            return {};
+        },
+        onSessionEnded() {},
+    });
+    b._els = { status: { set textContent(v) { statuses.push(v); }, get textContent() { return ''; }, hidden: true },
+        runNote: { set textContent(v) { notes.push(v); }, get textContent() { return notes[notes.length - 1] || ''; }, hidden: true } };
+    b.index = []; b.setlists = [SET];
+    h.b = b;
+    return h;
+}
+const movedNote = (h) => h.notes.some((n) => /moved on/.test(n));
+// 8a. another leader moves between this device's read and its send: dropped, explained, undone, not retried
+{
+    timers.length = 0;
+    const srv = createPretendService(); const A = leader(srv); const B = leader(srv);
+    await A.b.chooseSetList('5');
+    await A.b.selectSong('CP-1');
+    ok(!('expectedRevision' in A.sent[0]), 'a new song never sends the number');
+    A.before = () => B.b.selectSong('CP-2');
+    await A.b.setShowOrder(false);
+    ok(A.sent.length === 2 && A.sent[1].expectedRevision === 1, 'a state-only change sends the number from the last read');
+    ok(srv.current.songId === 'CP-2', 'the other leader\'s song stays on the screens');
+    ok(pending().length === 0 && A.b._pending === null, 'state_moved is dropped, never retried');
+    ok(movedNote(A), 'and the leader is told the service moved');
+    ok(A.b.showOrder === true, 'and the switch is put back');
+    await A.b._readResume();   // the 15-second look at the service shows the other leader's picture
+    ok(A.b._revision === 1, "another leader's picture does not move this device's number on");
+    // 8b. after that, choosing the SAME song again is sent (it is a deliberate pick) and wins, with no number
+    await A.b.selectSong('CP-1');
+    ok(A.sent.length === 3 && !('expectedRevision' in A.sent[2]) && srv.current.songId === 'CP-1', 'the same song picked again is sent and wins');
+    await A.b.setRound({ step: 1, of: 2 });
+    ok(A.sent[3].expectedRevision === srv.current.revision - 1 && srv.current.songId === 'CP-1', 'the number from a successful send is kept');
+    A.b.nextSection(); await new Promise((r) => realSetTimeout(r, 5));
+    ok(!('expectedRevision' in A.sent[4]), 'a new section never sends the number');
+}
+// 8c. the answer is lost (the server did apply it): the retry reads again and sends the fresh number
+{
+    timers.length = 0;
+    const srv = createPretendService(); const A = leader(srv);
+    await A.b.selectSong('CP-1');
+    A.lose = true;
+    await A.b.setRound({ step: 1, of: 2 });
+    ok(pending().length === 1 && srv.current.revision === 2, 'answer lost: a retry is planned');
+    await runTimers();
+    ok(A.sent.length === 3 && A.sent[2].expectedRevision === 2 && A.b._pending === null && !movedNote(A), 'the retry uses the number from its fresh read and succeeds');
+}
+// 8c2. a state change queued behind this device's own send goes out with the number that send came back with
+{
+    timers.length = 0;
+    const srv = createPretendService(); const A = leader(srv);
+    await A.b.selectSong('CP-1');
+    A.before = () => A.b.setRound({ step: 1, of: 2 });   // pressed while the next song is still on its way
+    await A.b.selectSong('CP-2');
+    ok(A.sent.length === 3 && A.sent[2].expectedRevision === 2 && srv.current.revision === 3 && !movedNote(A), 'this device never refuses itself');
+}
+// 8d. without the set-list extras nothing can be read back, so no number is sent (as before)
+{
+    timers.length = 0;
+    const srv = createPretendService(); const A = leader(srv, { runEnabled: false });
+    await A.b.selectSong('CP-1');
+    await A.b.setRound({ step: 1, of: 2 });
+    ok(A.sent.length === 2 && !('expectedRevision' in A.sent[1]), 'extras off: a round step carries no number');
+}
 
 globalThis.setTimeout = realSetTimeout;
 // The end-time line the leader sees (pure function): plain words, warns in the last five minutes, says when over.

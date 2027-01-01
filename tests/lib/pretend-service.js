@@ -7,10 +7,11 @@
  */
 export function createPretendService() {
     const srv = {
-        current: { songId: null, componentIndex: null, run: null },
+        current: { songId: null, componentIndex: null, run: null, revision: 0 },
         sentBodies: [],
         /** Apply a broadcast body the way the server stores it. */
         apply(body) {
+            const revision = srv.current.revision + 1;
             const run = body && body.state && body.state.run ? body.state.run : null;
             srv.current = {
                 songId: body.songId || null,
@@ -20,7 +21,17 @@ export function createPretendService() {
                     currentKind: run.current && run.current.kind === 'cue' ? 'cue' : 'song',
                     currentLabel: run.current && run.current.kind === 'cue' ? String(run.current.label || '') : '',
                 } : null,
+                revision: revision,
             };
+        },
+        /** service_broadcast as the server answers it: a body with an out-of-date expectedRevision is refused (#2436). */
+        broadcast(body) {
+            srv.sentBodies.push(JSON.parse(JSON.stringify(body)));
+            if ('expectedRevision' in body && body.expectedRevision !== srv.current.revision) {
+                return { ok: false, reason: 'state_moved', error: 'x' };
+            }
+            srv.apply(body);
+            return { ok: true, revision: srv.current.revision };
         },
         /** The answer to service_code_current. */
         read() { return { ok: true, code: 'ABCD23', current: JSON.parse(JSON.stringify(srv.current)) }; },

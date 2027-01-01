@@ -93,6 +93,36 @@ try {
     ok($cue['status'] === 200 && ($pp3['data']['changed'] ?? false) === true && array_key_exists('currentSongId', $pp3['data']) && $pp3['data']['currentSongId'] === null && ($pp3['data']['state']['run']['current']['label'] ?? '') === 'Prayer', 'Screen: a step card (no song) reaches the projector');
     $bcBack = lh_call($ctx, 'alpha', 'service_broadcast', ['bearer' => $T, 'body' => ['sessionId' => $sid, 'songId' => 'CP-3']]);
 
+    /* ---- #2436: two leaders at once. A change that says which state number it is based on is refused when the service
+       has moved; one that sends no number works as before (a new song always wins). ---- */
+    $row = fn() => $ctx['db']->query("SELECT CurrentSongId, CurrentComponentIndex, StateJson, StateRevision, ExpiresAt, LastHeartbeatAt FROM tblLiveFollowSessions WHERE Id = $sid")->fetch_assoc();
+    $send = fn(array $extra, string $song = 'CP-3') => lh_call($ctx, 'alpha', 'service_broadcast', ['bearer' => $T, 'body' => ['sessionId' => $sid, 'songId' => $song] + $extra]);
+    $rv = (int)$row()['StateRevision'];
+    sleep(1); /* so a wrongly made write would show in LastHeartbeatAt */
+    $before = $row();
+    $stale = $send(['expectedRevision' => $rv - 1], 'CP-1');
+    ok($stale['status'] === 409 && ($stale['data']['reason'] ?? '') === 'state_moved' && ($stale['data']['ok'] ?? null) === false, 'Two leaders: an out-of-date number is refused with 409 state_moved (got ' . $stale['status'] . ')');
+    ok($row() === $before, 'Two leaders: and the refused change alters nothing on the row');
+    $future = $send(['expectedRevision' => $rv + 5], 'CP-1');
+    ok($future['status'] === 409 && $row() === $before, 'Two leaders: a number ahead of the service is refused too');
+    $right = $send(['expectedRevision' => $rv], 'CP-1');
+    ok($right['status'] === 200 && ($right['data']['revision'] ?? 0) === $rv + 1 && $row()['CurrentSongId'] === 'CP-1', 'Two leaders: the right number works');
+    $none = $send([], 'CP-2');
+    ok($none['status'] === 200 && ($none['data']['revision'] ?? 0) === $rv + 2, 'Two leaders: no number works as before');
+    $before = $row();
+    foreach ([['a word', 'x'], ['a number in quotes', (string)($rv + 2)], ['a fraction', 1.5], ['a negative number', -1], ['nothing (null)', null], ['true', true], ['a list', [1]]] as [$what, $bad]) {
+        $b2 = $send(['expectedRevision' => $bad], 'CP-1');
+        ok($b2['status'] === 400 && ($b2['data']['reason'] ?? '') === 'bad_revision' && $row() === $before, "Two leaders: $what is a 400 bad_revision and changes nothing (got " . $b2['status'] . ')');
+    }
+    /* the leader screen reads the number with the rest of "where is the service" (only while the extras are on) */
+    $off = lh_call($ctx, 'alpha', 'service_code_current', ['bearer' => $T, 'query' => '&sessionId=' . $sid]);
+    ok($off['status'] === 200 && !isset($off['data']['current']), 'Two leaders: with the church service extras off the answer is unchanged');
+    $ctx['db']->query("INSERT INTO tblAppSettings (SettingKey, SettingValue) VALUES ('church_service_extras_channels', 'alpha') ON DUPLICATE KEY UPDATE SettingValue = 'alpha'");
+    $on = lh_call($ctx, 'alpha', 'service_code_current', ['bearer' => $T, 'query' => '&sessionId=' . $sid]);
+    ok(($on['data']['current']['revision'] ?? null) === $rv + 2, 'Two leaders: service_code_current gives the state number (got ' . json_encode($on['data']['current']['revision'] ?? null) . ')');
+    $ctx['db']->query("DELETE FROM tblAppSettings WHERE SettingKey = 'church_service_extras_channels'");
+    $send([], 'CP-3');
+
     /* ---- wrong turns ---- */
     $cases = [
         ['', 400, 'empty'], ['ABC', 400, 'wrong_length'], ['ABCDEFG', 400, 'wrong_length'], ['AB1OIL', 400, 'bad_characters'],

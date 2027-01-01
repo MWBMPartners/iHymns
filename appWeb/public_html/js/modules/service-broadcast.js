@@ -108,6 +108,9 @@ export class ServiceBroadcaster {
         this._navTok    = 0;        // counts real song/step picks; a state-only change that was waiting on a read gives way to a newer pick
         this._endedSeen = false;    // the server has said the service is over
         this._selTok    = 0;        // an answer for an earlier song pick is ignored
+        /* #2436: the server's state number as it was the last time the service was where THIS device put it (from a read or a
+           successful send). Sent back with a state-only change so the server can refuse it if another leader has moved. */
+        this._revision  = null;
 
         /* #1594 part 2 — picker keyboard-highlight state (-1 = none).
            NOT auto-highlighted on render/open — see the module doc-comment
@@ -152,6 +155,8 @@ export class ServiceBroadcaster {
     async _readResume() {
         const cur = await this._readCurrent();
         if (this._destroyed || !cur) { return null; }
+        /* Only a picture that is still OURS may move the number on: taking another leader's would let our next change pass. */
+        if (this._isMine(cur)) { this._noteRevision(cur.revision); }
         let text = '';
         if (cur.run && cur.run.currentKind === 'cue' && cur.run.currentLabel) {
             text = String(cur.run.currentLabel);
@@ -163,6 +168,11 @@ export class ServiceBroadcaster {
         this._serviceMine = this._isMine(cur);
         this._renderServiceNow();
         return cur;
+    }
+
+    /** Remember the server's state number (it only ever goes up, so an answer that arrives late cannot wind it back). */
+    _noteRevision(n) {
+        if (Number.isInteger(n) && (this._revision === null || n > this._revision)) { this._revision = n; }
     }
 
     /** Ask the server where the service is now. null = could not be read (or the extras are off, so there is no answer). */
@@ -220,6 +230,8 @@ export class ServiceBroadcaster {
 
     /** Say, in plain words, why nothing was sent. */
     _explain(st) {
+        /* The screens no longer show what this device last sent, so picking that same song again must send it. */
+        if (st === 'moved') { this._lastKey = ''; }
         if (st === 'unknown') { this._setStatus('Could not check where the service is, so nothing was sent. Try again.'); }
         else if (st === 'moved') { this._setRunNote('The service has moved on from this device (another leader changed it). Nothing was sent. Tap the song you are on.'); }
     }
@@ -423,12 +435,16 @@ export class ServiceBroadcaster {
         const key = this._keyFor(sent.songId, sent.componentIndex);
         const body = { sessionId: this.sessionId, songId: sent.songId, componentIndex: sent.componentIndex };
         if (state) { body.state = state; }
+        /* #2436: only a state-only change is conditional; a new song or section always wins. Without the set-list extras
+           nothing can be read back after a lost answer, so no number is sent there. */
+        if (sent.stateOnly && this.runEnabled && this._revision !== null) { body.expectedRevision = this._revision; }
         let verdict = 'retry';
         let reason = '';
         try {
             const d = await this.apiCall('service_broadcast', { method: 'POST', body: body });
-            if (d && d.ok) { verdict = 'ok'; }
+            if (d && d.ok) { verdict = 'ok'; this._noteRevision(d.revision); }
             else if (d && d.reason === 'session_ended') { verdict = 'ended'; }
+            else if (d && d.reason === 'state_moved') { verdict = 'moved'; }
             else {
                 reason = (d && d.reason) || '';
                 verdict = (reason === 'not_authorised' || reason === 'unknown_song') ? 'stop' : 'retry';
@@ -446,6 +462,17 @@ export class ServiceBroadcaster {
             if (stillNewest()) { this._pending = null; }
             this._retryCount = 0;
             this._setStatus('');
+        } else if (verdict === 'moved') {
+            /* #2436: the server refused it because another leader moved first. Drop it (never retry). A newer change that is
+               already waiting goes out below on its own terms. */
+            this._retryCount = 0;
+            this._setStatus('');
+            if (stillNewest()) {
+                this._pending = null;
+                this._explain('moved');
+                if (typeof sent.undo === 'function') { sent.undo(); }
+                await this._readResume(); // show where the service is now
+            }
         } else if (verdict === 'ended') {
             this._pending = null;
             this._setStatus('');

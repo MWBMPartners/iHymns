@@ -2534,11 +2534,14 @@ function serviceMode_liveFollowExtendAuthorize(\mysqli $db, int $hostUserId, int
  *                                The session's own row supplies everything else
  *                                (OrgId, Channel, SetlistId, …) via the pre-read,
  *                                so no caller can feed a stale/forged prior song.
- * @return int The StateRevision AFTER this write.
+ * @param int|null    $expectedRevision #2436 — the StateRevision the caller last saw. When given, the write happens only
+ *                                if the row still has that number (one statement, so two leaders cannot slip past each
+ *                                other); otherwise nothing at all is done. Null = write whatever the number is.
+ * @return int The StateRevision AFTER this write, or -1 when $expectedRevision no longer matched (nothing changed).
  * @see includes/print_usage.php projectionUsageLog() — the gated writer this hooks
  * @link #1897
  */
-function serviceMode_applyBroadcast(\mysqli $db, int $sessionId, ?string $songId, ?int $componentIndex, ?string $stateJson, array $usageCtx = []): int
+function serviceMode_applyBroadcast(\mysqli $db, int $sessionId, ?string $songId, ?int $componentIndex, ?string $stateJson, array $usageCtx = [], ?int $expectedRevision = null): int
 {
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'live_activity_push.php';
 
@@ -2564,16 +2567,31 @@ function serviceMode_applyBroadcast(\mysqli $db, int $sessionId, ?string $songId
         $pre = null;
     }
 
-    /* ---- UNCHANGED broadcast write (byte-identical statements + order) ---- */
-    $upd = $db->prepare(
-        'UPDATE tblLiveFollowSessions
-            SET CurrentSongId = ?, CurrentComponentIndex = ?, StateJson = ?,
-                StateRevision = StateRevision + 1, LastHeartbeatAt = UTC_TIMESTAMP()
-          WHERE Id = ?'
-    );
-    $upd->bind_param('sisi', $songId, $componentIndex, $stateJson, $sessionId);
+    /* ---- The broadcast write. Without $expectedRevision the statement is the long-standing one. ---- */
+    if ($expectedRevision === null) {
+        $upd = $db->prepare(
+            'UPDATE tblLiveFollowSessions
+                SET CurrentSongId = ?, CurrentComponentIndex = ?, StateJson = ?,
+                    StateRevision = StateRevision + 1, LastHeartbeatAt = UTC_TIMESTAMP()
+              WHERE Id = ?'
+        );
+        $upd->bind_param('sisi', $songId, $componentIndex, $stateJson, $sessionId);
+    } else {
+        /* #2436: the same write, only while the row still has the number the caller saw. */
+        $upd = $db->prepare(
+            'UPDATE tblLiveFollowSessions
+                SET CurrentSongId = ?, CurrentComponentIndex = ?, StateJson = ?,
+                    StateRevision = StateRevision + 1, LastHeartbeatAt = UTC_TIMESTAMP()
+              WHERE Id = ? AND StateRevision = ?'
+        );
+        $upd->bind_param('sisii', $songId, $componentIndex, $stateJson, $sessionId, $expectedRevision);
+    }
     $upd->execute();
+    $changed = $upd->affected_rows; /* every matching write adds 1 to StateRevision, so 0 means no row matched */
     $upd->close();
+    if ($expectedRevision !== null && $changed === 0) {
+        return -1; /* #2436: another leader moved the service; no push, no extension, no usage record, no log */
+    }
 
     $rev = $db->prepare('SELECT StateRevision FROM tblLiveFollowSessions WHERE Id = ?');
     $rev->bind_param('i', $sessionId);

@@ -29364,7 +29364,7 @@ if ($action !== null) {
                 try {
                     require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'church_service_extras_gate.php';
                     if (!churchServiceExtrasEnabledHere()) { return []; }
-                    $q = $db->prepare('SELECT CurrentSongId, CurrentComponentIndex, StateJson FROM tblLiveFollowSessions WHERE Id = ?');
+                    $q = $db->prepare('SELECT CurrentSongId, CurrentComponentIndex, StateJson, StateRevision FROM tblLiveFollowSessions WHERE Id = ?');
                     $q->bind_param('i', $sessionId);
                     $q->execute();
                     $r = $q->get_result()->fetch_assoc();
@@ -29383,6 +29383,8 @@ if ($action !== null) {
                                 'currentKind'  => (($cur['kind'] ?? '') === 'cue') ? 'cue' : 'song',
                                 'currentLabel' => (($cur['kind'] ?? '') === 'cue') ? mb_substr((string)($cur['label'] ?? ''), 0, 60) : '',
                             ],
+                            /* #2436: the leader screen sends this back as `expectedRevision` with a state-only change */
+                            'revision'       => (int)($r['StateRevision'] ?? 0),
                         ];
                     }
                     if (($_GET['licence'] ?? null) === '1') {
@@ -29561,6 +29563,15 @@ if ($action !== null) {
             $componentIndex = (isset($body['componentIndex']) && $body['componentIndex'] !== null)
                 ? min(9999, max(0, (int)$body['componentIndex'])) : null;
             $stateJson = serviceMode_cleanState($body['state'] ?? null);
+            /* #2436: optional. A leader screen resending only the state says which state number it saw, so a change made
+               on top of an out-of-date picture is refused. Absent = as before. Present but not a whole number = 400. */
+            $expectedRevision = null;
+            if (array_key_exists('expectedRevision', $body)) {
+                $expectedRevision = $body['expectedRevision'];
+                if (!is_int($expectedRevision) || $expectedRevision < 0) {
+                    sendJson(['ok' => false, 'reason' => 'bad_revision', 'error' => 'expectedRevision must be a whole number.'], 400); break;
+                }
+            }
 
             $db = getDbMysqli();
             $channel = serviceMode_channel();
@@ -29654,7 +29665,10 @@ if ($action !== null) {
             $revision = serviceMode_applyBroadcast($db, $sessionId, $songId, $componentIndex, $stateJson, [
                 'userId' => $userId,
                 'via'    => $viaControlToken ? 'control_token' : 'bearer',
-            ]);
+            ], $expectedRevision);
+            if ($revision === -1) {
+                sendJson(['ok' => false, 'reason' => 'state_moved', 'error' => 'Another leader has moved the service. Nothing was changed.'], 409); break;
+            }
 
             /* §3.2 — song-change only, never on a component-index-only nudge.
                'via' (#1408) is a fixed 'bearer'|'control_token' string —

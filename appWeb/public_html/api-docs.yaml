@@ -24780,6 +24780,7 @@ paths:
                     properties:
                       songId: { type: string, nullable: true }
                       componentIndex: { type: integer, nullable: true }
+                      revision: { type: integer, description: "The service's state number; send it as `expectedRevision` to `service_broadcast`." }
                       run:
                         type: object
                         nullable: true
@@ -24949,6 +24950,14 @@ paths:
                   maximum: 9999
                 state:
                   $ref: "#/components/schemas/LiveSessionState"
+                expectedRevision:
+                  type: integer
+                  minimum: 0
+                  description: |
+                    Optional. The state number (`revision`) this change is based on, from the last
+                    `service_code_current` or `service_broadcast` answer. When given, the change is made only
+                    if the service is still at that number; otherwise 409 `state_moved` and nothing changes.
+                    Leave it out to change the service whatever its number (a new song or section).
       responses:
         "200":
           description: Broadcast applied
@@ -24960,7 +24969,7 @@ paths:
                   ok: { type: boolean, example: true }
                   revision: { type: integer }
         "400":
-          description: Missing sessionId, or an unknown songId
+          description: Missing sessionId, an unknown songId, or `expectedRevision` is present and not a whole number (`reason` `bad_revision`)
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "401":
           description: Not authenticated
@@ -24973,6 +24982,9 @@ paths:
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "405":
           description: POST method required
+        "409":
+          description: "`expectedRevision` no longer matches: another change was made first (`reason` `state_moved`). Nothing was changed; do not resend without reading the service again."
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
   /api.php?action=service_join:
     post:
