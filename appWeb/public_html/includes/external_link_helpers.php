@@ -92,6 +92,15 @@ const IHYMNS_LINK_TYPE_CATEGORIES = [
 ];
 
 /**
+ * A link needs a type and a web address (http or https, 2048 characters at most).
+ */
+function externalLinkRowUsable(int $typeId, string $url): bool
+{
+    $url = trim($url);
+    return $typeId > 0 && preg_match('#^https?://#i', $url) === 1 && mb_strlen($url) <= 2048;
+}
+
+/**
  * Attach a `patterns` array to each link-type row in $types.
  *
  * @param \mysqli              $db
