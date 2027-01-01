@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- fix(admin): the Users page buttons now pass values to the page safely, so names with apostrophes work.
 - fix(ci): deploys on all branches take turns, and none is dropped (#2513).
 
 ## [1.8.0] — 2026-12-24
