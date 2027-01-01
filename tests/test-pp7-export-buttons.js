@@ -93,7 +93,8 @@ async function exportOneSong(result, lines) {
     const menu = {
         dataset: {},
         querySelectorAll: () => [item],
-        querySelector: (sel) => (sel === '.export-lines-per-slide' ? { value: String(lines) } : null),
+        /* The "Lines per slide" box, with a number picked for this download. */
+        querySelector: (sel) => (sel === '.slide-lines' ? { slideLinesOnce: { mode: 'own', lines } } : null),
     };
     const realQuery = globalThis.document.querySelector;
     globalThis.document.querySelector = (sel) => (sel === '.song-export-menu' ? menu : realQuery(sel));
@@ -106,7 +107,7 @@ async function exportOneSong(result, lines) {
 await test('after a song download: how to open it', async () => {
     const t = await exportOneSong({ mediaIncluded: false }, 4);
     assert.ok(HOW && /File > Import/.test(HOW));
-    assert.equal(t.message, 'Downloaded. ' + HOW);
+    assert.equal(t.message, 'Downloaded. 4 lines per slide. ' + HOW);
     assert.equal(songOptions.linesPerSlide, 4);
 });
 
@@ -127,12 +128,12 @@ await test('the song editor (v2) passes lines per slide to ProPresenter', () => 
     const src = read('manage', 'editor', 'v2', 'export.js');
     /* The song is the one on screen, after the export check (#2439). */
     assert.match(src, /allowedScreenSongs\(\[buildExportSong\(store\)\]\)/);
-    assert.match(src, /const song = await screenSong\(\);[\s\S]{0,80}pp7\.exportSong\(song, \{ linesPerSlide: linesPerSlide\(\) \}\)/);
+    assert.match(src, /const song = await screenSong\(\);[\s\S]{0,80}const slides = await slideLinesFor\(menuEl\);[\s\S]{0,80}pp7\.exportSong\(song, \{ linesPerSlide: slides\.lines \}\)/);
 });
 
 await test('the song editor (v2) passes lines per slide for a whole songbook', () => {
     const src = read('manage', 'editor', 'v2', 'book-export.js');
-    assert.match(src, /const lines = linesPerSlide\(\);/);
+    assert.match(src, /const lines = slides \? slides\.lines : 0;/);
     assert.match(src, /buildSongbookExport\(data, abbr, key, lines,/);
     const shared = read('js', 'modules', 'export-ui.js');
     assert.match(shared, /exportAllAsBundle\([\s\S]{0,300}?linesPerSlide/);

@@ -760,6 +760,7 @@ $pdSuggestForJs = [
         import { mountExportMenu, experimentalLabel }   from './v2/export.js';
         import { saveNotes } from './v2/ui-helpers.js';
         import { bookExportFormats, exportWholeSongbook } from './v2/book-export.js';   // #1601 D
+        import { mountSlideLines, slideLinesFor, slideLinesNote } from '/js/modules/slide-lines-control.js';   // #2569
         import { exportSongsFor }          from './v2/export-check.js';   // #2439
         import { everyDetailFile, downloadEveryDetail } from './v2/every-detail.js';   // #1601, D-174
         import { showLeftOut }             from '/js/modules/export-left-out.js';
@@ -1610,6 +1611,8 @@ $pdSuggestForJs = [
             byId('v2-bulk-export-progress').textContent = '';
             const errEl = byId('v2-bulk-export-err');
             errEl.textContent = sel.options.length ? '' : 'No bulk-capable export format is loaded.';
+            const progress = byId('v2-bulk-export-progress');
+            mountSlideLines(progress.parentElement, { before: progress });
             if (bulkExportModal) { bulkExportModal.show(); }
         });
 
@@ -1656,28 +1659,21 @@ $pdSuggestForJs = [
                 return;
             }
             try {
-                /* Same persisted "lines per slide" preference the single-song
-                   Export menu offers (export.js) — read directly rather than
-                   duplicating its whole control, since this modal's job is
-                   the format picker, not a second copy of that setting. */
-                const maxLinesPerSlide = (() => {
-                    try {
-                        const v = parseInt(window.localStorage.getItem('ihymns_export_lines_per_slide'), 10);
-                        return (!isNaN(v) && v > 0) ? Math.min(v, 20) : 0;
-                    } catch (_e) { return 0; }
-                })();
+                /* Lines per slide, from the box in this modal (#2569). */
+                const slides = await slideLinesFor(byId('v2-bulk-export-progress').parentElement);
                 let r;
                 if (everyDetail) {
                     r = everyDetailFile(songs, sidebar.getAllSongs(), sidebar.getSongbooks(), new Date().toISOString().slice(0, 10));
                     downloadEveryDetail(r);
                 } else {
-                    r = fmt.exportSongbook(songs, { maxLinesPerSlide: maxLinesPerSlide });
+                    r = fmt.exportSongbook(songs, { maxLinesPerSlide: slides.lines });
                 }
                 progressEl.textContent = '';
                 if (bulkExportModal) { bulkExportModal.hide(); }
                 toast(
                     'Exported ' + r.filename + ' (' + songs.length + ' song(s))'
-                        + (failed.length ? ', ' + failed.length + ' skipped' : '') + '.',
+                        + (failed.length ? ', ' + failed.length + ' skipped' : '') + '.'
+                        + (slideLinesNote(key, slides) ? ' ' + slideLinesNote(key, slides) : ''),
                     failed.length ? 'danger' : 'success'
                 );
                 if (failed.length) { showBulkFailures('Some songs could not be loaded for export', failed); }
@@ -1709,6 +1705,7 @@ $pdSuggestForJs = [
             byId('v2-book-export-err').textContent = '';
             /* The ProPresenter choices, under the format list (#2296). */
             const formatList = byId('v2-book-export-format');
+            mountSlideLines(formatList.parentElement);
             mountPp7Options(formatList.parentElement, { showFor: { select: formatList, value: 'proPresenter7' } });
             if (bookExportModal) { bookExportModal.show(); }
         });
@@ -1724,7 +1721,8 @@ $pdSuggestForJs = [
             byId('v2-book-export-progress').textContent = 'Preparing the export…';
             try {
                 const songCount = sidebar.getAllSongs().filter((s) => (s.songbook || s.SongbookAbbr) === abbr).length;
-                const done = await exportWholeSongbook({ api: editorApi, abbr: abbr, name: book.name || abbr, key: key, songCount: songCount, toast: toast });
+                const slides = await slideLinesFor(byId('v2-book-export-format').parentElement);
+                const done = await exportWholeSongbook({ api: editorApi, abbr: abbr, name: book.name || abbr, key: key, songCount: songCount, toast: toast, slides: slides });
                 if (done && bookExportModal) { bookExportModal.hide(); }
             } catch (e) {
                 errEl.textContent = 'Export failed: ' + e.message;

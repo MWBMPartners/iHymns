@@ -11,6 +11,7 @@ import { confirmLargeExport, buildSongbookExport } from '../../../js/modules/exp
 import { songbookExportFilename } from '../../../js/modules/export-filename.js';
 import { downloadIHymnsExport, experimentalLabel } from './export.js';
 import { askBeforeServerFile } from './export-check.js';   // #2439
+import { slideLinesNote } from '../../../js/modules/slide-lines-control.js';   // #2569
 
 /** [value, label] — the client-built formats come from the registry, never a second list of names. */
 export function bookExportFormats() {
@@ -25,20 +26,15 @@ export function bookExportFormats() {
     return list;
 }
 
-function linesPerSlide() {
-    try {
-        const v = parseInt(window.localStorage.getItem('ihymns_export_lines_per_slide'), 10);
-        return (!isNaN(v) && v > 0) ? Math.min(v, 20) : 0;
-    } catch (_e) { return 0; }
-}
-
 /**
  * Export songbook `abbr` in `key`. Returns false when the person declined the
  * large-export question; throws (with .status) on a failure.
  */
-export async function exportWholeSongbook({ api, abbr, name, key, songCount, toast }) {
+export async function exportWholeSongbook({ api, abbr, name, key, songCount, toast, slides }) {
     if (!(await confirmLargeExport(songCount))) { return false; }
-    const lines = linesPerSlide();
+    /* The answer of slideLinesFor(), from the box in the modal (#2569). */
+    const lines = slides ? slides.lines : 0;
+    const note = slides ? slideLinesNote(key, slides) : '';
     if (key === 'easyWorship') {
         /* #2439 — a plain download cannot show a refusal, so ask first. */
         if (!(await askBeforeServerFile({ abbr: abbr }))) { return false; }
@@ -49,6 +45,7 @@ export async function exportWholeSongbook({ api, abbr, name, key, songCount, toa
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
+        if (note) { toast(note, 'info'); }
         return true;
     }
     if (key === 'ihymns') {
@@ -58,6 +55,8 @@ export async function exportWholeSongbook({ api, abbr, name, key, songCount, toa
     }
     const data = await api.songbookExport(abbr);
     const result = await buildSongbookExport(data, abbr, key, lines, songCount > 0 ? songCount : NaN, { songbookName: name, songbookAbbr: abbr });
-    if (result && key === 'proPresenter7') { toast(window.iHymnsProPresenter.howToOpen || '', 'info'); }
+    const how = result && key === 'proPresenter7' ? window.iHymnsProPresenter.howToOpen || '' : '';
+    const said = [result ? note : '', how].filter(Boolean).join(' ');
+    if (said) { toast(said, 'info'); }
     return true;
 }

@@ -74,6 +74,8 @@ import { showLeftOut, leftOutCount } from './export-left-out.js';
 /* The ProPresenter choices shown in each export menu (#2296 step 7). Also
    sets window.iHymnsPP7Looks, which the exporter reads. */
 import { mountPp7Options } from './pp7-options.js';
+/* The "Lines per slide" box in each export menu (#2569). */
+import { mountSlideLines, slideLinesFor, slideLinesNote } from './slide-lines-control.js';
 
 let _libsPromise = null;
 
@@ -227,26 +229,6 @@ function exportFailureMessage(err, what) {
 }
 
 /**
- * Read the "Lines per slide" picker inside one export `<menu>` (#1918).
- * Returns 0 ("all on one slide", the unchanged default) when the control
- * is absent (an older cached fragment) or set to something non-numeric.
- * Read at CLICK time (not once at wire time) so the curator can change the
- * picker and immediately re-export without re-opening the menu.
- * @param {Element|null} menu
- * @returns {number}
- */
-function readLinesPerSlide(menu) {
-    /* Defensive: a menu stub without querySelector (an older cached
-       fragment, or a minimal test double) yields the 0 default rather than
-       throwing — the picker being absent already means "all on one slide". */
-    const select = (menu && typeof menu.querySelector === 'function')
-        ? menu.querySelector('.export-lines-per-slide')
-        : null;
-    const n = select ? parseInt(select.value, 10) : 0;
-    return (Number.isFinite(n) && n > 0) ? n : 0;
-}
-
-/**
  * Build the `options` object to hand to ONE exporter, using whichever
  * option-key spelling that exporter actually reads (#1918). The two
  * exporter surfaces predate this control and were never reconciled onto one
@@ -267,11 +249,13 @@ function exportOptionsFor(fmtKey, linesPerSlide) {
         : { maxLinesPerSlide: linesPerSlide };
 }
 
-/** The ProPresenter choices, just above the list of formats. */
-function addPp7Options(menu, songId) {
+/** Lines per slide and the ProPresenter choices, just above the list of formats. */
+function addExportOptions(menu, songId) {
     const divider = menu.querySelector && menu.querySelector('.dropdown-divider');
+    const before = divider ? divider.closest('li') : null;
+    mountSlideLines(menu, { before });
     mountPp7Options(menu, {
-        before: divider ? divider.closest('li') : null,
+        before,
         song: () => songOnPage(menu),
         fullSong: songId ? async () => (await fetchSongsForExport([songId])).songs[0] || null : undefined,
     });
@@ -295,16 +279,18 @@ export function initSongExport(songId) {
     const menu = document.querySelector('.song-export-menu');
     if (!menu || menu.dataset.wired === '1' || !songId) { return; }
     menu.dataset.wired = '1';
-    addPp7Options(menu, songId);
+    addExportOptions(menu, songId);
 
     menu.querySelectorAll('[data-export-format]').forEach((item) => {
         item.addEventListener('click', async () => {
             const fmtKey = item.dataset.exportFormat;
-            /* #1918: read the picker at click time (not wire time) so a
-               change to the <select> takes effect on the very next click. */
-            const options = exportOptionsFor(fmtKey, readLinesPerSlide(menu));
             try {
                 toast('Preparing export…', 'info');
+                /* Asked at click time, so a change in the box counts at once. */
+                const slides = await slideLinesFor(menu);
+                const options = exportOptionsFor(fmtKey, slides.lines);
+                const note = slideLinesNote(fmtKey, slides);
+                const said = note ? note + ' ' : '';
                 const got = await fetchSongsForExport([songId]);
                 if (!(await showLeftOut(got.leftOut, { total: 1, kept: got.songs.length }))) { return; }
                 const data = { song: got.songs[0] };
@@ -324,11 +310,11 @@ export function initSongExport(songId) {
                     var ppResult = await window.iHymnsProPresenter.exportSongAsBundle(data.song, options);
                     const how = window.iHymnsProPresenter.howToOpen || '';
                     if (ppResult && ppResult.mediaIncluded) {
-                        toast('Included the background in a ProPresenter bundle (experimental). ' + how, 'success', 8000);
+                        toast('Included the background in a ProPresenter bundle (experimental). ' + said + how, 'success', 8000);
                     } else if (ppResult && ppResult.mediaError) {
-                        toast('Downloaded without its background, which could not be added. ' + how, 'warning', 8000);
+                        toast('Downloaded without its background, which could not be added. ' + said + how, 'warning', 8000);
                     } else {
-                        toast('Downloaded. ' + how, 'success', 6000);
+                        toast('Downloaded. ' + said + how, 'success', 6000);
                     }
                     return;
                 }
@@ -336,6 +322,7 @@ export function initSongExport(songId) {
                 const fmt = window.iHymnsFormatExport && window.iHymnsFormatExport[fmtKey];
                 if (!fmt || typeof fmt.exportSong !== 'function') { throw new Error('format unavailable'); }
                 fmt.exportSong(data.song, options);
+                if (note) { toast(note, 'info', 6000); }
             } catch (err) {
                 console.error('[Export] song export failed:', err);
                 toast(exportFailureMessage(err, 'song'), 'danger');
@@ -367,11 +354,14 @@ export function initSongExport(songId) {
  *   error); rejects with an Error (carrying `.status` for an HTTP failure) —
  *   the caller turns that into plain words with exportFailureMessage().
  */
-async function exportSongbookAs(abbr, fmtKey, linesPerSlide, knownSongCount) {
+async function exportSongbookAs(abbr, fmtKey, slides, knownSongCount) {
     const data = await fetchJson('/api?action=songbook_export&abbr=' + encodeURIComponent(abbr));
-    const result = await buildSongbookExport(data, abbr, fmtKey, linesPerSlide, knownSongCount);
+    const result = await buildSongbookExport(data, abbr, fmtKey, slides.lines, knownSongCount);
+    const note = slideLinesNote(fmtKey, slides);
     if (result && fmtKey === 'proPresenter7') {
-        toast('Downloaded. ' + (window.iHymnsProPresenter.howToOpen || ''), 'success', 6000);
+        toast('Downloaded. ' + (note ? note + ' ' : '') + (window.iHymnsProPresenter.howToOpen || ''), 'success', 6000);
+    } else if (note) {
+        toast(note, 'info', 6000);
     }
 }
 
@@ -427,7 +417,7 @@ export async function buildSongbookExport(data, abbr, fmtKey, linesPerSlide, kno
     await loadExportLibs();
     const fmt = window.iHymnsFormatExport && window.iHymnsFormatExport[fmtKey];
     if (!fmt || typeof fmt.exportSongbook !== 'function') { throw new Error('format unavailable'); }
-    fmt.exportSongbook(songs, Object.assign({}, meta, options));
+    return fmt.exportSongbook(songs, Object.assign({}, meta, options)) || true;
 }
 
 /**
@@ -448,20 +438,18 @@ export async function buildSongbookExport(data, abbr, fmtKey, linesPerSlide, kno
 function wireSongbookExportMenu(menu, abbr, songCount) {
     if (!menu || menu.dataset.wired === '1' || !abbr) { return; }
     menu.dataset.wired = '1';
-    addPp7Options(menu);
+    addExportOptions(menu);
 
     menu.querySelectorAll('[data-export-format]').forEach((item) => {
         item.addEventListener('click', async () => {
             const fmtKey = item.dataset.exportFormat;
-            /* #1918: read the picker at click time (not wire time). */
-            const linesPerSlide = readLinesPerSlide(menu);
             /* #1571 — pre-fetch confirm, using whatever DOM-first count this
                caller resolved. A decline is a quiet return: no fetch, no
                toast, no error. */
             if (!(await confirmLargeExport(songCount))) { return; }
             try {
                 toast('Preparing songbook export…', 'info');
-                await exportSongbookAs(abbr, fmtKey, linesPerSlide, songCount);
+                await exportSongbookAs(abbr, fmtKey, await slideLinesFor(menu), songCount);
             } catch (err) {
                 console.error('[Export] songbook export failed:', err);
                 toast(exportFailureMessage(err, 'songbook'), 'danger');

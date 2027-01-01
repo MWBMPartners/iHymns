@@ -1,0 +1,138 @@
+/**
+ * tests/test-slide-lines-control.js — the "Lines per slide" box (#2569)
+ *
+ * ELI5: the box shows the number that will be used and where it comes from,
+ * a change counts for this download only until "Make this my usual", and two
+ * churches that disagree are asked about, never guessed.
+ *
+ * The real module in a real (jsdom) page.
+ *
+ * Usage: node tests/test-slide-lines-control.js
+ */
+import assert from 'node:assert/strict';
+import { JSDOM } from 'jsdom';
+
+const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ihymns.test/' });
+globalThis.window = dom.window;
+globalThis.document = dom.window.document;
+globalThis.localStorage = dom.window.localStorage;
+
+const ui = await import('../appWeb/public_html/js/modules/slide-lines-control.js');
+const rules = window.iHymnsSlideLines;
+const churches = window.iHymnsExportChurches;
+const told = [];
+window.iHymnsApp = { syncStorage: (k) => told.push(k) };
+
+const org = (id, name, lines) => ({ id, name, exportDefaults: { linesPerSlide: { lines } } });
+const settle = () => new Promise((r) => setTimeout(r, 0));
+const mount = async (orgs) => {
+    churches.setLoader(async () => orgs);
+    await churches.load();
+    document.body.innerHTML = '<ul class="menu"></ul>';
+    const menu = document.querySelector('.menu');
+    ui.mountSlideLines(menu);
+    await settle();
+    const $ = (s) => menu.querySelector(s);
+    const select = $('.slide-lines-select');
+    return {
+        menu, select, source: $('.slide-lines-source'), usual: $('.slide-lines-usual'), ask: $('.slide-lines-ask'),
+        texts: () => [...select.options].map((o) => o.textContent),
+        pick: (value) => { select.value = value; select.dispatchEvent(new window.Event('change')); },
+    };
+};
+
+let passed = 0;
+const test = async (name, fn) => {
+    localStorage.clear(); told.length = 0;
+    await fn(); passed++; console.log('  PASS  ' + name);
+};
+
+await test('with no church and nothing saved: whole section, 1 to 8, mounted once', async () => {
+    const box = await mount([]);
+    assert.deepEqual(box.texts(), ['Whole section', '1 line', '2 lines', '3 lines', '4 lines', '5 lines', '6 lines', '7 lines', '8 lines']);
+    assert.equal(box.select.value, '0');
+    assert.ok(box.usual.hidden && box.ask.hidden);
+    ui.mountSlideLines(box.menu);
+    assert.equal(box.menu.querySelectorAll('.slide-lines').length, 1);
+    assert.deepEqual(await ui.slideLinesFor(box.menu), { lines: 0, note: '' });
+    assert.ok(box.select.closest('label').textContent.includes('Lines per slide'), 'the list has a name');
+});
+
+await test('the church is followed and named', async () => {
+    const box = await mount([org(1, 'Hope Church', 2)]);
+    assert.equal(box.select.value, 'org');
+    assert.equal(box.texts()[0], 'My church’s setting (2 lines)');
+    assert.equal(box.source.textContent, 'From Hope Church');
+    assert.deepEqual(await ui.slideLinesFor(box.menu), { lines: 2, note: '2 lines per slide, from Hope Church.' });
+});
+
+await test('a change is for this download only, until made the usual; whole section beats the church', async () => {
+    const box = await mount([org(1, 'Hope Church', 2)]);
+    box.pick('0');
+    assert.equal(box.source.textContent, 'Just this time');
+    assert.equal(localStorage.getItem(rules.KEY), null);
+    assert.deepEqual(told, []);
+    assert.equal((await ui.slideLinesFor(box.menu)).lines, 0);
+    assert.equal(box.usual.hidden, false);
+    box.usual.click();
+    assert.deepEqual(JSON.parse(localStorage.getItem(rules.KEY)), { mode: 'own', lines: 0 });
+    assert.deepEqual(told, [rules.KEY]);
+    assert.deepEqual([box.source.textContent, box.usual.hidden, box.select.value], ['Your usual', true, '0']);
+    /* Back to the church: its setting, made usual, is "not set" again. */
+    box.pick('org');
+    assert.equal((await ui.slideLinesFor(box.menu)).lines, 2);
+    box.usual.click();
+    assert.equal(localStorage.getItem(rules.KEY), null);
+    assert.equal(box.source.textContent, 'From Hope Church');
+});
+
+await test('two churches that differ are asked about, and the one followed is remembered', async () => {
+    const box = await mount([org(1, 'Hope Church', 2), org(2, 'Grace Church', 4)]);
+    assert.equal(box.ask.hidden, false);
+    assert.equal(box.select.value, '0');
+    assert.match((await ui.slideLinesFor(box.menu)).note, /different numbers/);
+    const buttons = [...box.ask.querySelectorAll('button')];
+    assert.deepEqual(buttons.map((b) => b.textContent), ['Follow Hope Church (2 lines)', 'Follow Grace Church (4 lines)']);
+    buttons[1].click();
+    assert.deepEqual(JSON.parse(localStorage.getItem(rules.KEY)), { mode: 'org', org: 2 });
+    assert.deepEqual([box.ask.hidden, box.select.value, box.source.textContent], [true, 'org', 'From Grace Church']);
+    assert.equal((await ui.slideLinesFor(box.menu)).lines, 4);
+});
+
+await test('a saved number above 8 is shown; the editor\'s old number is moved over once, and 0 is not set', async () => {
+    localStorage.setItem(rules.OLD_KEY, '12');
+    const box = await mount([]);
+    assert.equal(box.select.value, '12');
+    assert.ok(box.texts().includes('12 lines'));
+    assert.equal(localStorage.getItem(rules.OLD_KEY), null);
+    assert.deepEqual(told, [], 'moving it over is not a change the person made');
+    localStorage.clear();
+    localStorage.setItem(rules.OLD_KEY, '0');
+    assert.equal(rules.readSaved(), null);
+    assert.equal(localStorage.getItem(rules.KEY), null);
+});
+
+await test('a saved number is used without asking about churches; an unreadable church is said', async () => {
+    localStorage.setItem(rules.KEY, JSON.stringify({ mode: 'own', lines: 3 }));
+    let box = await mount([]);
+    let asked = 0;
+    churches.setLoader(async () => { asked++; throw new Error('offline'); });
+    assert.deepEqual(await ui.slideLinesFor(box.menu), { lines: 3, note: '3 lines per slide.' });
+    assert.equal(asked, 0);
+    localStorage.clear();
+    const answer = await ui.slideLinesFor(box.menu);
+    assert.equal(answer.lines, 0);
+    assert.match(answer.note, /could not be read/);
+});
+
+await test('formats that cannot be promised to split say so', () => {
+    const two = { lines: 2, note: '2 lines per slide.' };
+    assert.equal(ui.slideLinesNote('proPresenter7', two), two.note);
+    assert.match(ui.slideLinesNote('chordPro', two), /does not use slides/);
+    assert.match(ui.slideLinesNote('proclaim', two), /not available/);
+    assert.match(ui.slideLinesNote('openSong', two), /may not split/);
+    assert.equal(ui.slideLinesNote('chordPro', { lines: 0, note: '' }), '');
+    assert.equal(ui.slideLinesNote('ihymns', two), '');
+});
+
+console.log('\n' + passed + ' checks passed.');

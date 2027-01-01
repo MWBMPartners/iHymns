@@ -6,7 +6,8 @@
  *
  * ELI5: "lines per slide" cuts each verse or chorus into slides of at most that
  * many lines; 0 keeps the whole section on one slide. This file says which
- * number is in force and where the cuts go. It draws nothing.
+ * number is in force, where the cuts go, and keeps your usual number. It draws
+ * nothing (js/modules/slide-lines-control.js is what you see).
  *
  * Detail: a classic script, like pp7-looks.js, so the public pages, both
  * editors and Node tests share it. A CHOICE is {mode:'own', lines:N} or
@@ -101,8 +102,65 @@
         return out.length ? out : [[]];
     }
 
+    /* ---- the person's usual, kept on this device ---------------------- */
+
+    /* The twins of STORAGE_LINES_PER_SLIDE(_UNSENT) in js/constants.js. */
+    var KEY = 'ihymns_lines_per_slide';
+    var UNSENT_KEY = 'ihymns_lines_per_slide_unsent';
+    /* The number the song editor remembered before this setting existed. */
+    var OLD_KEY = 'ihymns_export_lines_per_slide';
+    var thisPage;   /* for when storage is blocked: the choice lasts this page */
+    var listeners = [];
+
+    function store(choice) {
+        try {
+            if (choice) global.localStorage.setItem(KEY, JSON.stringify(choice));
+            else global.localStorage.removeItem(KEY);
+            thisPage = undefined;
+        } catch (e) { thisPage = choice; }
+    }
+
+    /* The saved choice, or null for not set. The older editor number is moved
+       over once; its 0 was only the starting value, so it means not set. */
+    function readSaved() {
+        if (thisPage !== undefined) return thisPage;
+        try {
+            var saved = global.localStorage.getItem(KEY);
+            if (saved !== null) return normalise(JSON.parse(saved));
+            var old = global.localStorage.getItem(OLD_KEY);
+            if (old === null) return null;
+            global.localStorage.removeItem(OLD_KEY);
+            var n = count(Math.min(parseInt(old, 10), LIMITS.max));
+            if (!n) return null;
+            store({ mode: 'own', lines: n });
+            return { mode: 'own', lines: n };
+        } catch (e) { return null; /* storage blocked or damaged: nothing saved */ }
+    }
+
+    /* Keep a choice the person made (null: not set) and tell the account sync.
+       The editors have no sync, so they leave a mark for the next page that has. */
+    function saveUsual(choice) {
+        var next = choice ? normalise(choice) : null;
+        if (choice && !next) return null;
+        store(next);
+        var app = global.iHymnsApp;
+        if (app && typeof app.syncStorage === 'function') {
+            app.syncStorage(KEY);
+        } else {
+            try { global.localStorage.setItem(UNSENT_KEY, '1'); } catch (e) { /* nothing to send later */ }
+        }
+        listeners.slice().forEach(function (fn) {
+            if (fn() === false) listeners.splice(listeners.indexOf(fn), 1);
+        });
+        return next;
+    }
+
+    /* A control showing the choice. It returns false once it is gone. */
+    function onUsualChange(fn) { listeners.push(fn); }
+
     var api = { LIMITS: LIMITS, count: count, normalise: normalise, churchesFrom: churchesFrom,
-        resolve: resolve, slideRanges: slideRanges };
+        resolve: resolve, slideRanges: slideRanges, KEY: KEY, UNSENT_KEY: UNSENT_KEY, OLD_KEY: OLD_KEY,
+        readSaved: readSaved, saveUsual: saveUsual, onUsualChange: onUsualChange };
 
     global.iHymnsSlideLines = api;
     if (typeof module !== 'undefined' && module.exports) { module.exports = api; }

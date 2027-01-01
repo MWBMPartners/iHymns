@@ -24,6 +24,7 @@
    side-effect import of combobox-a11y.js. */
 import '../../../js/modules/export-filename.js';
 import { mountPp7Options } from '../../../js/modules/pp7-options.js';
+import { mountSlideLines, slideLinesFor, slideLinesNote } from '../../../js/modules/slide-lines-control.js';   // #2569
 import { showLeftOut, leftOutCount } from '../../../js/modules/export-left-out.js';
 import { allowedScreenSongs, askBeforeServerFile } from './export-check.js';   // #2439
 
@@ -188,45 +189,6 @@ export function mountExportMenu(menuEl, opts) {
         ['iHymns JSON',    opts.api ? () => exportIHymns() : null],
     ];
 
-    /**
-     * Max lyric lines per slide — the one per-format export option v1 exposed
-     * and v2 hardcoded to 0 (#1628 item 5, restoring #1065).
-     *
-     * ELI5: how many lines of lyrics go on one presentation slide. 0 means "keep
-     * each verse whole", which is the right answer until a verse is too long for
-     * the screen at the back of the hall.
-     *
-     * Detail: v2 passed a literal `0` to every serializer, so the setting simply
-     * did not exist — a curator preparing for a venue with a small screen had no
-     * way to split slides without leaving the editor. The value is read at CLICK
-     * time, not at mount, so changing the number and then picking a format works
-     * without any re-render or change plumbing.
-     *
-     * Shares v1's localStorage key deliberately: it is one operator preference
-     * about one projector, not a per-editor setting, so a curator who set it in
-     * v1 keeps it in v2 and vice-versa across the #1601 cutover.
-     */
-    const LINES_PER_SLIDE_KEY = 'ihymns_export_lines_per_slide';
-
-    function readStoredLinesPerSlide() {
-        try {
-            const stored = parseInt(window.localStorage.getItem(LINES_PER_SLIDE_KEY), 10);
-            return (!isNaN(stored) && stored > 0) ? Math.min(stored, 20) : 0;
-        } catch (_e) {
-            return 0;   // storage can throw in private mode / with cookies blocked
-        }
-    }
-
-    /* Clamped to the same 0-20 as v1's input. A serializer handed a negative or
-       absurd value produces a file nobody can use, and the failure shows up in
-       ProPresenter rather than here. */
-    function linesPerSlide() {
-        const el = document.getElementById('v2-export-lines-per-slide');
-        if (!el) { return readStoredLinesPerSlide(); }
-        const v = parseInt(el.value, 10);
-        return (!isNaN(v) && v > 0) ? Math.min(v, 20) : 0;
-    }
-
     /* The song on screen as it may be exported (#2439: the server is asked first), or null to stop. */
     async function screenSong() {
         const allowed = await allowedScreenSongs([buildExportSong(store)]);
@@ -237,8 +199,10 @@ export function mountExportMenu(menuEl, opts) {
         try {
             const song = await screenSong();
             if (!song) { return; }
-            const r = fmt[key].exportSong(song, { maxLinesPerSlide: linesPerSlide() });
-            toast('Exported ' + r.filename, 'success');
+            const slides = await slideLinesFor(menuEl);
+            const r = fmt[key].exportSong(song, { maxLinesPerSlide: slides.lines });
+            const note = slideLinesNote(key, slides);
+            toast('Exported ' + r.filename + (note ? '. ' + note : ''), 'success');
         } catch (e) {
             toast('Export failed: ' + e.message, 'danger');
         }
@@ -249,8 +213,9 @@ export function mountExportMenu(menuEl, opts) {
             if (typeof pp7.init === 'function') { await pp7.init(); }
             const song = await screenSong();
             if (!song) { return; }
-            const r = await pp7.exportSong(song, { linesPerSlide: linesPerSlide() });
-            toast('Exported ' + r.filename + '. ' + (pp7.howToOpen || ''), 'success');
+            const slides = await slideLinesFor(menuEl);
+            const r = await pp7.exportSong(song, { linesPerSlide: slides.lines });
+            toast('Exported ' + r.filename + '. ' + (slides.note ? slides.note + ' ' : '') + (pp7.howToOpen || ''), 'success');
         } catch (e) {
             toast('ProPresenter 7 export failed: ' + e.message, 'danger');
         }
@@ -291,8 +256,10 @@ export function mountExportMenu(menuEl, opts) {
            #1855: extensionless URL — the literal .php form is 301'd by
            .htaccess; this is a GET so it would still work, but going straight
            to the clean URL skips the redirect hop (matches api-client.js). */
+        const slides = await slideLinesFor(menuEl);
+        if (slides.note) { toast(slides.note, 'info'); }
         const url = '/manage/editor/api2?action=easyworship_export&id=' + encodeURIComponent(songId)
-            + '&maxLinesPerSlide=' + encodeURIComponent(String(linesPerSlide()));
+            + '&maxLinesPerSlide=' + encodeURIComponent(String(slides.lines));
         const a = document.createElement('a');
         a.href = url;
         a.rel = 'noopener';
@@ -320,59 +287,13 @@ export function mountExportMenu(menuEl, opts) {
         menuEl.appendChild(li);
     });
 
-    /* ---- the lines-per-slide control, below a divider (v1's layout) ---- */
+    /* ---- lines per slide (#2569) and the ProPresenter choices, below a divider ---- */
     const sepLi = document.createElement('li');
     const sep = document.createElement('hr');
     sep.className = 'dropdown-divider';
     sepLi.appendChild(sep);
     menuEl.appendChild(sepLi);
-
-    const optLi = document.createElement('li');
-    const optWrap = document.createElement('div');
-    optWrap.className = 'px-3 py-1';
-    const optLabel = document.createElement('label');
-    optLabel.className = 'form-label small mb-1 d-block';
-    optLabel.setAttribute('for', 'v2-export-lines-per-slide');
-    optLabel.textContent = 'Max lines / slide';
-    const optHint = document.createElement('span');
-    optHint.className = 'text-muted';
-    optHint.textContent = ' · presentation formats';
-    optLabel.appendChild(optHint);
-    const optInput = document.createElement('input');
-    optInput.type = 'number';
-    optInput.className = 'form-control form-control-sm';
-    optInput.id = 'v2-export-lines-per-slide';
-    optInput.min = '0';
-    optInput.max = '20';
-    optInput.step = '1';
-    optInput.style.width = '5rem';
-    optInput.value = String(readStoredLinesPerSlide());
-    optInput.title = '0 = keep each verse on one slide. Remembered as your default.';
-    /* The visible label already names this control, so aria-label would only
-       ADD a second, competing accessible name (WCAG 2.5.3 Label in Name).
-       https://www.w3.org/WAI/WCAG21/Understanding/label-in-name.html */
-
-    /* Clicking inside the menu must not close it — Bootstrap's dropdown treats a
-       click anywhere in .dropdown-menu as a dismiss trigger, so without this the
-       menu shuts the instant the curator focuses the field and the setting is
-       unreachable. Same reason v1 wraps its control in a plain <li>. */
-    const stop = (e) => e.stopPropagation();
-    optWrap.addEventListener('click', stop);
-    cleanups.push(() => optWrap.removeEventListener('click', stop));
-
-    /* Persist on change so the number is a remembered default, not a per-session
-       one — a curator sets it once for their venue's screen. */
-    const persist = () => {
-        try {
-            window.localStorage.setItem(LINES_PER_SLIDE_KEY, String(linesPerSlide()));
-        } catch (_e) { /* private mode — the value still applies to this export */ }
-    };
-    optInput.addEventListener('change', persist);
-    cleanups.push(() => optInput.removeEventListener('change', persist));
-
-    optWrap.append(optLabel, optInput);
-    optLi.appendChild(optWrap);
-    menuEl.appendChild(optLi);
+    mountSlideLines(menuEl);
     mountPp7Options(menuEl, { song: () => ((store.get('song') || {}).Title ? buildExportSong(store) : null) });
 
     return function teardown() {

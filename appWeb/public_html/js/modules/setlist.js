@@ -65,6 +65,7 @@ import { renderComponentLinesHtml } from './voice-parts-render.js';
    rule — reused, not re-implemented); see exportAsProplaylist() below. */
 import { loadPP7 } from './export-ui.js';
 import { mountPp7Options } from './pp7-options.js';
+import { mountSlideLines, slideLinesFor } from './slide-lines-control.js';   // #2569
 /* #1802 (plan .claude/setlist-correctness-1675-plan.md §3.6) — side-effect
    import for the add-a-song combobox's keyboard/ARIA handling
    (mountSetlistAddSongPicker(), below). `combobox-a11y.js` deliberately
@@ -2184,14 +2185,6 @@ export class SetList {
                             <i class="fa-solid fa-clapperboard" aria-hidden="true"></i>
                         </button>
                         <div class="dropdown-menu dropdown-menu-end p-2">
-                            <label class="form-label small mb-1" for="setlist-pp7-lines">Lines per slide</label>
-                            <select class="form-select form-select-sm mb-2" id="setlist-pp7-lines">
-                                <option value="0">All on one slide</option>
-                                <option value="2">2</option>
-                                <option value="4">4</option>
-                                <option value="6">6</option>
-                                <option value="8">8</option>
-                            </select>
                             <button type="button" class="dropdown-item" id="setlist-export-proplaylist-btn">
                                 Download ProPresenter playlist (Experimental)
                             </button>
@@ -2293,10 +2286,13 @@ export class SetList {
 
         /* Export as ProPresenter .proplaylist (#1968 P3) */
         const pp7Button = container.querySelector('#setlist-export-proplaylist-btn');
-        if (pp7Button) { mountPp7Options(pp7Button.parentElement, { before: pp7Button }); }
-        container.querySelector('#setlist-export-proplaylist-btn')?.addEventListener('click', () => {
-            const lines = parseInt(container.querySelector('#setlist-pp7-lines')?.value || '0', 10);
-            this.exportAsProplaylist(list, lines > 0 ? lines : 0);
+        if (pp7Button) {
+            mountSlideLines(pp7Button.parentElement, { before: pp7Button });
+            mountPp7Options(pp7Button.parentElement, { before: pp7Button });
+        }
+        pp7Button?.addEventListener('click', async () => {
+            const slides = await slideLinesFor(pp7Button.parentElement);
+            this.exportAsProplaylist(list, slides.lines, slides.note);
         });
 
         /* Copy to clipboard */
@@ -5688,8 +5684,9 @@ export class SetList {
      *
      * @param {object} list Set list object
      * @param {number} [linesPerSlide] 0 keeps each section on one slide
+     * @param {string} [note] what to say about the number used (#2569)
      */
-    async exportAsProplaylist(list, linesPerSlide = 0) {
+    async exportAsProplaylist(list, linesPerSlide = 0, note = '') {
         if (!list || !Array.isArray(list.songs) || list.songs.length === 0) {
             this.app.showToast('This set list has no songs to export', 'warning', 2500);
             return;
@@ -5704,14 +5701,15 @@ export class SetList {
             /* Songs the export check left out were already reported above. */
             const told = new Set(got.leftOut.songs.map((s) => s.id));
             const skipped = (result && Array.isArray(result.skipped)) ? result.skipped.filter((id) => !told.has(id)) : [];
+            const said = note ? note + ' ' : '';
             if (skipped.length) {
                 this.app.showToast(
                     `ProPresenter playlist exported with ${skipped.length} song(s) skipped `
-                    + '(couldn\'t be loaded). ' + (window.iHymnsProPresenter.howToOpen || ''), 'warning', 8000
+                    + '(couldn\'t be loaded). ' + said + (window.iHymnsProPresenter.howToOpen || ''), 'warning', 8000
                 );
             } else {
                 this.app.showToast('ProPresenter playlist exported. '
-                    + (window.iHymnsProPresenter.howToOpen || ''), 'success', 6000);
+                    + said + (window.iHymnsProPresenter.howToOpen || ''), 'success', 6000);
             }
         } catch (err) {
             this.app.showToast(
