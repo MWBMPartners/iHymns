@@ -366,6 +366,22 @@ if (songBranchStart !== -1) {
     check('the Export menu lists exactly the formats in includes/export_formats.php, in order',
         shown.length === 8 && JSON.stringify(shown) === JSON.stringify(Object.keys(list)));
     check('the menu does not type its own list of formats', !/'openSong'\s*=>/.test(menuSrc));
+
+    /* D-029: formats never opened in the real program say so, on all three menus, and the Song Editor
+       holds the same list (rule #35: compared, not just commented). */
+    const unproven = JSON.parse(php('require $argv[1]; echo json_encode(IHYMNS_EXPORT_UNPROVEN);',
+        path.join(PUB, 'includes', 'export_formats.php')));
+    const editor = fs.readFileSync(path.join(PUB, 'manage', 'editor', 'v2', 'export.js'), 'utf8')
+        .match(/EXPERIMENTAL_FORMATS = Object\.freeze\(\[([^\]]*)\]\)/)[1]
+        .match(/[A-Za-z0-9]+/g);
+    check('the public list of unproven formats is the Song Editor\'s list',
+        JSON.stringify([...unproven].sort()) === JSON.stringify([...editor].sort()));
+    for (const surface of ['song', 'songbook', 'songbook-list']) {
+        const menu = php('$exportMenuSurface = ' + JSON.stringify(surface) + '; require $argv[1];', MENU_PARTIAL_PATH);
+        check(`the ${surface} menu says Proclaim is Experimental`,
+            /data-export-format="proclaim">Proclaim \(Experimental\)</.test(menu));
+        check(`the ${surface} menu does not call OpenSong Experimental`, /data-export-format="openSong">OpenSong</.test(menu));
+    }
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

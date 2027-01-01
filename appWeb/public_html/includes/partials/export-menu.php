@@ -93,6 +93,8 @@ $exportMenuClass = $EXPORT_MENU_CLASS_BY_SURFACE[$exportMenuSurface];
     <li><hr class="dropdown-divider"></li>
     <?php foreach ($EXPORT_MENU_FORMATS as $fmtKey => $fmtLabel): ?>
     <?php
+    /* D-029 — never opened in the real program yet. */
+    if (in_array($fmtKey, IHYMNS_EXPORT_UNPROVEN, true)) { $fmtLabel .= ' (Experimental)'; }
     /* #2296 — a ProPresenter songbook bundle has not been opened in the real
        program yet (D-029); one song as a file has. */
     if ($fmtKey === 'proPresenter7' && $exportMenuSurface !== 'song') { $fmtLabel .= ' (Experimental)'; }

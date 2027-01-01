@@ -28,3 +28,8 @@ const IHYMNS_EXPORT_FORMATS = [
     'proclaim'      => 'Proclaim',
     'chordPro'      => 'ChordPro',
 ];
+
+/** Formats never yet opened in the real program: labelled "Experimental" wherever they are offered
+ *  (D-029). The same keys as EXPERIMENTAL_FORMATS in manage/editor/v2/export.js. EasyWorship is not
+ *  in the list above because only the staff screens offer it. */
+const IHYMNS_EXPORT_UNPROVEN = ['proclaim', 'easyWorship'];
