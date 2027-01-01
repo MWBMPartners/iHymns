@@ -487,8 +487,8 @@ declare(strict_types=1);
                         <strong>Lines per slide:</strong> choose how many lines of words go on
                         each slide, or <em>Whole section</em>. At 2 lines or more you can also
                         choose what happens to a line left over: its own slide (the usual
-                        choice), lines shared out evenly, or added to the last slide. Use it for
-                        one download or make it your usual; you can also set it in Settings,
+                        choice), lines shared out evenly, or added to the last slide. A change stays
+                        until you leave the page, unless you make it your usual; you can also set it in Settings,
                         under Exporting, and a church can set a default for its members.
                     </p>
                     <ul>

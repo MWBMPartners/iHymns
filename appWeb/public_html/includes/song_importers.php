@@ -3160,17 +3160,10 @@ function _bulkImport_parseOpenSongLyrics(string $lyrics): array
         if (isset($line[0]) && $line[0] === ' ') {
             $line = substr($line, 1);
         }
-        /* `||` ends a slide and `|` starts a new line on it (#2569). Neither
-           is a word, and a slide break does not end the section. */
-        if (str_contains($line, '|')) {
-            foreach (explode('|', $line) as $part) {
-                if (trim($part) !== '') {
-                    $current['lines'][] = trim($part);
-                }
-            }
-            continue;
-        }
-        $current['lines'][] = rtrim($line);
+        /* `||` after the words at the end of a line is the slide break our own
+           export writes (#2569): it is not a word and does not end the section.
+           Every other `|` is the song's own ("|: Alleluia :|") and is kept. */
+        $current['lines'][] = preg_replace('/(?<=\S)[ \t]*\|\|$/', '', rtrim($line));
     }
 
     if ($current !== null && !empty($current['lines'])) {

@@ -6,7 +6,7 @@
  *
  *  ELI5: the one box beside every export: "My church's setting", "Whole
  *  section" or 1 to 8 lines, with where the number comes from and a button to
- *  make it your usual. Changing it counts for this download only. At 2 lines
+ *  make it your usual. A change stays until the page is left. At 2 lines
  *  or more, a closed line below says what happens to a line left over (D-241).
  *
  *  Detail: every screen that calls an exporter mounts this and asks

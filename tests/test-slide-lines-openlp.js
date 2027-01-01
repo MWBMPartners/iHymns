@@ -78,8 +78,27 @@ test('OpenSong: each slide but the last of a section ends with ||, and no empty 
 test('OpenSong comes back with no marks in the words and no section cut in two', () => {
     const plain = formats.openSong.build({ ...song, components: [verse] }, two).match(/<lyrics>([\s\S]*)<\/lyrics>/)[1];
     assert.deepEqual(words(php('os', plain)), [['l1', 'l2', 'l3', 'l4', 'l5']]);
-    assert.deepEqual(words(php('os', '[V1]\n a || b\n ||\n c|d||\n')), [['a', 'b', 'c', 'd']]);
+    /* Only a || after words at the end of a line is a slide break; every other | is the song's own. */
+    assert.deepEqual(words(php('os', '[V1]\n |: Alleluia :|\n Lord | Savior\n a || b\n ||\n c|d||\n')),
+        [['|: Alleluia :|', 'Lord | Savior', 'a || b', '||', 'c|d']]);
     assert.equal(php('os', lyrics).flatMap((c) => c.lines).join(), 'l1,l2,l3,l4,l5,c1,c2,c3,c4');
+});
+
+test('OpenLyrics: a section with no words still has a lines block, or OpenLP refuses the whole song', () => {
+    for (const lines of [['', ''], []]) {
+        for (const options of [two, {}]) {
+            const xml = formats.openLyrics.build({ ...song, components: [{ type: 'verse', number: 1, lines }] }, options);
+            assert.match(xml, /<verse name="v1">\s*<lines>(<br\/>)?<\/lines>\s*<\/verse>/, JSON.stringify([lines, options]));
+        }
+    }
+});
+
+test('OpenSong: no || before a different singing group unless that section comes back (no blank slide)', () => {
+    const turns = { type: 'verse', number: 1, lines: ['a', 'b', 'c', 'd'],
+        voices: [{ from: 2, to: 3, parts: [{ id: 1, kind: 'female', label: 'Women' }] }] };
+    const words2 = (components) => formats.openSong.build({ ...song, components }, two).match(/<lyrics>([\s\S]*)<\/lyrics>/)[1];
+    assert.equal(words2([turns]), '[V1]\n a\n b\n[WOMEN]\n c\n d\n');
+    assert.equal(words2([turns, { type: 'verse', number: 1, lines: ['e'] }]), '[V1]\n a\n b||\n[WOMEN]\n c\n d\n[V1]\n e\n');
 });
 
 test('Proclaim: an empty line between slides, the group named again, and nothing changed with no number', () => {

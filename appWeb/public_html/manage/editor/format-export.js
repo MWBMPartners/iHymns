@@ -202,14 +202,17 @@
         var authors = []
             .concat(song.writers || [], song.composers || [])
             .filter(Boolean);
-        var lyrics = '';
         /* #2073 commit 13 — ONE ordinal resolver shared by every `group`
            voice part across the WHOLE song (mirrors buildOpenLyrics()'s own
            per-export resolver, just below in this file), so the same group
            reads as the same number wherever it recurs. */
         var groupOrdinalOf = makeGroupOrdinalResolver();
+        /* The rows of the whole song in order: {tag} for a bracket marker,
+           {text, cut} for a lyric line. Whether a cut needs its `||` depends on
+           what comes after it, so the rows are written out afterwards. */
+        var rows = [];
         (song.components || []).forEach(function (comp) {
-            lyrics += openSongMarker(comp) + '\n';
+            rows.push({ tag: openSongMarker(comp) });
             var lines = comp.lines || [];
             /* #2073 commit 13 — a voice-part run (`comp.voices`) gets a
                `[MARKER]` bracket tag, OpenSong's own marker syntax, on its own
@@ -222,15 +225,26 @@
             slides.forEach(function (pieces, s) {
                 pieces.forEach(function (piece, p) {
                     var marker = piece.part ? markerKeyword(piece.part, groupOrdinalOf) : null;
-                    if (marker) { lyrics += '[' + marker + ']\n'; }
+                    if (marker) { rows.push({ tag: '[' + marker + ']' }); }
                     piece.indexes.forEach(function (i, n) {
                         var cut = s < slides.length - 1 && p === pieces.length - 1 && n === piece.indexes.length - 1;
-                        /* leading space = a lyric line (vs a chord/comment row). */
-                        lyrics += ' ' + String(lines[i] == null ? '' : lines[i]) + (cut ? '||' : '') + '\n';
+                        rows.push({ text: String(lines[i] == null ? '' : lines[i]), cut: cut });
                     });
                 });
             });
         });
+        var current = null;
+        var lyrics = rows.map(function (row, i) {
+            if (row.tag) { current = row.tag; return row.tag + '\n'; }
+            /* A different section starting is already a new slide, so `||`
+               there would add a blank one, unless this section is used again
+               and its parts are joined. */
+            var next = rows[i + 1];
+            var needed = row.cut && !(next && next.tag && next.tag !== current
+                && !rows.slice(i + 1).some(function (later) { return later.tag === current; }));
+            /* leading space = a lyric line (vs a chord/comment row). */
+            return ' ' + row.text + (needed ? '||' : '') + '\n';
+        }).join('');
 
         var x = '<?xml version="1.0" encoding="UTF-8"?>\n<song>\n';
         x += '  <title>' + escapeXml(song.title) + '</title>\n';
@@ -738,6 +752,9 @@
                     return '      <lines' + attr + '>' + body + '</lines>\n';
                 }).join('');
             }).join('');
+            /* OpenLP's importer fails the whole song on a <verse> with no
+               <lines>, which a section of empty lines would otherwise be. */
+            if (!blocks) { blocks = '      <lines></lines>\n'; }
             verseXml += '    <verse name="' + escapeXml(vname) + '">\n'
                      +  blocks
                      +  '    </verse>\n';
