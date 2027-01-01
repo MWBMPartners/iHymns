@@ -57,12 +57,17 @@ const MUSICIAN_UPDATE_LIST_KEYS = [
     'links' => 'url', 'ipi' => 'number', 'isni' => 'number', 'otherid' => 'value', 'aliases' => 'name',
 ];
 
+/** The keys of a list row that the save reads as text. */
+const MUSICIAN_UPDATE_ROW_TEXT_KEYS = [
+    'url', 'label', 'number', 'value', 'name', 'name_used', 'notes', 'sort_name', 'locale', 'note', 'type', 'sort_order',
+];
+
 /** Refuse input of the wrong shape, so a list is never saved as the word "Array". */
 function musicianCheckInputShape(array $in): void
 {
     $single = static fn(mixed $v): bool => $v === null || is_scalar($v);
     /* true or false where text belongs would otherwise empty the stored text. */
-    $flags = ['is_group', 'is_special_case', 'is_primary'];
+    $flags = ['is_group', 'is_special_case'];
     $noFlag = static function (array $values) use ($flags): void {
         foreach ($values as $key => $v) {
             if (is_bool($v) && !in_array($key, $flags, true)) {
@@ -87,7 +92,9 @@ function musicianCheckInputShape(array $in): void
         if (!$ok) {
             throw new MusicianUpdateRefused("Nothing was saved. “{$key}” must be a list of entries, each with “{$required}” and single values.");
         }
-        foreach ($rows as $row) $noFlag($row);
+        /* Only the row keys the save reads as text. Anything else in a row, such
+           as a client echoing back `verified: true`, is ignored as before. */
+        foreach ($rows as $row) $noFlag(array_intersect_key($row, array_flip(MUSICIAN_UPDATE_ROW_TEXT_KEYS)));
     }
 }
 

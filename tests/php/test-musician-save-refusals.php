@@ -125,6 +125,11 @@ try {
         ok($r['status'] === 400 && str_contains($r['msg'], $needle) && snap($db) === $start, "false for $needle is refused ({$r['status']} {$r['msg']})");
     }
 
+    /* Extra true/false values in a row are not text, so they are ignored. */
+    $r = api(['id' => 1, 'aliases' => [['id' => 31, 'name' => 'Alpha', 'isPrimary' => true, 'is_primary' => true]],
+              'links' => [['id' => 11, 'url' => 'https://example.org/a', 'verified' => true]]]);
+    ok($r['status'] === 200 && snap($db) === $start, "extra true/false in a row is ignored ({$r['status']} {$r['msg']})");
+
     /* Keeps what is stored. */
     foreach ([
         'an unrecognised alias kind' => ['aliases' => [['id' => 31, 'name' => 'Alpha', 'type' => 'stage name']]],
