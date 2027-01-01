@@ -1597,6 +1597,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') !=
             default:
                 $error = 'Unknown action.';
         }
+    } catch (MusicianLinkAddressException $e) {
+        /* Refused before anything was written; the stored links are as they were. */
+        $error = $e->getMessage();
+        $errorStatus = 400;
     } catch (\Throwable $e) {
         error_log('[manage/musicians.php] action=' . $action . ': ' . $e->getMessage());
         logActivityError('admin.musicians.save', 'musician', '', $e, [
@@ -3242,7 +3246,10 @@ try {
                             </div>
                             <div class="col-12 col-md-7">
                                 <input type="url" class="form-control form-control-sm"
-                                       name="links[{i}][url]" placeholder="https://…" required>
+                                       name="links[{i}][url]" placeholder="https://…" required
+                                       pattern="\s*[Hh][Tt][Tt][Pp][Ss]?://.*"
+                                       title="Enter a web address starting with http:// or https://">
+                                <div class="invalid-feedback">Only web addresses starting with http:// or https:// can be saved. Correct this address or remove the link.</div>
                             </div>
                         </div>
                         <div class="row g-2">
@@ -3742,11 +3749,16 @@ try {
                     if (sel && prefill.type_id) sel.value = String(prefill.type_id);
                     const url = row.querySelector('input[type="url"]');
                     if (url) url.value = prefill.url || '';
+                    /* A stored address that cannot be saved again is marked as soon as the drawer opens. */
+                    if (url) url.classList.toggle('is-invalid', url.value !== '' && !url.validity.valid);
                     const lbl = row.querySelector('input[name$="[label]"]');
                     if (lbl) lbl.value = prefill.label || '';
                     const ord = row.querySelector('input[name$="[sort_order]"]');
                     if (ord && prefill.sort_order !== undefined) ord.value = prefill.sort_order;
                 }
+                const address = row.querySelector('input[type="url"]');
+                address.addEventListener('invalid', () => address.classList.add('is-invalid'));
+                address.addEventListener('input', () => address.classList.toggle('is-invalid', address.value !== '' && !address.validity.valid));
                 /* Auto-detect provider from the pasted URL — same
                    shared module every other admin surface uses, now
                    with no translation map since the option values
@@ -4965,7 +4977,7 @@ try {
                 if (candidate.variant) {
                     const label = VARIANT_LABELS[candidate.variant] || candidate.variant;
                     disambigVariant.innerHTML = '<span class="badge bg-info-subtle text-info-emphasis">'
-                        + candidate.variant + '</span> <span class="text-secondary">' + label + '</span>';
+                        + musEsc(candidate.variant) + '</span> <span class="text-secondary">' + musEsc(label) + '</span>';
                 } else {
                     disambigVariant.innerHTML = '<span class="badge bg-secondary-subtle text-secondary-emphasis">different words</span>';
                 }
@@ -5084,9 +5096,14 @@ try {
                                            + '</label>';
                             const a = wrap.querySelector('.mus-merge-link-href');
                             a.textContent = l.url;
-                            a.setAttribute('href', l.url);
-                            a.setAttribute('target', '_blank');
-                            a.setAttribute('rel', 'noopener');
+                            /* Only a web address becomes a link; anything else is shown as text. */
+                            if (/^https?:\/\//i.test(l.url)) {
+                                a.setAttribute('href', l.url);
+                                a.setAttribute('target', '_blank');
+                                a.setAttribute('rel', 'noopener');
+                            } else {
+                                a.removeAttribute('href');
+                            }
                             linksBox.appendChild(wrap);
                         });
                     }
@@ -5247,8 +5264,8 @@ try {
                     const ref = (s.SongbookAbbr || '?') + (s.Number ? '-' + s.Number : '');
                     const title = s.Title || '(untitled)';
                     return '<li class="small">'
-                        + '<code class="me-2">' + ref + '</code>'
-                        + title
+                        + '<code class="me-2">' + musEsc(ref) + '</code>'
+                        + musEsc(title)
                         + '</li>';
                 }).join('');
                 return '<div class="mb-3">'
