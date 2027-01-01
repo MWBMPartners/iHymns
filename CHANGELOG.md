@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- fix(merge): a hand-added ISRC row is no longer deleted by a later edit after a merge; hyphenated ISRCs no longer make a second row; a merge preview on unreadable details says so (`details_unreadable`) (#2572).
 - fix(musicians): a save that cannot be stored as typed is refused in plain words, naming the field; database messages are no longer shown on the page (#2582).
 - fix(web): song, songbook and work pages show only web addresses as links (#2582).
 - fix(merge): the kept song's ISRC is no longer blanked; chords with an unmatched key and section names on confirmed public-domain words are asked about; timing marks, the 'stays' list and restored old numbers are corrected (#2572).
