@@ -527,18 +527,26 @@ function canManage(array $target, array $actor): bool {
                                 <?php if ($manageable): ?>
                                     <!-- Edit Profile -->
                                     <button class="btn btn-outline-info" title="Edit profile"
-                                            onclick="openEditModal(<?= (int)$u['id'] ?>, '<?= htmlspecialchars($u['display_name'], ENT_QUOTES) ?>', '<?= htmlspecialchars($u['email'] ?? '', ENT_QUOTES) ?>')">
+                                            data-user-id="<?= (int)$u['id'] ?>"
+                                            data-display-name="<?= htmlspecialchars($u['display_name'], ENT_QUOTES) ?>"
+                                            data-email="<?= htmlspecialchars($u['email'] ?? '', ENT_QUOTES) ?>"
+                                            onclick="openEditModal(+this.dataset.userId, this.dataset.displayName, this.dataset.email)">
                                         <i class="bi bi-pencil"></i>
                                     </button>
                                     <!-- Rename (change username) -->
                                     <button class="btn btn-outline-info" title="Rename user"
-                                            onclick="openRenameModal(<?= (int)$u['id'] ?>, '<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>')">
+                                            data-user-id="<?= (int)$u['id'] ?>"
+                                            data-username="<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>"
+                                            onclick="openRenameModal(+this.dataset.userId, this.dataset.username)">
                                         <i class="bi bi-at"></i>
                                     </button>
                                     <!-- Change Role (not for self) -->
                                     <?php if (!$isSelf): ?>
                                     <button class="btn btn-outline-warning" title="Change role"
-                                            onclick="openRoleModal(<?= (int)$u['id'] ?>, '<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>', '<?= htmlspecialchars((string)$u['role'], ENT_QUOTES) ?>')">
+                                            data-user-id="<?= (int)$u['id'] ?>"
+                                            data-username="<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>"
+                                            data-role="<?= htmlspecialchars((string)$u['role'], ENT_QUOTES) ?>"
+                                            onclick="openRoleModal(+this.dataset.userId, this.dataset.username, this.dataset.role)">
                                         <i class="bi bi-shield"></i>
                                     </button>
                                     <?php endif; ?>
@@ -547,13 +555,18 @@ function canManage(array $target, array $actor): bool {
                                     <button type="button" class="btn btn-outline-info"
                                             title="Change access tier"
                                             aria-label="Change access tier for <?= htmlspecialchars($u['username'], ENT_QUOTES) ?>"
-                                            onclick="openTierModal(<?= (int)$u['id'] ?>, '<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>', '<?= htmlspecialchars((string)($u['access_tier'] ?? ''), ENT_QUOTES) ?>')">
+                                            data-user-id="<?= (int)$u['id'] ?>"
+                                            data-username="<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>"
+                                            data-tier="<?= htmlspecialchars((string)($u['access_tier'] ?? ''), ENT_QUOTES) ?>"
+                                            onclick="openTierModal(+this.dataset.userId, this.dataset.username, this.dataset.tier)">
                                         <i class="bi bi-stars" aria-hidden="true"></i>
                                     </button>
                                     <?php endif; ?>
                                     <!-- Reset Password -->
                                     <button class="btn btn-outline-secondary" title="Reset password"
-                                            onclick="openPasswordModal(<?= (int)$u['id'] ?>, '<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>')">
+                                            data-user-id="<?= (int)$u['id'] ?>"
+                                            data-username="<?= htmlspecialchars($u['username'], ENT_QUOTES) ?>"
+                                            onclick="openPasswordModal(+this.dataset.userId, this.dataset.username)">
                                         <i class="bi bi-key"></i>
                                     </button>
                                     <!-- Disable / Enable (not for self).
