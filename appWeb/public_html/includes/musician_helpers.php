@@ -473,11 +473,12 @@ class MusicianLinkAddressException extends \InvalidArgumentException {}
  * @return list<array{type_id:int,url:string,label:?string,sort_order:int}>
  * @throws MusicianLinkAddressException
  */
-function normaliseMusicianLinks(\mysqli $db, mixed $raw): array
+function normaliseMusicianLinks(\mysqli $db, mixed $raw, array $keepTypeIds = []): array
 {
     if (!is_array($raw)) return [];
     $out = [];
     $refused = [];
+    $untyped = [];
     foreach ($raw as $i => $row) {
         if (!is_array($row)) continue;
         $url = musTrimmed($row['url'] ?? ''); // #trim
@@ -485,7 +486,13 @@ function normaliseMusicianLinks(\mysqli $db, mixed $raw): array
         /* The type is checked separately below, so 1 stands in for it here. */
         if (!externalLinkRowUsable(1, $url)) { $refused[] = $url; continue; }
         $typeId = resolveMusicianLinkTypeId($db, $row['type_id'] ?? null, $row['type'] ?? null);
-        if ($typeId === null) continue;
+        /* A stored link's own type stays usable ($keepTypeIds, by row key) even
+           when that type is switched off or no longer offered for people. */
+        if ($typeId === null && isset($keepTypeIds[$i])
+            && in_array((int)($row['type_id'] ?? 0), [0, $keepTypeIds[$i]], true)) {
+            $typeId = $keepTypeIds[$i];
+        }
+        if ($typeId === null) { $untyped[] = $url; continue; }
         $out[] = [
             'type_id'    => $typeId,
             'url'        => $url,
@@ -497,6 +504,11 @@ function normaliseMusicianLinks(\mysqli $db, mixed $raw): array
         throw new MusicianLinkAddressException(
             'Nothing was saved. Links must start with http:// or https:// (and be 2,048 characters at most). '
             . 'Correct or remove: ' . implode(', ', $refused)
+        );
+    }
+    if ($untyped !== []) {
+        throw new MusicianLinkAddressException(
+            'Nothing was saved. Choose a type for each of these links, or remove them: ' . implode(', ', $untyped)
         );
     }
     return $out;
@@ -559,6 +571,52 @@ function normaliseMusicianIsni(mixed $raw): array
         if ($raw_id === '') continue;
         $out[] = [
             'number'    => canonicaliseIsni($raw_id),
+            'name_used' => musTrimmed($row['name_used'] ?? '') ?: null, // #trim
+            'notes'     => musTrimmed($row['notes']     ?? '') ?: null, // #trim
+        ];
+    }
+    return $out;
+}
+
+/**
+ * Normalise the generic "Other identifiers" sub-form (#1348): only the kinds in
+ * the identifier registry, with a value that passes that kind's check.
+ *
+ * @return list<array{type:string,value:string,name_used:?string,notes:?string}>
+ */
+function normaliseMusicianOtherId(mixed $raw): array
+{
+    if (!is_array($raw)) return [];
+    /* #1367 — the allow-list is now DERIVED from the central authority-control
+       identifier registry (creditIdentifierPickable()), not three hard-coded
+       slugs. Adding a provider there flows through here automatically, with no
+       schema change (IdentifierType is VARCHAR; rule #20). */
+    $allowed = array_keys(creditIdentifierPickable());
+    $out = [];
+    foreach ($raw as $row) {
+        if (!is_array($row)) continue;
+        /* Lowercase + trim (#trim, musTrimmed() — shared helper, see
+           includes/musician_helpers.php) the type, then gate on the
+           allow-list so a hand-crafted POST can't smuggle an unrecognised
+           IdentifierType. */
+        $type = strtolower(musTrimmed($row['type'] ?? ''));
+        if (!in_array($type, $allowed, true)) continue;
+        /* Skip rows with no identifier value — an empty row is just an
+           unfilled template the curator left behind (rejected silently,
+           never validated). */
+        $value = musTrimmed($row['value'] ?? ''); // #trim
+        if ($value === '') continue;
+        /* #1367 — the curator may have pasted the full authority URL into the
+           value box; fold it back to the bare id BEFORE validation so both
+           paste shapes (bare id OR URL) round-trip identically. */
+        $value = creditIdentifierNormalise($type, $value);
+        /* Reject a malformed value (would render a dead chip link) rather than
+           storing it. Lenient: the empty case already short-circuited above,
+           so this only fires on a genuinely non-empty-but-wrong value. */
+        if (!creditIdentifierValidate($type, $value)) continue;
+        $out[] = [
+            'type'      => $type,
+            'value'     => $value,
             'name_used' => musTrimmed($row['name_used'] ?? '') ?: null, // #trim
             'notes'     => musTrimmed($row['notes']     ?? '') ?: null, // #trim
         ];
@@ -742,6 +800,42 @@ function musicianSaveMaidenSurname(\mysqli $db, int $personId, ?string $maidenSu
     $stmt->bind_param('si', $maidenSurname, $personId);
     $stmt->execute();
     $stmt->close();
+}
+
+/**
+ * Turn what a curator typed into a MusicBrainz artist id (MBID) (#2285).
+ * ELI5: they may paste the whole artist page address or just the id; either
+ * way we keep the bare lower-case id.
+ *
+ * @return string|null '' when blank (means "clear it"), the bare lower-case
+ *                     MBID when valid, or null when the text is not an MBID.
+ * @link https://musicbrainz.org/doc/MusicBrainz_Identifier
+ */
+function musicianMbidFromInput(string $raw): ?string
+{
+    $raw = musTrimmed($raw);
+    if ($raw === '') return '';
+    $uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+    if (preg_match('#musicbrainz\.org/(?:[a-z]{2}/)?artist/(' . $uuid . ')#i', $raw, $m) === 1) {
+        return strtolower($m[1]);
+    }
+    return preg_match('/^' . $uuid . '$/i', $raw) === 1 ? strtolower($raw) : null;
+}
+
+/**
+ * Name of ANOTHER musician already holding this MBID, or null when it is free
+ * (or the column is missing). The column has a UNIQUE key, so we check first
+ * and tell the curator in words instead of letting the save fail (#2285).
+ */
+function musicianMbidClashName(\mysqli $db, string $mbid, int $excludeId): ?string
+{
+    if ($mbid === '' || !musicianMbidColumnExists($db)) return null;
+    $stmt = $db->prepare('SELECT Name FROM tblMusicians WHERE MusicBrainzArtistMBID = ? AND Id <> ? LIMIT 1');
+    $stmt->bind_param('si', $mbid, $excludeId);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    return $row ? (string)$row['Name'] : null;
 }
 
 /**
@@ -2813,7 +2907,7 @@ function normaliseMusicianAliases(mixed $raw): array
         if (isset($seen[$key])) continue;
         $seen[$key] = true;
 
-        $type = musTrimmed($row['type'] ?? 'other'); // #trim
+        $type = mb_strtolower(musTrimmed($row['type'] ?? 'other')); // #trim
         if (!in_array($type, MUSICIAN_ALIAS_TYPE_KEYS, true)) $type = 'other';
 
         $sortName = musTrimmed($row['sort_name'] ?? ''); // #trim
@@ -2831,6 +2925,84 @@ function normaliseMusicianAliases(mixed $raw): array
         ];
     }
     return $out;
+}
+
+/**
+ * Check what was typed or sent against what the database can hold, before
+ * anything is written. Returns the sentence to show, or null when all is well.
+ *
+ * $in uses the names of the edit form's fields (the API body's keys). Values of
+ * the wrong shape are left to the caller.
+ *
+ * @param bool $adding A new musician: every ISNI row is new, so each must hold digits.
+ */
+function musicianInputProblem(\mysqli $db, array $in, bool $adding = false): ?string
+{
+    /* Line breaks arrive as CR LF from a browser; measure the text itself. */
+    $text = static fn(mixed $v): string => is_scalar($v) ? trim(str_replace("\r", '', (string)$v)) : '';
+    $tooLong = static fn(string $label, int $max): string
+        => "Nothing was saved. “{$label}” is too long: {$max} characters at most.";
+
+    $limits = [
+        'name' => ['Name', 255], 'first_names' => ['First names', 255], 'surname' => ['Surname', 255],
+        'maiden_surname' => ['Maiden name', 100], 'suffix' => ['Suffix', 64],
+        'birth_place' => ['Place of birth', 255], 'death_place' => ['Place of death', 255],
+        'disambiguation' => ['Disambiguation', 255],
+    ];
+    foreach ($limits as $key => [$label, $max]) {
+        if (mb_strlen($text($in[$key] ?? null)) > $max) return $tooLong($label, $max);
+    }
+    /* These two columns are limited in bytes, not characters. */
+    if (strlen($text($in['notes'] ?? null)) > 65535) return $tooLong('Notes', 65535);
+    if (strlen($text($in['biography'] ?? null)) > 16777215) return $tooLong('Biography', 16777215);
+
+    /* list => [the box that makes a row count, [box => [label, most characters]]] */
+    $lists = [
+        'links'   => ['url', ['label' => ['Link note', 255]]],
+        'ipi'     => ['number', ['number' => ['IPI number', 64], 'name_used' => ['IPI name used', 255], 'notes' => ['IPI note', 255]]],
+        'isni'    => ['number', ['number' => ['ISNI', 64], 'name_used' => ['ISNI name used', 255], 'notes' => ['ISNI note', 255]]],
+        'otherid' => ['value', ['value' => ['Identifier', 64], 'name_used' => ['Identifier name used', 255], 'notes' => ['Identifier note', 255]]],
+        'aliases' => ['name', ['name' => ['Alternative name', 255], 'sort_name' => ['Alternative name sort form', 255],
+                               'locale' => ['Alternative name language', 35], 'note' => ['Alternative name note', 255]]],
+    ];
+    foreach ($lists as $list => [$main, $boxes]) {
+        foreach (is_array($in[$list] ?? null) ? $in[$list] : [] as $row) {
+            if (!is_array($row) || $text($row[$main] ?? null) === '') continue; /* a blank row is ignored */
+            if ($adding && $list === 'isni' && preg_match('/\d/', $text($row['number'])) !== 1) {
+                return "Nothing was saved. The ISNI “{$text($row['number'])}” has no digits. Correct it or remove the row.";
+            }
+            foreach ($boxes as $box => [$label, $max]) {
+                $v = $text($row[$box] ?? null);
+                /* A pasted address is cut down to the identifier before it is stored. */
+                if ($box === 'value') $v = creditIdentifierNormalise(strtolower($text($row['type'] ?? null)), $v);
+                if ($box === 'number' && $list === 'isni') $v = canonicaliseIsni($v);
+                if (mb_strlen($v) > $max) return $tooLong($label, $max);
+            }
+            $order = $text($row['sort_order'] ?? null);
+            if ($order !== '' && (preg_match('/^\d{1,10}$/', $order) !== 1 || (int)$order > 4294967295)) {
+                return 'Nothing was saved. A sort order must be a whole number from 0 upwards.';
+            }
+        }
+    }
+
+    foreach (['birth_place_id' => 'Place of birth', 'death_place_id' => 'Place of death'] as $key => $label) {
+        $v = $text($in[$key] ?? null);
+        if ($v === '' || $v === '0') continue;
+        $unknown = "Nothing was saved. “{$label}” points to a place that is not in the list. Choose the place again.";
+        if (preg_match('/^\d{1,10}$/', $v) !== 1) return $unknown;
+        try {
+            $stmt = $db->prepare('SELECT 1 FROM `tblPlaces` WHERE `Id` = ?');
+            $placeId = (int)$v;
+            $stmt->bind_param('i', $placeId);
+            $stmt->execute();
+            $found = $stmt->get_result()->fetch_row() !== null;
+            $stmt->close();
+            if (!$found) return $unknown;
+        } catch (\mysqli_sql_exception $e) {
+            if ($e->getCode() !== 1146) throw $e; /* no places table yet: nothing to check against */
+        }
+    }
+    return null;
 }
 
 /**
