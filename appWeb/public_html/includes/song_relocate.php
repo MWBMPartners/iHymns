@@ -126,7 +126,7 @@ declare(strict_types=1);
  * Every in-repo consumer that parses or looks up a SongId was checked against a
  * MOVED (now dead) id. Recorded here because "it degrades safely" is a finding
  * that is expensive to re-derive and invisible in a diff:
- *   - `router.js normalizeSongId()` — regex `^([A-Za-z]+)-0*(\d+)$`; an old id
+ *   - `router.js normalizeSongId()` — regex `^([A-Za-z]+)-(\d+)$`; an old id
  *     still parses, so the SPA requests `page=song&id=<old>` and the fragment
  *     FOLLOWS the redirect (#1343) and history-replaces the URL. Handled.
  *   - `?action=song_detail` / `song_data` — FOLLOWS, since #1679 (api.php),

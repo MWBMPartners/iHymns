@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- fix(apple): signing out no longer removes a public-domain reader's saved songs; a licensed reader's are still cleared at once; a song that loads after sign-out is not added to recently viewed (#2580, D-252).
 - fix(web): songs with six-digit IDs (saved without a number) open again; the router no longer strips their leading zeros (#2598).
 - fix(api): `admin_organisation_update` keeps fields that are left out; `null`, `''` or `[]` clears; changing the main licence keeps the others (#2581).
 - fix(admin): Print Templates and the songbook edit box warn about unsaved changes; Organisations, Collections and Licence Types keep typed values when a save is refused (#2579, #2377).

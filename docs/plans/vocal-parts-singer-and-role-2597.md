@@ -192,7 +192,9 @@ Steps 1 and 2 must ship before or with step 4. Without them the new box can rena
 **Not in this work; each needs its own issue:** linking the name on the song page to the musician's page; listing songs a person
 sings on that page; drawing voices in the Apple and Android apps.
 
-## 9. Owner question
+## 9. Owner question (answered: B, always add, D-255)
+
+**The owner chose B.** On Save, a name not already in Musicians is added, the same way song credits do it. Build step 5 that way: no tick box.
 
 **A curator types a singer's name that is not in Musicians. What should happen?** Everyone in Musicians gets a public page on the
 website. A singer could be a well-known artist, or a child in the church choir.

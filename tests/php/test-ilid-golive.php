@@ -673,7 +673,7 @@ if (is_readable($routerFile)) {
     $bodyEnd = $nsPos !== false ? strpos($routerRaw, "\n    }\n", $nsPos) : false;
     $nsBody = ($nsPos !== false && $bodyEnd !== false) ? substr($routerRaw, $nsPos, $bodyEnd - $nsPos) : '';
     golive_check(
-        str_contains($nsBody, "match(/^([A-Za-z]+)-0*(\\d+)$/)") && str_contains($nsBody, 'if (!match) return id;'),
+        str_contains($nsBody, "match(/^([A-Za-z]+)-(\\d+)$/)") && str_contains($nsBody, 'if (!match) return id;'),
         'C4a normalizeSongId() requires a hyphen to match and returns non-matching input UNCHANGED (an ILS… id passes through untouched)'
     );
 }

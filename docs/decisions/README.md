@@ -297,3 +297,5 @@ machine-detectable:
 | [D-251](251-song-and-songbook-link-checks-go-with-the-data-fix.md) | 2027-01-01 | The song and songbook link checks go live with the musician data fix | In force |
 | [D-252](252-apple-app-remembers-the-public-domain-rule-through-sign-out.md) | 2027-01-01 | The Apple app remembers the public-domain-only rule through sign-out | In force |
 | [D-253](253-a-sung-part-takes-a-role-a-musician-or-both.md) | 2027-01-01 | A sung part takes a role, a musician, or both | In force |
+| [D-254](254-the-page-not-found-fix-goes-to-all-four-sites-now.md) | 2027-01-01 | The page-not-found fix goes to all four sites now | In force |
+| [D-255](255-a-new-singer-name-is-always-added-to-musicians.md) | 2027-01-01 | A new singer's name is always added to Musicians | In force |
