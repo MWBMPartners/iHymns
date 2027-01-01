@@ -51,6 +51,7 @@
  * Exit status 0 = all pass, 1 = at least one failure.
  */
 
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -353,6 +354,18 @@ if (songBranchStart !== -1) {
     const songBranch = routerStripped.slice(songBranchStart, nextBranch === -1 ? undefined : nextBranch);
     check("router.js's page === 'song' branch never calls the songbook export wiring",
         !/initSongbookExport|initSongbookListExport/.test(songBranch));
+}
+
+/* --- #2570: the menu's names and order come from the one list ------------ */
+{
+    const php = (code, arg) => execFileSync('php', ['-r', code, arg], { encoding: 'utf8' });
+    const list = JSON.parse(php('require $argv[1]; echo json_encode(IHYMNS_EXPORT_FORMATS);',
+        path.join(PUB, 'includes', 'export_formats.php')));
+    const html = php('$exportMenuSurface = "song"; require $argv[1];', MENU_PARTIAL_PATH);
+    const shown = [...html.matchAll(/data-export-format="([^"]+)">([^<]*)</g)].map((m) => m[1]);
+    check('the Export menu lists exactly the formats in includes/export_formats.php, in order',
+        shown.length === 8 && JSON.stringify(shown) === JSON.stringify(Object.keys(list)));
+    check('the menu does not type its own list of formats', !/'openSong'\s*=>/.test(menuSrc));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

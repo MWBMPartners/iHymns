@@ -159,12 +159,13 @@ const LARGE_EXPORT_SONG_THRESHOLD = 500;
  * be `NaN` when the DOM didn't carry a count attribute (see the callers
  * below), and an unknown count is treated as "don't nag".
  * @param {number} count
+ * @param {string} [what] what holds the songs, as the question names it (#2570: 'collection')
  * @returns {Promise<boolean>} false = the user declined; the caller must quietly stop.
  */
-export async function confirmLargeExport(count) {
+export async function confirmLargeExport(count, what = 'songbook') {
     if (!Number.isFinite(count) || count < LARGE_EXPORT_SONG_THRESHOLD) { return true; }
     return confirmDialog({
-        body: 'This songbook has ' + count.toLocaleString() + ' songs. Building the export can take a few '
+        body: 'This ' + what + ' has ' + count.toLocaleString() + ' songs. Building the export can take a few '
         + 'minutes and the page may feel busy while it works. Continue?',
         confirmLabel: 'Continue',
         danger: false,
@@ -372,7 +373,8 @@ async function exportSongbookAs(abbr, fmtKey, slides, knownSongCount) {
  * out of exportSongbookAs() (#1601 D) so Song Editor v2 can fetch the STAFF
  * bundle itself and still use the one builder (PP7 bundle, lines per slide,
  * large-export confirm). `extraOptions` adds format options the caller wants
- * on top; the public page passes none.
+ * on top; the public page passes none. An `onProgress(done, total)` there replaces
+ * the built-in progress messages (#2570: admin pages have no place to show them).
  */
 export async function buildSongbookExport(data, abbr, fmtKey, linesPerSlide, knownSongCount, extraOptions) {
     const songs = data && data.songs;
@@ -414,7 +416,7 @@ export async function buildSongbookExport(data, abbr, fmtKey, linesPerSlide, kno
             songbookName:   meta.songbookName,
             linesPerSlide:  options.linesPerSlide,
             slideLeftover:  options.slideLeftover,
-            onProgress:     makeExportProgressToast(songs.length),
+            onProgress:     typeof options.onProgress === 'function' ? options.onProgress : makeExportProgressToast(songs.length),
         });
     }
     await loadExportLibs();

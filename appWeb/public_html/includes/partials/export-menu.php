@@ -83,17 +83,9 @@ if (!isset($exportMenuSurface) || !isset($EXPORT_MENU_CLASS_BY_SURFACE[$exportMe
     return;
 }
 
-/* Keys => visible labels, in menu display order. */
-$EXPORT_MENU_FORMATS = [
-    'openSong'      => 'OpenSong',
-    'openLyrics'    => 'OpenLyrics / OpenLP',
-    'proPresenter6' => 'ProPresenter 6',
-    'proPresenter7' => 'ProPresenter 7+',
-    'videoPsalm'    => 'VideoPsalm',
-    'freeShow'      => 'FreeShow',
-    'proclaim'      => 'Proclaim',
-    'chordPro'      => 'ChordPro',
-];
+/* Names and order come from the one list (#2570), shared with the Collections page. */
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'export_formats.php';
+$EXPORT_MENU_FORMATS = IHYMNS_EXPORT_FORMATS;
 
 $exportMenuClass = $EXPORT_MENU_CLASS_BY_SURFACE[$exportMenuSurface];
 ?>

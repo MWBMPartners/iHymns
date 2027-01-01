@@ -64,6 +64,7 @@ globalThis.document = {
 const toasts = [];
 let bundleResult = null;
 let songOptions = null;
+let bundleOptions = null;
 globalThis.window = {
     iHymnsApp: { showToast: (message, type) => toasts.push({ message, type }) },
     protobuf: {},
@@ -71,6 +72,7 @@ globalThis.window = {
         howToOpen: HOW,
         init: async () => {},
         exportSongAsBundle: async (song, options) => { songOptions = options; return bundleResult; },
+        exportAllAsBundle: async (songs, options) => { bundleOptions = options; return true; },
     },
 };
 globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ songs: [{ id: 'T-1' }], leftOut: { count: 0, songs: [] } }) });
@@ -137,6 +139,29 @@ await test('the song editor (v2) passes lines per slide for a whole songbook', (
     assert.match(src, /buildSongbookExport\(data, abbr, key, lines,/);
     const shared = read('js', 'modules', 'export-ui.js');
     assert.match(shared, /exportAllAsBundle\([\s\S]{0,300}?linesPerSlide/);
+});
+
+/* #2570 — a page with no toast place of its own passes its own progress report. */
+await test('a ProPresenter bundle reports progress to the caller when asked, else to the built-in messages', async () => {
+    const songs = Array.from({ length: 500 }, (_, i) => ({ id: 'T-' + i }));
+    const mine = () => {};
+    await ui.buildSongbookExport({ songs }, 'T', 'proPresenter7', 0, 500, { onProgress: mine });
+    assert.equal(bundleOptions.onProgress, mine);
+    await ui.buildSongbookExport({ songs }, 'T', 'proPresenter7', 0, 500);
+    assert.equal(typeof bundleOptions.onProgress, 'function');
+    assert.notEqual(bundleOptions.onProgress, mine);
+});
+
+await test('the large-export question names what holds the songs', async () => {
+    const asked = [];
+    globalThis.window.confirm = (text) => { asked.push(text); return false; };
+    assert.equal(await ui.confirmLargeExport(600), false);
+    assert.equal(await ui.confirmLargeExport(600, 'collection'), false);
+    assert.equal(await ui.confirmLargeExport(499, 'collection'), true);
+    assert.equal(asked.length, 2);
+    assert.match(asked[0], /This songbook has 600 songs/);
+    assert.match(asked[1], /This collection has 600 songs/);
+    delete globalThis.window.confirm;
 });
 
 await test('songbook bundles say Experimental; one song does not', () => {

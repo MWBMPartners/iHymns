@@ -253,5 +253,6 @@ export function mountPp7AlbumSetting(box) {
 
 /* Where one list offers several formats, the choices show only for ProPresenter 7. */
 function followFormat(panel, showFor) {
-    if (showFor) { panel.hidden = showFor.select.value !== showFor.value; }
+    /* `value` is one format, or a list of them (#2570: two ProPresenter 7 entries). */
+    if (showFor) { panel.hidden = ![].concat(showFor.value).includes(showFor.select.value); }
 }

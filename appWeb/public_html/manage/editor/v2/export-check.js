@@ -34,16 +34,19 @@ export async function askExportCheck(body) {
     let data = null;
     try { data = await res.json(); } catch (_e) { /* not JSON: refused below */ }
     if (!res.ok || !data || data.ok !== true) {
-        throw new Error('Could not check which songs you may export (HTTP ' + res.status + '). Please try again.');
+        const err = new Error('Could not check which songs you may export (HTTP ' + res.status + '). Please try again.');
+        err.status = res.status;   /* callers pick their wording by this, never by the sentence (#2570) */
+        throw err;
     }
     return data;
 }
 
 /**
  * The songs for these ids, asked for in pieces the server accepts.
+ * `onProgress(done, total)` is called after each piece (#2570).
  * @returns {Promise<{checked:boolean, songs:object[], leftOut:{count:number, songs:Array}, wordsOnly:string[], musicKeys:string[], restricted:object}>}
  */
-export async function exportSongsFor(ids, { details = false } = {}) {
+export async function exportSongsFor(ids, { details = false, onProgress } = {}) {
     const out = { checked: false, songs: [], leftOut: { count: 0, songs: [] }, wordsOnly: [], musicKeys: [], restricted: {} };
     let at = 0;
     do {
@@ -55,6 +58,7 @@ export async function exportSongsFor(ids, { details = false } = {}) {
         out.musicKeys = data.musicKeys || out.musicKeys;
         Object.assign(out.restricted, data.restricted || {});
         at += CHECK_SONGS_PER_REQUEST;
+        if (typeof onProgress === 'function') { onProgress(Math.min(at, ids.length), ids.length); }
     } while (at < ids.length);
     out.leftOut.count = out.leftOut.songs.length;
     return out;

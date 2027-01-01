@@ -133,6 +133,26 @@ await test('long lists are asked for 50 at a time', async () => {
     assert.deepEqual(asked.map((b) => b.ids.length), [50, 50, 20]);
 });
 
+/* #2570 — the Collections page shows how far the check has got, and picks its wording by status. */
+await test('progress is reported after each piece when asked for, and nothing changes when it is not', async () => {
+    reply = answer({});
+    const seen = [];
+    const ids = Array.from({ length: 120 }, (_, i) => 'S-' + i);
+    await exportSongsFor(ids, { onProgress: (done, total) => seen.push(done + '/' + total) });
+    assert.deepEqual(seen, ['50/120', '100/120', '120/120']);
+    asked = [];
+    await exportSongsFor(ids);
+    assert.deepEqual(asked.map((b) => Object.keys(b)), [['ids'], ['ids'], ['ids']]);
+});
+
+await test('a failed check carries the HTTP status', async () => {
+    reply = answer({});
+    for (const code of [401, 403, 429, 500]) {
+        status = code;
+        await assert.rejects(() => exportSongsFor(['A']), (e) => e.status === code);
+    }
+});
+
 await test('before a server-built file: told what is left out; nothing left stops the download', async () => {
     reply = answer({ checked: false });
     assert.equal(await askBeforeServerFile({ abbr: 'CP' }), true);

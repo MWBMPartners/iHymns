@@ -251,6 +251,16 @@ await test('the panel builds two labelled choices and the Album tick, result, so
     assert.equal(p.hidden, true);
     list.value = 'proPresenter7';
     assert.equal(mountPp7Options(box, only).hidden, false, 'opening the box again follows the list');
+
+    /* #2570 — a list of formats: the choices show for each of them and no other. */
+    built = null;
+    const two = Object.assign(make('select'), { value: 'openSong' });
+    const both = mountPp7Options(box, { showFor: { select: two, value: ['pp7Songs', 'pp7Playlist'] } });
+    assert.equal(both.hidden, true);
+    for (const [value, hidden] of [['pp7Songs', false], ['pp7Playlist', false], ['proPresenter7', true]]) {
+        two.value = value; two.listeners.change();
+        assert.equal(both.hidden, hidden, value);
+    }
     assert.ok(fs.readFileSync(path.join(PUB, 'manage/editor/editor2.php'), 'utf8').includes("value: 'proPresenter7'"),
         'the whole-book box asks for it');
 });
