@@ -87,7 +87,7 @@ General rule: **EXACT and S lacks it = copy. TWIN and S lacks it = ask. NONE, or
 4. On 409 `details_ask` during a run, ask again for that song only.
 5. D-236 and "different words" keep their own questions.
 
-## 5. Steps, in three commits
+## 5. Steps
 
 ### Commit 1: the merge never deletes
 
@@ -195,6 +195,85 @@ Build: Sonnet, medium. Review: Opus. Nothing here needs an owner decision.
 - **`test-duplicate-merge-details-db.php`:** S names a key and D has chords but no key: chords stay and are listed. Chords copied: "Chords" is in `detailsCopied`. Licence keys: D only, both the same, both different, and columns missing.
 - **`test-duplicate-merge-chords.php`:** change any case that expects chords to move under S's key when D names none.
 
+### Commit 2c: the warning is kept with the kept song (D-243, before commit 3)
+
+Build: Sonnet, medium. Review: Opus, this commit only. No database change. It replaces these parts of 2b: the note on D's row, `songRedirectWordsDiffer()`, `songRedirectMergedCopies()`, and the "Restore" and "Chains" paragraphs.
+
+**Why:** 2b keeps the warning under D's song number. Renaming a songbook changes that number (`manage/songbooks.php`, `songIdPrefixProbeAndFixup()`, `migrate-songid-prefix-fixup.php`) and purging D removes it. S's different words could then be overwritten. Do not patch those three places.
+
+**The mark:** one extra `tblSongRedirects` row per merge, written in the merge's transaction.
+
+| Column | Value |
+|---|---|
+| `OldSongId` | `mw:` + D's `PublicId`. Never an address. |
+| `NewSongId` | S. The database already updates it when S's number changes. |
+| `Reason` | `merge-words` |
+| `Note` | `{"id":"<D's number at the merge>","words":[...],"none":[...]}`, sources in lower case |
+
+- `words`: both songs held words from that source and they differed, **plus** everything in `words` on the marks already pointing at D.
+- `none`: S held words from that source and D held none.
+- Over 255 characters: both lists become `"*"` (every source). Keep `id`. An unreadable note also means `"*"` for both.
+- **Length:** `OldSongId` holds 20 characters. `PublicId` is 10 today and at most 16, so the key is at most 19. Throw if it is ever over 20, so the merge rolls back; never cut it.
+
+**New functions, all in `inc/song_redirects.php`**
+
+1. `songMergeMarkKey(\mysqli $db, string $songId): ?string` reads the song's `PublicId`; null when it has none.
+2. `songMergeMarkHas(string $note, string $list, string $source): bool`, pure.
+3. `songMergeMarkWrite(\mysqli $db, string $duplicate, string $survivor, array $words, array $none, ?int $userId): void` adds the marks pointing at D, then writes through `songRedirectWrite()`. Throw if that returns false.
+4. `songMergeClash(\mysqli $db, string $kept, string $source): bool` is true when any `merge-words` row with `NewSongId = $kept` lists the source in `words`. It must not ask whether the copy still exists.
+5. `songMergeKept(\mysqli $db, string $songId, string $source): array{kept: ?string, differ: bool}` starts at a hidden merged song and repeats while the song reached is itself hidden with reason `merged` (at most 16 steps, and stop on a loop: `kept` null, `differ` true). `differ` is true if any step's own mark lists the source in `words` or `none`.
+
+**Changes**
+
+1. `duplicateMergeWordsNote()` becomes `duplicateMergeWordsDiffer(): array{words: list<string>, none: list<string>}`. Call it where it is called now, before the words move.
+2. `duplicateSongMergeExecute()`:
+   - Refuse with the existing 409 `not_migrated` if `songPublicId_columnReady()` is false.
+   - If D has no `PublicId`, create one the way `save_song_core.php` does (`songPublicId_mintUnique()`), inside the transaction and before the redirect writes.
+   - Write the two address rows as now, with no note, then the mark.
+3. `songMergedInto()` (one step) looks in this order: the mark, then D's public-id row with reason `merge`, then D's song-number row with reason `merge`. Use the next only when the row is **missing**; a row whose `NewSongId` is null means "no kept song". Purge, restore and `manage/deleted-songs.php` then work after a rename without changes.
+4. `lyricsIngest_followMerge()` uses `songMergeKept()`. Return null only if S's words from this source are not empty, differ from those sent, and `differ` is true. If there is no kept song, return the song itself, as now.
+5. `lyricsIngest_mergedCopyClash()` keeps its first test, then returns `songMergeClash()`. Both refusal messages take the song number from `songMergeKept()`, not `songRedirectResolve()`.
+6. `songPurge()`:
+   - Leave the purged song's own mark alone, whichever address choice was made.
+   - Replace the `Note = ''` update. When there is a target, and before `songRedirectRepoint()`, rewrite each mark pointing at the purged song. If the target is the song it was merged into, add its own `words` and `none` to theirs. For any other target set both lists to `"*"`.
+7. `songRestore()` of a merged song, in the same transaction:
+   - Read the mark first, then delete it with the two address rows.
+   - If `id` in the mark is not the song's present number, the old number's row still opens S. Point it at the restored song with reason `rename`, but only if it has reason `merge`, still leads to the kept song, and no song has that number now.
+8. `songRelocate()`: after its `move` row, if the song is hidden with reason `merged` and has a kept song, also write new number to kept song with reason `merge`. The old address then reaches S through both rows.
+9. Delete `songRedirectWordsDiffer()` and `songRedirectMergedCopies()`.
+
+**Merges already made by b3bfc6c2 to bd66b558** have no mark. They are on no released site. No backfill.
+
+- `songMergeKept()`: a hidden merged song with no mark counts as `differ` true.
+- `songMergeClash()` and `songMergeMarkWrite()`: also count as `"*"` any copy that is hidden with reason `merged`, has a public-id row with reason `merge` pointing at the song, and has no mark.
+- **Do not** treat every old `merge` row without a mark this way. Merges made before b3bfc6c2 deleted the copy and are on live sites; they must go on accepting corrections.
+- To clear such a refusal, restore the copy and merge again.
+
+**Code that reads, lists or counts these rows** (checked; no screen lists or counts them)
+
+- Address lookups (`songRedirectLookup()`) and "is this number taken" (`songRelocateIdTaken()`) ask for one exact `OldSongId`, so a mark never matches.
+- `songRedirectRepoint()` moves marks with the rest. That is wanted.
+- The merge must still leave rows pointing at D where they are.
+- `account_export.php` covers the table already. Update the `tblSongRedirects` wording in `duplicate_song_admin.php`, and the `OldSongId` and `Reason` comments in `song_redirects.php`. Leave `schema.sql` alone: its comments must match the migration.
+- `test-song-soft-delete.php` counts the purge's writes with a stand-in database. Expect no extra `INSERT` there.
+
+**Accepted limit (add to #2573):** restoring D removes the warning, but a recording code that moved to S stays there. Words sent by that code after the restore can replace S's words from that source.
+
+**Tests** in `test-duplicate-merge-hide-db.php`, writing through `$deliver` and checking S's stored words. Run the first group with different words (refused, S unchanged) and with the same words (two corrections, both accepted), by code each time:
+
+- D's songbook renamed with the page's SQL, and by `songIdPrefixProbeAndFixup()` alone; S's songbook renamed; D moved with `songRelocate()`; D purged with no choice, and to the "removed" page.
+- After a rename or a move, words sent to D's **new** number: refused or written to S as above, never written to D.
+- After a rename: `songMergedInto()` names S; purge with no choice leads the new number to S; restore makes the old number, new number and public id all open D.
+- After a move: D's old address opens S.
+- Chains A into B into C: every 2b case; B purged with no choice (same and same: accepted; either different: refused); B purged to another song: refused for A. A different from B, B the same as C, sent by A's code: refused.
+- D has no words from the source: by D's number refused, by code accepted (#2573).
+- No mark and the copy hidden: refused. An old `merge` row whose copy no longer exists: accepted.
+- D with no `PublicId`: one is made and the mark exists. A 16-character `PublicId` works. Too many sources: `"*"`, within 255 characters.
+- Change the 2b tests that read or blank the note on D's row, and the purged-middle case (same words are now accepted).
+- Make `songMergeClash()` return false and see the tests fail; say so in the commit.
+
+Then run the full PHP suite with a test database from a git checkout. Three tests fail in a plain copy because they use `git ls-files`.
+
 ### Commit 3: ask, with bulk accept
 
 Two questions need more than "copy it". "Copy all" answers both (D-238; D-239 excludes only different words and copyright):
@@ -237,6 +316,6 @@ Planner's recommendation: **no**. "Copy all" covers details only. The first guar
 
 ## 8. Not checked
 
-- Whether renaming a songbook re-keys a hidden merged song and replaces its forwarding row (and so its note).
-- Whether the bulk songbook importer (`inc/song_importers.php`, near line 1501) can write into a hidden merged song. It matches hidden songs on purpose today.
+- Checked at bd66b558: renaming a songbook does re-key a hidden merged song, and its forwarding row stays under the old number. Fixed by commit 2c.
+- Checked at bd66b558: the bulk songbook importer only adds songs. It skips a hidden or kept song and changes none of its words.
 - How each app shows a favourite for a merged-away song.
