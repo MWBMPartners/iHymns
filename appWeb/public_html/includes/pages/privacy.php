@@ -179,7 +179,7 @@ $keepSentences = activityLogKeepPrivacyText($keepSetting);
             <p>
                 <strong>When you sign out.</strong> Once saving to your account is switched on for the site you are
                 using, signing out on purpose also clears your personal data from <em>that browser</em>: your
-                favourites, set lists, tags, history, recent songbooks, your ProPresenter Album choice and, if you keep them in your account, your recent
+                favourites, set lists, tags, history, recent songbooks, your export choices and, if you keep them in your account, your recent
                 searches. They stay safe in your account and come back when you sign in again. (Until saving to your
                 account is switched on for that site, signing out leaves your lists in the browser, as it always did.)
                 So that nothing is lost, we first send anything that has not reached your account yet; if something is

@@ -47,6 +47,7 @@ import {
     STORAGE_PROFILE_OUTBOX, STORAGE_PROFILE_CURSOR, STORAGE_PROFILE_SCHEMA,
     EVT_AUTH_CHANGED, EVT_PROFILE_APPLIED, EVT_PROFILE_ACTIVE_CHANGED, ACCOUNT_WRITES_OFF_REASON,
     STORAGE_SEARCH_HISTORY, STORAGE_SYNC_SEARCH_HISTORY, STORAGE_PP7_ALBUM, STORAGE_PP7_ALBUM_UNSENT,
+    STORAGE_LINES_PER_SLIDE, STORAGE_LINES_PER_SLIDE_UNSENT,
 } from '../constants.js';
 import { apiFetch } from '../utils/api-client.js';
 import { createPullGate } from '../utils/pull-gate.js';
@@ -241,15 +242,18 @@ export class ProfileSync {
 
     /**
      * Queue a change made on a page that has no account sync (the editors save the ProPresenter Album
-     * choice, #2486). Done before anything is read or flushed, so the account's older value never
+     * choice, #2486, and the lines per slide, #2569). Done before anything is read or flushed, so the account's older value never
      * overwrites it. Needs `providers`, so callers run it after the settings list has loaded.
      */
     _queueFromElsewhere() {
-        let marked = null;
-        try { marked = this.storage.getItem(STORAGE_PP7_ALBUM_UNSENT); } catch (_e) { return; }
-        if (marked === null || !this.isActive() || !this.providers) return;
-        this.recordLocalChange(STORAGE_PP7_ALBUM);
-        try { this.storage.removeItem(STORAGE_PP7_ALBUM_UNSENT); } catch (_e) { /* sent again next time: harmless */ }
+        for (const [mark, key] of [[STORAGE_PP7_ALBUM_UNSENT, STORAGE_PP7_ALBUM],
+            [STORAGE_LINES_PER_SLIDE_UNSENT, STORAGE_LINES_PER_SLIDE]]) {
+            let marked = null;
+            try { marked = this.storage.getItem(mark); } catch (_e) { return; }
+            if (marked === null || !this.isActive() || !this.providers) continue;
+            this.recordLocalChange(key);
+            try { this.storage.removeItem(mark); } catch (_e) { /* sent again next time: harmless */ }
+        }
     }
 
     /**

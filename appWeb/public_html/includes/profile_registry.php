@@ -79,8 +79,8 @@ declare(strict_types=1);
 
 /* ===== The vocabularies. The test checks every entry uses only these. ===== */
 
-/** Bump when an entry is ADDED (never for a change to an existing one). Version 2 (PR 2b, #2177) added the `map` type and four entries. Version 3 (#2300 W14) added `privacy.pauseHistory`. Version 4 (#2300 W3) added `privacy.resetHelpAsked`. Version 5 (#2416 W4) added `offline.finishAlert` and `offline.progressPush`. Version 6 (#2486) added `export.pp7Album`. */
-const PROFILE_REGISTRY_SCHEMA_VERSION = 6;
+/** Bump when an entry is ADDED (never for a change to an existing one). Version 2 (PR 2b, #2177) added the `map` type and four entries. Version 3 (#2300 W14) added `privacy.pauseHistory`. Version 4 (#2300 W3) added `privacy.resetHelpAsked`. Version 5 (#2416 W4) added `offline.finishAlert` and `offline.progressPush`. Version 6 (#2486) added `export.pp7Album`. Version 7 (#2569) added `export.linesPerSlide`. */
+const PROFILE_REGISTRY_SCHEMA_VERSION = 7;
 
 const PROFILE_TYPES     = ['bool', 'int', 'float', 'enum', 'string', 'json', 'list', 'map'];
 const PROFILE_SCOPES    = ['device', 'account', 'shared'];
@@ -305,6 +305,18 @@ function profileRegistry(): array
             ],
             'maxBytes' => 4096, 'default' => null, 'platforms' => ['web'], 'legacyWebKey' => 'ihymns_pp7_album',
             'claim' => true, 'since' => 6,
+        ]),
+        /* #2569 (D-240), schema version 7: the person's usual lines per slide for presentation exports. `own` with a number (0 is the
+           whole section), or `org` with the number of the church to follow. Removed means not set, which follows the church. It can
+           name a church, so it is set aside at sign-out (PERSONAL_DATA_KEYS). Web only. */
+        _profileAccount('export', 'linesPerSlide', 'json', [
+            'shape' => [
+                'mode'  => ['type' => 'enum', 'allowed' => ['own', 'org']],
+                'lines' => ['type' => 'int', 'min' => 0, 'max' => 20, 'step' => 1, 'from' => 0],
+                'org'   => ['type' => 'int', 'min' => 1, 'max' => 2147483647, 'step' => 1, 'from' => 1],
+            ],
+            'maxBytes' => 128, 'default' => null, 'platforms' => ['web'], 'legacyWebKey' => 'ihymns_lines_per_slide',
+            'claim' => true, 'since' => 7,
         ]),
         /* The recent searches themselves. Only ever sent while privacy.syncSearchHistory is on; cleared at sign-out. */
         _profileAccount('history', 'searches', 'list', [

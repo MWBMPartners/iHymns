@@ -125,6 +125,25 @@ await test('a saved number is used without asking about churches; an unreadable 
     assert.match(answer.note, /could not be read/);
 });
 
+await test('in Settings a change is saved as the usual, and "not set" can be chosen', async () => {
+    churches.setLoader(async () => []);
+    await churches.load();
+    document.body.innerHTML = '<div class="box"></div>';
+    const box = document.querySelector('.box');
+    ui.mountSlideLines(box, { settings: true });
+    await settle();
+    const select = box.querySelector('select');
+    assert.deepEqual([select.value, select.options[0].textContent], ['org', 'Not set (follow my church)']);
+    select.value = '3';
+    select.dispatchEvent(new window.Event('change'));
+    assert.deepEqual(JSON.parse(localStorage.getItem(rules.KEY)), { mode: 'own', lines: 3 });
+    assert.ok(box.querySelector('.slide-lines-usual').hidden);
+    select.value = 'org';
+    select.dispatchEvent(new window.Event('change'));
+    assert.equal(localStorage.getItem(rules.KEY), null);
+    assert.equal(select.value, 'org');
+});
+
 await test('formats that cannot be promised to split say so', () => {
     const two = { lines: 2, note: '2 lines per slide.' };
     assert.equal(ui.slideLinesNote('proPresenter7', two), two.note);

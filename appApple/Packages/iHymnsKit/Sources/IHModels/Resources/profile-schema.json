@@ -1,5 +1,5 @@
 {
-    "schemaVersion": 6,
+    "schemaVersion": 7,
     "entries": [
         {
             "id": "appearance.theme",
@@ -675,6 +675,48 @@
                 }
             },
             "maxBytes": 4096
+        },
+        {
+            "id": "export.linesPerSlide",
+            "section": "export",
+            "key": "linesPerSlide",
+            "type": "json",
+            "default": null,
+            "scope": "account",
+            "platforms": [
+                "web"
+            ],
+            "sync": "profile_sync",
+            "cap": null,
+            "claim": true,
+            "clearAtSignOut": false,
+            "cookie": false,
+            "legacyWebKey": "ihymns_lines_per_slide",
+            "since": 7,
+            "shape": {
+                "mode": {
+                    "type": "enum",
+                    "allowed": [
+                        "own",
+                        "org"
+                    ]
+                },
+                "lines": {
+                    "type": "int",
+                    "min": 0,
+                    "max": 20,
+                    "step": 1,
+                    "from": 0
+                },
+                "org": {
+                    "type": "int",
+                    "min": 1,
+                    "max": 2147483647,
+                    "step": 1,
+                    "from": 1
+                }
+            },
+            "maxBytes": 128
         },
         {
             "id": "history.searches",

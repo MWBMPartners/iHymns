@@ -40,7 +40,9 @@ const NOT_SPLIT = {
 /**
  * Add the box to `parent`, once.
  * @param {Element|null} parent
- * @param {{before?: Element|null}} [where]
+ * @param {{before?: Element|null, settings?: boolean}} [where]
+ *   settings: the box on the Settings page, where there is no one download, so
+ *   a change is saved as the usual and "not set" can be chosen
  * @returns {Element|null} the box
  */
 export function mountSlideLines(parent, where = {}) {
@@ -85,6 +87,7 @@ export function mountSlideLines(parent, where = {}) {
     const fill = (church, extra) => {
         const choices = [];
         if (church) { choices.push(['org', `My church’s setting (${church.lines ? counted(church.lines) : 'whole section'})`]); }
+        else if (where.settings) { choices.push(['org', 'Not set (follow my church)']); }
         choices.push(['0', 'Whole section']);
         const numbers = new Set(extra.filter((n) => n > 0));
         for (let n = 1; n <= rules().LIMITS.picker; n++) { numbers.add(n); }
@@ -129,9 +132,10 @@ export function mountSlideLines(parent, where = {}) {
         fill(church, [once?.lines, saved?.lines, church?.lines]);
         const chosen = once || (saved?.mode === 'own' ? saved : null);
         if (chosen?.mode === 'own') { select.value = String(chosen.lines); }
-        else { select.value = church ? 'org' : '0'; }
+        else { select.value = church || where.settings ? 'org' : '0'; }
         const from = { once: 'Just this time', usual: 'Your usual', church: 'From ' + (answer.church?.name || '') };
-        source.textContent = from[answer.from] || (answer.ask ? ASK : (unread() ? UNREAD : ''));
+        source.textContent = from[answer.from]
+            || (answer.ask ? ASK : (unread() ? UNREAD : ''));
         source.hidden = source.textContent === '';
         ask.hidden = !answer.ask;
         if (answer.ask) { askWhich(churchList()); }
@@ -141,6 +145,11 @@ export function mountSlideLines(parent, where = {}) {
     };
 
     select.addEventListener('change', () => {
+        if (where.settings) {
+            rules().saveUsual(select.value === 'org' ? null : { mode: 'own', lines: Number(select.value) });
+            refresh();
+            return;
+        }
         const church = churchAnswer().church;
         panel.slideLinesOnce = select.value === 'org' && church
             ? { mode: 'org', org: church.id }

@@ -1176,6 +1176,12 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'avatar.php';   /* #2300 W
         </h2>
     <div class="card card-settings mb-3">
         <div class="card-body">
+            <div class="settings-item mb-3" data-settings-item="lines-per-slide">
+                <p class="small text-muted mb-2">How many lines go on each slide when you download a song for presentation software.</p>
+                <!-- Filled by js/modules/slide-lines-control.js (#2569). -->
+                <div id="setting-lines-per-slide"></div>
+                <div class="settings-item-badge mt-2"><?= settingsRegistryBadge('export.linesPerSlide') ?></div>
+            </div>
             <div class="settings-item" data-settings-item="pp7-album">
                 <p class="small text-muted mb-2">What the Album box says in a ProPresenter file you download.</p>
                 <!-- Filled by js/modules/pp7-options.js (#2486). -->

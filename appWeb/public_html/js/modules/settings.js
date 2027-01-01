@@ -62,6 +62,7 @@ import {
 } from './offline-ui.js';
 import { MOBILE_DATA_CHOICES, MOBILE_DATA_DEFAULT, readMobileDataSetting, downloadAllowedOnConnection, sendDownloadSettings } from './downloads.js';
 import { mountPp7AlbumSetting } from './pp7-options.js';   /* #2486 — Settings, Exporting */
+import { mountSlideLines } from './slide-lines-control.js';   /* #2569 — Settings, Exporting */
 import { wireOfflineSwitches } from './offline-alerts.js';   /* #2416 W4 - finish alert and progress card switches */
 
 /**
@@ -956,6 +957,7 @@ export class Settings {
            tab names, #tab-profile / #tab-app) scroll to it. With no hash the page simply opens at the top. */
         this._initSettingsSections();
         mountPp7AlbumSetting(document.getElementById('setting-pp7-album'));
+        mountSlideLines(document.getElementById('setting-lines-per-slide'), { settings: true });
 
         /* Theme buttons */
         document.querySelectorAll('[data-setting-theme]').forEach(btn => {
