@@ -49,7 +49,8 @@ extension AppRootViewModel {
         appStatus = status
         captchaConfig = status?.captcha
         // #2280 — the public-domain rule's kind of reader: empty what was saved for the other kind.
-        await applyContentScope(status?.contentScope)
+        // Not at launch, before the saved sign-in is back: see `settleLaunchContentScope` (#2602).
+        if hasFinishedSessionRestore { await applyContentScope(status?.contentScope) }
     }
 
     /// Is `form` (a `CaptchaConfig.loginFormKey`/`.emailLoginFormKey` value)

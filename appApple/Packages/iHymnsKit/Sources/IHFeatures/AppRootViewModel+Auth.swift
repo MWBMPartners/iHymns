@@ -325,8 +325,15 @@ extension AppRootViewModel {
         startWatchingConnection()
         // PR 3b: tell the controller whether the site has "one sign-in per device"
         // switched on (`false` when the read failed, which keeps every swap off).
-        try? await sessionController.restoreFromStorage(deviceSignInEnabled: appStatus?.deviceSignin ?? false)
-        if await isSignedInNow() {
+        var restoreWorked = true
+        do {
+            try await sessionController.restoreFromStorage(deviceSignInEnabled: appStatus?.deviceSignin ?? false)
+        } catch {
+            restoreWorked = false
+        }
+        let signedIn = await isSignedInNow()
+        await settleLaunchContentScope(signedOut: restoreWorked && !signedIn)
+        if signedIn {
             await syncAfterSignIn(interactive: false)
         }
         // The mirror may lag the actor by a hop; bring it level BEFORE saying the restore is finished, so a

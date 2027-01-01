@@ -59,7 +59,7 @@ public struct AppStatus: Decodable, Sendable, Equatable {
     /// Which kind of reader the server says this is (#2280): `nil` while the public-domain rule
     /// is off (the key is absent), otherwise `.publicDomain` or `.licensed`. An unknown word
     /// also reads as `nil`, never an error.
-    public let contentScope: ContentScope?
+    public private(set) var contentScope: ContentScope?
 
     /// #2300 W10: true only when "Delete in 30 days" is offered on this site. Show that choice only on true.
     /// An older server does not send it, which reads as false.
@@ -89,6 +89,13 @@ public struct AppStatus: Decodable, Sendable, Equatable {
         self.deviceSignin = deviceSignin
         self.profileSync = profileSync
         self.contentScope = contentScope
+    }
+
+    /// The same answer without its "what may this reader see" part (#2602).
+    public func withoutContentScope() -> AppStatus {
+        var copy = self
+        copy.contentScope = nil
+        return copy
     }
 
     private enum CodingKeys: String, CodingKey {

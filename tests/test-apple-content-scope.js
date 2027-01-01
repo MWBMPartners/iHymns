@@ -57,7 +57,10 @@ for (const [what, re] of [
     ['a first answer of public-domain empties too', /empties = decision == \.clear \|\| \(decision == \.remember && scope == \.publicDomain\)/],
     ['the Spotlight index is emptied', /spotlightIndexer\.removeAll\(\)/], ['the song list is fetched again after a change', /if empties \{\s*(?:\/\/[^\n]*\s*)?await loadCatalogue\(\)/],
 ]) t(what, re.test(vm));
-t('launch applies the answer', /await applyContentScope\(status\?\.contentScope\)/.test(strip('IHFeatures/AppRootViewModel+Captcha.swift')));
+// #2602 (D-257): the launch answer is a signed-out one, so it is not acted on until the saved sign-in has been looked at.
+t('the status read acts on the answer only after the saved sign-in is back', /if hasFinishedSessionRestore \{\s*await applyContentScope\(status\?\.contentScope\)/.test(strip('IHFeatures/AppRootViewModel+Captcha.swift')));
+t('launch settles the answer after the saved sign-in, before any sync', /restoreFromStorage\([\s\S]*?await settleLaunchContentScope\(signedOut: restoreWorked && !signedIn\)[\s\S]*?await syncAfterSignIn\(/.test(strip('IHFeatures/AppRootViewModel+Auth.swift')));
+t('the settling rule applies the answer only when signed out', /if signedOut \{\s*await applyContentScope\(appStatus\?\.contentScope\)\s*\} else \{\s*appStatus = appStatus\?\.withoutContentScope\(\)/.test(vm));
 // The sign-in sync moved to AppRootViewModel+MergeAsk.swift in #2300 A6; it still refreshes the user, then the answer.
 const auth = strip('IHFeatures/AppRootViewModel+Auth.swift');
 const signInSync = strip('IHFeatures/AppRootViewModel+MergeAsk.swift');
@@ -69,8 +72,10 @@ const liveReads = execSync('git ls-files "' + kit + '**/*.swift"', { cwd: root }
     .flatMap((f) => read(f).replace(/\/\/.*$/gm, '').split('\n').filter((l) => /appStatus\?\.contentScope/.test(l)));
 t('found the reads of the live status word (floor 2)', liveReads.length >= 2);
 // `== .licensed` is safe too: a missing word there only means no extra reason to empty (sign-out, D-252).
+// Handing it straight to `applyContentScope` is safe: that does nothing with a missing word (checked below).
 t('each falls back to the remembered word, only watches for a change, or only adds an emptying', liveReads.every((l) =>
     /\|\| appStatus\?\.contentScope == \.licensed$/.test(l.trim()) ||
+    l.trim() === 'await applyContentScope(appStatus?.contentScope)' ||
     /appStatus\?\.contentScope \?\? ContentScopeMemory\(\)\.load\(\)/.test(l) || /\.onChange\(of: rootViewModel\.appStatus\?\.contentScope\)/.test(l)));
 t('a missing word changes nothing', /guard let next else \{ return \.none \}/.test(scope));
 

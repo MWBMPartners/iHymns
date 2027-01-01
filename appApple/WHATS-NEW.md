@@ -14,6 +14,7 @@ Plain-language notes for the iPhone, iPad, Mac, Apple TV, Apple Watch and Apple 
 
 - Browse songbooks, search by title, number or songbook, and narrow results by language. See a Song of the Day.
 - Only hymns confirmed as public domain are shown.
+- Songs saved for offline reading are still there when you open the app again while signed in.
 - Signing out clears the song list held for your account, and a song withdrawn from the catalogue no longer stays in the offline list.
 - Type a hymn number on a number pad, pick the songbook if you like, and press Go. Open it from Home or from a song's menu (Go menu on a Mac).
 - New buttons along the bottom of the iPhone: Home, Search, Number, Songbooks and My Library. My Library holds your favourites, set lists, saved songs and history. Settings (the person button) and Live & TV are at the top of Home.

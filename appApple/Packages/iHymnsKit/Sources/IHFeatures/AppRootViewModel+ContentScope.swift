@@ -46,7 +46,8 @@ extension AppRootViewModel {
     /// the other kind of reader when it changed. `nil` (rule off) changes nothing. A first answer of
     /// "public-domain" empties too (#2580): what is on the device may have been fetched while the rule
     /// was off, with every song in it, and there is no record to say otherwise.
-    func applyContentScope(_ scope: ContentScope?, memory: ContentScopeMemory = ContentScopeMemory()) async {
+    func applyContentScope(_ scope: ContentScope?, memory: ContentScopeMemory? = nil) async {
+        let memory = memory ?? contentScopeMemory
         let decision = ContentScopeChange.decide(previous: memory.load(), next: scope)
         let empties = decision == .clear || (decision == .remember && scope == .publicDomain)
         if empties {
@@ -59,6 +60,18 @@ extension AppRootViewModel {
         if empties {
             // Hold only what the server now serves this reader.
             await loadCatalogue()
+        }
+    }
+
+    /// THE launch rule (#2602, D-257): what may this reader see is ignored until the app knows who is
+    /// signed in. The launch `app_status` is read first (it carries the device sign-in switch), so its
+    /// answer is a signed-out one. Signed out for certain: act on it now. Otherwise (signed in, or the
+    /// saved sign-in could not be read): drop it; a sign-in asks again with the sign-in attached.
+    func settleLaunchContentScope(signedOut: Bool) async {
+        if signedOut {
+            await applyContentScope(appStatus?.contentScope)
+        } else {
+            appStatus = appStatus?.withoutContentScope()
         }
     }
 
@@ -80,7 +93,8 @@ extension AppRootViewModel {
     /// - remembered `.publicDomain` and never heard otherwise: the word is KEPT, so the next
     ///   "public-domain" answer is no change and saved songs and recently viewed stay;
     /// - otherwise the word is forgotten and the server asked again before sign-out finishes.
-    func clearContentScopeAtSignOut(memory: ContentScopeMemory = ContentScopeMemory()) async {
+    func clearContentScopeAtSignOut(memory: ContentScopeMemory? = nil) async {
+        let memory = memory ?? contentScopeMemory
         TopShelfClearing.clearNow() // H2: first thing, before the sign-out finishes its cleaning
         // Whether any screen had asked for the song list (if none had, there is nothing to refill).
         var listWasAskedFor = true

@@ -161,6 +161,9 @@ public final class AppRootViewModel {
     /// Where content-scope resets are posted. The default in the app; tests give their own.
     @ObservationIgnored
     var contentScopeCenter = NotificationCenter.default
+    /// Where the last reader-kind answer is remembered. The default in the app; tests give their own.
+    @ObservationIgnored
+    var contentScopeMemory = ContentScopeMemory()
 
     /// Every favourited song this device knows about, most-recently-added
     /// first — an OFFLINE-FIRST mirror of `IHPersistence.OfflineStore`'s
