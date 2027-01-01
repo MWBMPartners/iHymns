@@ -123,7 +123,7 @@ If you find yourself rebuilding the same shape of service every week, save one o
 ## 📤 Exporting, printing & sharing a copy
 
 - **Export as text** or **copy to clipboard** — a quick plain-text version of the running order (song titles, songbook and number), handy for pasting into an email or chat message.
-- **Export as a ProPresenter playlist** — bundles the whole set list, in order, into one file ProPresenter can open directly as a service order, with every song's own words riding along inside — no separate import step needed.
+- **Export as a ProPresenter playlist** — bundles the whole set list, in order, into one file ProPresenter can open directly as a service order, with every song's own words riding along inside — no separate import step needed. The **Lines per slide** list beside it sets how many lines go on each slide and what happens to a line left over (see [Exporting](exporting.md#lines-per-slide)).
 - **Print** or **Save as PDF** — see [Exporting](exporting.md) for the full detail on printing, PDF, and CCLI copy reporting; a set list's PDF builds the whole thing as one document: a cover page, the running order, then every song's words in order.
 
 ---

@@ -36,6 +36,16 @@ Tap **Export ▾** and pick a format from the dropdown. Your browser downloads a
 
 **Credits in a ProPresenter 7+ file.** Author holds the writers and composers, then any translators in brackets; Artist holds the performers. Publisher holds the copyright holder (or "Public Domain"), and Year is filled when there is a single copyright year. The presentation's notes list composers, adaptors, arrangers, subtitle, tune, metre, key, ISWC (the song's international work number) and first-published year. The Album box stays blank unless you tick *fill in the Album box*. A line below shows what it will say. Choose **Change** to pick a ready-made style, such as `Mission Praise (MP) #1008`, `Mission Praise, no. 1008` or `MP #1008`, or make your own from parts such as the songbook, number, title or tune, each with its own punctuation. A detail a song does not have, such as its number, is left out along with its punctuation. Then **Use just this time** (your next ProPresenter download only) or **Save as my usual**. Your browser remembers your usual choice, and when you are signed in it follows your account. You can also change it in Settings, under **Exporting**. Your church's owner or an administrator can set a default for members on **My Organisations**; it is used when you have not chosen for yourself, and **Follow** *your church* (under **Change**) goes back to it. If your churches use different styles, iHymns asks which to follow. If the church's choice cannot be read, the file is still made, with the Album box blank, and a message says so. Importing such a file into iHymns brings these details back.
 
+### Lines per slide
+
+In the Export menu, **Lines per slide** sets how many lines of words go on each slide, or **Whole section**. At 2 lines or more you can choose what happens to a line left over: **On its own slide** (the usual choice), **Share lines out evenly**, or **Add it to the last slide**. A change is for your next download only, unless you make it your usual. You can also set it in Settings, under **Exporting**, and your church's owner or an administrator can set a default for members on **My Organisations**.
+
+- **OpenLP:** use the OpenLyrics / OpenLP file. Its slide breaks need OpenLP 2.9.5 or later.
+- **Proclaim** is still experimental: the file has an empty line between slides, and we have not confirmed that Proclaim splits there.
+- **ChordPro** does not use slides.
+- We have not yet tried these slide breaks in the programs themselves, so check a song there first.
+- For a file you mean to bring back into iHymns, choose **Whole section**. FreeShow, VideoPsalm, EasyWorship and Proclaim files do not record which slides belong together.
+
 Exact formatting (verse/chorus labels, chords, metadata) follows each program's own file layout as closely as possible — you may still want to skim through the imported song once before using it live.
 
 ---

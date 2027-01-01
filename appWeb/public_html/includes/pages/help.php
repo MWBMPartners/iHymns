@@ -484,6 +484,25 @@ declare(strict_types=1);
                         or import in that program.
                     </p>
                     <p>
+                        <strong>Lines per slide:</strong> choose how many lines of words go on
+                        each slide, or <em>Whole section</em>. At 2 lines or more you can also
+                        choose what happens to a line left over: its own slide (the usual
+                        choice), lines shared out evenly, or added to the last slide. Use it for
+                        one download or make it your usual; you can also set it in Settings,
+                        under Exporting, and a church can set a default for its members.
+                    </p>
+                    <ul>
+                        <li>For OpenLP, use the <strong>OpenLyrics / OpenLP</strong> file.
+                            OpenLP 2.9.5 or later is needed for the slide breaks.</li>
+                        <li>ChordPro does not use slides. Proclaim export is still experimental,
+                            and we have not confirmed that it splits at the empty lines.</li>
+                        <li>We have not yet tried these slide breaks
+                            in the programs themselves, so check a song there first.</li>
+                        <li>For a file you mean to bring back into iHymns, choose
+                            <em>Whole section</em>: FreeShow, VideoPsalm, EasyWorship and
+                            Proclaim files do not record which slides belong together.</li>
+                    </ul>
+                    <p>
                         Where a song has chords recorded, a <strong>ProPresenter</strong>
                         export carries them along too — ready for a stage display or monitor —
                         while the words the congregation sees stay clean and chord-free.

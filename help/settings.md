@@ -13,7 +13,7 @@ Settings is one page. Links at the top jump to each section, and the keyboard fo
 | **Reading** | Language preferences, keyboard shortcuts, foot pedal, and how long a live session stays open when you stop using it. |
 | **Search and home** | Your default songbook and live number search. |
 | **Offline and this device** | Songs saved for offline use (keep iHymns open while a songbook downloads; if you close it, the download carries on from where it stopped next time), the offline cache, usage statistics and **Reset All Settings**. Two optional switches, both off until you turn them on: **Tell me when a download finishes** (your browser asks permission when you turn it on) and **Let iHymns update the download card on my phone's Lock Screen** (for the iPhone and iPad app). |
-| **Exporting** | What the Album box says in a ProPresenter file you download. |
+| **Exporting** | How many lines go on each slide in the files you download (and what happens to a line left over), and what the Album box says in a ProPresenter file. |
 | **Notifications** | Turn notifications on or off for this device. |
 | **Privacy and history** | Analytics choice (where the site uses it) and the privacy policy. |
 | **Your data** | Back up or restore favourites and set lists, download everything your account holds, or delete your account. |
