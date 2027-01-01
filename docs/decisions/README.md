@@ -299,3 +299,5 @@ machine-detectable:
 | [D-253](253-a-sung-part-takes-a-role-a-musician-or-both.md) | 2027-01-01 | A sung part takes a role, a musician, or both | In force |
 | [D-254](254-the-page-not-found-fix-goes-to-all-four-sites-now.md) | 2027-01-01 | The page-not-found fix goes to all four sites now | In force |
 | [D-255](255-a-new-singer-name-is-always-added-to-musicians.md) | 2027-01-01 | A new singer's name is always added to Musicians | In force |
+| [D-256](256-the-songbook-spelling-fix-goes-in-the-same-four-requests.md) | 2027-01-01 | The songbook spelling fix goes in the same four requests | In force |
+| [D-257](257-the-apple-saved-songs-fault-is-fixed-now-with-one-rule.md) | 2027-01-01 | The Apple saved-songs fault is fixed now, with one rule | In force |
