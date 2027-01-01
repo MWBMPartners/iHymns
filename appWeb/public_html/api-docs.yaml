@@ -32051,7 +32051,14 @@ components:
         deleted; the primary `licence_type` is folded in automatically
         so the two surfaces stay coherent. Licence types are validated
         against the `tblLicenceTypes` registry.
-      required: [id, name, licence_type]
+
+        **Left out means keep; `null`, `""` or `[]` means clear** (#2581).
+        This holds for `slug`, `parent_org_id`, `description`, `licence_type`,
+        `licence_number`, `is_active` and `additional_licences`. The licence
+        rows are touched only when a licence field is sent: `licence_type` or
+        `licence_number` alone keeps every other licence; `licence_type` sent
+        as `none` or empty alone removes the former primary and nothing else.
+      required: [id, name]
       properties:
         id:
           type: integer
@@ -32061,9 +32068,10 @@ components:
         slug:
           type: string
           description: |
-            Optional override. When omitted the API derives one
-            from `name` via the same lowercase + non-alphanum-→hyphen
-            transform `/manage/organisations` uses.
+            Left out: the stored web address is kept, even when `name`
+            changes. Sent empty: one is derived from `name` via the same
+            lowercase + non-alphanum-→hyphen transform `/manage/organisations`
+            uses.
         parent_org_id:
           type: integer
           nullable: true
@@ -32073,7 +32081,7 @@ components:
         licence_type:
           type: string
           enum: [none, ccli, mrl, ihymns_basic, ihymns_pro, custom]
-          default: none
+          nullable: true
           description: |
             The primary licence type (validated against the
             `tblLicenceTypes` registry; `none` = no primary).
@@ -32081,13 +32089,15 @@ components:
           type: string
         is_active:
           type: boolean
-          default: false
+          nullable: true
         additional_licences:
           type: array
           items:
             type: string
             enum: [ccli, mrl, ihymns_basic, ihymns_pro, custom]
           description: |
+            Sent: the extra licences become this list (`[]` clears them; a
+            switched-off licence is kept). Left out: they are not touched.
             Non-destructively reconciles the `tblOrganisationLicences`
             set for this org (#1969). The primary `licence_type` is folded in
             automatically — no need to repeat it here.

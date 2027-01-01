@@ -19733,9 +19733,10 @@ if ($action !== null) {
          * Admin: update an organisation (system-admin)
          * POST body: {
          *   id, name, slug?, parent_org_id?, description?,
-         *   licence_type, licence_number?, is_active?,
+         *   licence_type?, licence_number?, is_active?,
          *   additional_licences?: [keys]
          * }
+         * A field left out keeps its stored value; null, '' or [] clears it (#2581).
          * Mirrors the multi-licence sync from /manage/organisations.php:
          * the submitted set replaces tblOrganisationLicences for the
          * org, with the primary licence_type folded in to keep the two
@@ -19777,12 +19778,15 @@ if ($action !== null) {
             $canEditOrgLicences = userHasEntitlement('manage_org_licences', $authUser['Role'] ?? null);
 
             $body        = json_decode((string)file_get_contents('php://input'), true) ?: [];
+            /* #2581 — left out means keep; null, '' or [] means clear. So every
+               optional field asks whether it was SENT, not what its default is. */
+            $sent        = static fn(string $key): bool => array_key_exists($key, $body);
             $id          = (int)($body['id'] ?? 0);
             $name        = trim((string)($body['name']           ?? ''));
             $slugInput   = trim((string)($body['slug']           ?? ''));
             $parent      = (int)($body['parent_org_id']          ?? 0);
             $desc        = trim((string)($body['description']    ?? ''));
-            $licenceType = (string)($body['licence_type']        ?? 'none');
+            $licenceType = (string)($body['licence_type']        ?? '') ?: 'none';
             $licenceNum  = trim((string)($body['licence_number'] ?? ''));
             $active      = !empty($body['is_active']) ? 1 : 0;
 
@@ -19794,8 +19798,6 @@ if ($action !== null) {
                in the issue. */
             if ($id <= 0)                                  { sendJson(['error' => 'Organisation id required.'], 400); break; }
             if ($name === '')                              { sendJson(['error' => 'Name is required.'], 400); break; }
-            $slug = $slugInput !== '' ? slugifyOrganisationName($slugInput) : slugifyOrganisationName($name);
-            if ($slug === '')                              { sendJson(['error' => 'Slug could not be derived — supply one explicitly.'], 400); break; }
             if ($parent === $id)                           { sendJson(['error' => 'An organisation cannot be its own parent.'], 400); break; }
 
             try {
@@ -19807,16 +19809,6 @@ if ($action !== null) {
                    may edit licences; otherwise the submitted type is ignored
                    entirely (preserved from the stored row below), so validating
                    it would spuriously 400 a legitimate description-only edit. */
-                $stmt = $db->prepare('SELECT Id FROM tblOrganisations WHERE Slug = ? AND Id <> ?');
-                $stmt->bind_param('si', $slug, $id);
-                $stmt->execute();
-                $dup = $stmt->get_result()->fetch_row() !== null;
-                $stmt->close();
-                if ($dup) {
-                    sendJson(['error' => 'That slug is already in use.'], 409);
-                    break;
-                }
-
                 $beforeStmt = $db->prepare(
                     'SELECT Name, Slug, ParentOrgId, Description, LicenceType, LicenceNumber, IsActive
                        FROM tblOrganisations WHERE Id = ?'
@@ -19830,6 +19822,28 @@ if ($action !== null) {
                     break;
                 }
 
+                if (!$sent('parent_org_id')) { $parent = (int)($beforeOrg['ParentOrgId'] ?? 0); }
+                if (!$sent('description'))   { $desc   = (string)($beforeOrg['Description'] ?? ''); }
+                if (!$sent('is_active'))     { $active = (int)$beforeOrg['IsActive']; }
+                /* A new name alone keeps the old web address, so links keep working.
+                   A slug sent empty is made again from the name. */
+                $slug = !$sent('slug') ? (string)$beforeOrg['Slug']
+                    : slugifyOrganisationName($slugInput !== '' ? $slugInput : $name);
+                if ($slug === '') {
+                    sendJson(['error' => 'Slug could not be derived — supply one explicitly.'], 400);
+                    break;
+                }
+
+                $stmt = $db->prepare('SELECT `Id` FROM `tblOrganisations` WHERE `Slug` = ? AND `Id` <> ?');
+                $stmt->bind_param('si', $slug, $id);
+                $stmt->execute();
+                $dup = $stmt->get_result()->fetch_row() !== null;
+                $stmt->close();
+                if ($dup) {
+                    sendJson(['error' => 'That slug is already in use.'], 409);
+                    break;
+                }
+
                 /* #1986 field-level parity — a caller without manage_org_licences
                    keeps whatever licence the org already holds (PRESERVE, never
                    reject and never blank), exactly as organisations.php ~L213
@@ -19838,17 +19852,13 @@ if ($action !== null) {
                     $licenceType = (string)($beforeOrg['LicenceType']   ?? 'none');
                     $licenceNum  = (string)($beforeOrg['LicenceNumber'] ?? '');
                 } else {
-                    /* A switched-off licence the call does not mention is kept. A
-                       switched-off type can be sent back unchanged, not newly chosen. */
-                    $storedType = (string)($beforeOrg['LicenceType'] ?? '');
-                    if (!array_key_exists('licence_type', $body) && $storedType !== '' && $storedType !== 'none'
-                        && !orgLicenceValidateType($db, $storedType)) {
-                        $licenceType = $storedType;
-                        if (!array_key_exists('licence_number', $body)) {
-                            $licenceNum = (string)($beforeOrg['LicenceNumber'] ?? '');
-                        }
-                    }
-                    if ($licenceType !== 'none' && !licenceKeyMayBeSaved($db, $licenceType, $storedType)) {
+                    /* A licence field left out keeps the stored value. A switched-off
+                       type can be sent back unchanged, not newly chosen. */
+                    $storedType = (string)($beforeOrg['LicenceType'] ?? '') ?: 'none';
+                    if (!$sent('licence_type'))   { $licenceType = $storedType; }
+                    if (!$sent('licence_number')) { $licenceNum  = (string)($beforeOrg['LicenceNumber'] ?? ''); }
+                    if ($sent('licence_type') && $licenceType !== 'none'
+                        && !licenceKeyMayBeSaved($db, $licenceType, $storedType)) {
                         sendJson(['error' => 'Unknown licence type.'], 400);
                         break;
                     }
@@ -19881,9 +19891,33 @@ if ($action !== null) {
                    able to change the licence set at all (the primary fields are
                    already preserved for them above), matching organisations.php
                    ~L284 which likewise skips the sync for such a caller. */
+                /* #2581 — only a call that sends a licence field touches the licence
+                   rows. The number goes with it only when it was sent, so one
+                   type's number is never copied onto another. */
                 if ($canEditOrgLicences) {
-                    $picked = array_map('strval', (array)($body['additional_licences'] ?? []));
-                    orgLicenceSyncSet($db, $id, $picked, $licenceType, $licenceNum);
+                    $number = $sent('licence_number') ? $licenceNum : '';
+                    if ($sent('additional_licences')) {
+                        /* The sent list replaces the extra licences ([] clears). */
+                        $picked = array_map('strval', (array)($body['additional_licences'] ?? []));
+                        orgLicenceSyncSet($db, $id, $picked, $licenceType, $number);
+                    } elseif ($sent('licence_type') && $licenceType === 'none' && $storedType !== 'none') {
+                        /* The main licence was cleared: remove it and nothing else
+                           (a switched-off one stays held, as everywhere). */
+                        orgLicenceSyncSet($db, $id, [], 'none', '', true,
+                            array_values(array_intersect([$storedType], licenceTypeKeys($db))));
+                    } elseif ($sent('licence_type') || $sent('licence_number')) {
+                        /* Add or renumber the main one; the others all stay. */
+                        orgLicenceSyncSet($db, $id, [], $licenceType, $number, false);
+                    }
+                    /* The sync never blanks a number, so a number sent empty is done here. */
+                    if ($sent('licence_number') && $licenceNum === '' && $licenceType !== 'none'
+                        && orgLicenceTableExists($db)) {
+                        $stmt = $db->prepare('UPDATE `tblOrganisationLicences` SET `LicenceNumber` = \'\'
+                                               WHERE `OrganisationId` = ? AND `LicenceType` = ?');
+                        $stmt->bind_param('is', $id, $licenceType);
+                        $stmt->execute();
+                        $stmt->close();
+                    }
                 }
 
                 $afterOrg = [
