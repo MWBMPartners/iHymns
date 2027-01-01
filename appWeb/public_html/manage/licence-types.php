@@ -52,9 +52,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         $action = (string)($_POST['action'] ?? '');
         try {
+            /* An unticked box sends nothing; on this form that means "off". */
+            $fields = $_POST + ['enabled' => 0];
             switch ($action) {
                 case 'create': {
-                    $v = licenceTypeAdminValidate($db, $_POST, true);
+                    $v = licenceTypeAdminValidate($db, $fields, true);
                     if ($v['errors']) { $error = implode(' ', $v['errors']); break; }
                     $id = licenceTypeAdminCreate($db, $v['norm'], $actorId);
                     logActivity('admin.licence_types.create', 'licence_type', (string)$id, [
@@ -66,7 +68,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 case 'update': {
                     $id = (int)($_POST['id'] ?? 0);
-                    $v  = licenceTypeAdminValidate($db, $_POST, false);
+                    $v  = licenceTypeAdminValidate($db, $fields, false);
                     if ($id <= 0)      { $error = 'Missing licence-type id.'; break; }
                     if ($v['errors'])  { $error = implode(' ', $v['errors']); break; }
                     licenceTypeAdminUpdate($db, $id, $v['norm'], $actorId);
@@ -103,12 +105,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-/* ----- Load for render (registry reader — degrades to the byte-exact fallback
-   when the table is absent; explicit $db bypasses the request cache so a
-   just-saved row shows immediately, finding 3). ----- */
+/* ----- Load for render: every row, switched-off ones included, each with its
+   id (#2578). Without the table, the built-in defaults, shown read-only. ----- */
 $licences = [];
 try {
-    $licences = licenceTypesAll($db);
+    $licences = $gates['hasTable'] ? licenceTypeAdminList($db) : licenceTypesAll($db);
 } catch (\Throwable $e) {
     $error = $error ?: ('Could not load licence types: ' . $e->getMessage());
 }

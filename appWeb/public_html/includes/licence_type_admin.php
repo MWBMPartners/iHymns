@@ -106,6 +106,28 @@ function licenceTypeAdminGates(\mysqli $db): array
 }
 
 /**
+ * Every licence type for the ADMIN list, keyed by LicenceKey, each with its row
+ * `id` (#2578). Unlike licenceTypesAll() — what the site acts on — this keeps
+ * switched-off rows, so they can be switched back on, and never substitutes the
+ * built-in defaults. Call only when the table exists.
+ */
+function licenceTypeAdminList(\mysqli $db): array
+{
+    $res = $db->query(
+        'SELECT Id, LicenceKey, Label, Description, ConfersTier, CoversJson,
+                RequiresNumber, Authority, AuthorityRef, Enabled, SortOrder, Source
+           FROM tblLicenceTypes
+          ORDER BY SortOrder ASC, LicenceKey ASC'
+    );
+    $out = [];
+    foreach ($res->fetch_all(MYSQLI_ASSOC) as $r) {
+        $row = licenceTypeFromRow($r);
+        if ($row !== null) { $out[$row['key']] = ['id' => (int)$r['Id']] + $row; }
+    }
+    return $out;
+}
+
+/**
  * Validate + normalise a licence-type field array. Returns the errors (empty on
  * success) and a `norm` array ready to bind. `LicenceKey` is IMMUTABLE on update
  * (too many stores reference it — the tier-Name precedent), so it is validated
@@ -177,6 +199,14 @@ function licenceTypeAdminValidate(\mysqli $db, array $f, bool $isCreate): array
     $norm['requires_number'] = !empty($f['requires_number']) ? 1 : 0;
     $norm['enabled']         = array_key_exists('enabled', $f) ? (!empty($f['enabled']) ? 1 : 0) : 1;
     $norm['sort_order']      = max(0, (int)($f['sort_order'] ?? 0));
+
+    /* On update a field that was not sent keeps its stored value; only a sent
+       blank or null clears it (the page's form has no authority fields). */
+    if (!$isCreate) {
+        foreach (['authority', 'authority_ref', 'enabled'] as $optional) {
+            if (!array_key_exists($optional, $f)) { unset($norm[$optional]); }
+        }
+    }
 
     return ['errors' => $errors, 'norm' => $norm];
 }
@@ -252,7 +282,7 @@ function licenceTypeAdminCreate(\mysqli $db, array $norm, ?int $actorUserId): in
 function licenceTypeAdminUpdate(\mysqli $db, int $id, array $norm, ?int $actorUserId): void
 {
     $existingCovers = null;
-    $stmt = $db->prepare('SELECT CoversJson FROM tblLicenceTypes WHERE Id = ? LIMIT 1');
+    $stmt = $db->prepare('SELECT CoversJson, Authority, AuthorityRef, Enabled FROM tblLicenceTypes WHERE Id = ? LIMIT 1');
     $stmt->bind_param('i', $id);
     $stmt->execute();
     $row = $stmt->get_result()->fetch_assoc();
@@ -262,6 +292,12 @@ function licenceTypeAdminUpdate(\mysqli $db, int $id, array $norm, ?int $actorUs
         if (is_array($dec)) { $existingCovers = $dec; }
     }
     $covers = licenceTypeAdminCoversMerge($existingCovers, $norm['covers']);
+    /* Fields the caller did not send (see licenceTypeAdminValidate). */
+    $norm += [
+        'authority'     => $row['Authority'] ?? null,
+        'authority_ref' => $row['AuthorityRef'] ?? null,
+        'enabled'       => (int)($row['Enabled'] ?? 0),
+    ];
 
     $stmt = $db->prepare(
         'UPDATE tblLicenceTypes

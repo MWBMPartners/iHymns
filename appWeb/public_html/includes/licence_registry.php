@@ -153,6 +153,41 @@ function licenceTypesTableExists(\mysqli $db): bool
 }
 
 /**
+ * One tblLicenceTypes row in the registry's shape, or null for a malformed key
+ * (never index by one). Shared with the admin list (licenceTypeAdminList()).
+ */
+function licenceTypeFromRow(array $r): ?array
+{
+    $key = (string)$r['LicenceKey'];
+    if (!licenceKeyValid($key)) { return null; }
+    $covers = null;
+    if ($r['CoversJson'] !== null && $r['CoversJson'] !== '') {
+        $decoded = json_decode((string)$r['CoversJson'], true);
+        if (is_array($decoded)) {
+            $covers = [];
+            foreach ($decoded as $ck => $qual) {
+                if (licenceCoverageKindValid((string)$ck)) { // drop unknown kinds, keep the row
+                    $covers[(string)$ck] = is_array($qual) ? $qual : [];
+                }
+            }
+        }
+    }
+    return [
+        'key' => $key,
+        'label' => (string)$r['Label'],
+        'description' => (string)$r['Description'],
+        'confersTier' => ($r['ConfersTier'] !== null && $r['ConfersTier'] !== '') ? (string)$r['ConfersTier'] : null,
+        'covers' => $covers,
+        'requiresNumber' => (int)$r['RequiresNumber'] === 1,
+        'authority' => ($r['Authority'] !== null && $r['Authority'] !== '') ? (string)$r['Authority'] : null,
+        'authorityRef' => ($r['AuthorityRef'] !== null && $r['AuthorityRef'] !== '') ? (string)$r['AuthorityRef'] : null,
+        'enabled' => (int)$r['Enabled'] === 1,
+        'sortOrder' => (int)$r['SortOrder'],
+        'source' => (string)$r['Source'],
+    ];
+}
+
+/**
  * THE licence-type registry, keyed by LicenceKey. Reads the live Enabled=1 rows
  * (ordered SortOrder, LicenceKey); on ANY failure path — table absent, throw,
  * zero rows — returns LICENCE_TYPES_FALLBACK (rule #28C). Request-cached when
@@ -180,33 +215,8 @@ function licenceTypesAll(?\mysqli $db = null): array
             if ($res !== false) {
                 $rows = [];
                 foreach ($res->fetch_all(MYSQLI_ASSOC) as $r) {
-                    $key = (string)$r['LicenceKey'];
-                    if (!licenceKeyValid($key)) { continue; } // never index by a malformed key
-                    $covers = null;
-                    if ($r['CoversJson'] !== null && $r['CoversJson'] !== '') {
-                        $decoded = json_decode((string)$r['CoversJson'], true);
-                        if (is_array($decoded)) {
-                            $covers = [];
-                            foreach ($decoded as $ck => $qual) {
-                                if (licenceCoverageKindValid((string)$ck)) { // drop unknown kinds, keep the row
-                                    $covers[(string)$ck] = is_array($qual) ? $qual : [];
-                                }
-                            }
-                        }
-                    }
-                    $rows[$key] = [
-                        'key' => $key,
-                        'label' => (string)$r['Label'],
-                        'description' => (string)$r['Description'],
-                        'confersTier' => ($r['ConfersTier'] !== null && $r['ConfersTier'] !== '') ? (string)$r['ConfersTier'] : null,
-                        'covers' => $covers,
-                        'requiresNumber' => (int)$r['RequiresNumber'] === 1,
-                        'authority' => ($r['Authority'] !== null && $r['Authority'] !== '') ? (string)$r['Authority'] : null,
-                        'authorityRef' => ($r['AuthorityRef'] !== null && $r['AuthorityRef'] !== '') ? (string)$r['AuthorityRef'] : null,
-                        'enabled' => (int)$r['Enabled'] === 1,
-                        'sortOrder' => (int)$r['SortOrder'],
-                        'source' => (string)$r['Source'],
-                    ];
+                    $row = licenceTypeFromRow($r);
+                    if ($row !== null) { $rows[$row['key']] = $row; }
                 }
                 if ($rows !== []) { $out = $rows; }
             }

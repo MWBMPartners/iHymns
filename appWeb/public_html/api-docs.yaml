@@ -18898,7 +18898,9 @@ paths:
       description: |
         The `key` is never changed — too many stores reference it — so it is
         ignored on update. Omitting `covers` clears coverage; a ticked kind
-        that already carried a qualifier object keeps it verbatim.
+        that already carried a qualifier object keeps it verbatim. Omitting
+        `enabled`, `authority` or `authority_ref` keeps the stored value; send
+        null (or blank) to clear an authority field.
         Editing `confers_tier`/`enabled` takes effect on members' resolved
         tiers immediately, even while content gating is off.
       security:
