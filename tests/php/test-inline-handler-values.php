@@ -19,7 +19,14 @@ declare(strict_types=1);
  *   3. the same for handlers built as strings in JavaScript;
  *   4. a PHP value inside a <script> must be JSON, a number, a fixed word or one
  *      of the server's own settings (version stamps, asset paths, the nonce);
- *   5. each users.php button finds every data- value its handler reads.
+ *   5. each users.php button finds every data- value its handler reads;
+ *   6. on…= names are matched in any letter case, and with no quotes round them;
+ *   7. a javascript: link is never built with a value in it.
+ *
+ * It cannot see: a handler or javascript: link assembled from pieces that do
+ * not contain those words, markup printed by a helper in another file, or an
+ * address taken from a record and used in href (a javascript: address stored in
+ * the database). tests/test-safe-html-building.js covers HTML built in scripts.
  * https://developer.mozilla.org/docs/Learn_web_development/Howto/Solve_HTML_problems/Use_data_attributes
  *
  * USAGE: php tests/php/test-inline-handler-values.php
@@ -102,7 +109,21 @@ function ihvCheckPhp(string $src): array
 {
     $bad = [];
     [$html, $blocks] = ihvSplit($src);
-    preg_match_all('/(?<![\w.$\-])on[a-z]+\s*=\s*(["\'])((?:(?!\1).)*)\1/s', $html, $attrs, PREG_SET_ORDER);
+    preg_match_all('/(?<![\w.$\-])on[a-z]+\s*=\s*(["\'])((?:(?!\1).)*)\1/si', $html, $attrs, PREG_SET_ORDER);
+    /* No quotes: the value ends at the first space, so nothing printed there is safe but a number. */
+    $markup = (string)preg_replace('/(<script\b[^>]*>).*?(<\/script>)/si', '$1$2', $html);
+    preg_match_all('/<[a-z][^<>]*?\son[a-z]+\s*=(?!\s*["\'])\s*([^\s>]*)/si', $markup, $bare);
+    foreach ($bare[1] as $value) {
+        preg_match_all('/\x01(\d+)\x01/', $value, $marks);
+        foreach ($marks[1] as $n) {
+            $block = $blocks[(int)$n];
+            $expr  = ihvEcho($block);
+            if ($expr === null && !preg_match('/\b(echo|print)\b/', $block)) { continue; }
+            if ($expr === null || !str_starts_with($expr, '(int)')) { $bad[] = 'value in an unquoted handler: ' . ($expr ?? trim($block)); }
+        }
+    }
+    preg_match_all('/\shref\s*=\s*(["\'])\s*javascript:(?:(?!\1)[^\x01])*\x01(\d+)\x01/i', $markup, $links);
+    foreach ($links[2] as $n) { $bad[] = 'value inside a javascript: link: ' . trim($blocks[(int)$n]); }
     foreach ($attrs as [$whole, $quote, $value]) {
         preg_match_all('/\x01(\d+)\x01/', $value, $marks, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
         foreach ($marks as $mark) {
@@ -127,12 +148,22 @@ function ihvCheckPhp(string $src): array
         $bad = array_merge($bad, ihvCheckJs($body));
     }
     /* A PHP string that opens a handler and leaves it open is about to join a value on. */
-    foreach (token_get_all($src) as $tok) {
+    $tokens = array_values(array_filter(token_get_all($src),
+        static fn($t) => !is_array($t) || !in_array($t[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)));
+    foreach ($tokens as $i => $tok) {
         if (!is_array($tok) || ($tok[0] !== T_CONSTANT_ENCAPSED_STRING && $tok[0] !== T_ENCAPSED_AND_WHITESPACE)) { continue; }
         $text = $tok[0] === T_CONSTANT_ENCAPSED_STRING ? substr($tok[1], 1, -1) : $tok[1];
         $text = str_replace(['\\"', "\\'"], ['"', "'"], $text);
-        if (preg_match('/[\s<]on[a-z]+=(?:"[^"]*|\'[^\']*)$/', $text)) {
+        if (preg_match('/[\s<]on[a-z]+=(?:"[^"]*|\'[^\']*)$/i', $text)) {
             $bad[] = 'a PHP string joins a value into a handler: ' . trim($text);
+        }
+        /* "javascript:…" then a joined or interpolated value. */
+        $next = $tokens[$i + 1] ?? null;
+        $joined = $tok[0] === T_CONSTANT_ENCAPSED_STRING
+            ? $next === '.'
+            : is_array($next) && in_array($next[0], [T_VARIABLE, T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES], true);
+        if ($joined && preg_match('/^\s*(?:[^"\']*href\s*=\s*["\'])?javascript:/i', $text)) {
+            $bad[] = 'a javascript: link built from a value: ' . trim($text);
         }
     }
     return $bad;
@@ -142,7 +173,7 @@ function ihvCheckPhp(string $src): array
 function ihvCheckJs(string $src): array
 {
     $bad = [];
-    preg_match_all('/[\s<\'"`]on[a-z]+=\\\\?(["\'])([^\n]*)/', $src, $found, PREG_SET_ORDER);
+    preg_match_all('/[\s<\'"`]on[a-z]+=\\\\?(["\'])([^\n]*)/i', $src, $found, PREG_SET_ORDER);
     foreach ($found as [$whole, $quote, $rest]) {
         /* The attribute ends at the first matching quote that is not escaped. */
         $value = preg_split('/(?<!\\\\)' . $quote . '/', $rest)[0];
@@ -150,7 +181,10 @@ function ihvCheckJs(string $src): array
             $bad[] = 'a handler built from a value: ' . trim($whole);
         }
     }
-    if (preg_match('/setAttribute\(\s*[\'"]on[a-z]+/', $src)) { $bad[] = 'setAttribute() of a handler'; }
+    /* Unquoted, in a string that builds markup: <a onclick=f(' + x + ')>. */
+    if (preg_match('/<[a-z][^<>\n]*\son[a-z]+=(?:\$\{|[^"\'\s>\\\\]*[\'"`]\s*\+)/i', $src)) { $bad[] = 'an unquoted handler built from a value'; }
+    if (preg_match('/[\'"`]\s*javascript:(?:[^\'"`\n]*\$\{|[^\'"`\n]*[\'"`]\s*\+)/i', $src)) { $bad[] = 'a javascript: link built from a value'; }
+    if (preg_match('/setAttribute\(\s*[\'"]on[a-z]+/i', $src)) { $bad[] = 'setAttribute() of a handler'; }
     return $bad;
 }
 
@@ -164,6 +198,24 @@ ok('a value added by a PHP string is found',
 ok('a value in a script is found', ihvCheckPhp('<script>var n = \'<?= htmlspecialchars($name) ?>\';</script>') !== []);
 ok('a handler built in a template is found', ihvCheckJs('el.innerHTML = `<a onclick="f(\'${name}\')">`;') !== []);
 ok('a handler built by joining is found', ihvCheckJs("h = '<a onclick=\"f(\\'' + name + '\\')\">';") !== []);
+ok('a handler in capital letters is found',
+    ihvCheckPhp('<button onClick="f(\'<?= htmlspecialchars($name) ?>\')">') !== []
+    && ihvCheckPhp('<button ONCLICK=\'f("<?= $name ?>")\'>') !== []);
+ok('an unquoted handler value is found', ihvCheckPhp('<button onclick=f(<?= htmlspecialchars($name) ?>)>') !== []);
+ok('an unquoted number is accepted', ihvCheckPhp('<button onclick=f(<?= (int)$id ?>)>') === []);
+ok('an unquoted handler built in a script is found',
+    ihvCheckJs("h = '<a onclick=f(' + name + ')>';") !== [] && ihvCheckJs('h = `<a onclick=${name}>`;') !== []);
+ok('a handler in capitals built in a script is found', ihvCheckJs('h = `<a onClick="f(\'${name}\')">`;') !== []);
+ok('a javascript: link with a printed value is found', ihvCheckPhp('<a href="javascript:f(<?= (int)$id ?>)">') !== []);
+ok('a javascript: link with a quoted printed value is found',
+    ihvCheckPhp('<a href="javascript:f(\'<?= htmlspecialchars($name) ?>\')">') !== []);
+ok('a javascript: link joined in PHP is found',
+    ihvCheckPhp('<?php $u = \'javascript:f(\' . $name . \')\';') !== []
+    && ihvCheckPhp('<?php $u = "javascript:f($name)";') !== []);
+ok('a javascript: link joined in a script is found',
+    ihvCheckJs("a.href = 'javascript:f(' + name + ')';") !== [] && ihvCheckJs('a.href = `javascript:f(${name})`;') !== []);
+ok('naming the scheme in order to refuse it is accepted',
+    ihvCheckPhp('<?php $no = [\'javascript:\', \'data:\'];') === [] && ihvCheckJs("if (u.startsWith('javascript:')) { return; }") === []);
 ok('data- values are accepted',
     ihvCheckPhp('<button data-n="<?= htmlspecialchars($name) ?>" onclick="f(this.dataset.n)">') === []);
 
