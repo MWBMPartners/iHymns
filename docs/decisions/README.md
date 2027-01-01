@@ -284,3 +284,5 @@ machine-detectable:
 | [D-238](238-a-merge-copies-details-across-and-keeps-the-other-copy-hidden.md) | 2027-01-01 | Merge copies details when confident, asks when unsure, keeps the other copy hidden | In force |
 | [D-239](239-copy-all-answers-details-only.md) | 2027-01-01 | Copy all in a run of merges answers details only | In force |
 | [D-240](240-exports-can-split-slides-every-few-lines.md) | 2027-01-01 | Slide exports can split every few lines, set by church, person or download | In force |
+| [D-241](241-how-a-leftover-line-is-handled-is-a-setting.md) | 2027-01-01 | What happens to a leftover line is a setting; strict count by default | In force |
+| [D-242](242-collections-get-a-slide-export-straight-after.md) | 2027-01-01 | Collections get a presentation export straight after | In force |
