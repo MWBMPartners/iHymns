@@ -21997,9 +21997,9 @@ if ($action !== null) {
 
         /* -----------------------------------------------------------------
          * Admin: update an existing musician registry row
-         * POST body: { id (required), name, notes?, biographical
-         *              fields, is_special_case?, is_group?,
-         *              links?, ipi? }
+         * POST body: { id (required), any of the edit form's fields }
+         * A key that is not sent is left as stored; a list that is sent is
+         * the whole list ([] removes all). See includes/musician_update.php.
          * The Name column is NOT changed here — renames have their own
          * endpoint because their blast radius is cross-table. If the
          * body's name field differs from the stored name we reject
@@ -22020,174 +22020,49 @@ if ($action !== null) {
                 break;
             }
 
-            $body = json_decode((string)file_get_contents('php://input'), true) ?: [];
-            $id          = (int)($body['id']           ?? 0);
-            $name        = trim((string)($body['name']         ?? ''));
-            $notesRaw    = trim((string)($body['notes']        ?? ''));
-            $birthPlace  = trim((string)($body['birth_place']  ?? '')) ?: null;
-            $deathPlace  = trim((string)($body['death_place']  ?? '')) ?: null;
-            $notes       = $notesRaw !== '' ? $notesRaw : null;
-            $rawLinks    = $body['links']   ?? null;
-            $ipi         = normaliseMusicianIpi($body['ipi']       ?? null);
-            $isni        = normaliseMusicianIsni($body['isni']      ?? null);
-            $aliases     = normaliseMusicianAliases($body['aliases'] ?? null);
-            $isSpecialCase = !empty($body['is_special_case']) ? 1 : 0;
-            $isGroup       = !empty($body['is_group'])        ? 1 : 0;
-            if ($isSpecialCase && $isGroup) { $isGroup = 0; }
-
-            /* Partial birth/death dates — same flexible-input parse as the
-               add endpoint (YYYY / MM/YYYY / DD/MM/YYYY → DATE + precision). */
-            $pb = partialDateParse((string)($body['birth_date'] ?? ''));
-            $pd = partialDateParse((string)($body['death_date'] ?? ''));
-
-            if ($id <= 0)               { sendJson(['error' => 'Person id required.'], 400); break; }
-            if ($name === '')           { sendJson(['error' => 'Name is required.'], 400); break; }
-            if (!$pb['ok']) { sendJson(['error' => 'birth_date: ' . $pb['error']], 400); break; }
-            if (!$pd['ok']) { sendJson(['error' => 'death_date: ' . $pd['error']], 400); break; }
-            $birthDate = $pb['date'];
-            $birthPrec = $pb['precision'];
-            $deathDate = $pd['date'];
-            $deathPrec = $pd['precision'];
+            $body = json_decode((string)file_get_contents('php://input'), true);
+            if (!is_array($body)) { $body = []; }
+            /* The web form's own markers have no meaning here: over the API a
+               list is removed only by sending it as []. */
+            unset($body['classification_sent'], $body['links_sent'], $body['ipi_sent'],
+                  $body['isni_sent'], $body['otherid_sent'], $body['aliases_sent']);
+            $id = is_scalar($body['id'] ?? null) ? (int)$body['id'] : 0;
+            if ($id <= 0) { sendJson(['error' => 'Person id required.'], 400); break; }
 
             try {
-                $db = getDbMysqli();
-                /* #833 — link normaliser resolves slug ↔ registry id via
-                   tblExternalLinkTypes, so it needs the live mysqli. */
-                $links = normaliseMusicianLinks($db, $rawLinks);
-                $stmt = $db->prepare(
-                    'SELECT Name, Notes, BirthPlace, BirthDate, DeathPlace, DeathDate
-                       FROM tblMusicians WHERE Id = ?'
-                );
-                $stmt->bind_param('i', $id);
-                $stmt->execute();
-                $beforeRow = $stmt->get_result()->fetch_assoc() ?: null;
-                $stmt->close();
-                if ($beforeRow === null) {
-                    sendJson(['error' => 'Person not found.'], 404);
-                    break;
-                }
-                if ((string)$beforeRow['Name'] !== $name) {
-                    sendJson([
-                        'error' => 'Use admin_musician_rename to change a person\'s name — the change cascades to every song that cites them.',
-                    ], 400);
-                    break;
-                }
+                /* The same save as the web form (#2582): only what was sent and
+                   differs from what is stored is written. */
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'musician_update.php';
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_suggest.php';
+                $db  = getDbMysqli();
+                $run = musicianUpdateFromInput($db, $id, $body);
 
-                $db->begin_transaction();
-                try {
-                    /* #1741 P4a — IsSpecialCase/IsGroup no longer in this
-                       SET clause; see the identically-commented block in
-                       admin_musician_add above. */
-                    $stmt = $db->prepare(
-                        'UPDATE tblMusicians
-                            SET Notes = ?, BirthPlace = ?, BirthDate = ?,
-                                DeathPlace = ?, DeathDate = ?
-                          WHERE Id = ?'
-                    );
-                    $stmt->bind_param('sssssi',
-                        $notes, $birthPlace, $birthDate, $deathPlace, $deathDate, $id);
-                    $stmt->execute();
-                    $stmt->close();
-
-                    /* #1741 P4a — THE ONE flags/Type write funnel. */
-                    $apiMusicianType = $isGroup ? 'group' : ($isSpecialCase ? 'other' : 'person');
-                    musicianTypeApply($db, $id, $apiMusicianType);
-
-                    /* Date precision flags — column-gated UPDATE, written
-                       unconditionally so clearing a date also clears its
-                       precision back to NULL. No-op on an un-migrated install. */
-                    musicianSaveDatePrecision($db, $id, $birthPrec, $deathPrec);
-
-                    /* Child rows: DELETE then INSERT — simpler than
-                       diffing and the per-person row counts are small
-                       (typically < 10 each). The child Ids change as a
-                       side effect, but no other table references them. */
-                    $del = $db->prepare('DELETE FROM tblMusicianExternalLinks WHERE MusicianId = ?');
-                    $del->bind_param('i', $id);
-                    $del->execute();
-                    $del->close();
-                    if ($links) {
-                        $linkStmt = $db->prepare(
-                            'INSERT INTO tblMusicianExternalLinks
-                                (MusicianId, LinkTypeId, Url, Note, SortOrder)
-                             VALUES (?, ?, ?, ?, ?)'
-                        );
-                        foreach ($links as $l) {
-                            $linkStmt->bind_param('iissi',
-                                $id, $l['type_id'], $l['url'], $l['label'], $l['sort_order']);
-                            $linkStmt->execute();
-                        }
-                        $linkStmt->close();
-                    }
-
-                    $del = $db->prepare('DELETE FROM tblMusicianIdentifiers WHERE MusicianId = ?');
-                    $del->bind_param('i', $id);
-                    $del->execute();
-                    $del->close();
-                    if ($ipi || $isni) {
-                        $idStmt = $db->prepare(
-                            'INSERT INTO tblMusicianIdentifiers
-                                (MusicianId, IdentifierType, IdentifierValue, NameUsed, Notes)
-                             VALUES (?, ?, ?, ?, ?)'
-                        );
-                        $type = 'ipi';
-                        foreach ($ipi as $r) {
-                            $idStmt->bind_param('issss',
-                                $id, $type, $r['number'], $r['name_used'], $r['notes']);
-                            $idStmt->execute();
-                        }
-                        $type = 'isni';
-                        foreach ($isni as $r) {
-                            $idStmt->bind_param('issss',
-                                $id, $type, $r['number'], $r['name_used'], $r['notes']);
-                            $idStmt->execute();
-                        }
-                        $idStmt->close();
-                    }
-                    /* Replace the alias set unconditionally — the curator's
-                       submitted list is the new truth, an empty list deletes
-                       all aliases. Schema-tolerant on installs where the
-                       table is absent (helper no-ops). */
-                    replaceMusicianAliases($db, $id, $aliases);
-                    $db->commit();
-                } catch (\Throwable $txErr) {
-                    $db->rollback();
-                    throw $txErr;
-                }
-
-                $afterRow = [
-                    'Notes'      => $notes,
-                    'BirthPlace' => $birthPlace,
-                    'BirthDate'  => $birthDate,
-                    'DeathPlace' => $deathPlace,
-                    'DeathDate'  => $deathDate,
-                ];
-                $changed = [];
-                foreach ($afterRow as $k => $v) {
-                    if ((string)($beforeRow[$k] ?? '') !== (string)($v ?? '')) {
-                        $changed[] = $k;
-                    }
+                /* #1862 — the death date feeds the public-domain suggestion. */
+                if (in_array('DeathDate', $run['changed'], true)) {
+                    pdRecomputeForMusicianName($db, $run['name']);
                 }
 
                 logActivity('api.admin.musician.update', 'musician', (string)$id, [
-                    'name'        => $name,
-                    'fields'      => $changed,
-                    'before'      => array_intersect_key($beforeRow, array_flip($changed)),
-                    'after'       => array_intersect_key($afterRow,  array_flip($changed)),
-                    'link_count'  => count($links),
-                    'alias_count' => count($aliases),
-                    'ipi_count'   => count($ipi),
-                    'isni_count'  => count($isni),
+                    'name'        => $run['name'],
+                    'fields'      => $run['changed'],
+                    'before'      => $run['before'],
+                    'after'       => $run['after'],
+                    'link_count'  => $run['link_count'],
+                    'alias_count' => $run['alias_count'],
+                    'ipi_count'   => $run['ipi_count'],
+                    'isni_count'  => $run['isni_count'],
                 ]);
 
                 sendJson([
                     'ok'             => true,
                     'id'             => $id,
-                    'name'           => $name,
-                    'fields_changed' => $changed,
+                    'name'           => $run['name'],
+                    'fields_changed' => $run['changed'],
                 ]);
-            } catch (MusicianLinkAddressException $e) {
-                /* a link that is not http or https: say which, nothing was saved */
+            } catch (MusicianUpdateNotFound $e) {
+                sendJson(['error' => $e->getMessage()], 404);
+            } catch (MusicianUpdateRefused | MusicianLinkAddressException $e) {
+                /* refused input: says what to correct, and nothing was saved */
                 sendJson(['error' => $e->getMessage()], 400);
             } catch (\Throwable $e) {
                 logActivityError('api.admin.musician.update', 'musician', (string)$id, $e);

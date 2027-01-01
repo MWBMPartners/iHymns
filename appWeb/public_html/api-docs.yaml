@@ -15375,6 +15375,11 @@ paths:
       deprecated: true
       summary: (DEPRECATED — use admin_musician_update) Update biographical metadata + replace child rows
       description: |
+        Only what is sent is changed. A key that is left out keeps its stored
+        value. A list (`links`, `ipi`, `isni`, `otherid`, `aliases`) that is
+        sent is the whole list: rows not in it are removed, `[]` removes all,
+        and `null` or leaving it out keeps it.
+
         The Name column is NOT changed by this endpoint — renames have
         their own endpoint (`admin_musician_rename`) because their
         blast radius is cross-table. If the body's `name` field differs
@@ -15391,12 +15396,7 @@ paths:
         content:
           application/json:
             schema:
-              allOf:
-                - $ref: "#/components/schemas/AdminMusicianInput"
-                - type: object
-                  required: [id]
-                  properties:
-                    id: { type: integer }
+              $ref: "#/components/schemas/AdminMusicianUpdateInput"
       responses:
         "200":
           description: Person updated
@@ -15412,7 +15412,7 @@ paths:
                     type: array
                     items: { type: string }
         "400":
-          description: "Validation error or name field doesn't match (use rename instead). Also a link that is not http or https: `error` names it and nothing is saved"
+          description: "Refused and nothing saved; `error` says why: a changed name (use rename), a link that is not http or https or has no type, a bad date or identifier, the same alternative name or identifier listed twice, or a value of the wrong shape"
         "403":
           description: >-
             The `manage_musicians` entitlement is required (`admin` and `global_admin` hold
@@ -15430,6 +15430,11 @@ paths:
       tags: [Admin — Musicians]
       summary: Update biographical metadata + replace child rows
       description: |
+        Only what is sent is changed. A key that is left out keeps its stored
+        value. A list (`links`, `ipi`, `isni`, `otherid`, `aliases`) that is
+        sent is the whole list: rows not in it are removed, `[]` removes all,
+        and `null` or leaving it out keeps it.
+
         The Name column is NOT changed by this endpoint — renames have
         their own endpoint (`admin_musician_rename`) because their
         blast radius is cross-table. If the body's `name` field differs
@@ -15446,12 +15451,7 @@ paths:
         content:
           application/json:
             schema:
-              allOf:
-                - $ref: "#/components/schemas/AdminMusicianInput"
-                - type: object
-                  required: [id]
-                  properties:
-                    id: { type: integer }
+              $ref: "#/components/schemas/AdminMusicianUpdateInput"
       responses:
         "200":
           description: Person updated
@@ -15467,7 +15467,7 @@ paths:
                     type: array
                     items: { type: string }
         "400":
-          description: "Validation error or name field doesn't match (use rename instead). Also a link that is not http or https: `error` names it and nothing is saved"
+          description: "Refused and nothing saved; `error` says why: a changed name (use rename), a link that is not http or https or has no type, a bad date or identifier, the same alternative name or identifier listed twice, or a value of the wrong shape"
         "403":
           description: >-
             The `manage_musicians` entitlement is required (`admin` and `global_admin` hold
@@ -32236,9 +32236,8 @@ components:
     AdminMusicianInput:
       type: object
       description: |
-        Shared input for `admin_musician_add` and the metadata
-        half of `admin_musician_update`. Add `id` (required)
-        for the latter via `allOf` composition.
+        Input for `admin_musician_add`. (`admin_musician_update` has
+        its own schema, `AdminMusicianUpdateInput`.)
       required: [name]
       properties:
         name:
@@ -32277,6 +32276,98 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/MusicianIpi"
+
+    AdminMusicianUpdateInput:
+      type: object
+      description: |
+        Input for `admin_musician_update`. Only `id` is required. A key that is
+        left out keeps its stored value; for a single value, `null` or `""`
+        clears it. Lists are described on the endpoint. In a list row, send
+        `id` to name the stored row; without it rows are matched by what they
+        hold. A row column that is left out keeps its stored value.
+      required: [id]
+      properties:
+        id: { type: integer }
+        name:
+          type: string
+          description: Optional. Must match the stored name.
+        type:
+          type: string
+          enum: [person, group, character, orchestra, other]
+        is_group:
+          type: boolean
+          description: A flag that is left out keeps its stored value, except that `true` here replaces a stored special case.
+        is_special_case:
+          type: boolean
+          description: Wins over `is_group` when both are true.
+        notes: { type: string, nullable: true }
+        biography: { type: string, nullable: true }
+        disambiguation: { type: string, nullable: true, maxLength: 255 }
+        first_names: { type: string, nullable: true }
+        surname: { type: string, nullable: true }
+        suffix: { type: string, nullable: true }
+        maiden_surname: { type: string, nullable: true }
+        musicbrainz_mbid: { type: string, nullable: true }
+        birth_place: { type: string, nullable: true }
+        birth_place_id: { type: integer, nullable: true }
+        birth_date:
+          type: string
+          nullable: true
+          description: YYYY, MM/YYYY, DD/MM/YYYY, YYYY-MM or YYYY-MM-DD. Sending back the stored date unchanged keeps how much of it is known.
+        death_place: { type: string, nullable: true }
+        death_place_id: { type: integer, nullable: true }
+        death_date:
+          type: string
+          nullable: true
+          description: As `birth_date`.
+        links:
+          type: array
+          nullable: true
+          items:
+            allOf:
+              - $ref: "#/components/schemas/MusicianLink"
+              - type: object
+                properties:
+                  id: { type: integer }
+                  type_id: { type: integer, description: May be sent instead of `type`. }
+        ipi:
+          type: array
+          nullable: true
+          items:
+            $ref: "#/components/schemas/MusicianIpi"
+        isni:
+          type: array
+          nullable: true
+          items:
+            $ref: "#/components/schemas/MusicianIpi"
+        otherid:
+          type: array
+          nullable: true
+          description: Other identifiers (VIAF, Wikidata and so on).
+          items:
+            type: object
+            required: [value]
+            properties:
+              id: { type: integer }
+              type: { type: string }
+              value: { type: string }
+              name_used: { type: string, nullable: true }
+              notes: { type: string, nullable: true }
+        aliases:
+          type: array
+          nullable: true
+          items:
+            type: object
+            required: [name]
+            properties:
+              id: { type: integer }
+              name: { type: string, maxLength: 255 }
+              sort_name: { type: string, nullable: true }
+              type: { type: string }
+              locale: { type: string, nullable: true }
+              is_primary: { type: boolean }
+              sort_order: { type: integer }
+              note: { type: string, nullable: true }
 
     AdminTuneCredit:
       type: object

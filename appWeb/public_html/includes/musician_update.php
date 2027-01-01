@@ -21,7 +21,8 @@ declare(strict_types=1);
  * each save. This core instead compares and writes differences only:
  *
  *   - a key that is absent from $in means "leave it alone" (a disabled field is
- *     not sent by a browser, so this also covers greyed-out fields);
+ *     not sent by a browser, so this also covers greyed-out fields); a list sent
+ *     as null is treated the same, and `[]` removes every row of that list;
  *   - a value equal to what is stored (ignoring line-ending style and outer
  *     spaces) means "leave it alone";
  *   - child lists are only looked at when the list itself was sent: the key is
@@ -31,6 +32,7 @@ declare(strict_types=1);
  *
  * $in uses the names of the edit drawer's fields (`notes`, `birth_date`,
  * `links[i][url]`, …), which are also the keys of the API body.
+ * A list where a text belongs (or text where a list belongs) is refused.
  *
  * @see https://www.php.net/manual/en/mysqli.begin-transaction.php
  */
@@ -40,6 +42,43 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'partial_date.php';
 
 /** Refused input: nothing was written. The message is meant for the person saving. */
 class MusicianUpdateRefused extends \InvalidArgumentException {}
+
+/** There is no musician with that id. */
+class MusicianUpdateNotFound extends MusicianUpdateRefused {}
+
+/** The single-value keys of $in, and the key each list's rows must carry. */
+const MUSICIAN_UPDATE_VALUE_KEYS = [
+    'name', 'type', 'notes', 'biography', 'disambiguation', 'musicbrainz_mbid',
+    'birth_place', 'birth_place_id', 'birth_date', 'death_place', 'death_place_id', 'death_date',
+    'first_names', 'surname', 'suffix', 'maiden_surname',
+    'suggested_first_names', 'suggested_surname', 'suggested_suffix', 'is_group', 'is_special_case',
+];
+const MUSICIAN_UPDATE_LIST_KEYS = [
+    'links' => 'url', 'ipi' => 'number', 'isni' => 'number', 'otherid' => 'value', 'aliases' => 'name',
+];
+
+/** Refuse input of the wrong shape, so a list is never saved as the word "Array". */
+function musicianCheckInputShape(array $in): void
+{
+    $single = static fn(mixed $v): bool => $v === null || is_scalar($v);
+    foreach (MUSICIAN_UPDATE_VALUE_KEYS as $key) {
+        if (!$single($in[$key] ?? null)) {
+            throw new MusicianUpdateRefused("Nothing was saved. “{$key}” must be a single value, not a list.");
+        }
+    }
+    foreach (MUSICIAN_UPDATE_LIST_KEYS as $key => $required) {
+        $rows = $in[$key] ?? null;
+        if ($rows === null) continue;
+        $ok = is_array($rows);
+        foreach ($ok ? $rows : [] as $row) {
+            $ok = $ok && is_array($row) && array_key_exists($required, $row)
+                && count(array_filter($row, $single)) === count($row);
+        }
+        if (!$ok) {
+            throw new MusicianUpdateRefused("Nothing was saved. “{$key}” must be a list of entries, each with “{$required}” and single values.");
+        }
+    }
+}
 
 /** Is the posted value just the stored one again? */
 function musicianFormSame(mixed $posted, mixed $stored): bool
@@ -114,7 +153,7 @@ function musicianPairRows(array $stored, array $posted, array $matchers): array
 /** The posted rows of one list, or null when the list was not sent at all. */
 function musicianPostedRows(array $in, string $key, string $required): ?array
 {
-    if (!array_key_exists($key, $in) && empty($in[$key . '_sent'])) return null;
+    if (!isset($in[$key]) && empty($in[$key . '_sent'])) return null;
     $rows = is_array($in[$key] ?? null) ? $in[$key] : [];
     /* A row with its main box empty is a blank or removed row. */
     return array_filter($rows, static fn($r): bool => is_array($r) && musTrimmed($r[$required] ?? '') !== '');
@@ -124,6 +163,20 @@ function musicianPostedRows(array $in, string $key, string $required): ?array
 function musicianPlanLinks(\mysqli $db, int $id, array $posted): array
 {
     $stored = musicianChildRows($db, 'tblMusicianExternalLinks', $id);
+    /* A row may name its type ("website") instead of giving the number. Turn the
+       name into the number first, so it pairs with the right stored link. */
+    $unknownName = [];
+    $bySlug = null;
+    foreach ($posted as $k => $row) {
+        $name = mb_strtolower(musTrimmed($row['type'] ?? ''));
+        if ($name === '' || (int)($row['type_id'] ?? 0) > 0) continue;
+        $bySlug ??= array_column(
+            $db->query('SELECT `Id`, `Slug` FROM `tblExternalLinkTypes`')->fetch_all(MYSQLI_ASSOC), 'Id', 'Slug'
+        );
+        $typeId = $bySlug[$name] ?? $bySlug[MUSICIAN_LEGACY_SLUG_MAP[$name] ?? ''] ?? null;
+        if ($typeId === null) $unknownName[$k] = true;
+        else $posted[$k]['type_id'] = (int)$typeId;
+    }
     [$pairs, $removed] = musicianPairRows($stored, $posted, [
         static fn(array $p, array $s): bool => musicianFormSame($p['url'], $s['Url'])
             && (int)($p['type_id'] ?? 0) === (int)$s['LinkTypeId'],
@@ -141,6 +194,8 @@ function musicianPlanLinks(\mysqli $db, int $id, array $posted): array
         $url = musTrimmed($row['url']);
         $s = isset($pairs[$k]) ? $stored[$pairs[$k]] : null;
         $typeId = (int)($row['type_id'] ?? 0);
+        /* An unrecognised type name never changes a stored link's type. */
+        if ($s !== null && isset($unknownName[$k])) $typeId = (int)$s['LinkTypeId'];
         if ($s === null || $typeId !== (int)$s['LinkTypeId']) {
             $typeId = resolveMusicianLinkTypeId($db, $row['type_id'] ?? null, $row['type'] ?? null)
                 ?? ($s !== null && $typeId === 0 && !isset($row['type']) ? (int)$s['LinkTypeId'] : ($allow[$k] ?? 0));
@@ -180,7 +235,8 @@ function musicianPlanLinks(\mysqli $db, int $id, array $posted): array
 function musicianPlanIdentifiers(\mysqli $db, int $id, array $lists): array
 {
     $all = musicianChildRows($db, 'tblMusicianIdentifiers', $id);
-    $plan = ['delete' => [], 'update' => [], 'insert' => []];
+    $plan = ['delete' => [], 'update' => [], 'insert' => [],
+             'keys' => array_map(static fn(array $r): string => (string)$r['IdentifierValue'], $all)];
     foreach ($lists as $list => $posted) {
         $generic = $list === 'otherid';
         $field = $generic ? 'value' : 'number';
@@ -281,11 +337,19 @@ function musicianPlanAliases(\mysqli $db, int $id, array $posted): array
         normaliseMusicianAliases($fresh),
         static fn(array $a): bool => !isset($have[mb_strtolower($a['name'])])
     ));
-    return ['delete' => $removed, 'update' => $updates, 'insert' => $inserts, 'count' => count($posted)];
+    return ['delete' => $removed, 'update' => $updates, 'insert' => $inserts, 'count' => count($posted),
+            'keys' => array_map(static fn(array $r): string => (string)$r['Name'], $stored)];
 }
 
-/** Delete, then change, then add (in that order so a unique key is free again). */
-function musicianApplyPlan(\mysqli $db, string $table, int $musicianId, array $plan, array $columns): void
+/**
+ * Delete, then change, then add (in that order so a unique key is free again).
+ *
+ * $unique names the columns a list may not repeat for one musician; the first is
+ * the value column. Rows swapping or passing on values are first moved to a
+ * temporary value, so each stored row keeps its Id and its other columns. A real
+ * repeat still meets the database's unique key and is refused in plain words.
+ */
+function musicianApplyPlan(\mysqli $db, string $table, int $musicianId, array $plan, array $columns, array $unique = []): void
 {
     if ($plan['delete']) {
         $del = $db->prepare("DELETE FROM `{$table}` WHERE `Id` = ? AND `MusicianId` = ?");
@@ -295,20 +359,41 @@ function musicianApplyPlan(\mysqli $db, string $table, int $musicianId, array $p
         }
         $del->close();
     }
-    foreach ($plan['update'] as $rowId => $changes) {
-        musicianWriteColumns($db, $table, (int)$rowId, $changes);
-    }
-    if ($plan['insert']) {
-        $names = '`MusicianId`, `' . implode('`, `', array_values($columns)) . '`';
-        $marks = implode(', ', array_fill(0, count($columns) + 1, '?'));
-        $ins = $db->prepare("INSERT INTO `{$table}` ({$names}) VALUES ({$marks})");
-        foreach ($plan['insert'] as $row) {
-            $vals = [$musicianId];
-            foreach (array_keys($columns) as $key) $vals[] = $row[$key];
-            $ins->bind_param('i' . str_repeat('s', count($columns)), ...$vals);
-            $ins->execute();
+
+    $updates = $plan['update'];
+    $rekeyed = array_filter($updates, static fn(array $c): bool => array_intersect_key($c, array_flip($unique)) !== []);
+    if (count($rekeyed) > 1) {
+        $key = $unique[0];
+        foreach ($rekeyed as $rowId => $changes) {
+            musicianWriteColumns($db, $table, (int)$rowId, [$key => '~moving~' . $rowId]);
+            $updates[$rowId][$key] = $changes[$key] ?? $plan['keys'][$rowId];
         }
-        $ins->close();
+    }
+
+    $value = '';
+    try {
+        foreach ($updates as $rowId => $changes) {
+            $value = (string)($unique ? ($changes[$unique[0]] ?? $plan['keys'][$rowId]) : '');
+            musicianWriteColumns($db, $table, (int)$rowId, $changes);
+        }
+        if ($plan['insert']) {
+            $names = '`MusicianId`, `' . implode('`, `', array_values($columns)) . '`';
+            $marks = implode(', ', array_fill(0, count($columns) + 1, '?'));
+            $ins = $db->prepare("INSERT INTO `{$table}` ({$names}) VALUES ({$marks})");
+            foreach ($plan['insert'] as $row) {
+                $vals = [$musicianId];
+                foreach (array_keys($columns) as $col) $vals[] = $row[$col];
+                $value = (string)($row['value'] ?? $row['name'] ?? '');
+                $ins->bind_param('i' . str_repeat('s', count($columns)), ...$vals);
+                $ins->execute();
+            }
+            $ins->close();
+        }
+    } catch (\mysqli_sql_exception $e) {
+        if ($e->getCode() !== 1062 || !$unique) throw $e;
+        throw new MusicianUpdateRefused($table === 'tblMusicianAliases'
+            ? "Nothing was saved. The alternative name “{$value}” is listed twice (capital letters and accents do not count as a difference). Remove or change one."
+            : "Nothing was saved. The identifier “{$value}” is listed twice for the same kind. Remove or change one.");
     }
 }
 
@@ -316,11 +401,13 @@ function musicianApplyPlan(\mysqli $db, string $table, int $musicianId, array $p
  * Update one registry row and its lists. The Name is never changed here.
  *
  * @throws MusicianUpdateRefused|MusicianLinkAddressException  Nothing was written.
+ *         MusicianUpdateNotFound (a MusicianUpdateRefused) when the id is unknown.
  * @return array{name:string,type:string,before:array,after:array,changed:list<string>,
  *               link_count:?int,ipi_count:?int,isni_count:?int,alias_count:?int}
  */
 function musicianUpdateFromInput(\mysqli $db, int $id, array $in): array
 {
+    musicianCheckInputShape($in);
     /* Warm the schema probes before the transaction opens. */
     $hasAliases = musicianAliasesTableExists($db);
 
@@ -331,7 +418,7 @@ function musicianUpdateFromInput(\mysqli $db, int $id, array $in): array
         $stmt->execute();
         $row = $stmt->get_result()->fetch_assoc() ?: null;
         $stmt->close();
-        if ($row === null) throw new MusicianUpdateRefused('Person not found.');
+        if ($row === null) throw new MusicianUpdateNotFound('Person not found.');
 
         /* A column this install does not have yet is simply not in $row. */
         $has = static fn(string $col): bool => array_key_exists($col, $row);
@@ -357,7 +444,10 @@ function musicianUpdateFromInput(\mysqli $db, int $id, array $in): array
         foreach (['birth_date' => 'Birth', 'death_date' => 'Death'] as $key => $prefix) {
             if (!array_key_exists($key, $in)) continue;
             $shown = musicianDateInput($db, $row[$prefix . 'Date'], $row[$prefix . 'DatePrecision'] ?? null);
-            if (musicianFormSame($in[$key], $shown)) continue;
+            /* The stored date sent back in full ("1500-01-01" for a year-only
+               date) is not a claim to know the day. */
+            $storedDate = substr((string)$row[$prefix . 'Date'], 0, 10);
+            if (musicianFormSame($in[$key], $shown) || ($storedDate !== '' && musTrimmed($in[$key]) === $storedDate)) continue;
             $p = partialDateParse((string)$in[$key]);
             if (!$p['ok']) throw new MusicianUpdateRefused($prefix . ' date: ' . $p['error']);
             if ((string)$p['date'] !== (string)$row[$prefix . 'Date']) $changes[$prefix . 'Date'] = $p['date'];
@@ -386,9 +476,14 @@ function musicianUpdateFromInput(\mysqli $db, int $id, array $in): array
                 : ((int)in_array($posted, ['group', 'orchestra'], true) !== $group
                     || (int)in_array($posted, ['character', 'other'], true) !== $special);
             if ($differs) $newType = $posted;
-        } elseif (array_key_exists('is_group', $in) || array_key_exists('is_special_case', $in) || !empty($in['classification_sent'])) {
-            $s = !empty($in['is_special_case']) ? 1 : 0;
-            $g = !$s && !empty($in['is_group']) ? 1 : 0;
+        } elseif (isset($in['is_group']) || isset($in['is_special_case']) || !empty($in['classification_sent'])) {
+            /* The form sends both boxes (an unticked one is simply absent). Any
+               other caller's missing flag keeps the stored value, except that
+               "is_group: true" on its own replaces a stored special case. */
+            $form = !empty($in['classification_sent']);
+            $s = isset($in['is_special_case']) ? (int)!empty($in['is_special_case'])
+                : ($form || !empty($in['is_group']) ? 0 : $special);
+            $g = $s ? 0 : (isset($in['is_group']) ? (int)!empty($in['is_group']) : ($form ? 0 : $group));
             if ($s !== $special || $g !== $group) $newType = $g ? 'group' : ($s ? 'other' : 'person');
         }
         $type = $newType ?? $storedType;
@@ -409,7 +504,7 @@ function musicianUpdateFromInput(\mysqli $db, int $id, array $in): array
             }
         }
         $name = (string)$row['Name'];
-        $wanted = array_key_exists('name', $in) ? musTrimmed($in['name']) : null;
+        $wanted = isset($in['name']) ? musTrimmed($in['name']) : null;
         if ($partsChanged && $individual) {
             $parts = [];
             foreach ($partCols as $key => $col) {
@@ -453,12 +548,14 @@ function musicianUpdateFromInput(\mysqli $db, int $id, array $in): array
         }
         if ($identifiers) {
             musicianApplyPlan($db, 'tblMusicianIdentifiers', $id, $identifiers,
-                ['type' => 'IdentifierType', 'value' => 'IdentifierValue', 'name_used' => 'NameUsed', 'notes' => 'Notes']);
+                ['type' => 'IdentifierType', 'value' => 'IdentifierValue', 'name_used' => 'NameUsed', 'notes' => 'Notes'],
+                ['IdentifierValue', 'IdentifierType']);
         }
         if ($aliases) {
             musicianApplyPlan($db, 'tblMusicianAliases', $id, $aliases,
                 ['name' => 'Name', 'sort_name' => 'SortName', 'type' => 'Type', 'locale' => 'Locale',
-                 'is_primary' => 'IsPrimary', 'sort_order' => 'SortOrder', 'note' => 'Note']);
+                 'is_primary' => 'IsPrimary', 'sort_order' => 'SortOrder', 'note' => 'Note'],
+                ['Name']);
         }
         $db->commit();
     } catch (\Throwable $e) {
