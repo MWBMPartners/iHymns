@@ -25839,9 +25839,10 @@ paths:
         success. One of `id` (a single song), `abbr` (a whole songbook) or
         `catalogue_id` (a Collection, in the order its page shows) selects the
         source; `catalogue_id` wins, then `id`. A Collection also needs the
-        `manage_songbooks` entitlement. A caller who is not an administrator
-        gets only the songs they may export; `X-Left-Out-Count` carries how
-        many were left out.
+        `manage_songbooks` entitlement. When the export rule
+        (#2439) is switched on, a caller who is not an administrator gets only
+        the songs they may export; it is not switched on yet, so every song goes
+        in. `X-Left-Out-Count` carries how many were left out.
       parameters:
         - name: action
           in: query

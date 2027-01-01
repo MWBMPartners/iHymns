@@ -1622,7 +1622,7 @@ foreach ($sections as $s) {
                         The button is shown to people who manage Songbooks and can also use the Song Editor. It is off for a Collection with no songs. Deleted songs are never included.
                     </p>
                     <p class="small">
-                        <strong>Why a song may be left out:</strong> only administrators can export every song. For anyone else, a song that their account or licence does not cover, that is not available, or that could not be checked is listed before the file is made and is not put in it. If no song is left, no file is made.
+                        <strong>Which songs go in:</strong> at present every song in the Collection, apart from deleted ones. A song that cannot be read is listed before the file is made and is not put in it. A stricter rule, where only administrators can export every song and anyone else gets only what their account or licence covers, is built but not yet switched on. Once it is, the songs it leaves out are listed the same way, and if no song is left, no file is made.
                     </p>
                     <div class="gotcha small">
                         <strong>Gotcha:</strong> A Collection never moves a song. Each song's home is still its songbook; a Collection just references it. Deleting a Collection leaves every member song untouched.
