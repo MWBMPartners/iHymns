@@ -42,6 +42,7 @@ export const STORAGE_PP7_ALBUM_UNSENT = 'ihymns_pp7_album_unsent';
 export const STORAGE_LINES_PER_SLIDE = 'ihymns_lines_per_slide';
 export const STORAGE_LINES_PER_SLIDE_UNSENT = 'ihymns_lines_per_slide_unsent';
 export const STORAGE_LINES_PER_SLIDE_OLD = 'ihymns_export_lines_per_slide';
+export const STORAGE_LINES_PER_SLIDE_MOVED = 'ihymns_lines_per_slide_moved';
 export const STORAGE_OWNER_ID       = 'ihymns_owner_id';
 
 /* Per-device flag: set once the local recently-viewed history has been

@@ -105,14 +105,14 @@ await test('a saved number above 8 is shown; the editor\'s old number is moved o
     assert.equal(box.select.value, '12');
     assert.ok(box.texts().includes('12 lines'));
     assert.equal(localStorage.getItem(rules.OLD_KEY), null);
-    assert.deepEqual(told, [rules.KEY], 'the account is told, or it never gets it');
-    rules.readSaved();
-    assert.equal(told.length, 1, 'once');
+    assert.deepEqual(told, [], 'not sent like a choice: the account may hold a newer number');
+    assert.equal(localStorage.getItem(rules.MOVED_KEY), '1', 'the sync settles it after reading the account');
     localStorage.clear();
     delete window.iHymnsApp;
     localStorage.setItem(rules.OLD_KEY, '3');
     rules.readSaved();
-    assert.equal(localStorage.getItem(rules.UNSENT_KEY), '1', 'with no sync on the page it is marked "not sent yet"');
+    assert.equal(localStorage.getItem(rules.MOVED_KEY), '1', 'the same with no sync on the page');
+    assert.equal(localStorage.getItem(rules.UNSENT_KEY), null);
     window.iHymnsApp = { syncStorage: (k) => told.push(k) };
     localStorage.clear();
     localStorage.setItem(rules.OLD_KEY, '0');
