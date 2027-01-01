@@ -1142,6 +1142,53 @@ function lyricsIngest_existingWords(\mysqli $db, string $songId): ?string
 }
 
 /**
+ * Of these songs, the one an earlier send of this kind MADE and nobody has
+ * verified yet, or null (#2567).
+ *
+ * The proof is the activity-log line the `lyrics_ingest` action writes with
+ * `created: true`. The song's own fields cannot show it: a hand-made or
+ * imported 'Misc' song looks the same, even with lyrics sent to it by id. A
+ * line older than the song belongs to a removed song that had the same ID.
+ * No line (never written, or cleared out by age) means no reuse.
+ *
+ * @param list<string> $songIds songs already known to have the title and words
+ */
+function lyricsIngest_earlierSentSong(\mysqli $db, array $songIds): ?string
+{
+    if ($songIds === []) {
+        return null;
+    }
+    try {
+        $marks = implode(',', array_fill(0, count($songIds), '?'));
+        /* @deleted-visible: identity resolver — see lyricsIngest_resolveSong().
+           @disabled-visible: identity resolver — the same song, whatever its book. */
+        $st = $db->prepare(
+            "SELECT s.*, l.Details AS SentDetails
+               FROM tblSongs s
+               JOIN tblActivityLog l ON l.EntityType = 'song' AND l.EntityId = s.SongId
+              WHERE s.SongId IN ($marks) AND s.Verified = 0
+                AND l.Action = 'lyrics.ingest' AND l.Result = 'success' AND l.CreatedAt >= s.CreatedAt"
+        );
+        $st->bind_param(str_repeat('s', count($songIds)), ...$songIds);
+        $st->execute();
+        $made = [];
+        $res = $st->get_result();
+        while ($r = $res->fetch_assoc()) {
+            if ((json_decode((string)$r['SentDetails'], true)['created'] ?? null) === true) {
+                $made[] = [(int)($r['IsDeleted'] ?? 0), strlen((string)$r['SongId']), (string)$r['SongId']];
+            }
+        }
+        $st->close();
+        sort($made);   /* a visible song first, then the earliest ID */
+        return $made[0][2] ?? null;
+    } catch (\Throwable $e) {
+        /* @lock-check-ignore: not a lock check; "cannot tell" never reuses. */
+        error_log('lyricsIngest_earlierSentSong: ' . $e->getMessage());
+        return null;
+    }
+}
+
+/**
  * Resolve the payload to a tblSongs.SongId, creating a provisional song if
  * nothing matches. $lyricsText (joined line text) seeds a created song's
  * FULLTEXT search column.
@@ -1149,7 +1196,8 @@ function lyricsIngest_existingWords(\mysqli $db, string $songId): ?string
  * A title match alone never attaches (D-190): the existing song must also have
  * the same words. Otherwise a separate, unverified song is created and
  * `notAttachedReason` says why: 'words_differ', 'no_words', 'words_unreadable'
- * or 'several_songs'.
+ * or 'several_songs'. When several songs tie, the unverified one an earlier send
+ * made is used again rather than making another (#2567).
  *
  * @return array{songId:string, matched:bool, created:bool, notAttachedReason?:?string}
  * @throws \RuntimeException on an explicit-but-missing songId, or no title to match/create.
@@ -1279,16 +1327,19 @@ function lyricsIngest_resolveSong(\mysqli $db, array $payload, string $lyricsTex
         /* Broader scan, bounded by a LIKE on the first normalized word so the
            cost stays small even as the catalogue grows. */
         $firstWord = preg_split('/\s+/', $norm)[0] ?? '';
-        if ($same === [] && $firstWord !== '' && mb_strlen($firstWord) >= 2) {
+        $widen = static function () use ($db, $firstWord, $compare): void {
+            if ($firstWord === '' || mb_strlen($firstWord) < 2) { return; }
             $like = '%' . $firstWord . '%';
-            /* @deleted-visible: identity resolver — see the marker at step 1. */
+            /* @deleted-visible: identity resolver — see the marker at step 1.
+               @disabled-visible: identity resolver — the same song, whatever its book. */
             $st = $db->prepare('SELECT SongId, Title FROM tblSongs WHERE Title LIKE ? LIMIT 300');
             $st->bind_param('s', $like);
             $st->execute();
             $wider = $st->get_result()->fetch_all(MYSQLI_ASSOC);
             $st->close();
             $compare($wider);
-        }
+        };
+        if ($same === []) { $widen(); }
 
         if (count($matches) > 0) {
             if (count($same) === 1) {
@@ -1323,7 +1374,14 @@ function lyricsIngest_resolveSong(\mysqli $db, array $payload, string $lyricsTex
                     return ['songId' => array_key_first($artistHit), 'matched' => true, 'created' => false];
                 }
             }
-            /* Ambiguous → fall through to create. */
+            /* Ambiguous. An earlier send may already have made its own song for these words
+               (#2567); it can be beyond the exact titles, so look wider first. */
+            $widen();
+            $earlier = lyricsIngest_earlierSentSong($db, $same);
+            if ($earlier !== null) {
+                return ['songId' => $earlier, 'matched' => true, 'created' => false];
+            }
+            /* None → fall through to create. */
         }
     }
 

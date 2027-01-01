@@ -65,6 +65,7 @@ $_GET = json_decode((string)getenv("T_GET"), true) ?: [];
 define("DB_HOST", getenv("T_HOST")); define("DB_USER", getenv("T_USER")); define("DB_PASS", (string)getenv("T_PASS"));
 define("DB_NAME", getenv("T_DB")); define("DB_PORT", (int)getenv("T_PORT"));
 require ' . var_export($web . '/includes/db_mysql.php', true) . ';
+require_once ' . var_export($web . '/includes/activity_log.php', true) . ';
 function sendJson($data, int $status = 200): void { echo "\n@@" . $status . "@@" . json_encode($data); }
 function apiKeyAuthorize($db, $scope) { return ["Id" => 1, "Label" => "test"]; }
 function apiKeyEnforceRateLimit($db, $key, $scope) { return true; }
@@ -201,6 +202,65 @@ chk('sent twice with an exact title: that song both times, none made', ($r['song
 $made = (string)($r['songId'] ?? '');
 [$code, $r2] = ingest(['title' => 'Deep Well?', 'ttml' => ttml(['Draw the water up'])]);
 chk('sent twice with neither exact title: at most one made, then reused', ($r2['songId'] ?? '') === $made && ($r2['created'] ?? null) === false && (int)one('SELECT COUNT(*) FROM tblSongs') === (int)$n + 1);
+
+echo "\n6d. several songs tie: a re-send reuses the song an earlier send made (#2567)\n";
+/** Send the same thing three times; the songs it landed on. */
+function thrice(string $title, array $words, array $extra = []): array
+{
+    $got = [];
+    for ($i = 0; $i < 3; $i++) {
+        [, $r] = ingest(['title' => $title, 'ttml' => ttml($words)] + $extra);
+        $got[] = $r + ['songId' => '', 'created' => null, 'matched' => null];
+    }
+    return $got;
+}
+/** One song made by the first send, and both later sends joined it. */
+function oneMade(array $got, string $countBefore): bool
+{
+    [$a, $b, $c] = $got;
+    return $a['created'] === true && $a['songId'] !== ''
+        && $b['songId'] === $a['songId'] && $b['created'] === false && $b['matched'] === true
+        && $c['songId'] === $a['songId'] && $c['created'] === false
+        && (int)one('SELECT COUNT(*) FROM tblSongs') === (int)$countBefore + 1;
+}
+foreach ([
+    'two identical exact titles' => ['Still Water', 'Still Water', 'Still Water'],
+    'titles differing by capitals' => ['Green Valley', 'GREEN VALLEY', 'Green valley'],
+    'titles differing by accents' => ['Café Hymn', 'Cafe Hymn', 'Cafe Hymn'],
+] as $what => [$first, $second, $sent]) {
+    $w = ['The same words for ' . $what];
+    $k = substr(md5($what), 0, 4);
+    seed("T{$k}-1", $first, $w);
+    seed("T{$k}-2", $second, $w);
+    $n = one('SELECT COUNT(*) FROM tblSongs');
+    $got = thrice($sent, $w);
+    chk("{$what}: one song made in three sends", oneMade($got, $n) && ($got[0]['notAttachedReason'] ?? '') === 'several_songs');
+    chk("{$what}: the tied songs gained nothing", one("SELECT COUNT(*) FROM tblLyrics WHERE SongId LIKE 'T{$k}-%' AND Source <> 'ihymns'") === '0');
+}
+$made = one("SELECT EntityId FROM tblActivityLog WHERE Action = 'lyrics.ingest' ORDER BY Id DESC LIMIT 1");
+$other = thrice('Café Hymn', ['Quite other words for this one']);
+chk('different words never join it', $other[0]['songId'] !== $made && $other[0]['songId'] !== '');
+
+/* Only a song this kind of send made, still unverified, may be reused. */
+$w = ['Lanterns on the water'];
+seed('Lamp-1', 'Lanterns', $w);
+seed('Lamp-2', 'Lanterns', $w);
+seed('Lamp-3', 'Lanterns', $w);
+$db->query("UPDATE tblSongs SET Verified = 0 WHERE SongId = 'Lamp-3'");
+[, $r] = ingest(['songId' => 'Lamp-3', 'ttml' => ttml($w)]);
+$n = one('SELECT COUNT(*) FROM tblSongs');
+$got = thrice('Lanterns', $w);
+chk('an unverified song no send made is not taken over, even after lyrics were sent to it by id', oneMade($got, $n) && $got[0]['songId'] !== 'Lamp-3');
+$mine = (string)$got[0]['songId'];
+$db->query("UPDATE tblSongs SET Verified = 1 WHERE SongId = '{$mine}'");
+$n = one('SELECT COUNT(*) FROM tblSongs');
+$got = thrice('Lanterns', $w);
+chk('once verified it is no longer reused: one new song, then that one', oneMade($got, $n) && $got[0]['songId'] !== $mine);
+$mine = (string)$got[0]['songId'];
+/* A record older than the song belongs to an earlier song that had the same id. */
+$db->query("UPDATE tblSongs SET CreatedAt = CURRENT_TIMESTAMP + INTERVAL 1 DAY WHERE SongId = '{$mine}'");
+[, $r] = ingest(['title' => 'Lanterns', 'ttml' => ttml($w)]);
+chk('a record older than the song does not count', ($r['songId'] ?? '') !== $mine && ($r['created'] ?? null) === true);
 
 echo "\n7. words that cannot be read\n";
 $bare = $name . '_bare';

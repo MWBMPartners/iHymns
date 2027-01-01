@@ -32,7 +32,21 @@ $check('punctuation between two numbers keeps them apart (#2448)',
     && _bulkImport_normalizeTitle('Psalm 2:3') === _bulkImport_normalizeTitle('psalm 2 3'));
 
 $check('a comma in a number is not a different title (#2448)',
-    _bulkImport_normalizeTitle('10,000 Reasons') === _bulkImport_normalizeTitle('10000 Reasons'));
+    _bulkImport_normalizeTitle('10,000 Reasons') === _bulkImport_normalizeTitle('10000 Reasons')
+    && _bulkImport_normalizeTitle('1,000,000 Voices') === _bulkImport_normalizeTitle('1000000 Voices'));
+
+/* #2448 — any other punctuation between two digits keeps the numbers apart. */
+foreach ([
+    ['Psalm 119:1-8', 'Psalm 119:18'], ['Verses 1-2', 'Verses 12'], ['Hymn 2.3', 'Hymn 23'],
+    ["Psalm 2\u{FF1A}3", 'Psalm 23'], ["Psalm \u{FF12}\u{FF1A}\u{FF13}", 'Psalm 23'], ["Psalm 1\u{2013}2", 'Psalm 12'],
+    ['Psalm 1/2', 'Psalm 12'], ['Psalm 1,2', 'Psalm 12'], ['Psalm 1,2345', 'Psalm 12345'], ['Psalm 1..2', 'Psalm 12'],
+    ["Psalm 2\u{00B7}3", 'Psalm 23'], ["Psalm 2'3", 'Psalm 23'],
+] as [$a, $b]) {
+    $check("\"{$a}\" is not \"{$b}\" (#2448)", _bulkImport_normalizeTitle($a) !== _bulkImport_normalizeTitle($b));
+}
+$check('the same numbers punctuated differently still match (#2448)',
+    _bulkImport_normalizeTitle('Psalm 119:1-8') === _bulkImport_normalizeTitle('psalm 119 1 8')
+    && _bulkImport_normalizeTitle("Psalm 2\u{FF1A}3") === _bulkImport_normalizeTitle('Psalm 2:3'));
 
 $dsn = getenv('IHYMNS_TEST_DSN') ?: '';
 $host = '127.0.0.1'; $port = 3306; $user = 'root'; $pass = '';

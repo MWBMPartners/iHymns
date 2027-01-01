@@ -1476,9 +1476,12 @@ function _bulkImport_normalizeTitle(string $title): string
        the lyrics-ingest song resolver and the duplicate-songs page all fold
        titles identically. require_once is idempotent + cheap. */
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'title_normalize.php';
-    /* #2448 — the shared fold drops punctuation, which would make "2:3" read as "23". Only the
-       colon: "10,000" and "10000" are the same number. */
-    return ihymns_normalize_title(preg_replace('/(?<=\p{N}):(?=\p{N})/u', ' ', $title) ?? $title);
+    /* #2448 — the shared fold drops punctuation, which would join two numbers: "1-8" would read
+       as "18" and "2.3" as "23". So any punctuation or symbols between two digits become a space.
+       The one exception is a thousands comma (a single comma before exactly three digits), so that
+       "10,000" and "10000" stay the same number. */
+    $title = preg_replace('/(?<=\p{N})(?![,\x{FF0C}]\p{N}{3}(?!\p{N}))[\p{P}\p{S}]+(?=\p{N})/u', ' ', $title) ?? $title;
+    return ihymns_normalize_title($title);
 }
 
 /**
