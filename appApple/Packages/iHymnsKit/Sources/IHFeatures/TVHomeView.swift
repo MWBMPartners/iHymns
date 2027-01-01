@@ -84,6 +84,16 @@ struct TVHomeView: View {
                 if let sotd = shelves.songOfTheDay {
                     TVShelfRow(title: "Song of the Day") { songTiles([sotd]) }
                 }
+                if !isFollowingService {
+                    // #2580: picked on the TV from the list it already holds (never by the server).
+                    TVShelfRow(title: "Shuffle") {
+                        Button { Task { await shuffle() } } label: {
+                            Label("Random song", systemImage: "shuffle").font(.title3).padding(24)
+                        }
+                        .buttonStyle(TVTileButtonStyle())
+                        .accessibilityHint("Shows a random song on the screen")
+                    }
+                }
                 if !shelves.books.isEmpty {
                     TVShelfRow(title: "Songbooks") {
                         ForEach(shelves.books) { book in
@@ -113,6 +123,11 @@ struct TVHomeView: View {
                 .accessibilityLabel(tile.spokenLabel)
                 .accessibilityHint("Shows this song on the screen")
         }
+    }
+
+    private func shuffle() async {
+        let outcome = await viewModel.randomSong()
+        if case .song(let song) = outcome { request(song.songId) } else { message = outcome.message }
     }
 
     private func songs(in book: TVBookTile) -> [TVSongTile] {

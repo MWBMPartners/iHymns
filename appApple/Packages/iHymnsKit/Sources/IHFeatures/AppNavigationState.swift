@@ -34,6 +34,7 @@
 // `AppRootViewModel+*.swift` siblings already establish, just for a type
 // that was never going to fit there in the first place.
 import IHAppSupport
+import IHModels
 import Observation
 import SwiftUI
 
@@ -60,6 +61,10 @@ public final class AppNavigationState {
     public var isPresentingKeyboardShortcutsHelp = false
     /// The Number screen asked for from a menu (Mac "Go to Number…", #2580).
     public var isPresentingNumberEntry = false
+    /// Goes up when a menu asks for a random song (Mac "Random Song").
+    public var shuffleRequests = 0
+    /// The last shuffled song, so the next shuffle gives a different one.
+    public var lastShuffledSong: SongID?
 
     /// #1415 — the ONE way an App Intent (`OpenSongIntent`/
     /// `PlaySongOfTheDayIntent`, `IHFeatures/AppIntents/`) hands a resolved

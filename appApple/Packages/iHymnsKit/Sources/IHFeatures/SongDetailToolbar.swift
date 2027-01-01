@@ -181,6 +181,8 @@ struct SongMoreMenu: View {
         #if os(iOS) || os(visionOS)
         Button { presentation.isEnteringNumber = true } label: { Label("Go to Number…", systemImage: "number") }
             .accessibilityIdentifier("song.goToNumber")
+        Button { presentation.shuffleRequests += 1 } label: { Label("Another Random Song", systemImage: "shuffle") }
+            .accessibilityIdentifier("song.shuffle")
         #endif
         SongPresentationMenuItems(songId: songId, isLoaded: isLoaded, state: presentation)
     }

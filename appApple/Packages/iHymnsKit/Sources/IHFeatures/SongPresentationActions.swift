@@ -23,6 +23,8 @@ final class SongPresentationState {
     var windowProblem: String?
     /// "Go to Number…" (#2580).
     var isEnteringNumber = false
+    /// Goes up on each "Another Random Song".
+    var shuffleRequests = 0
 }
 
 extension View {
@@ -30,6 +32,7 @@ extension View {
     func songPresentationActions(songId: SongID, title: String?, state: SongPresentationState,
                                  rootViewModel: AppRootViewModel) -> some View {
         screenAndWindowActions(songId: songId, title: title, state: state)
+            .modifier(SongPageShuffle(songId: songId, rootViewModel: rootViewModel, state: state))
             .numberEntrySheet(isPresented: Bindable(state).isEnteringNumber, rootViewModel: rootViewModel)
     }
 

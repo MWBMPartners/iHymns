@@ -223,6 +223,7 @@ public struct RootContainerView: View {
             }
             .numberEntrySheet(isPresented: $navigationState.isPresentingNumberEntry, rootViewModel: viewModel,
                               navigationState: navigationState)
+            .modifier(MenuShuffle(rootViewModel: viewModel, navigationState: navigationState))
             // #189 — one wiring point covers "screen appears" for every
             // top-level section: `initial: true` fires immediately for the
             // launch screen too (SwiftUI's documented `onChange(of:initial:

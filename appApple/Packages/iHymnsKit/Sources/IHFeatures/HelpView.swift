@@ -35,6 +35,7 @@ public struct HelpView: View {
         List {
             Section("Browse & Search") {
                 Text("Use the Songbooks tab to explore a hymnal, or the Search tab to find a song by title, number, or songbook. Tap the filter icon to narrow results by language. Know the hymn number? Tap \"Go to a Song Number\" on Home, or \"Go to Number…\" in a song's ... menu (Go menu on a Mac), type it and press Go.")
+                Text("Tap Shuffle at the top of Home, Search or Songbooks for a random song; touch and hold it to pick the songbook first. In a song, the ... menu has Another Random Song.")
             }
             Section("Reading a Song") {
                 Text("Open any song to read its lyrics. Tap Aa to change the text size, letter style and line spacing or to show chords; you can also pinch the words to resize them. The ... menu holds Compare, Save for Offline and Share, and the song's recording and sheet music appear under About this song.")

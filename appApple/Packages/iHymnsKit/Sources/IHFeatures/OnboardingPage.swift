@@ -49,7 +49,7 @@ public extension OnboardingPage {
         OnboardingPage(
             id: "search",
             title: "Find Any Song Instantly",
-            message: "Search by title, number, or songbook, and filter by language to find exactly what you need.",
+            message: "Search by title, number, or songbook, type a hymn number on the keypad, or tap Shuffle for a surprise.",
             systemImage: "magnifyingglass"
         ),
         OnboardingPage(

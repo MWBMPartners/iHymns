@@ -64,6 +64,7 @@ struct NumberEntryView: View {
             }
         }
         .navigationTitle("Number")
+        .shuffleToolbar(rootViewModel: rootViewModel, onPick: onClose == nil ? nil : onOpen)
         .toolbar {
             if let onClose {
                 ToolbarItem(placement: .cancellationAction) {

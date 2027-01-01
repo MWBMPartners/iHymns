@@ -209,6 +209,8 @@ struct IHymnsApp: App {
                 Divider()
                 Button("Go to Number…") { navigationState?.isPresentingNumberEntry = true }
                     .keyboardShortcut("g", modifiers: [.command, .shift])
+                Button("Random Song") { navigationState?.shuffleRequests += 1 }
+                    .keyboardShortcut("r", modifiers: [.command, .shift])
                 // "Find" is the conventional Mac verb for "take me to the
                 // search field" (Safari, Mail, Xcode all use ⌘F for their
                 // own in-window find/search) — here it means "switch to the

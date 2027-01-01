@@ -67,6 +67,7 @@ public struct SongbooksView: View {
     public var body: some View {
         content
             .navigationTitle("Songbooks")
+            .shuffleToolbar(rootViewModel: rootViewModel)
             // #2283 — a list screen keeps the tab bar when the side strip is full.
             .ihToolbarPrefers(.tabBar)
             .ihStandaloneDestination(for: Songbook.self) { songbook in

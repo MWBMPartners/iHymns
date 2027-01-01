@@ -27,6 +27,7 @@ public final class TVHomeViewModel {
     /// H2 (#2344): writes the Apple TV home-screen banner's note from what Home shows.
     private let topShelf: TopShelfPublisher
 
+    private var lastRandom: SongID?
     private(set) var songbooks: [Songbook] = []
     private(set) var recentlyProjected: [RecentlyProjectedEntry]
     /// True from a scope reset until the catalogue has been fetched again.
@@ -68,6 +69,13 @@ public final class TVHomeViewModel {
             ownTV: ownTV, isSignedIn: isSignedIn,
             songOfTheDay: sotd, songbooks: songbooks
         )
+    }
+
+    /// The "Random song" tile: from the list the server served this reader, never asked of the server.
+    func randomSong() async -> ShuffleOutcome {
+        let outcome = await rootViewModel.shuffle(current: lastRandom)
+        if case .song(let song) = outcome { lastRandom = song.songId }
+        return outcome
     }
 
     /// Every song of one book, from the filtered catalogue only, in number order.
