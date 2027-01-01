@@ -442,14 +442,14 @@
             "label": "ProPresenter 7+ Bundle (.probundle)",
             "exportKey": null,
             "coverage": "import-only",
-            "reason": "a ZIP container of .pro entries, pro7-adjacent — import-only, no format-export.js exporter"
+            "reason": "a ZIP container of .pro entries, pro7-adjacent — no format-export.js exporter; made by propresenter-export.js for songbooks and Collections, and not closure-tested"
         },
         {
             "id": "proplaylist",
             "label": "ProPresenter Playlist (.proplaylist)",
             "exportKey": null,
             "coverage": "import-only",
-            "reason": "a ProPresenter service-order container, pro7-adjacent — import-only, no format-export.js exporter"
+            "reason": "a ProPresenter service-order container, pro7-adjacent — no format-export.js exporter; made by propresenter-export.js for set lists and Collections, and not closure-tested"
         },
         {
             "id": "pptx",

@@ -255,6 +255,19 @@ There is currently no ZIP bundle option for ProPresenter 7+ in this UI
 different code path, not covered here). A ZIP of PP7 `.pro` files is
 still available via `tools/export-pro-sample.js --zip` (§3).
 
+### 4b-ii. A whole Collection — bundle and playlist (#2570)
+
+Use a small Collection with songs from two songbooks, and pick **2 lines per slide**.
+
+1. Open **Collections** (`/manage/catalogues`) and press **Export** on the Collection's row.
+2. Choose **ProPresenter 7+, songs only (Experimental)** and press **Export**.
+   - Expected: `<Collection title> [Bundle].probundle`, one `.pro` per song.
+3. Choose **ProPresenter 7+, as a playlist (Experimental)** and press **Export**.
+   - Expected: `<Collection title>.proplaylist`, the songs in the Collection's order.
+4. Open both in ProPresenter. Check every song is there, in order, two lines to a slide.
+
+Neither has been opened in the real program yet.
+
 ### 4c. Negative cases
 
 8. With no song open, click **ProPresenter 7+ `.pro`** in the Export
@@ -455,12 +468,11 @@ code.
   entry, aggregated into one summary. Media entries are **counted and
   named in the summary's `warnings[]`/`media_files[]`, never
   imported** — media ingest is a later phase (plan §6 / P4).
-- **NOT yet supported** (tracked as a later phase of epic #1968, not a
-  bug): `.proplaylist` (playlist export) is accepted by the file
-  picker (forward-wired) but shows a "coming in a future update" toast
-  — there is no server handler for it yet (P3). A ZIP containing plain
-  `.pro` files (no bundle manifest) DOES work via the existing ZIP
-  importer.
+- **`.proplaylist`** — a playlist (a service order). The songs inside it
+  are imported through the same `.pro` pipeline and the order becomes a
+  set list (`_bulkImport_processProplaylist()`,
+  `includes/song_importers.php`). A ZIP containing plain `.pro` files
+  (no bundle manifest) also works via the ZIP importer.
 
 ### 8.2 Content-sniff behaviour — why `.pro` needs one at all
 

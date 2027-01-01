@@ -51,7 +51,7 @@ with none of the behind-the-scenes technical detail.
 - **Two church service extras, switched off for now** — Song words on the big screen, and running a church service from a set list, stay off until your site's administrator turns them on.
 - **For song editors** — Song titles you type or import are now saved in Title Case, in the song’s own language (every word while no language is set), they follow a language you set later, and a tick keeps your own capitals. The previous Song Editor is retired. The current one can link the same hymn in other languages, export a song or whole songbook, and join or split sections. In the song editors, edits wait for **Save**, you are warned before leaving unsaved work, and deletes can be undone. Proclaim and EasyWorship exports are marked Experimental.
 - **More help for song editors** — Fuller history and restore, a Preview in singing order, reminders about missing details, and clearer messages when an import file is too big.
-- **For administrators** — Better Scan Import for hymn books, and settings and access choices arranged so they are easier to find.
+- **For administrators** — Better Scan Import for hymn books, and settings and access choices arranged so they are easier to find. **Export a Collection** too: send a whole Collection to your presentation program from the Collections page.
 
 ## 1.8.0 — 24 December 2026
 

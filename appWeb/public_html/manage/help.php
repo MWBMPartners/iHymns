@@ -1614,6 +1614,16 @@ foreach ($sections as $s) {
                     <p class="small">
                         Collections used to be called &ldquo;Catalogues&rdquo; in the admin area; you may still see that older name in a few places while the rename finishes rolling out. It's the same feature under either name.
                     </p>
+                    <h3 class="h6">Exporting a Collection to a presentation program</h3>
+                    <p>
+                        On <a href="/manage/catalogues">Collections</a>, press the <strong>Export</strong> button on a Collection&rsquo;s row, pick a format and the lines per slide, then press <strong>Export</strong>. You get one file holding the whole Collection. For ProPresenter 7+ you can have the songs only, or a playlist in the Collection&rsquo;s order. Entries marked <strong>Experimental</strong> have not yet been opened in the real program.
+                    </p>
+                    <p class="small">
+                        The button is shown to people who manage Songbooks and can also use the Song Editor. It is off for a Collection with no songs. Deleted songs are never included.
+                    </p>
+                    <p class="small">
+                        <strong>Why a song may be left out:</strong> only administrators can export every song. For anyone else, a song that their account or licence does not cover, that is not available, or that could not be checked is listed before the file is made and is not put in it. If no song is left, no file is made.
+                    </p>
                     <div class="gotcha small">
                         <strong>Gotcha:</strong> A Collection never moves a song. Each song's home is still its songbook; a Collection just references it. Deleting a Collection leaves every member song untouched.
                     </div>

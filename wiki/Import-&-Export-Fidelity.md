@@ -112,10 +112,14 @@ Formats `import2.php` accepts with no `format-export.js` exporter (or, for ProPr
 
 - **iHymns interchange (.json)** (`ihymns`) — native iHymns interchange JSON (#1633) — the editor exports it on the server (includes/ihymns_interchange.php, #1601), not through format-export.js; round trip tested by tests/php/test-ihymns-interchange.php. It holds words and main details only
 - **ProPresenter 7+ (.pro)** (`pro7`) — the ONE binary format deliberately excluded here — closure-tested separately by the sanctioned tests/php/test-pp7-roundtrip.php (see this file's header)
-- **ProPresenter 7+ Bundle (.probundle)** (`probundle`) — a ZIP container of .pro entries, pro7-adjacent — import-only, no format-export.js exporter
-- **ProPresenter Playlist (.proplaylist)** (`proplaylist`) — a ProPresenter service-order container, pro7-adjacent — import-only, no format-export.js exporter
+- **ProPresenter 7+ Bundle (.probundle)** (`probundle`) — a ZIP container of .pro entries, pro7-adjacent — no format-export.js exporter; made by propresenter-export.js for songbooks and Collections, and not closure-tested
+- **ProPresenter Playlist (.proplaylist)** (`proplaylist`) — a ProPresenter service-order container, pro7-adjacent — no format-export.js exporter; made by propresenter-export.js for set lists and Collections, and not closure-tested
 - **PowerPoint (.pptx)** (`pptx`) — path/archive-based (a zip of slide XML) — no format-export.js exporter; test-import-format-coverage.php names the same exemption for its own fixture-parses-clean check
 - **EasyWorship (.db)** (`easyworship`) — path/archive-based (a SQLite Songs.db) — no format-export.js exporter; test-import-format-coverage.php names the same exemption for its own fixture-parses-clean check
+
+## Exporting a Collection
+
+The Collections page exports a whole Collection with the same builders as a songbook export, a set-list playlist and the server's EasyWorship export; there is no separate Collection format. Only songs the person may export go in. None of these Collection files has been opened in the real programs yet.
 
 ## Confirmed defects
 
