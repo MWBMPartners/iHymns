@@ -23,6 +23,14 @@ import '../../manage/editor/slide-lines.js';
 import './export-churches.js';
 
 const rules = () => window.iHymnsSlideLines;
+
+/* In an export menu, Bootstrap takes Up and Down to move between the menu
+   items, before the list sees them. It listens on the document on the way
+   down, so this stops them one step earlier; the list still changes. */
+const keepArrows = (e) => {
+    if ((e.key === 'ArrowUp' || e.key === 'ArrowDown')
+        && e.target?.classList?.contains('slide-lines-select')) { e.stopPropagation(); }
+};
 const churchList = () => rules().churchesFrom(window.iHymnsExportChurches?.list());
 const unread = () => !!window.iHymnsExportChurches?.unread();
 const loadChurches = () => window.iHymnsExportChurches?.load() || Promise.resolve([]);
@@ -58,6 +66,8 @@ export function mountSlideLines(parent, where = {}) {
     const existing = parent.querySelector('.slide-lines');
     if (existing) { return existing; }
     const doc = parent.ownerDocument || document;
+    /* The same function each time, so it is only ever listening once. */
+    doc.defaultView?.addEventListener('keydown', keepArrows, true);
     const make = (tag, className, text) => {
         const el = doc.createElement(tag);
         el.className = className;
@@ -130,6 +140,9 @@ export function mountSlideLines(parent, where = {}) {
     panel.slideLinesOnce = null;
     let built = '';
     let asked = '';
+    /* The leftover last in force at 2 lines or more. At 1 line or the whole
+       section there is none to store, so it is held here for the way back. */
+    let kept = 'strict';
     /* What "My church's setting" would give, whatever is picked now. */
     const churchAnswer = () => {
         const saved = rules().readSaved();
@@ -192,6 +205,7 @@ export function mountSlideLines(parent, where = {}) {
         ask.hidden = !answer.ask;
         if (answer.ask) { askWhich(churchList()); }
         showLeftover(answer);
+        if (answer.lines >= 2) { kept = answer.leftover; }
         usual.hidden = !once || (once.mode === 'own'
             ? saved?.mode === 'own' && saved.lines === once.lines && saved.leftover === once.leftover
             : saved === null || saved.mode === 'org');
@@ -199,7 +213,8 @@ export function mountSlideLines(parent, where = {}) {
 
     select.addEventListener('change', () => {
         /* Another number keeps the leftover then in force (D-241). */
-        const own = { mode: 'own', lines: Number(select.value), leftover: inForce().leftover };
+        const now = inForce();
+        const own = { mode: 'own', lines: Number(select.value), leftover: now.lines >= 2 ? now.leftover : kept };
         if (where.settings) {
             rules().saveUsual(select.value === 'org' ? null : own);
             refresh();

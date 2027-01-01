@@ -175,22 +175,28 @@
             var n = count(Math.min(parseInt(old, 10), LIMITS.max));
             if (!n) return null;
             store({ mode: 'own', lines: n });
+            /* The account has not seen it: send it like any other choice. */
+            tellSync();
             return { mode: 'own', lines: n };
         } catch (e) { return null; /* storage blocked or damaged: nothing saved */ }
     }
 
-    /* Keep a choice the person made (null: not set) and tell the account sync.
-       The editors have no sync, so they leave a mark for the next page that has. */
-    function saveUsual(choice) {
-        var next = choice ? normalise(choice) : null;
-        if (choice && !next) return null;
-        store(next);
+    /* The editors have no sync, so they leave a mark for the next page that has. */
+    function tellSync() {
         var app = global.iHymnsApp;
         if (app && typeof app.syncStorage === 'function') {
             app.syncStorage(KEY);
         } else {
             try { global.localStorage.setItem(UNSENT_KEY, '1'); } catch (e) { /* nothing to send later */ }
         }
+    }
+
+    /* Keep a choice the person made (null: not set) and tell the account sync. */
+    function saveUsual(choice) {
+        var next = choice ? normalise(choice) : null;
+        if (choice && !next) return null;
+        store(next);
+        tellSync();
         listeners.slice().forEach(function (fn) {
             if (fn() === false) listeners.splice(listeners.indexOf(fn), 1);
         });

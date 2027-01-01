@@ -105,7 +105,15 @@ await test('a saved number above 8 is shown; the editor\'s old number is moved o
     assert.equal(box.select.value, '12');
     assert.ok(box.texts().includes('12 lines'));
     assert.equal(localStorage.getItem(rules.OLD_KEY), null);
-    assert.deepEqual(told, [], 'moving it over is not a change the person made');
+    assert.deepEqual(told, [rules.KEY], 'the account is told, or it never gets it');
+    rules.readSaved();
+    assert.equal(told.length, 1, 'once');
+    localStorage.clear();
+    delete window.iHymnsApp;
+    localStorage.setItem(rules.OLD_KEY, '3');
+    rules.readSaved();
+    assert.equal(localStorage.getItem(rules.UNSENT_KEY), '1', 'with no sync on the page it is marked "not sent yet"');
+    window.iHymnsApp = { syncStorage: (k) => told.push(k) };
     localStorage.clear();
     localStorage.setItem(rules.OLD_KEY, '0');
     assert.equal(rules.readSaved(), null);
@@ -168,6 +176,47 @@ await test('the leftover line: shown from 2 lines, changed for this download, ke
     assert.ok(box.usual.hidden);
     choose('even');
     assert.equal(box.usual.hidden, false, 'a different leftover can be made the usual');
+});
+
+await test('3 lines to 1 (or the whole section) and back keeps the leftover choice', async () => {
+    for (const where of [{}, { settings: true }]) {
+        localStorage.clear();
+        document.body.innerHTML = '<div class="box"></div>';
+        const box = document.querySelector('.box');
+        ui.mountSlideLines(box, where);
+        await settle();
+        const select = box.querySelector('select');
+        const pick = (v) => { select.value = v; select.dispatchEvent(new window.Event('change')); };
+        const join = box.querySelector('input[value="join"]');
+        pick('3');
+        join.checked = true;
+        join.dispatchEvent(new window.Event('change'));
+        for (const away of ['1', '0']) {
+            pick(away);
+            pick('3');
+            assert.equal((await ui.slideLinesFor(box)).leftover, 'join', `by way of ${away}, ${JSON.stringify(where)}`);
+        }
+    }
+});
+
+await test('in an export menu, Up and Down stay with the list and do not move to the next menu item', async () => {
+    const box = await mount([]);
+    /* As Bootstrap listens: on the document, before the event reaches the list. */
+    const taken = [];
+    const menuKeys = (e) => taken.push(e.key);
+    document.addEventListener('keydown', menuKeys, true);
+    const press = (el, key) => {
+        const event = new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+        el.dispatchEvent(event);
+        return event.defaultPrevented;
+    };
+    assert.equal(press(box.select, 'ArrowDown'), false, 'the list still changes');
+    press(box.select, 'ArrowUp');
+    assert.deepEqual(taken, []);
+    press(box.select, 'Escape');
+    press(box.usual, 'ArrowDown');
+    assert.deepEqual(taken, ['Escape', 'ArrowDown'], 'everything else is left to the menu');
+    document.removeEventListener('keydown', menuKeys, true);
 });
 
 await test('churches that differ only in the leftover are not asked about, nor one of them picked', async () => {
