@@ -282,6 +282,9 @@ export function mountDraftPanel(p, ctx) {
         const books = ctx.getSongbooks ? ctx.getSongbooks() : [];
         selBook.innerHTML = '';
         const list = books.slice();
+        /* An address or older draft may say "MISC" where the book is "Misc": use the book's own spelling. */
+        const same = list.find((b) => String(b.abbr).toUpperCase() === String(draft.songbook).toUpperCase());
+        if (same) { draft.songbook = same.abbr; }
         if (draft.songbook && !list.some((b) => b.abbr === draft.songbook)) { list.unshift({ abbr: draft.songbook, name: draft.songbook }); }
         list.forEach((b) => {
             const o = document.createElement('option');

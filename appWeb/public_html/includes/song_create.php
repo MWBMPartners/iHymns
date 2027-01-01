@@ -57,8 +57,22 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_title_store.php';
  * @param string  $normalizedTitle ed2_normalizeTitle($title).
  * @param string  $songbookAbbr
  */
+function songbookAbbrAsStored(\mysqli $db, string $abbr): string
+{
+    /* ELI5: a songbook may be written "Misc". Typing or sending "MISC" still
+       finds it (the database ignores capitals), so a new song must be stored with
+       the songbook's own spelling, or it shows up as a second, unknown book. */
+    $stmt = $db->prepare('SELECT Abbreviation FROM tblSongbooks WHERE Abbreviation = ? LIMIT 1');
+    $stmt->bind_param('s', $abbr);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_row();
+    $stmt->close();
+    return $row ? (string)$row[0] : $abbr;
+}
+
 function songInsertNewRow(\mysqli $db, string $songId, string $title, string $normalizedTitle, string $songbookAbbr): void
 {
+    $songbookAbbr = songbookAbbrAsStored($db, $songbookAbbr);
     $language = mediaLanguageOrUnknown(null);   // a brand-new song: nobody has said yet → und
     if (songPublicId_columnReady($db)) {
         $publicId = songPublicId_mintUnique($db);
@@ -261,7 +275,7 @@ function songCreateFromDraft(\mysqli $db, array $draft, ?int $userId, array $opt
 
     $songId = null;
     if (!empty($opts['numberedId']) && $number !== null) {
-        $usual = sprintf('%s-%04d', $abbr, $number);
+        $usual = sprintf('%s-%04d', $abbr, $number);   // $abbr is upper case here, as every song ID prefix is
         if (strlen($usual) <= 20 && !songRelocateIdTaken($db, $usual)) { $songId = $usual; }
     }
     $songId ??= ed2_allocateSongId($db, $abbr);
@@ -282,7 +296,7 @@ function songCreateFromDraft(\mysqli $db, array $draft, ?int $userId, array $opt
     }
     $strict = !empty($opts['strictRevision']);
     ed2_touchRevision($db, $songId, $userId, 'create', $strict, $strict);
-    return ['ok' => true, 'songId' => $songId, 'title' => $title];
+    return ['ok' => true, 'songId' => $songId, 'title' => $title, 'songbook' => songbookAbbrAsStored($db, $abbr)];
 }
 
 /**

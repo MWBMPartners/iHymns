@@ -1123,6 +1123,9 @@ function _bulkImport_saveSong(\mysqli $db, array $song): array
            constant count (rule #5 — the only legitimate interpolation into
            SQL); every value is bound. SongbookName denorm column dropped
            (WS-E #1013 ph2). */
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_create.php';
+        $songbookAbbr = songbookAbbrAsStored($db, (string)$songbookAbbr);
+
         $cols  = ['SongId', 'Number', 'Title', 'SongbookAbbr', 'Language',
                   'Copyright', 'TuneName', 'Ccli', 'Iswc', 'Verified',
                   'LyricsPublicDomain', 'MusicPublicDomain', 'HasAudio',
