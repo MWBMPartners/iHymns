@@ -79,24 +79,34 @@
         return true;
     }
 
+    /* How one unbroken run of `length` lines is cut when at most `per` fit on
+       a slide: the number of lines on each slide. `leftover` is how the lines
+       that do not divide evenly are handled (D-241). Only the default,
+       'strict' (5 at 2 is 2, 2, 1), is built; any other value means the same. */
+    function slideSizes(length, per, leftover) {
+        var sizes = [];
+        for (var rest = length; rest > 0; rest -= per) sizes.push(Math.min(per, rest));
+        return sizes;
+    }
+
     /* Which lines go on which slide: a list of slides, each a list of line
        numbers (from 0). `carried` holds the arrays that run beside the lines
        (chords, notes). When splitting, an empty line ends the slide and is
        dropped, unless a chord or note sits on it. With 0, every line is kept
        on one slide, exactly as it is. */
-    function slideRanges(lines, carried, n) {
+    function slideRanges(lines, carried, n, leftover) {
         var src = Array.isArray(lines) ? lines : [];
         var per = count(n) || 0;
         if (!per) return [src.map(function (line, i) { return i; })];
         var beside = (carried || []).filter(Array.isArray);
         var out = [];
-        var slide = [];
-        function close() { if (slide.length) out.push(slide); slide = []; }
+        var run = [];
+        function close() {
+            slideSizes(run.length, per, leftover).forEach(function (size) { out.push(run.splice(0, size)); });
+        }
         for (var i = 0; i < src.length; i++) {
             var empty = !holds(src[i]) && !beside.some(function (cells) { return holds(cells[i]); });
-            if (empty) { close(); continue; }
-            slide.push(i);
-            if (slide.length === per) close();
+            if (empty) { close(); } else { run.push(i); }
         }
         close();
         return out.length ? out : [[]];
