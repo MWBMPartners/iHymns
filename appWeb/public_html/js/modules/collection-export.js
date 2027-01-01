@@ -11,6 +11,9 @@
  *  export, set lists and the editors use. One pop-up serves every row of
  *  /manage/catalogues.
  *
+ *  The Export button is never `disabled` while it works: that would drop keyboard
+ *  focus to the page behind the pop-up. It says so with `aria-disabled` instead.
+ *
  *  Closing the pop-up part way means no file is saved. While a file is being
  *  built in the browser the pop-up cannot be closed, because the builders save
  *  the file themselves and cannot be stopped half way.
@@ -202,15 +205,31 @@ export function initCollectionExport(modal, overrides) {
     let run = 0;
     let building = false;
 
+    /* The row button that opened it, and whether it has since been put back. */
+    let opener = null;
+    let putBack = false;
+
+    /* Looks and reads as off, but keeps keyboard focus (`.disabled` is Bootstrap's look). */
+    const setOff = (button, off) => {
+        button.classList.toggle('disabled', off);
+        if (off) { button.setAttribute('aria-disabled', 'true'); } else { button.removeAttribute('aria-disabled'); }
+    };
     const busy = (working, locked) => {
         building = locked;
-        go.disabled = working;
+        setOff(go, working);
         format.disabled = working;
-        closers.forEach((button) => { button.disabled = locked; });
+        /* A <fieldset>, so this turns off every choice in it, the Album box's "Change" too. */
+        options.disabled = working;
+        closers.forEach((button) => setOff(button, locked));
     };
 
     modal.addEventListener('show.bs.modal', (event) => {
         const from = event.relatedTarget;
+        /* Shown again by script, with no button: a pop-up of its own (the ProPresenter
+           Album box) had put it away. It is still for the same Collection. */
+        if (!from && collection) { putBack = true; return; }
+        opener = from || null;
+        putBack = false;
         collection = from ? { id: from.dataset.collectionId, title: from.dataset.collectionTitle } : null;
         title.textContent = collection ? 'Export “' + collection.title + '”' : 'Export';
         progress.textContent = '';
@@ -224,10 +243,14 @@ export function initCollectionExport(modal, overrides) {
     modal.addEventListener('hidden.bs.modal', () => {
         run++;
         busy(false, false);
+        /* Bootstrap hands focus back to the row's button only the first time it closes. */
+        if (putBack) { opener?.focus(); }
     });
 
     go.addEventListener('click', async () => {
-        if (!collection || go.disabled) { return; }
+        if (!collection || go.getAttribute('aria-disabled') === 'true') { return; }
+        /* A mouse click does not focus a button in every browser; questions give focus back here. */
+        go.focus();
         const mine = run;
         const stopped = () => mine !== run;
         const ui = {
@@ -246,6 +269,8 @@ export function initCollectionExport(modal, overrides) {
             if (done) {
                 D.toast(done.message, done.kind, 8000);
                 part('cancel').click();   /* closes the pop-up (data-bs-dismiss) */
+            } else {
+                go.focus();
             }
         } catch (err) {
             if (stopped()) { return; }
@@ -254,6 +279,7 @@ export function initCollectionExport(modal, overrides) {
             progress.textContent = '';
             error.textContent = (err && err.plain) || collectionExportFailure(err);
             error.hidden = false;
+            go.focus();
         }
     });
 }

@@ -91,11 +91,18 @@ function popUp() {
     const handlers = {};
     const node = () => {
         const on = {};
-        return {
+        const attrs = {};
+        const me = {
             textContent: '', value: '', disabled: false, hidden: false,
             addEventListener: (type, fn) => { on[type] = fn; },
             fire: (type) => on[type]?.(),
+            setAttribute: (k, v) => { attrs[k] = String(v); },
+            getAttribute: (k) => attrs[k] ?? null,
+            removeAttribute: (k) => { delete attrs[k]; },
+            classList: { toggle: () => {} },
+            focus: () => { focused = me; },
         };
+        return me;
     };
     const parts = Object.fromEntries(['title', 'format', 'options', 'progress', 'error', 'go', 'cancel', 'close'].map((n) => [n, node()]));
     const fire = (type, extra = {}) => {
@@ -111,9 +118,17 @@ function popUp() {
     /* Closing, as Bootstrap does it: it may be refused. */
     const close = () => { if (fire('hide.bs.modal').prevented) { return false; } fire('hidden.bs.modal'); return true; };
     parts.cancel.click = close;
-    const open = (id, title) => fire('show.bs.modal', { relatedTarget: { dataset: { collectionId: id, collectionTitle: title } } });
-    return { modal, parts, open, close };
+    let from = null;
+    const open = (id, title) => {
+        from = { dataset: { collectionId: id, collectionTitle: title }, focus: () => { focused = from; } };
+        return fire('show.bs.modal', { relatedTarget: from });
+    };
+    const reshow = () => fire('show.bs.modal', {});
+    return { modal, parts, open, close, reshow, opener: () => from };
 }
+
+let focused = null;
+const off = (button) => button.getAttribute('aria-disabled') === 'true';
 
 const toasts = [];
 const shown = [];
@@ -205,7 +220,7 @@ await test('every song left out, or the person stopping, makes no file', async (
         p.open('5', 'Christmas');
         await press(p, format);
         assert.equal(made.length + saved.length + toasts.length, 0, format);
-        assert.equal(p.parts.go.disabled, false, format);
+        assert.equal(off(p.parts.go), false, format);
     }
     reset({ leftOut: ['A-2'], carryOn: false });
     const p = screen();
@@ -234,7 +249,7 @@ await test('a failure keeps the pop-up open, worded by the status', async () => 
             assert.match(p.parts.error.textContent, text, part + ' ' + status);
             assert.equal(p.parts.error.hidden, false);
             assert.equal(made.length + saved.length + toasts.length, 0, part + ' ' + status);
-            assert.equal(p.parts.go.disabled, false);
+            assert.equal(off(p.parts.go), false);
         }
     }
     reset({ lists: { 5: [] } });
@@ -252,7 +267,7 @@ await test('closing the pop-up part way saves nothing, and the next one starts c
         p.open('5', 'Christmas');
         const going = press(p, format);
         await settle(); await settle();
-        assert.equal(p.parts.go.disabled, true, hold + ': Export is off while working');
+        assert.equal(off(p.parts.go), true, hold + ': Export is off while working');
         const first = release;
         assert.ok(first, hold + ': the answer is being waited for');
         assert.equal(p.close(), true, hold);
@@ -261,7 +276,7 @@ await test('closing the pop-up part way saves nothing, and the next one starts c
         await going;
         assert.equal(made.length + saved.length + toasts.length, 0, hold + ' ' + format);
         assert.equal(p.parts.progress.textContent + p.parts.error.textContent, '', hold);
-        assert.equal(p.parts.go.disabled, false, hold);
+        assert.equal(off(p.parts.go), false, hold);
         release = null;
     }
 });
@@ -294,13 +309,84 @@ await test('it cannot be closed while a file is being built', async () => {
         const going = press(p, format);
         for (let i = 0; i < 20 && !finish; i++) { await settle(); }
         assert.equal(p.close(), false, format);
-        assert.equal(p.parts.cancel.disabled, true, format);
+        assert.equal(off(p.parts.cancel), true, format);
         finish();
         await going;
-        assert.equal(p.parts.cancel.disabled, false, format);
+        assert.equal(off(p.parts.cancel), false, format);
         assert.equal(toasts.length, 1, format);
         Object.assign(pp, { exportAllAsBundle: real.bundle, exportSetlistAsProplaylist: real.list });
     }
+});
+
+await test('put back after the Album box pop-up, it still exports the same Collection (#2570)', async () => {
+    reset();
+    const p = screen();
+    p.open('6', 'Easter');
+    /* The Album box hides this pop-up, then shows it again from script: no button, so no relatedTarget. */
+    p.close();
+    p.reshow();
+    assert.equal(p.parts.title.textContent, 'Export “Easter”');
+    await press(p, 'openSong');
+    assert.deepEqual(made.map((m) => m.songs), [['B-1']]);
+    assert.equal(toasts.length, 1);
+});
+
+await test('after that, closing it gives focus back to the row’s Export button', async () => {
+    reset();
+    const p = screen();
+    p.open('5', 'Christmas');
+    p.close();
+    p.reshow();
+    focused = null;
+    p.close();
+    assert.equal(focused, p.opener());
+});
+
+await test('the Export button keeps focus while it works, and gets it back when no file is made', async () => {
+    for (const [over, format] of [[{ hold: 'export_songs', leftOut: ['A-1', 'A-2', 'A-3'] }, 'openSong'],
+        [{ hold: 'export_songs', status: { export_songs: 500 } }, 'openSong']]) {
+        reset(over);
+        const p = screen();
+        p.open('5', 'Christmas');
+        focused = null;
+        const going = press(p, format);
+        await settle(); await settle();
+        /* A button that is `disabled` drops focus to the page behind the pop-up. */
+        assert.equal(p.parts.go.disabled, false);
+        assert.equal(off(p.parts.go), true);
+        assert.equal(focused, p.parts.go);
+        assert.equal(p.parts.options.disabled, true, 'lines per slide and the ProPresenter choices are off while it works');
+        assert.equal(p.parts.format.disabled, true);
+        focused = null;
+        release();
+        await going;
+        assert.equal(focused, p.parts.go);
+        assert.equal(p.parts.options.disabled, false);
+        release = null;
+    }
+});
+
+await test('a second press while it works does nothing', async () => {
+    reset({ hold: 'admin_catalogue_songs' });
+    const p = screen();
+    p.open('5', 'Christmas');
+    const going = press(p, 'openSong');
+    await settle();
+    await p.parts.go.fire('click');
+    assert.equal(asked.length, 1);
+    release();
+    await going;
+    release = null;
+});
+
+await test('the help does not promise a rule the site has not switched on (#2439)', async () => {
+    const released = !/const EXPORT_RULE_RELEASED = false;/.test(fs.readFileSync(path.join(PUB, 'includes/export_settings.php'), 'utf8'));
+    const help = fs.readFileSync(path.join(PUB, 'manage/help.php'), 'utf8');
+    const section = help.slice(help.indexOf('Exporting a Collection to a presentation program'), help.indexOf('id="external-links" class="help-section'));
+    assert.ok(section.length > 200, 'the section was not found');
+    assert.equal(/not yet switched on/.test(section), !released, released
+        ? 'the rule is released: rewrite the help without "not yet switched on"'
+        : 'EXPORT_RULE_RELEASED is false: say the limit is not yet switched on');
 });
 
 console.log('\ncollection export: ' + passed + ' passed, ' + failed + ' failed');

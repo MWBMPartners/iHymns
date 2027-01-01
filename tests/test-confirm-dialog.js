@@ -95,6 +95,24 @@ ok('discard id resolves', (await p) === 'discard');
 p = mod.chooseDialog({ body: 'b', choices }); dlg().dispatchEvent(new window.Event('hidden.bs.modal'));
 ok('dismiss resolves "stay"', (await p) === 'stay');
 
+/* ---- asked from inside another pop-up (#2570) ---- */
+window.document.body.insertAdjacentHTML('beforeend', '<div class="modal show" id="under" tabindex="-1"><button id="inner">x</button></div>');
+const under = window.document.getElementById('under');
+const trap = [];
+window.bootstrap.Modal.getInstance = (el) => (el === under
+    ? { _focustrap: { deactivate: () => trap.push('off'), activate: () => { trap.push('on'); under.focus(); } } } : null);
+window.document.getElementById('inner').focus();
+p = mod.confirmDialog({ body: 'x' });
+const asked = [...window.document.querySelectorAll('.modal')].pop();
+window.document.body.classList.remove('modal-open');   // what Bootstrap does as ours closes
+asked.querySelector('button[data-choice="cancel"]').click(); await p;
+ok('the pop-up underneath holds focus again', trap.join(',') === 'off,on', trap.join(','));
+ok('and focus is back on the button that asked', window.document.activeElement === window.document.getElementById('inner'));
+ok('and the page behind stays still (modal-open)', window.document.body.classList.contains('modal-open'));
+under.remove();
+window.document.body.classList.remove('modal-open');
+window.document.body.style.overflow = '';
+
 /* ---- delegation ---- */
 const off = mod.installConfirmDelegation(window.document);
 window.document.body.insertAdjacentHTML('beforeend',

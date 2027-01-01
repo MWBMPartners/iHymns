@@ -808,7 +808,7 @@ if ($hasSchema && !empty($catalogues)) {
                         <option value="<?= htmlspecialchars($fmtKey) ?>"><?= htmlspecialchars($fmtLabel) ?></option>
                     <?php endforeach; ?>
                 </select>
-                <div data-export-part="options"></div>
+                <fieldset data-export-part="options"></fieldset>
                 <div class="small text-body-secondary mt-2" role="status" data-export-part="progress"></div>
                 <div class="alert alert-danger small mt-2 mb-0" role="alert" data-export-part="error" hidden></div>
             </div>

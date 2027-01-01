@@ -17,7 +17,8 @@
  *     deletes anything. Escape and a click on the backdrop mean "cancel".
  *   - Text goes in with textContent, never innerHTML, so a title or a song name
  *     inside the message cannot inject markup.
- *   - Focus goes back to whatever had it before the dialog opened.
+ *   - Focus goes back to whatever had it before the dialog opened. Asked from inside
+ *     another pop-up, that one holds focus (and Escape) again afterwards.
  *   - If Bootstrap is not on the page the module falls back to the browser's
  *     own confirm(). That fallback is the ONLY native confirm() in the tree
  *     (guarded by tests/test-no-native-dialogs.js: any other live confirm( in the web
@@ -40,6 +41,22 @@ function bootstrapModal() {
 }
 
 /**
+ * Bootstrap does not stack pop-ups: ours switched off the one underneath's hold on
+ * keyboard focus and let the page behind scroll again. Put both back, or Tab walks
+ * the page behind it and Escape does nothing. `_focustrap` is Bootstrap's own
+ * (pinned) part: there is no public call. Without it only the focus hold is lost.
+ * https://getbootstrap.com/docs/5.3/components/modal/#how-it-works
+ */
+function holdAgain(under) {
+    if (!under.isConnected || !under.classList.contains('show')) { return; }
+    const doc = under.ownerDocument;
+    doc.body.classList.add('modal-open');
+    doc.body.style.overflow = 'hidden';
+    const trap = bootstrapModal()?.getInstance?.(under)?._focustrap;
+    if (trap) { trap.deactivate(); trap.activate(); }
+}
+
+/**
  * Build and show a modal, resolve with the id of the button pressed (or
  * `cancelId` when dismissed by Escape / backdrop / close).
  *
@@ -50,6 +67,8 @@ function showModal(spec) {
     const Modal = bootstrapModal();
     const doc = document;
     const trigger = doc.activeElement;
+    /* A pop-up already open, if this question is asked from inside one (#2570). */
+    const under = Array.from(doc.querySelectorAll('.modal.show')).pop() || null;
 
     return new Promise((resolve) => {
         const uid = 'ihymns-dlg-' + Math.random().toString(36).slice(2, 9);
@@ -103,6 +122,7 @@ function showModal(spec) {
 
         const finish = () => {
             root.remove();
+            if (under) { holdAgain(under); }
             if (trigger && typeof trigger.focus === 'function' && doc.contains(trigger)) {
                 try { trigger.focus(); } catch (_) { /* element may be gone */ }
             }
