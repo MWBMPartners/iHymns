@@ -282,3 +282,4 @@ machine-detectable:
 | [D-236](236-merge-asks-about-files-arriving-on-a-song-with-confirmed-music.md) | 2027-01-01 | Merge asks about files arriving on a song with confirmed music | In force |
 | [D-237](237-a-merge-moves-chords-only-when-certain.md) | 2027-01-01 | Merge moves chords only when certain, otherwise asks | Superseded in part by D-238 (asking before deleting chords) |
 | [D-238](238-a-merge-copies-details-across-and-keeps-the-other-copy-hidden.md) | 2027-01-01 | Merge copies details when confident, asks when unsure, keeps the other copy hidden | In force |
+| [D-239](239-copy-all-answers-details-only.md) | 2027-01-01 | Copy all in a run of merges answers details only | In force |
