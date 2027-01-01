@@ -94,6 +94,8 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
    forgets `$panelLinks` gets an empty (silently-no-op) panel rather than
    a PHP notice, matching every other partial in this codebase
    (external-links-section.php's isset()-guarded reads). */
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'external_link_helpers.php';
+
 $panelLinks     = (isset($panelLinks) && is_array($panelLinks)) ? $panelLinks : [];
 $panelHeading   = isset($panelHeading) ? (string)$panelHeading : 'Find this elsewhere';
 $panelAriaLabel = isset($panelAriaLabel) ? (string)$panelAriaLabel : $panelHeading;
@@ -135,9 +137,15 @@ if (!empty($panelLinks)):
                 <div class="text-uppercase small text-muted mb-1"><?= htmlspecialchars($catLabel) ?></div>
                 <div class="d-flex flex-wrap gap-2">
                     <?php foreach ($panelLinksByCat[$cat] as $l): ?>
-                        <a href="<?= htmlspecialchars((string)$l['url']) ?>"
+                        <?php /* Only a web address becomes a link; anything else is shown as text. */
+                              $isWeb = externalLinkRowUsable(1, (string)$l['url']); ?>
+                        <?php if ($isWeb): ?>
+                        <a href="<?= htmlspecialchars(trim((string)$l['url'])) ?>"
                            target="_blank" rel="noopener nofollow"
                            class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-2">
+                        <?php else: ?>
+                        <span class="d-inline-flex align-items-center gap-2 text-break">
+                        <?php endif; ?>
                             <?php if (!empty($l['iconClass'])): ?>
                                 <i class="<?= htmlspecialchars((string)$l['iconClass']) ?>" aria-hidden="true"></i>
                             <?php endif; ?>
@@ -148,7 +156,12 @@ if (!empty($panelLinks)):
                             <?php if (!empty($l['verified'])): ?>
                                 <i class="fa-solid fa-circle-check text-success small" aria-label="Verified" title="Verified"></i>
                             <?php endif; ?>
+                        <?php if ($isWeb): ?>
                         </a>
+                        <?php else: ?>
+                            <span class="text-muted small"><?= htmlspecialchars((string)$l['url']) ?></span>
+                        </span>
+                        <?php endif; ?>
                     <?php endforeach; ?>
                 </div>
             </div>
