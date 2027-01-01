@@ -126,4 +126,20 @@ struct AppleReviewFixTests {
     }
 
     // MARK: - Shuffle, sign-out and the empty answer
+
+    @Test("Offline Shuffle straight after launch picks only a saved song")
+    @MainActor
+    func shuffleBeforeTheFirstLoad() async throws {
+        let viewModel = try makeViewModel(spy: SpySpotlight(), status: 503, body: Data())
+        let summaries = try Self.summaries()
+        try await viewModel.offlineStore.replaceAllSongSummaries(summaries)
+        let detail = try APIClient.decodeSongDetail(from: ContractFixtures.songDetail())
+        try await viewModel.offlineStore.saveSongForOffline(detail)
+
+        // With the saved song as the current one, any unsaved song would be preferred.
+        let outcome = await viewModel.shuffle(current: detail.songId)
+
+        guard case .song(let song) = outcome else { Issue.record("no song: \(outcome)"); return }
+        #expect(song.songId == detail.songId)
+    }
 }

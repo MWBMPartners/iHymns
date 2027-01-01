@@ -61,11 +61,13 @@ enum SongShuffle {
 extension AppRootViewModel {
     /// One shuffle over what is held now, with the languages ticked in Search.
     func shuffle(book: String? = nil, current: SongID? = nil) async -> ShuffleOutcome {
-        var pool = await songPool()
-        if pool.songs.isEmpty {
-            await loadCatalogueIfNeeded()
-            pool = await songPool()
+        // Until the first load has ended nothing is known about the connection, and the stored list
+        // alone would offer songs that cannot be opened offline. So wait for it (#2580).
+        switch catalogueLoadState {
+        case .idle, .loading: await loadCatalogue()
+        case .loaded, .error: break
         }
+        let pool = await songPool()
         var generator = SystemRandomNumberGenerator()
         return SongShuffle.pick(from: pool, languages: selectedLanguages, book: book, current: current, using: &generator)
     }
