@@ -9,7 +9,8 @@
 // replaced by another (Next, Previous, a swipe, a pick in the iPad list, a related song and Back) can never
 // wipe out the other page's entry. A page inside a sheet does not register (`isInAdaptiveShell` is false
 // there, see `ihSheetScope`), because the strip and tab bar belong to the app's own screens.
-// https://developer.apple.com/documentation/swiftui/view/onappear(perform:)
+// #2580: what counts as "open" comes from `onScreenPresence`, not `onAppear`/`onDisappear`, which can
+// fire for a page that stays on screen (see `ScreenPresence.swift`).
 #if os(iOS)
 import SwiftUI
 
@@ -23,11 +24,12 @@ private struct SongPageRegistration: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onAppear { if inShell { navigationState?.songPageSections[token] = section; navigationState?.songPages[token] = buttonsShown } }
-            .onDisappear { navigationState?.songPages[token] = nil; navigationState?.songPageSections[token] = nil }
-            .onChange(of: buttonsShown) { _, shown in
-                // Only a page that is registered updates its entry (a page in a sheet never is).
-                if navigationState?.songPages[token] != nil { navigationState?.songPages[token] = shown }
+            .onScreenPresence(of: buttonsShown) { present in
+                // A page in a sheet is never counted. Only a real change is written, so nothing redraws twice.
+                let entry = present && inShell ? buttonsShown : nil
+                guard navigationState?.songPages[token] != entry else { return }
+                navigationState?.songPageSections[token] = entry == nil ? nil : section
+                navigationState?.songPages[token] = entry
             }
     }
 }

@@ -55,10 +55,13 @@ const RULES = [
             const pager = src(files, 'struct SongPagerView');
             if (!/\.registersBottomBar\(height: barHeight\)/.test(pager)) p.push('the set-list bar does not tell the shell its height');
             if (/@ScaledMetric/.test(host)) p.push('the lift scales with text size, but the bar buttons stay about 36 points high');
-            const reg = src(files, 'struct SongPageRegistration');
-            if (!/\.onAppear \{ if inShell \{ navigationState\?\.songPageSections\[token\] = section; navigationState\?\.songPages\[token\] = buttonsShown \} \}/.test(reg)) p.push('a page does not add its own entry on appear (only inside the app shell, never in a sheet)');
-            if (!/\.onDisappear \{ navigationState\?\.songPages\[token\] = nil; navigationState\?\.songPageSections\[token\] = nil \}/.test(reg)) p.push('a page does not remove only its own entry when it goes');
-            if (!/songPages\[token\] != nil \{ navigationState\?\.songPages\[token\] = shown \}/.test(reg)) p.push('a page does not update its own entry when its buttons slide away');
+            const reg = structBody(src(files, 'struct SongPageRegistration'), 'SongPageRegistration');
+            // #2580: "open" comes from the window the page is in, never from onAppear/onDisappear, which iPhone
+            // can send for a page that stays on screen.
+            if (!/\.onScreenPresence\(of: buttonsShown\) \{ present in/.test(reg)) p.push('a page does not follow whether it is on screen, or does not update when its buttons slide away');
+            if (/\.onAppear|\.onDisappear/.test(reg)) p.push('a page is counted from onAppear/onDisappear again (they can lie on iPhone, #2580)');
+            if (!/let entry = present && inShell \? buttonsShown : nil/.test(reg)) p.push('a page does not add its own entry only while on screen inside the app shell (never in a sheet)');
+            if (!/navigationState\?\.songPages\[token\] = entry/.test(reg)) p.push('a page does not set or remove only its own entry');
             if (!/@State private var token = UUID\(\)/.test(reg)) p.push('each page does not make its own key');
             const song = src(files, 'struct SongDetailView\\b: View');
             if (!/\.registersAsSongPage\(buttonsShown: !buttonsHidden/.test(song)) p.push('the song page is not in the list of open song pages');
@@ -72,8 +75,8 @@ const RULES = [
             (f) => mapFile(f, 'class AppNavigationState', (s) => s.replace('lift = tabBarHeight', 'lift = 0')),
             (f) => mapFile(f, 'class AppNavigationState', (s) => s.replace('inShownSection($0.key) && $0.value', '$0.value')),
             (f) => mapFile(f, 'struct SongPagerView', (s) => s.replace('.registersBottomBar(height: barHeight)', '')),
-            (f) => mapFile(f, 'struct SongPageRegistration', (s) => s.replace('.onDisappear { navigationState?.songPages[token] = nil; navigationState?.songPageSections[token] = nil }', '')),
-            (f) => mapFile(f, 'struct SongPageRegistration', (s) => s.replace('songPages[token] = nil', 'songPages.removeAll()')),
+            (f) => mapFile(f, 'struct SongPageRegistration', (s) => s.replace('.onScreenPresence(of: buttonsShown)', '.onAppear')),
+            (f) => mapFile(f, 'struct SongPageRegistration', (s) => s.replace('songPages[token] = entry', 'songPages.removeAll()')),
             (f) => mapFile(f, 'class AppNavigationState', (s) => s.replace('songPages.contains { inShownSection($0.key) && $0.value }', 'songPages.values.allSatisfy { $0 }')),
             (f) => mapFile(f, 'class AppNavigationState', (s) => s.replace('var songPages: [UUID: Bool] = [:]', 'var songPage = false')),
             (f) => mapFile(f, 'struct SongComparisonView\\b: View', (s) => s.replace('.registersAsSongPage(buttonsShown: buttonsAtBottom)', '')),
@@ -144,7 +147,7 @@ const RULES = [
             const mod = src(files, 'struct SongKeepAwakeModifier');
             const rules = src(files, 'enum SongKeepAwakeRules');
             if (!/holdsAgainAfterReset\(reasonRaw: String\?, onScreen: Bool\)[^{]*\{\s*onScreen &&/.test(rules)) p.push('the rule does not require the song to be on screen');
-            if (!/\.onAppear \{ onScreen = true/.test(mod) || !/\.onDisappear \{ onScreen = false/.test(mod)) p.push('the song modifier does not track being on screen');
+            if (!/\.onScreenPresence\(of: true\) \{ present in\s*onScreen = present/.test(mod) || !/release\(owner\)/.test(mod)) p.push('the song modifier does not track being on screen');
             if (!/onScreen: onScreen\)/.test(mod)) p.push('the song modifier does not pass onScreen to the rule');
             const pager = src(files, 'struct SongPagerView');
             if (!/\.onAppear \{ onScreen = true/.test(pager) || !/onScreen = false/.test(pager)) p.push('the pager does not track being on screen');
@@ -155,6 +158,7 @@ const RULES = [
         },
         breaks: [
             (f) => mapFile(f, 'struct SongKeepAwakeModifier', (s) => s.replace('onScreen: onScreen)', 'onScreen: true)')),
+            (f) => mapFile(f, 'struct SongKeepAwakeModifier', (s) => s.replace('onScreen = present', 'onScreen = true')),
             (f) => mapFile(f, 'struct SongPagerView', (s) => s.replace('if isService, scenePhase == .active, SongKeepAwakeRules.holdsAgainAfterReset', 'if isService, SongKeepAwakeRules.holdsAgainAfterReset')),
         ],
     },

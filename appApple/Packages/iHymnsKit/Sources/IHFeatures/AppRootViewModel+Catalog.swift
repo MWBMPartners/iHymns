@@ -45,6 +45,10 @@ struct CatalogueWork {
     var generation = 0
     var load: (generation: Int, task: Task<Void, Never>)?
     var indexSync: Task<Void, Never>?
+    /// How many times a list has been asked for, so sign-out can tell whether one was while it was clearing.
+    var asks = 0
+    /// The stored list was told to go, so an empty answer is believed even if deleting it failed.
+    var storedListForgotten = false
 }
 
 extension AppRootViewModel {
@@ -72,6 +76,7 @@ extension AppRootViewModel {
     /// (sign-out and the TV's reset, say) make one request. (#2580)
     @discardableResult
     func startCatalogueLoad() -> Task<Void, Never> {
+        catalogueWork.asks += 1
         if let running = catalogueWork.load, running.generation == catalogueWork.generation { return running.task }
         catalogueLoadState = .loading
         let generation = catalogueWork.generation
@@ -88,11 +93,12 @@ extension AppRootViewModel {
             // An empty answer does not wipe a list already held (#2580). When the songs this person
             // may see change, the held list is removed first (rule 57), so empty then stays empty.
             var held: [SongSummary] = []
-            if songs.isEmpty {
+            if songs.isEmpty, !catalogueWork.storedListForgotten {
                 await catalogueWork.indexSync?.value
                 held = (try? await offlineStore.allSongSummaries()) ?? []
                 guard generation == catalogueWork.generation else { return }
             }
+            if !songs.isEmpty { catalogueWork.storedListForgotten = false }
             if held.isEmpty {
                 catalogueLoadState = .loaded(songs)
                 // #1415 — best-effort, in the background: a fresh catalogue is

@@ -144,11 +144,17 @@ public final class SongDetailViewModel {
     /// regardless of current state — all three run CONCURRENTLY (`async
     /// let`), each updating its own `LoadState` independently as it
     /// completes, rather than one slow/failed call gating the others.
+    ///
+    /// The fetch runs in its own task (#2580): iPhone can tell a page that stays on screen that it has
+    /// gone, which cancels the page's `.task`. Cancelled work would be stored as "Couldn't Load Song".
     public func load() async {
         loadState = .loading
         songLinksState = .loading
         relatedSongsState = .loading
+        await Task { await self.fetchAll() }.value
+    }
 
+    private func fetchAll() async {
         async let detail: Void = loadPrimaryDetail()
         async let links: Void = loadSongLinks()
         async let related: Void = loadRelatedSongs()
@@ -168,6 +174,10 @@ public final class SongDetailViewModel {
     public func loadForReadingOnly() async {
         guard case .idle = loadState else { return }
         loadState = .loading
+        await Task { await self.fetchForReading() }.value
+    }
+
+    private func fetchForReading() async {
         do {
             loadState = .loaded(try await rootViewModel.songDetail(id: songId))
         } catch let error as APIError {

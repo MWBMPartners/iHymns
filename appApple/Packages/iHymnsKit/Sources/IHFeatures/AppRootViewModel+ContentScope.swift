@@ -43,17 +43,20 @@ public enum ContentScopeReset {
 
 extension AppRootViewModel {
     /// Compares the server's answer with the last one remembered and empties everything saved for
-    /// the other kind of reader when it changed. `nil` (rule off) changes nothing.
+    /// the other kind of reader when it changed. `nil` (rule off) changes nothing. A first answer of
+    /// "public-domain" empties too (#2580): what is on the device may have been fetched while the rule
+    /// was off, with every song in it, and there is no record to say otherwise.
     func applyContentScope(_ scope: ContentScope?, memory: ContentScopeMemory = ContentScopeMemory()) async {
         let decision = ContentScopeChange.decide(previous: memory.load(), next: scope)
-        if decision == .clear {
+        let empties = decision == .clear || (decision == .remember && scope == .publicDomain)
+        if empties {
             TopShelfClearing.clearNow() // H2: before anything else is emptied
             await clearContentScopedLocalData()
         }
         if decision != .none, let scope {
             memory.save(scope)
         }
-        if decision == .clear {
+        if empties {
             // Hold only what the server now serves this reader.
             await loadCatalogue()
         }
@@ -79,6 +82,7 @@ extension AppRootViewModel {
         // Whether any screen had asked for the song list (if none had, there is nothing to refill).
         var listWasAskedFor = true
         if case .idle = catalogueLoadState { listWasAskedFor = false }
+        let asksBefore = catalogueWork.asks
         if memory.load() == .licensed {
             await clearContentScopedLocalData(post: false)
         } else {
@@ -92,7 +96,8 @@ extension AppRootViewModel {
         // Always: the song on screen may be there only because of the account that just left.
         ContentScopeReset.post(.signedOut, on: contentScopeCenter)
         // Fetch again as the reader now is. Not awaited: sign-out must not wait for the network.
-        if listWasAskedFor { startCatalogueLoad() }
+        // A screen may also have asked while the clearing ran; its answer was thrown away (#2580).
+        if listWasAskedFor || catalogueWork.asks != asksBefore { startCatalogueLoad() }
     }
 
     /// Empties every store that can hold song titles or words for the other kind of reader.
@@ -109,6 +114,7 @@ extension AppRootViewModel {
     /// Empties the song list kept on the device and in Spotlight.
     func forgetStoredSongList() async {
         await discardCatalogue()
+        catalogueWork.storedListForgotten = true
         try? await offlineStore.removeAllSongSummaries()
         await spotlightIndexer.removeAll()
         // Again: a load begun while the two above were emptying may have read what they held.

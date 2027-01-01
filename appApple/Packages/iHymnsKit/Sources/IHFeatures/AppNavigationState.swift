@@ -112,6 +112,8 @@ public final class AppNavigationState {
     /// ELI5: "An App Intent just said 'go here' — the app shell picks this
     /// up and shows it, exactly like tapping a shared link would."
     public var pendingDeepLink: DeepLink?
+    /// Goes up when `openSong` opens a song, so the shell closes the sheets it owns over it (#2580).
+    public internal(set) var songOpenings = 0
 
     /// The screens pushed inside each section (#2283). Kept HERE, not inside the
     /// views, so opening or closing an iPhone Duo, rotating, or any other layout

@@ -152,7 +152,7 @@ function judgeRequests(code, vm) {
     if (!/rootViewModel\.markSongRequestsSeen\(/.test(code)) problems.push('requests are never marked as seen');
     if (!/loaded\.filter\(\\\.updated\)/.test(code) && !/\.filter\(\\\.updated\)/.test(code)) problems.push('the dot does not come from the server\'s updated flag');
     if (!/request\.canOpenSong/.test(code)) problems.push('Open Song is not tied to canOpenSong');
-    if (!/pendingDeepLink\s*=\s*\.song\(/.test(code)) problems.push('Open Song does not use the app\'s deep-link pipeline');
+    if (!/openSong\(songId\)/.test(code)) problems.push('Open Song does not use the app\'s deep-link pipeline');
     if (!/SongID\(rawValue:/.test(code)) problems.push('the song id is not parsed');
     if (/URL\(string:|\.url\b|\.status\.rawValue|\.unknown\(let|case \.unknown\(/.test(code)) problems.push('shows or opens something from the server directly');
     if (/Text\(request\.status|Text\("\\\(request\.status/.test(code)) problems.push('shows the raw status');

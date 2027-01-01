@@ -42,8 +42,11 @@ private struct SongKeepAwakeModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onAppear { onScreen = true; sync() }
-            .onDisappear { onScreen = false; KeepAwakeLedger.shared.release(owner) }
+            // Not `onAppear`/`onDisappear`: they can fire for a song that stays on screen (#2580).
+            .onScreenPresence(of: true) { present in
+                onScreen = present
+                if present { sync() } else { KeepAwakeLedger.shared.release(owner) }
+            }
             .onChange(of: scenePhase) { if onScreen { sync() } }
             .onChange(of: switchOn) { if onScreen { sync() } }
             .onReceive(NotificationCenter.default.publisher(for: .ihContentScopeDidReset)) { note in

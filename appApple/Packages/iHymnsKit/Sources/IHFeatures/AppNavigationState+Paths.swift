@@ -13,6 +13,7 @@
 // The per-section `NavigationPath` now lives in `AppNavigationState`, which the app
 // shell owns for the whole run, and the section's navigation container binds to it.
 // https://developer.apple.com/documentation/swiftui/navigationpath
+import IHModels
 import SwiftUI
 
 extension AppNavigationState {
@@ -85,6 +86,22 @@ extension AppNavigationState {
         selection[section] = route
         compactColumn[section] = .detail
         spreadSections.remove(section)
+    }
+
+    /// Opens one song the way a tap does (#2580). Call it from the action's own button or task: a move
+    /// to the song side made inside `.onChange` (part of a view update) can be missed on iPhone (paths
+    /// with no action of their own go through `pendingDeepLink`, which `RootContainerView.openInPlace` delays). On
+    /// iPhone and iPad the song opens in the current list section (Search if it is not one) and any
+    /// app-wide sheet over it is closed; Mac and Vision keep the song sheet.
+    public func openSong(_ songId: SongID) {
+        #if os(iOS)
+        songOpenings += 1
+        isPresentingKeyboardShortcutsHelp = false
+        isPresentingNumberEntry = false
+        show(.song(songId), in: selectedSection.hasListAndSongSplit ? selectedSection : .search)
+        #else
+        pendingDeepLink = .song(songId)
+        #endif
     }
 
     /// Forgets what was picked in `section` (the reader tapped Back while the phone was closed). The

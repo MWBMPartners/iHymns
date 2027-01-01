@@ -76,7 +76,7 @@ struct ShelfSongRow<Label: View>: View {
         if shelfTitle == nil {
             label()
         } else {
-            Button { navigationState?.pendingDeepLink = .song(songId) } label: { label() }
+            Button { navigationState?.openSong(songId) } label: { label() }
                 .buttonStyle(.plain)
                 .accessibilityHint("Opens the song.")
         }

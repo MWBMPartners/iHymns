@@ -137,6 +137,8 @@ public struct RootContainerView: View {
     /// so re-presenting an identical link is never suppressed by
     /// `Identifiable`-based sheet diffing.
     @State private var presentedDeepLink: DeepLinkPresentation?
+    /// The one link waiting to open a song (see `openInPlace`).
+    @State private var linkOpening: Task<Void, Never>?
     /// This window's id, so a "Show on TV" question is asked in the window that was tapped (review round 2).
     @State private var promptWindowId = UUID()
 
@@ -215,6 +217,12 @@ public struct RootContainerView: View {
                 if !openInPlace(newValue) { presentedDeepLink = DeepLinkPresentation(link: newValue) }
                 incomingDeepLink = nil
             }
+            // #2580 — a song opened in place would land behind the sheets this view owns, so they close.
+            // Sheets that belong to a single screen (add to set list, a line note) close with their screen.
+            .onChange(of: navigationState.songOpenings) { _, _ in
+                nowPlayingViewModel.isPresentingSongDetail = false
+                presentedDeepLink = nil
+            }
             // #185 — the Mac ⌘/ command (and a Settings row) flip this;
             // presented HERE rather than per-section so it works no matter
             // which tab/sidebar section is currently showing.
@@ -270,22 +278,21 @@ public struct RootContainerView: View {
     private func openInPlace(_ link: DeepLink) -> Bool {
         #if os(iOS)
         guard case .song(let songId) = link else { return false }
-        // A song opened while a sheet this view owns is up would land hidden behind it, so those sheets are
-        // closed first (the now-playing song page, an earlier deep-link sheet, the shortcuts help).
-        // Sheets that belong to a single screen (add to set list, a line note) close with their screen.
-        nowPlayingViewModel.isPresentingSongDetail = false
-        presentedDeepLink = nil
-        navigationState.isPresentingKeyboardShortcutsHelp = false
-        navigationState.isPresentingNumberEntry = false
-        navigationState.sheetSection = nil
-        // A moment later on purpose (#2580). This runs inside an `.onChange`, part of a view update, and
-        // iPhone's split view can miss a move to its song column made there or straight after: the route
-        // was recorded and the tab bar went, but no song appeared. Waiting one turn of the main actor was
-        // enough for most routes but not for Shuffle on the Number tab, so this waits for a drawn frame.
-        Task { @MainActor in
+        // App Intents and the like, and the menu or shake shuffle, arrive here (buttons and tapped web links
+        // call `openSong` themselves), inside an `.onChange`, part of a view update. iPhone's split view can
+        // miss a move made there, or one turn later: the route is kept, no song appears. So this one path
+        // waits for a drawn frame (#2580). A newer link replaces it, and it is dropped if the reader has
+        // meanwhile gone elsewhere or signed out.
+        linkOpening?.cancel()
+        let section = navigationState.selectedSection
+        let selection = navigationState.selection[section]
+        let wasSignedIn = viewModel.sessionState.isSignedIn
+        linkOpening = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(100))
-            let section = navigationState.selectedSection.hasListAndSongSplit ? navigationState.selectedSection : .search
-            navigationState.show(.song(songId), in: section)
+            guard !Task.isCancelled, navigationState.selectedSection == section,
+                  navigationState.selection[section] == selection,
+                  viewModel.sessionState.isSignedIn || !wasSignedIn else { return }
+            navigationState.openSong(songId)
         }
         return true
         #else

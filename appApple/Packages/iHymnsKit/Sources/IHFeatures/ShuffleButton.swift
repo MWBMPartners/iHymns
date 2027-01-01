@@ -5,7 +5,7 @@
 // "..." menu has "Another Random Song".
 //
 // DETAILED: #2580, D-082 (a visible button, so shaking is never the only way). From a list screen the
-// song opens by the app's one link route (`pendingDeepLink`). From a song page the new song is put ON
+// song opens through `AppNavigationState.openSong`. From a song page the new song is put ON
 // TOP, so Back returns to the song being read, and shuffling again from it replaces it rather than
 // piling up (`ihReplaceShuffledSong`). No dice or spinning effects, so Reduce Motion needs nothing
 // more than the system's own page transition. Not on Apple TV (its Home has a tile) or Watch.
@@ -65,7 +65,7 @@ private struct ShuffleToolbar: ViewModifier {
             if case .song(let song) = outcome {
                 navigationState?.lastShuffledSong = song.songId
                 pickCount += 1
-                if let onPick { onPick(song.songId) } else { navigationState?.pendingDeepLink = .song(song.songId) }
+                if let onPick { onPick(song.songId) } else { navigationState?.openSong(song.songId) }
             }
             if let spoken = outcome.spoken { AccessibilityNotification.Announcement(spoken).post() }
             message = outcome.message
@@ -93,8 +93,11 @@ struct SongPageShuffle: ViewModifier {
             .onChange(of: navigationState?.shuffleRequests) { _, _ in
                 if navigationState?.shufflePages.contains(token) == true { shuffle() }
             }
-            .onAppear { navigationState?.shufflePages.insert(token) }
-            .onDisappear { navigationState?.shufflePages.remove(token) }
+            .onScreenPresence(of: true) { present in
+                // Not `onAppear`/`onDisappear`: they can fire for a song that stays on screen (#2580).
+                guard navigationState?.shufflePages.contains(token) != present else { return }
+                if present { navigationState?.shufflePages.insert(token) } else { navigationState?.shufflePages.remove(token) }
+            }
             .navigationDestination(item: $pushed) { id in
                 SongDetailView(songId: id, rootViewModel: rootViewModel)
                     .id(id)
@@ -137,6 +140,8 @@ struct MenuShuffle: ViewModifier {
                     let outcome = await rootViewModel.shuffle(current: navigationState.lastShuffledSong)
                     if case .song(let song) = outcome {
                         navigationState.lastShuffledSong = song.songId
+                        // The waiting link route, not `openSong`: this runs off an `.onChange`, and a move
+                        // made straight from here showed no song on iPhone (#2580).
                         navigationState.pendingDeepLink = .song(song.songId)
                     }
                     if let spoken = outcome.spoken { AccessibilityNotification.Announcement(spoken).post() }

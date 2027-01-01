@@ -111,6 +111,10 @@ public struct WindowRootView: View {
             openURL(url)
             return
         }
+        // One song opens straight from this action (#2580, see `AppNavigationState.openSong`).
+        #if os(iOS)
+        if case .song(let songId) = link { navigationState.openSong(songId); return }
+        #endif
         incomingDeepLink = link
     }
 }

@@ -54,7 +54,8 @@ const vm = strip('IHFeatures/AppRootViewModel+ContentScope.swift');
 for (const [what, re] of [
     ['saved songs are emptied', /removeAllSavedSongs\(\)/], ['downloaded files are emptied', /removeAllCachedMedia\(\)/],
     ['the cached song list is emptied', /removeAllSongSummaries\(\)/], ['recently viewed is emptied', /recentlyViewedStore\.clear\(\)/],
-    ['the Spotlight index is emptied', /spotlightIndexer\.removeAll\(\)/], ['the song list is fetched again after a change', /decision == \.clear \{\s*await loadCatalogue\(\)/],
+    ['a first answer of public-domain empties too', /empties = decision == \.clear \|\| \(decision == \.remember && scope == \.publicDomain\)/],
+    ['the Spotlight index is emptied', /spotlightIndexer\.removeAll\(\)/], ['the song list is fetched again after a change', /if empties \{\s*(?:\/\/[^\n]*\s*)?await loadCatalogue\(\)/],
 ]) t(what, re.test(vm));
 t('launch applies the answer', /await applyContentScope\(status\?\.contentScope\)/.test(strip('IHFeatures/AppRootViewModel+Captcha.swift')));
 // The sign-in sync moved to AppRootViewModel+MergeAsk.swift in #2300 A6; it still refreshes the user, then the answer.

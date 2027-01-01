@@ -13,7 +13,7 @@
 //    those requests as seen (a failure is dropped, the dot just stays until next time).
 //  - "Open song" is offered only when the server says `canOpenSong` and gave an id that parses as a song id
 //    (never guessed from the status), and only when the app can open songs (`AppNavigationState` present). It
-//    closes this sheet and hands the song to the app's one deep-link pipeline (`pendingDeepLink`), so the song
+//    closes this sheet and hands the song to the app's one route to a song (`openSong`), so the song
 //    opens inside the app, never in the browser.
 #if os(iOS) || os(macOS) || os(visionOS)
 import IHAPI
@@ -118,7 +118,7 @@ struct MyRequestsView: View {
     private func open(_ songId: SongID) {
         let state = navigationState
         dismiss()
-        state?.pendingDeepLink = .song(songId)
+        state?.openSong(songId)
     }
 
     private func load() async {

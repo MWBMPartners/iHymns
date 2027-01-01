@@ -73,13 +73,55 @@ function tabFaults(files) {
 }
 
 /**
- * A link routed to a song is handled inside `.onChange`, part of a view update, where iPhone's split view can
- * miss the move to its song column (seen on a simulator: no song, no tab bar). So the route waits first.
+ * A song opened from a button, a task or a link goes through `openSong`, which moves the split view there
+ * and then. The old route (set `pendingDeepLink`, react in `.onChange`, wait a moment) is kept only for
+ * App Intents and the menu/shake shuffle, which have no action of their own; no other route has a timed wait.
  */
 function routeFaults(files) {
-    const text = [...files].find(([p]) => p.endsWith('/IHFeatures/RootContainerView.swift'))?.[1] ?? '';
-    const body = text.slice(text.indexOf('func openInPlace('), text.indexOf('var liveStatusBanner'));
-    return /Task \{[^}]*?Task\.sleep\([^}]*?\.show\(\.song\(/s.test(body) ? [] : ['openInPlace shows the song without waiting'];
+    const text = (name) => [...files].find(([p]) => p.endsWith(`/IHFeatures/${name}`))?.[1] ?? '';
+    const faults = [...files]
+        .filter(([p]) => !/\/(AppIntents|ScreenshotDemo)\/|\/ShuffleButton\.swift$/.test(p) && !/AppNavigationState\+Paths\.swift$/.test(p))
+        .filter(([, s]) => /pendingDeepLink\s*=\s*\.song\(/.test(s))
+        .map(([p]) => `${p} uses the onChange route`);
+    const paths = text('AppNavigationState+Paths.swift');
+    if (!/func openSong\(_ songId: SongID\) \{\s*#if os\(iOS\)[^#]*?show\(\.song\(songId\)/.test(paths)) faults.push('openSong does not show the song');
+    const root = text('RootContainerView.swift');
+    const body = root.slice(root.indexOf('func openInPlace('), root.indexOf('var liveStatusBanner'));
+    // The one timed wait left: one stored task, the earlier one cancelled, and the place and sign-in re-checked.
+    if (!/linkOpening\?\.cancel\(\)[\s\S]*linkOpening = Task[\s\S]*!Task\.isCancelled[\s\S]*selectedSection == section[\s\S]*selection\[section\] == selection[\s\S]*isSignedIn \|\| !wasSignedIn[\s\S]*openSong\(songId\)/.test(body)) {
+        faults.push('a waiting link is not cancelled and re-checked');
+    }
+    // The menu and shake shuffle run off an `.onChange`, so they take the waiting route.
+    const menu = text('ShuffleButton.swift');
+    if (!/navigationState\.pendingDeepLink = \.song\(song\.songId\)/.test(menu.slice(menu.indexOf('struct MenuShuffle')))) {
+        faults.push('the menu shuffle opens straight from its onChange');
+    }
+    const sleepers = ['ShuffleButton.swift', 'SectionScreens.swift', 'NumberEntryView.swift', 'AppNavigationState+Paths.swift', 'WindowRootView.swift']
+        .filter((f) => /Task\.sleep/.test(text(f)));
+    if (sleepers.length) faults.push(`a timed wait in ${sleepers.join(', ')}`);
+    if (!/onChange\(of: navigationState\.songOpenings\)[^}]*isPresentingSongDetail = false[^}]*presentedDeepLink = nil/.test(root)) faults.push('sheets are left over the opened song');
+    if (!/navigationState\.openSong\(songId\)/.test(text('WindowRootView.swift'))) faults.push('a tapped link takes the onChange route');
+    return faults;
+}
+
+/**
+ * iPhone can send a song page that stays on screen `onDisappear` (#2580). So the page's load must not die
+ * with the view's task, and nothing about "this page is open" may rest on those two messages.
+ */
+function flickerFaults(files) {
+    const text = (name) => [...files].find(([p]) => p.endsWith(`/IHFeatures/${name}`))?.[1] ?? '';
+    const model = text('SongDetailViewModel.swift');
+    const faults = [];
+    if (!/await Task \{ await self\.fetchAll\(\) \}\.value/.test(model)) faults.push('the song load is cancelled with the page');
+    if (!/await Task \{ await self\.fetchForReading\(\) \}\.value/.test(model)) faults.push('the companion load is cancelled with the page');
+    const registration = text('SongPageRegistration.swift');
+    const page = registration.slice(registration.indexOf('struct SongPageRegistration'), registration.indexOf('struct HostSectionKey'));
+    if (!/onScreenPresence\(/.test(page) || /onAppear|onDisappear/.test(page)) faults.push('the page entry rests on onAppear/onDisappear');
+    if (!/override func didMoveToWindow\(\)/.test(text('ScreenPresence.swift'))) faults.push('presence is not read from the window');
+    for (const name of ['ShuffleButton.swift', 'SongKeepAwake.swift']) {
+        if (!/\.onScreenPresence\(/.test(text(name))) faults.push(`${name} counts the page from onAppear`);
+    }
+    return faults;
 }
 
 /** My Library's shelves stay alive, so each one holding its own loaded list empties it when what may be seen changes. */
@@ -97,6 +139,7 @@ assert.deepStrictEqual(buttonFaults(sources), []);
 assert.deepStrictEqual(directSelections(sources), []);
 assert.deepStrictEqual(tabFaults(sources), []);
 assert.deepStrictEqual(routeFaults(sources), []);
+assert.deepStrictEqual(flickerFaults(sources), []);
 assert.deepStrictEqual(shelfFaults(sources), []);
 
 // Each rule must be able to fail.
@@ -111,7 +154,13 @@ assert.strictEqual(directSelections(broken('/LiveStatusBanner.swift', (s) => `${
 
 assert.deepStrictEqual(tabFaults(broken('/AdaptiveTabShell.swift', (s) => s.replace('TabPlan(saved:', 'TabPlan(x:'))), ['AdaptiveTabShell.swift']);
 
-assert.strictEqual(routeFaults(broken('/RootContainerView.swift', (s) => s.replace('Task.sleep(', 'skip('))).length, 1);
+assert.strictEqual(routeFaults(broken('/RootContainerView.swift', (s) => s.replace('linkOpening?.cancel()', ''))).length, 1);
+assert.strictEqual(routeFaults(broken('/ShuffleButton.swift', (s) => s.replace('navigationState.pendingDeepLink = .song(song.songId)', 'navigationState.openSong(song.songId)'))).length, 1);
+assert.strictEqual(routeFaults(broken('/SectionScreens.swift', (s) => `${s}\nnavigationState.pendingDeepLink = .song(id)`)).length, 1);
+assert.strictEqual(routeFaults(broken('/WindowRootView.swift', (s) => s.replace('navigationState.openSong(songId)', 'skip()'))).length, 1);
+assert.strictEqual(flickerFaults(broken('/SongDetailViewModel.swift', (s) => s.replace('await Task { await self.fetchAll() }.value', 'await self.fetchAll()'))).length, 1);
+assert.strictEqual(flickerFaults(broken('/SongPageRegistration.swift', (s) => s.replace('.onScreenPresence(of: buttonsShown)', '.onAppear'))).length, 1);
+assert.strictEqual(flickerFaults(broken('/SongKeepAwake.swift', (s) => s.replace('.onScreenPresence(', '.x('))).length, 1);
 
 assert.deepStrictEqual(shelfFaults(broken('/ViewingHistoryView.swift', (s) => s.replace('model.reset()', 'skip()'))), ['ViewingHistoryView.swift']);
 

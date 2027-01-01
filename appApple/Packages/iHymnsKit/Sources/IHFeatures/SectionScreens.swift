@@ -22,7 +22,7 @@ struct NumberSectionView: View {
             #if os(iOS)
             navigationState?.show(.song(id), in: .number)
             #else
-            navigationState?.pendingDeepLink = .song(id)
+            navigationState?.openSong(id)
             #endif
         })
         #if !os(tvOS)
@@ -59,7 +59,7 @@ struct ShuffleSectionView: View {
             let outcome = await rootViewModel.shuffle(book: book, current: navigationState?.lastShuffledSong)
             if case .song(let song) = outcome {
                 navigationState?.lastShuffledSong = song.songId
-                navigationState?.pendingDeepLink = .song(song.songId)
+                navigationState?.openSong(song.songId)
             }
             if let spoken = outcome.spoken { AccessibilityNotification.Announcement(spoken).post() }
             message = outcome.message

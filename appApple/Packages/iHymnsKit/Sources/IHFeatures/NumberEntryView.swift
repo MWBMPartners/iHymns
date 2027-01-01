@@ -193,8 +193,8 @@ struct NumberEntryView: View {
     }
 }
 
-/// Shows the Number screen as a sheet and opens the chosen song through the app's one link route
-/// (`pendingDeepLink`): in place on iPhone and iPad, in the song sheet on Mac and Vision.
+/// Shows the Number screen as a sheet and opens the chosen song through
+/// `AppNavigationState.openSong`: in place on iPhone and iPad, in the song sheet on Mac and Vision.
 private struct NumberEntrySheet: ViewModifier {
     @Binding var isPresented: Bool
     let rootViewModel: AppRootViewModel
@@ -222,7 +222,7 @@ private struct NumberEntrySheet: ViewModifier {
     private func openPicked() {
         guard let picked else { return }
         self.picked = nil
-        (navigationState ?? inherited)?.pendingDeepLink = .song(picked)
+        (navigationState ?? inherited)?.openSong(picked)
     }
 }
 
