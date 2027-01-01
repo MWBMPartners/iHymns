@@ -70,10 +70,14 @@ ok('every refused address is named at once', str_contains($both, 'one.example') 
 $page = (string)file_get_contents($ROOT . '/manage/musicians.php');
 ok('the admin page shows the refusal message',
     (bool)preg_match('/catch \(MusicianLinkAddressException \$e\)\s*\{[^}]*\$error = \$e->getMessage\(\);/', $page));
-$firstWrite = strpos($page, '$db->begin_transaction()', (int)strpos($page, "case 'update_person':"));
-$normalise  = strpos($page, "\$normaliseLinks(\$db, \$_POST['links']", (int)strpos($page, "case 'update_person':"));
-ok('the update checks the addresses before it opens its transaction',
-    $normalise !== false && $firstWrite !== false && $normalise < $firstWrite);
+ok('the page updates through the shared core', str_contains($page, 'musicianUpdateFromInput($db, $id, $_POST)'));
+$core = (string)file_get_contents($ROOT . '/includes/musician_update.php');
+$fn = (int)strpos($core, 'function musicianUpdateFromInput(');
+$plan = strpos($core, 'musicianPlanLinks($db,', $fn);
+$firstWrite = strpos($core, 'musicianWriteColumns($db,', $fn);
+ok('the update checks the addresses before its first write',
+    $plan !== false && $firstWrite !== false && $plan < $firstWrite
+    && str_contains($core, 'normaliseMusicianLinks($db, $posted, $allow)'));
 
 echo "\n{$passed} passed, {$failed} failed\n";
 exit($failed === 0 ? 0 : 1);

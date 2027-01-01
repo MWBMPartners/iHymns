@@ -122,50 +122,7 @@ $ALIAS_TYPES         = MUSICIAN_ALIAS_TYPES;
 $normaliseLinks      = static fn(\mysqli $db, mixed $raw): array => normaliseMusicianLinks($db, $raw);
 $normaliseIpi        = static fn(mixed $raw): array => normaliseMusicianIpi($raw);
 $normaliseIsni       = static fn(mixed $raw): array => normaliseMusicianIsni($raw);
-/* #1348 — generic "Other identifiers" sub-form (VIAF / Wikidata / ORCID).
-   Unlike IPI/ISNI (each its own dedicated section) these share ONE
-   repeatable section with a per-row type picker, so the normaliser
-   validates each row's type against a fixed allow-list (rule #20 — never
-   insert an arbitrary IdentifierType) and returns rows in the exact shape
-   the INSERT loops below bind: ['type','value','name_used','notes']. */
-$normaliseOtherId = static function (mixed $raw): array {
-    if (!is_array($raw)) return [];
-    /* #1367 — the allow-list is now DERIVED from the central authority-control
-       identifier registry (creditIdentifierPickable()), not three hard-coded
-       slugs. Adding a provider there flows through here automatically, with no
-       schema change (IdentifierType is VARCHAR; rule #20). */
-    $allowed = array_keys(creditIdentifierPickable());
-    $out = [];
-    foreach ($raw as $row) {
-        if (!is_array($row)) continue;
-        /* Lowercase + trim (#trim, musTrimmed() — shared helper, see
-           includes/musician_helpers.php) the type, then gate on the
-           allow-list so a hand-crafted POST can't smuggle an unrecognised
-           IdentifierType. */
-        $type = strtolower(musTrimmed($row['type'] ?? ''));
-        if (!in_array($type, $allowed, true)) continue;
-        /* Skip rows with no identifier value — an empty row is just an
-           unfilled template the curator left behind (rejected silently,
-           never validated). */
-        $value = musTrimmed($row['value'] ?? ''); // #trim
-        if ($value === '') continue;
-        /* #1367 — the curator may have pasted the full authority URL into the
-           value box; fold it back to the bare id BEFORE validation so both
-           paste shapes (bare id OR URL) round-trip identically. */
-        $value = creditIdentifierNormalise($type, $value);
-        /* Reject a malformed value (would render a dead chip link) rather than
-           storing it. Lenient: the empty case already short-circuited above,
-           so this only fires on a genuinely non-empty-but-wrong value. */
-        if (!creditIdentifierValidate($type, $value)) continue;
-        $out[] = [
-            'type'      => $type,
-            'value'     => $value,
-            'name_used' => musTrimmed($row['name_used'] ?? '') ?: null, // #trim
-            'notes'     => musTrimmed($row['notes']     ?? '') ?: null, // #trim
-        ];
-    }
-    return $out;
-};
+$normaliseOtherId = static fn(mixed $raw): array => normaliseMusicianOtherId($raw);
 $normaliseAliases    = static fn(mixed $raw): array => normaliseMusicianAliases($raw);
 
 /* External-link type registry — pulled inside each action handler
@@ -173,6 +130,8 @@ $normaliseAliases    = static fn(mixed $raw): array => normaliseMusicianAliases(
    section once $db is in scope. */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes'
     . DIRECTORY_SEPARATOR . 'external_link_helpers.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes'
+    . DIRECTORY_SEPARATOR . 'musician_update.php';
 
 /* ----------------------------------------------------------------------
  * GET endpoint — view_songs JSON
@@ -673,7 +632,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') ==
                  . '.';
     } catch (\Throwable $e) {
         error_log('[manage/musicians.php] bulk_register_unregistered failed: ' . $e->getMessage());
-        $error = 'Bulk register failed: ' . $e->getMessage();
+        $error = 'Bulk register failed. The details are in the server log.';
     }
 }
 
@@ -690,13 +649,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') ==
  * fully handled by its own dispatch block above (which falls through to
  * the page render rather than `exit`ing, so $success/$error show in the
  * normal banner). Without this exclusion the action would additionally
- * hit this block's validateCsrf() a second time for no purpose (it
+ * hit this block's CSRF check a second time for no purpose (it
  * wouldn't match any `case` below either way, but a stale-token edge
  * case there would blow up a request this file's own dispatch already
  * accepted via the more robust validateCsrfRequest()).
  * ---------------------------------------------------------------------- */
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') !== 'bulk_register_unregistered') {
-    if (!validateCsrf((string)($_POST['csrf_token'] ?? ''))) {
+    /* #2582 / rule #29 — the same-origin check, so a long-open page is not
+       refused because its token rotated. A normal form post still passes. */
+    if (!validateCsrfRequest((string)($_POST['csrf_token'] ?? ''))) {
         adminDenyCsrf();
     }
 
@@ -704,11 +665,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') !=
     try {
         $db = getDbMysqli();
 
+        /* The server stops reading a form after max_input_vars fields. The drawer's
+           last field is `form_end`: if it is missing, rows are missing too, and
+           saving would remove them. */
+        if (in_array($action, ['add', 'update_person'], true) && ($_POST['form_end'] ?? '') !== '1') {
+            $error = 'Nothing was saved. Only part of the form arrived: it holds more boxes than the server accepts at once. '
+                   . 'Reload the page. If this happens again, this record has too many entries to be saved here.';
+            $errorStatus = 400;
+            $action = '';
+        }
+
         switch ($action) {
             /* --------------------------------------------------------
              * add — create a new registry row (+ optional child rows)
              * -------------------------------------------------------- */
             case 'add': {
+                $problem = musicianInputProblem($db, $_POST, true);
+                if ($problem !== null) { $error = $problem; $errorStatus = 400; break; }
+
                 /* #trim — every free-text/identifier field is read via the
                    shared musTrimmed() helper (includes/musician_helpers.php)
                    so leading/trailing whitespace (spaces, tabs, newlines —
@@ -1032,303 +1006,42 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') !=
             }
 
             /* --------------------------------------------------------
-             * update_person — edit metadata + replace child rows for
-             *                 an existing registry row.
+             * update_person — write only what the curator changed on an
+             *                 existing registry row and its lists.
              *
-             * The Name column is NOT changed by this action — renames
-             * have their own handler because their blast radius is
-             * cross-table. If the form's name field differs from the
-             * stored name we reject and direct the admin to use Rename.
+             * The rules (what counts as unchanged, what is refused) are
+             * in includes/musician_update.php. The Name column is NOT
+             * changed here — renames have their own handler because
+             * their blast radius is cross-table.
              * -------------------------------------------------------- */
             case 'update_person': {
-                $id          = (int)($_POST['id']          ?? 0);
-                /* #trim — see the shared musTrimmed() helper's docblock in
-                   includes/musician_helpers.php. */
-                $name        = musTrimmed($_POST['name']         ?? '');
-                $notesRaw    = musTrimmed($_POST['notes']        ?? '');
-                $birthPlace  = musTrimmed($_POST['birth_place']  ?? '') ?: null;
-                $deathPlace  = musTrimmed($_POST['death_place']  ?? '') ?: null;
-                /* Partial birth/death dates — same flexible-input parse as
-                   the add handler (YYYY / MM/YYYY / DD/MM/YYYY → DATE +
-                   precision). The UPDATE keeps writing $birthDate/$deathDate;
-                   the precision is persisted separately, gated on the column. */
-                $pb = partialDateParse((string)($_POST['birth_date'] ?? ''));
-                if (!$pb['ok']) { $error = 'Birth date: ' . $pb['error']; break; }
-                $birthDate = $pb['date'];
-                $birthPrec = $pb['precision'];
-                $pd = partialDateParse((string)($_POST['death_date'] ?? ''));
-                if (!$pd['ok']) { $error = 'Death date: ' . $pd['error']; break; }
-                $deathDate = $pd['date'];
-                $deathPrec = $pd['precision'];
-                $birthPlaceId = (int)($_POST['birth_place_id'] ?? 0) ?: null;
-                $deathPlaceId = (int)($_POST['death_place_id'] ?? 0) ?: null;
-                $notes       = $notesRaw !== '' ? $notesRaw : null;
-                $links       = $normaliseLinks($db, $_POST['links']     ?? null);
-                $ipi         = $normaliseIpi($_POST['ipi']         ?? null);
-                $isni        = $normaliseIsni($_POST['isni']        ?? null);
-                $aliases     = $normaliseAliases($_POST['aliases'] ?? null);
-                $otherId     = $normaliseOtherId($_POST['otherid'] ?? null); // #1348
-                $isSpecialCase = !empty($_POST['is_special_case']) ? 1 : 0;
-                $isGroup       = !empty($_POST['is_group'])        ? 1 : 0;
-                if ($isSpecialCase && $isGroup) { $isGroup = 0; }
-
-                /* #1741 P4a — Type; see the identically-commented block in
-                   the 'add' case above for why this is $musicianType, not
-                   $type (this case-block also reuses bare $type as the
-                   tblMusicianIdentifiers IdentifierType scratch var
-                   below). */
-                $typePosted = musTrimmed($_POST['type'] ?? ''); // #trim
-                if ($typePosted !== '' && array_key_exists($typePosted, MUSICIAN_TYPES)) {
-                    $musicianType = $typePosted;
-                } else {
-                    $musicianType = $isGroup ? 'group' : ($isSpecialCase ? 'other' : 'person');
-                }
-                $isGroup       = (int)in_array($musicianType, ['group', 'orchestra'], true);
-                $isSpecialCase = (int)in_array($musicianType, ['character', 'other'], true);
-
-                /* #934 — structured-name parts. For individuals we
-                   recompose Name from the three fields and persist all
-                   four columns; the rename guard below still rejects a
-                   genuine Name change so curators can refine FirstNames
-                   / Surname / Suffix without triggering it as long as
-                   the composed Name matches the stored Name. For Group
-                   / Special-case rows the three columns get NULL'd. */
-                $firstNamesRaw = musTrimmed($_POST['first_names'] ?? ''); // #trim
-                $surnameRaw    = musTrimmed($_POST['surname']     ?? ''); // #trim
-                $suffixRaw     = musTrimmed($_POST['suffix']      ?? ''); // #trim
-                $isIndividual  = (!$isSpecialCase && !$isGroup);
-                if ($isIndividual && ($firstNamesRaw !== '' || $surnameRaw !== '')) {
-                    $name = composePersonName($firstNamesRaw, $surnameRaw, $suffixRaw);
-                }
-                $firstNames = $isIndividual && $firstNamesRaw !== '' ? $firstNamesRaw : null;
-                $surname    = $isIndividual && $surnameRaw    !== '' ? $surnameRaw    : null;
-                $suffix     = $isIndividual && $suffixRaw     !== '' ? $suffixRaw     : null;
-                /* #1501 — optional Maiden Surname. Individuals only, same
-                   rule as the other structured-name parts above. */
-                $maidenSurnameRaw = musTrimmed($_POST['maiden_surname'] ?? ''); // #trim
-                $maidenSurname    = $isIndividual && $maidenSurnameRaw !== '' ? $maidenSurnameRaw : null;
-                /* #1741 P4a — Biography + Disambiguation; see the
-                   identically-commented block in the 'add' case above. */
-                $biographyRaw     = musTrimmed($_POST['biography'] ?? ''); // #trim
-                $biography        = $biographyRaw !== '' ? $biographyRaw : null;
-                $disambiguation   = mb_substr(musTrimmed($_POST['disambiguation'] ?? ''), 0, 255); // #trim
-
-                if ($id <= 0)                           { $error = 'Person id missing.'; break; }
-                if ($name === '')                       { $error = 'Name is required.'; break; }
-                /* Date validation now lives in partialDateParse() above. */
-
-                /* Pull the before-row both as a sanity check (id valid?)
-                   and to compute the audit-log diff. */
-                $stmt = $db->prepare(
-                    'SELECT Name, Notes, BirthPlace, BirthDate, DeathPlace, DeathDate
-                       FROM tblMusicians WHERE Id = ?'
-                );
-                $stmt->bind_param('i', $id);
-                $stmt->execute();
-                $beforeRow = $stmt->get_result()->fetch_assoc() ?: null;
-                $stmt->close();
-                if ($beforeRow === null) { $error = 'Person not found.'; break; }
-
-                if ((string)$beforeRow['Name'] !== $name) {
-                    $error = 'Use the Rename action to change a person\'s name — the change cascades to every song that cites them, so it has its own confirmation flow.';
+                $id = (int)($_POST['id'] ?? 0);
+                if ($id <= 0) { $error = 'Person id missing.'; break; }
+                try {
+                    $run = musicianUpdateFromInput($db, $id, $_POST);
+                } catch (MusicianUpdateRefused $e) {
+                    $error = $e->getMessage();
                     break;
                 }
 
-                $db->begin_transaction();
-                try {
-                    /* Update the registry row. Name is not in the SET
-                       clause — renames go through the rename action.
-                       #1741 P4a — IsSpecialCase/IsGroup are no longer in
-                       this SET clause (or anywhere outside
-                       musicianTypeApply(), called below) — that dropped
-                       the flags-columns-exist dimension this branch used
-                       to need. */
-                    /* #934 — name-parts columns gate. When present they
-                       update alongside the existing fields; pre-migration
-                       installs fall through to the legacy UPDATE shape. */
-                    $hasNamePartsCols = musicianNamePartsColumnsExist($db);
-                    if ($hasNamePartsCols) {
-                        $stmt = $db->prepare(
-                            'UPDATE tblMusicians
-                                SET Notes = ?, BirthPlace = ?, BirthDate = ?,
-                                    DeathPlace = ?, DeathDate = ?,
-                                    FirstNames = ?, Surname = ?, Suffix = ?
-                              WHERE Id = ?'
-                        );
-                        $stmt->bind_param('ssssssssi',
-                            $notes, $birthPlace, $birthDate, $deathPlace, $deathDate,
-                            $firstNames, $surname, $suffix, $id);
-                    } else {
-                        $stmt = $db->prepare(
-                            'UPDATE tblMusicians
-                                SET Notes = ?, BirthPlace = ?, BirthDate = ?,
-                                    DeathPlace = ?, DeathDate = ?
-                              WHERE Id = ?'
-                        );
-                        $stmt->bind_param('sssssi',
-                            $notes, $birthPlace, $birthDate, $deathPlace, $deathDate, $id);
-                    }
-                    $stmt->execute();
-                    $stmt->close();
-
-                    /* #1741 P4a — THE ONE flags/Type write funnel (rule
-                       guard: tests/php/test-musician-profile-fields.php's
-                       flag-funnel-ban). */
-                    musicianTypeApply($db, $id, $musicianType);
-
-                    /* #1741 P4a — Biography + Disambiguation, a separate
-                       column-gated UPDATE (§0.3.3 pattern), written
-                       unconditionally (like the places/date-precision/
-                       maiden-surname writes below) so clearing either
-                       field also clears the stored value. */
-                    $profileCols = musicianProfileColumnsExist($db);
-                    $profSets = [];
-                    $profTypes = '';
-                    $profVals = [];
-                    if ($profileCols['Biography']) { $profSets[] = 'Biography = ?'; $profTypes .= 's'; $profVals[] = $biography; }
-                    if ($profileCols['Disambiguation']) { $profSets[] = 'Disambiguation = ?'; $profTypes .= 's'; $profVals[] = $disambiguation; }
-                    if ($profSets) {
-                        $profStmt = $db->prepare('UPDATE tblMusicians SET ' . implode(', ', $profSets) . ' WHERE Id = ?');
-                        $profTypes .= 'i';
-                        $profVals[] = $id;
-                        $profStmt->bind_param($profTypes, ...$profVals);
-                        $profStmt->execute();
-                        $profStmt->close();
-                    }
-
-                    /* Places FK assignment — written unconditionally
-                       so unsetting a previously-picked place clears
-                       the FK back to NULL. Schema-tolerant — skipped
-                       on installs that haven't run migrate-places.php
-                       yet. */
-                    if (musicianPlaceIdColumnsExist($db)) {
-                        $stmt = $db->prepare(
-                            'UPDATE tblMusicians
-                                SET BirthPlaceId = ?, DeathPlaceId = ?
-                              WHERE Id = ?'
-                        );
-                        $stmt->bind_param('iii', $birthPlaceId, $deathPlaceId, $id);
-                        $stmt->execute();
-                        $stmt->close();
-                    }
-
-                    /* Date precision flags — written unconditionally (gated
-                       on the columns) so clearing a date also clears its
-                       precision back to NULL. No-op on an un-migrated install. */
-                    musicianSaveDatePrecision($db, $id, $birthPrec, $deathPrec);
-
-                    /* #1501 — optional Maiden Surname, written unconditionally
-                       (gated on the column) so clearing the field also clears
-                       the stored value back to NULL. No-op on an un-migrated
-                       install. */
-                    musicianSaveMaidenSurname($db, $id, $maidenSurname);
-
-                    /* Child rows: DELETE then INSERT — simpler than
-                       diffing and the per-person row counts are small
-                       (typically < 10 each). The child Ids change as a
-                       side effect, but no other table references them. */
-                    $del = $db->prepare('DELETE FROM tblMusicianExternalLinks WHERE MusicianId = ?');
-                    $del->bind_param('i', $id);
-                    $del->execute();
-                    $del->close();
-                    if ($links) {
-                        $linkStmt = $db->prepare(
-                            'INSERT INTO tblMusicianExternalLinks
-                                (MusicianId, LinkTypeId, Url, Note, SortOrder)
-                             VALUES (?, ?, ?, ?, ?)'
-                        );
-                        foreach ($links as $l) {
-                            $linkStmt->bind_param('iissi',
-                                $id, $l['type_id'], $l['url'], $l['label'], $l['sort_order']);
-                            $linkStmt->execute();
-                        }
-                        $linkStmt->close();
-                    }
-
-                    $del = $db->prepare('DELETE FROM tblMusicianIdentifiers WHERE MusicianId = ?');
-                    $del->bind_param('i', $id);
-                    $del->execute();
-                    $del->close();
-                    if ($ipi || $isni || $otherId) {
-                        $idStmt = $db->prepare(
-                            'INSERT INTO tblMusicianIdentifiers
-                                (MusicianId, IdentifierType, IdentifierValue, NameUsed, Notes)
-                             VALUES (?, ?, ?, ?, ?)'
-                        );
-                        $type = 'ipi';
-                        foreach ($ipi as $r) {
-                            $idStmt->bind_param('issss',
-                                $id, $type, $r['number'], $r['name_used'], $r['notes']);
-                            $idStmt->execute();
-                        }
-                        $type = 'isni';
-                        foreach ($isni as $r) {
-                            $idStmt->bind_param('issss',
-                                $id, $type, $r['number'], $r['name_used'], $r['notes']);
-                            $idStmt->execute();
-                        }
-                        /* #1348 — generic identifiers (VIAF / Wikidata / ORCID).
-                           Clean re-insert (the DELETE above cleared the set);
-                           the IdentifierType comes from each allow-list-validated
-                           row, every value bound. */
-                        foreach ($otherId as $r) {
-                            $idStmt->bind_param('issss',
-                                $id, $r['type'], $r['value'], $r['name_used'], $r['notes']);
-                            $idStmt->execute();
-                        }
-                        $idStmt->close();
-                    }
-                    /* Replace the alias set unconditionally — the curator's
-                       posted list is the new truth; an empty list deletes
-                       any pre-existing aliases. Schema-tolerant on installs
-                       that haven't run migrate-musicians-aliases.php. */
-                    replaceMusicianAliases($db, $id, $aliases);
-                    $db->commit();
-
-                    /* Compute the changed-fields list for audit. The
-                       child-table replacement is captured as counts
-                       only — diffing a links list is more noise than
-                       signal in the activity-log timeline. */
-                    $afterRow = [
-                        'Notes'      => $notes,
-                        'BirthPlace' => $birthPlace,
-                        'BirthDate'  => $birthDate,
-                        'DeathPlace' => $deathPlace,
-                        'DeathDate'  => $deathDate,
-                    ];
-                    $changed = [];
-                    foreach ($afterRow as $k => $v) {
-                        if ((string)($beforeRow[$k] ?? '') !== (string)($v ?? '')) {
-                            $changed[] = $k;
-                        }
-                    }
-
-                    /* #1862 — only when DeathDate actually changed (the one
-                       field the PD-suggestion fold reads); recompute every
-                       song this name touches, post-commit, own failure
-                       boundary. Cheap either way, but the guard keeps a
-                       routine notes-only edit from paying for a scan. */
-                    if (in_array('DeathDate', $changed, true)) {
-                        pdRecomputeForMusicianName($db, $name);
-                    }
-
-                    $logMusician('update_person', (string)$id, [
-                        'name'       => $name,
-                        'type'       => $musicianType, // #1741 P4a
-                        'has_biography'  => $biography !== null, // #1741 P4a
-                        'disambiguation' => $disambiguation !== '' ? $disambiguation : null, // #1741 P4a
-                        'fields'     => $changed,
-                        'before'     => array_intersect_key($beforeRow, array_flip($changed)),
-                        'after'      => array_intersect_key($afterRow,  array_flip($changed)),
-                        'link_count' => count($links),
-                        'ipi_count'  => count($ipi),
-                        'isni_count' => count($isni),
-                    ]);
-                    $success = "Person '{$name}' updated.";
-                } catch (\Throwable $e) {
-                    $db->rollback();
-                    throw $e;
+                /* #1862 — DeathDate is the one field the PD-suggestion fold
+                   reads; recompute every song this name touches, post-commit,
+                   own failure boundary. */
+                if (in_array('DeathDate', $run['changed'], true)) {
+                    pdRecomputeForMusicianName($db, $run['name']);
                 }
+
+                $logMusician('update_person', (string)$id, [
+                    'name'       => $run['name'],
+                    'type'       => $run['type'],
+                    'fields'     => $run['changed'],
+                    'before'     => $run['before'],
+                    'after'      => $run['after'],
+                    'link_count' => $run['link_count'],
+                    'ipi_count'  => $run['ipi_count'],
+                    'isni_count' => $run['isni_count'],
+                ]);
+                $success = "Person '{$run['name']}' updated.";
                 break;
             }
 
@@ -1603,7 +1316,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') !=
             }
 
             default:
-                $error = 'Unknown action.';
+                if ($error === '') $error = 'Unknown action.';
         }
     } catch (MusicianLinkAddressException $e) {
         /* Refused before anything was written; the stored links are as they were. */
@@ -1615,12 +1328,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') !=
             'action' => $action,
         ]);
         if ($error === '') {
-            /* This page is gated to global_admin — surfacing the
-               actual exception message + file:line is a UX win and
-               carries no security trade-off (global admins are
-               trusted with DB internals). Closes #635. */
-            $where = $e->getFile() ? (' ' . basename($e->getFile()) . ':' . $e->getLine()) : '';
-            $error = 'Database error: ' . $e->getMessage() . $where;
+            /* The database's own message stays in the log, never on the page. */
+            $error = 'That could not be completed. The details are in the server log.';
         }
     }
 }
@@ -1807,15 +1516,17 @@ try {
     $isniByPerson    = [];
     $aliasesByPerson = [];
     $stmt = $db->prepare(
-        'SELECT Id, MusicianId, LinkTypeId, Url, Note, SortOrder, Verified
-           FROM tblMusicianExternalLinks
-          ORDER BY MusicianId ASC, SortOrder ASC, Id ASC'
+        'SELECT l.Id, l.MusicianId, l.LinkTypeId, l.Url, l.Note, l.SortOrder, l.Verified, t.Name AS TypeName
+           FROM tblMusicianExternalLinks l
+           LEFT JOIN tblExternalLinkTypes t ON t.Id = l.LinkTypeId
+          ORDER BY l.MusicianId ASC, l.SortOrder ASC, l.Id ASC'
     );
     $stmt->execute();
     foreach ($stmt->get_result()->fetch_all(MYSQLI_ASSOC) as $l) {
         $linksByPerson[(int)$l['MusicianId']][] = [
             'id'         => (int)$l['Id'],
             'type_id'    => (int)$l['LinkTypeId'],
+            'type_name'  => (string)($l['TypeName'] ?? ''),
             'url'        => (string)$l['Url'],
             'label'      => $l['Note'],
             'sort_order' => (int)$l['SortOrder'],
@@ -2044,8 +1755,7 @@ try {
 } catch (\Throwable $e) {
     error_log('[manage/musicians.php] load failed: ' . $e->getMessage());
     logActivityError('admin.musicians.list', 'musician', '', $e);
-    $where = $e->getFile() ? (' (' . basename($e->getFile()) . ':' . $e->getLine() . ')') : '';
-    $error = 'Could not load musicians: ' . $e->getMessage() . $where;
+    $error = 'Could not load musicians. The details are in the server log.';
 }
 
 /* ----------------------------------------------------------------------
@@ -2368,7 +2078,15 @@ try {
                                    absent rows / partly-migrated installs (see
                                    $hasMaidenSurname above). */
                                 'maiden_surname' => $p['maiden_surname'] ?? null,
+                                'type'           => $p['type'] ?? 'person',
+                                'biography'      => $p['biography'] ?? null,
+                                'disambiguation' => $p['disambiguation'] ?? '',
+                                'first_names'    => $p['first_names'] ?? null,
+                                'surname'        => $p['surname'] ?? null,
+                                'suffix'         => $p['suffix'] ?? null,
                                 'links'       => $p['links'],
+                                'otherid'     => $p['otherid'] ?? [],
+                                'portrayed_by' => $p['portrayed_by'] ?? [],
                                 'ipi'         => $p['ipi'],
                                 'isni'        => $p['isni'] ?? [],
                                 'aliases'     => $p['aliases'] ?? [],
@@ -2833,6 +2551,16 @@ try {
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
             <input type="hidden" name="action" id="mus-drawer-action" value="add">
             <input type="hidden" name="id"     id="mus-drawer-id"     value="">
+            <!-- A list is only rewritten when the form says it sent it, so removing
+                 every row works and a list the form does not show is kept. -->
+            <input type="hidden" name="links_sent"          value="1">
+            <input type="hidden" name="otherid_sent"        value="1">
+            <input type="hidden" name="aliases_sent"        value="1">
+            <input type="hidden" name="classification_sent" value="1">
+            <!-- Name parts this drawer only suggested (the row stores none). -->
+            <input type="hidden" name="suggested_first_names" id="mus-drawer-suggested-first-names" value="">
+            <input type="hidden" name="suggested_surname"     id="mus-drawer-suggested-surname"     value="">
+            <input type="hidden" name="suggested_suffix"      id="mus-drawer-suggested-suffix"      value="">
 
             <!-- Identity — structured name fields (#934). Hidden when
                  the row is flagged as a Group / Special case (those keep
@@ -2999,6 +2727,7 @@ try {
                         <i aria-hidden="true" class="bi bi-plus me-1"></i>Add IPI
                     </button>
                 </div>
+                <input type="hidden" name="ipi_sent" value="1">
                 <div id="mus-ipi-container" class="d-flex flex-column gap-2"></div>
                 <div class="form-text small">A single individual can hold more than one IPI Name Number when they're registered under different performing names.</div>
             </div>
@@ -3019,6 +2748,7 @@ try {
                         <i aria-hidden="true" class="bi bi-plus me-1"></i>Add ISNI
                     </button>
                 </div>
+                <input type="hidden" name="isni_sent" value="1">
                 <div id="mus-isni-container" class="d-flex flex-column gap-2"></div>
                 <div class="form-text small">ISNI is a 16-character ISO 27729 identifier (look it up at <a href="https://isni.org" target="_blank" rel="noopener">isni.org</a>). Paste any separator style — "0000 0001 2103 2683", "0000-0001-2103-2683", or just "0000000121032683" — it's normalised to the canonical "NNNN NNNN NNNN NNNX" form on save.</div>
             </div>
@@ -3192,6 +2922,8 @@ try {
                     <i aria-hidden="true" class="bi bi-save me-1"></i>Save
                 </button>
             </div>
+            <!-- Keep this the LAST field: its arrival shows the whole form arrived. -->
+            <input type="hidden" name="form_end" value="1">
         </form>
     </div>
 
@@ -3229,11 +2961,12 @@ try {
     <template id="mus-link-row-template">
         <div class="card bg-body-tertiary border-secondary mus-link-row" data-row-kind="link">
             <div class="card-body py-2">
+                <input type="hidden" name="links[{i}][id]" value="">
                 <div class="d-flex align-items-start gap-2">
                     <div class="flex-grow-1">
                         <div class="row g-2 mb-1">
                             <div class="col-12 col-md-5">
-                                <select class="form-select form-select-sm" name="links[{i}][type_id]">
+                                <select class="form-select form-select-sm" name="links[{i}][type_id]" required>
                                     <option value="">— pick a link type —</option>
                                     <?php foreach ($linkCatOrder as $catKey): ?>
                                         <?php if (empty($linkOptionsByCat[$catKey])) continue; ?>
@@ -3260,7 +2993,7 @@ try {
                             </div>
                             <div class="col-12 col-md-7">
                                 <input type="url" class="form-control form-control-sm"
-                                       name="links[{i}][url]" placeholder="https://…" required
+                                       name="links[{i}][url]" maxlength="2048" placeholder="https://…" required
                                        pattern="\s*[Hh][Tt][Tt][Pp][Ss]?://.*"
                                        title="Enter a web address starting with http:// or https://">
                                 <div class="invalid-feedback">Only web addresses starting with http:// or https:// can be saved. Correct this address or remove the link.</div>
@@ -3303,6 +3036,7 @@ try {
     <template id="mus-ipi-row-template">
         <div class="card bg-body-tertiary border-secondary mus-ipi-row" data-row-kind="ipi">
             <div class="card-body py-2">
+                <input type="hidden" name="ipi[{i}][id]" value="">
                 <div class="d-flex align-items-start gap-2">
                     <div class="flex-grow-1">
                         <div class="row g-2 mb-1">
@@ -3333,6 +3067,7 @@ try {
     <template id="mus-isni-row-template">
         <div class="card bg-body-tertiary border-secondary mus-isni-row" data-row-kind="isni">
             <div class="card-body py-2">
+                <input type="hidden" name="isni[{i}][id]" value="">
                 <div class="d-flex align-items-start gap-2">
                     <div class="flex-grow-1">
                         <div class="row g-2 mb-1">
@@ -3370,6 +3105,7 @@ try {
     <template id="mus-otherid-row-template">
         <div class="card bg-body-tertiary border-secondary mus-otherid-row" data-row-kind="otherid">
             <div class="card-body py-2">
+                <input type="hidden" name="otherid[{i}][id]" value="">
                 <div class="d-flex align-items-start gap-2">
                     <div class="flex-grow-1">
                         <div class="row g-2 mb-1">
@@ -3446,6 +3182,7 @@ try {
     <template id="mus-alias-row-template">
         <div class="card bg-body-tertiary border-secondary mus-alias-row" data-row-kind="alias">
             <div class="card-body py-2">
+                <input type="hidden" name="aliases[{i}][id]" value="">
                 <div class="d-flex align-items-start gap-2">
                     <div class="flex-grow-1">
                         <div class="row g-2">
@@ -3754,13 +3491,29 @@ try {
                template's {i} placeholders get replaced with the
                current per-kind index so PHP receives the rows as a
                densely-keyed array. */
+            /* A stored choice that the list no longer offers is added to it, so the
+               row keeps it instead of coming back blank. */
+            function musSelectStored(sel, value, label) {
+                if (!sel || !value) return;
+                sel.value = String(value);
+                if (sel.value !== String(value)) {
+                    sel.add(new Option(label || String(value), String(value)));
+                    sel.value = String(value);
+                }
+            }
+            function musSetRowId(row, prefill) {
+                const idIn = row.querySelector('input[type="hidden"][name$="[id]"]');
+                if (idIn) idIn.value = prefill.id || prefill.Id || '';
+            }
+
             function addLinkRow(prefill) {
                 const html = linkTpl.innerHTML.replaceAll('{i}', String(linkIndex++));
                 linksBox.insertAdjacentHTML('beforeend', html);
                 const row = linksBox.lastElementChild;
                 if (prefill) {
-                    const sel = row.querySelector('select');
-                    if (sel && prefill.type_id) sel.value = String(prefill.type_id);
+                    musSetRowId(row, prefill);
+                    musSelectStored(row.querySelector('select'), prefill.type_id,
+                        (prefill.type_name || 'Type ' + prefill.type_id) + ' (not offered for people)');
                     const url = row.querySelector('input[type="url"]');
                     if (url) url.value = prefill.url || '';
                     /* A stored address that cannot be saved again is marked as soon as the drawer opens. */
@@ -3792,6 +3545,7 @@ try {
                 ipiBox.insertAdjacentHTML('beforeend', html);
                 const row = ipiBox.lastElementChild;
                 if (prefill) {
+                    musSetRowId(row, prefill);
                     row.querySelector('input[name$="[number]"]').value    = prefill.number    || '';
                     row.querySelector('input[name$="[name_used]"]').value = prefill.name_used || '';
                     row.querySelector('input[name$="[notes]"]').value     = prefill.notes     || '';
@@ -3823,6 +3577,7 @@ try {
                 const row = isniBox.lastElementChild;
                 const numIn = row.querySelector('input.mus-isni-number');
                 if (prefill) {
+                    musSetRowId(row, prefill);
                     if (numIn) numIn.value = prefill.number || '';
                     row.querySelector('input[name$="[name_used]"]').value = prefill.name_used || '';
                     row.querySelector('input[name$="[notes]"]').value     = prefill.notes     || '';
@@ -3854,8 +3609,8 @@ try {
                 otherIdBox.insertAdjacentHTML('beforeend', html);
                 const row = otherIdBox.lastElementChild;
                 if (prefill) {
-                    const t = row.querySelector('select[name$="[type]"]');
-                    if (t) t.value = prefill.type || 'viaf';
+                    musSetRowId(row, prefill);
+                    musSelectStored(row.querySelector('select[name$="[type]"]'), prefill.type || 'viaf');
                     row.querySelector('input[name$="[value]"]').value     = prefill.number || prefill.value || '';
                     row.querySelector('input[name$="[name_used]"]').value = prefill.name_used || '';
                     row.querySelector('input[name$="[notes]"]').value     = prefill.notes || '';
@@ -3973,8 +3728,8 @@ try {
                 const row = aliasBox.lastElementChild;
                 if (prefill) {
                     row.querySelector('input[name$="[name]"]').value    = prefill.Name    || prefill.name    || '';
-                    const typeSel = row.querySelector('select[name$="[type]"]');
-                    if (typeSel) typeSel.value = prefill.Type || prefill.type || 'other';
+                    musSetRowId(row, prefill);
+                    musSelectStored(row.querySelector('select[name$="[type]"]'), prefill.Type || prefill.type || 'other');
                     const localeIn = row.querySelector('input[name$="[locale]"]');
                     if (localeIn) localeIn.value = prefill.Locale || prefill.locale || '';
                     const ord = row.querySelector('input[name$="[sort_order]"]');
@@ -4059,6 +3814,9 @@ try {
                    doesn't leak into the next session. */
                 document.getElementById('mus-drawer-birth-place-id').value = '';
                 document.getElementById('mus-drawer-death-place-id').value = '';
+                document.getElementById('mus-drawer-suggested-first-names').value = '';
+                document.getElementById('mus-drawer-suggested-surname').value = '';
+                document.getElementById('mus-drawer-suggested-suffix').value = '';
                 /* #1502 — clear the Members card-list + search state so a
                    previously-opened group's member list doesn't leak into
                    the next drawer open. */
@@ -4185,6 +3943,9 @@ try {
                     firstNamesIn.value = decomposed.first;
                     surnameIn.value    = decomposed.surname;
                     suffixIn.value     = decomposed.suffix;
+                    document.getElementById('mus-drawer-suggested-first-names').value = decomposed.first;
+                    document.getElementById('mus-drawer-suggested-surname').value     = decomposed.surname;
+                    document.getElementById('mus-drawer-suggested-suffix').value      = decomposed.suffix;
                 } else {
                     firstNamesIn.value = '';
                     surnameIn.value    = '';
@@ -4356,7 +4117,8 @@ try {
                            three split fields, so it's never directly
                            edited. */
                         nameIn.readOnly = true;
-                        syncNameFromParts();
+                        /* Editing keeps the stored name until a part is typed into. */
+                        if (actionIn?.value !== 'update_person') syncNameFromParts();
                     }
                 }
 
@@ -5111,8 +4873,9 @@ try {
                             const a = wrap.querySelector('.mus-merge-link-href');
                             a.textContent = l.url;
                             /* Only a web address becomes a link; anything else is shown as text. */
-                            if (/^https?:\/\//i.test(l.url)) {
-                                a.setAttribute('href', l.url);
+                            const address = String(l.url || '').trim();
+                            if (/^https?:\/\//i.test(address)) {
+                                a.setAttribute('href', address);
                                 a.setAttribute('target', '_blank');
                                 a.setAttribute('rel', 'noopener');
                             } else {
