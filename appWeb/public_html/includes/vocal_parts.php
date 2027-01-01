@@ -668,34 +668,67 @@ function _vocalPartsField(array $row, string $pascal, string $camel, mixed $defa
 }
 
 /**
- * ELI5: what should we actually print for this part — its own custom
- * label, then a typed/registry singer name, then the kind's generic word?
- *
- * Detail: `Label ?? SingerName ?? $musicianName ?? KINDS[kind]['label']`
- * (rule #45's Type-vs-Label precedent: an explicit override always wins
- * over the structural kind). `$musicianName` is passed in by the caller
- * (a JOIN result) rather than looked up here, so this stays a pure,
- * DB-free function.
+ * ELI5: the word for the ROLE a part sings ("Women", "Lead", or the curator's
+ * own wording). Empty for a musician-only part (`named-singer`), which has no
+ * role (#2597).
  */
-function vocalPartsDisplayLabel(array $row, ?string $musicianName = null): string
+function vocalPartsRoleLabel(array $row): string
 {
+    $kindRaw = (string)(_vocalPartsField($row, 'PartKind', 'kind', ''));
+    $norm = vocalPartsNormalizeKind($kindRaw);
+    if ($norm === 'named-singer') {
+        return '';
+    }
     $label = trim((string)(_vocalPartsField($row, 'Label', 'label', '') ?? ''));
     if ($label !== '') {
         return $label;
     }
-    $singer = trim((string)(_vocalPartsField($row, 'SingerName', 'singerName', '') ?? ''));
-    if ($singer !== '') {
-        return $singer;
-    }
-    if ($musicianName !== null && trim($musicianName) !== '') {
-        return trim($musicianName);
-    }
-    $kindRaw = (string)(_vocalPartsField($row, 'PartKind', 'kind', ''));
-    $norm = vocalPartsNormalizeKind($kindRaw);
     if ($norm !== null) {
         return IHYMNS_VOCAL_PART_KINDS[$norm]['label'];
     }
     return $kindRaw !== '' ? ucfirst($kindRaw) : 'Part';
+}
+
+/**
+ * ELI5: the PERSON who sings a part, or '' when none is named. The linked
+ * musician's current name wins over the stored copy (`SingerName`), which is
+ * only the safety copy for when the link is lost.
+ */
+function vocalPartsPersonName(array $row, ?string $musicianName = null): string
+{
+    if ($musicianName !== null && trim($musicianName) !== '') {
+        return trim($musicianName);
+    }
+    return trim((string)(_vocalPartsField($row, 'SingerName', 'singerName', '') ?? ''));
+}
+
+/**
+ * ELI5: what should we actually print for this part? A role, a person, or both
+ * ("Lead: Anna Smith"). The same rule is in the editor's preview
+ * (`v2/voice-label.js`), and both run tests/php/fixtures/vocal-label-cases.json.
+ *
+ * Detail (#2597): musician only = the label if set, else the name. Role only =
+ * the role word. Both = "Role: Name", unless the two are the same words. The
+ * name is never shown twice. `(echo)` is added by the renderers.
+ */
+function vocalPartsDisplayLabel(array $row, ?string $musicianName = null): string
+{
+    $role   = vocalPartsRoleLabel($row);
+    $person = vocalPartsPersonName($row, $musicianName);
+    if ($role === '') {
+        $label = trim((string)(_vocalPartsField($row, 'Label', 'label', '') ?? ''));
+        if ($label !== '') {
+            return $label;
+        }
+        return $person !== '' ? $person : IHYMNS_VOCAL_PART_KINDS['named-singer']['label'];
+    }
+    if ($person === '') {
+        return $role;
+    }
+    if (mb_strtolower($role, 'UTF-8') === mb_strtolower($person, 'UTF-8')) {
+        return $person;
+    }
+    return $role . ': ' . $person;
 }
 
 /**
@@ -714,7 +747,8 @@ function vocalPartsDisplayLabel(array $row, ?string $musicianName = null): strin
  *                                            when the caller has one
  * @return array{id:int,kind:string,label:?string,displayLabel:string,
  *               singerName:?string,gender:?string,musicianId:?int,
- *               ttmlAgentId:?string,source:string,sortOrder:int}
+ *               ttmlAgentId:?string,source:string,sortOrder:int,
+ *               roleLabel:string,personName:string}
  */
 function vocalPartsShape(array $r, ?string $musicianName = null): array
 {
@@ -738,6 +772,9 @@ function vocalPartsShape(array $r, ?string $musicianName = null): array
         'ttmlAgentId' => $ttmlAgentId !== null && (string)$ttmlAgentId !== '' ? (string)$ttmlAgentId : null,
         'source'      => (string)_vocalPartsField($r, 'Source', 'source', 'ihymns'),
         'sortOrder'   => (int)_vocalPartsField($r, 'SortOrder', 'sortOrder', 0),
+        /* #2597 - the two halves of displayLabel, each empty when not given. */
+        'roleLabel'   => vocalPartsRoleLabel($r),
+        'personName'  => vocalPartsPersonName($r, $musicianName),
     ];
 }
 
@@ -749,7 +786,7 @@ function vocalPartsShape(array $r, ?string $musicianName = null): array
  * its own canonical marker word (or null for `named-singer`, which has no
  * fixed marker at all — its cue is a name, not a word).
  *
- * @return list<array{key:string,label:string,description:string,gender:?string,marker:?string}>
+ * @return list<array{key:string,label:string,description:string,gender:?string,marker:?string,personOnly:bool}>
  */
 function vocalPartsKindsProjection(): array
 {
@@ -762,6 +799,9 @@ function vocalPartsKindsProjection(): array
             'description' => $def['description'],
             'gender'      => $def['gender'],
             'marker'      => $markerKeys[0] ?? null,
+            /* #2597 - not a role at all, so the panel leaves it out of its Role
+               list (a musician with no role is stored as this kind). */
+            'personOnly'  => $key === 'named-singer',
         ];
     }
     return $out;
@@ -793,7 +833,9 @@ function vocalPartsExportKeyword(array $part, string $format, array $versionPart
     }
 
     if ($kind === 'named-singer') {
-        $name = trim((string)($part['singerName'] ?? '')) ?: trim((string)($part['displayLabel'] ?? ''));
+        /* What is shown first, then the stored name: the JavaScript exporter only
+           has the shown text, and the two must write the same word. */
+        $name = trim((string)($part['displayLabel'] ?? '')) ?: trim((string)($part['singerName'] ?? ''));
         if ($format === 'marker') {
             return $name !== '' ? mb_strtoupper($name, 'UTF-8') : 'SOLO';
         }
@@ -1821,9 +1863,9 @@ function vocalPartsNormalizeGenderInput(?string $gender, string $kind): ?string
 }
 
 /**
- * ELI5: a "Named singer" part is meaningless without knowing WHICH singer —
- * either a real musician-registry row or, failing that, at least a typed
- * name. Every other kind needs neither, so this is a no-op for them.
+ * ELI5: a part needs a role, a musician, or both (#2597, D-253). `named-singer`
+ * is the "no role" kind, so with no musician and no name there is nothing at all.
+ * Every other kind is a role, so this is a no-op for them.
  *
  * @throws \InvalidArgumentException  kind is 'named-singer' and BOTH are empty
  */
@@ -1835,7 +1877,7 @@ function vocalPartsValidateNamedSingerInputs(string $kind, ?int $musicianId, ?st
     $hasMusician = $musicianId !== null && $musicianId > 0;
     $hasName     = $singerName !== null && trim($singerName) !== '';
     if (!$hasMusician && !$hasName) {
-        throw new \InvalidArgumentException('A named singer needs a musician or a name.');
+        throw new \InvalidArgumentException('Choose a role, a musician, or both.');
     }
 }
 
@@ -1952,6 +1994,72 @@ function vocalPartsKindFromTtmlAgent(array $agent, int $personOrdinal): string
  * -------------------------------------------------------------------- */
 
 /**
+ * ELI5: "is there already a part on this lyrics version that is exactly this
+ * role and this person?" The ONE answer, used when a part is created by the
+ * editor or an import, and when an edit must not make two parts identical.
+ *
+ * Detail (#2597): same role, same label and same person. "Same person" is the
+ * same `MusicianId`; or no link and the same typed name; or neither. A
+ * musician-only part (`named-singer`) keeps its older rule, which ignores the
+ * label. `$byLinkedName` also accepts, for a typed name with no link, a part
+ * already linked to a musician of that name, so the same person cannot end up
+ * as two parts. The oldest match wins (`ORDER BY Id`).
+ */
+function vocalPartsFindMatch(
+    \mysqli $db,
+    int $lyricsId,
+    string $kind,
+    ?string $label,
+    ?int $musicianId,
+    ?string $singerName,
+    int $excludeId = 0,
+    bool $byLinkedName = true
+): ?int {
+    $musicianOnly = $kind === 'named-singer' && ($musicianId !== null || ($singerName !== null && $singerName !== ''));
+    $base  = 'SELECT `Id` FROM `tblVocalParts` WHERE `LyricsId` = ? AND `PartKind` = ? AND `Id` <> ?';
+    $types = 'isi';
+    $args  = [$lyricsId, $kind, $excludeId];
+    if (!$musicianOnly) {
+        $base .= ' AND `Label` <=> ?';
+        $types .= 's';
+        $args[] = $label;
+    }
+    if ($musicianId !== null) {
+        $tries = [[' AND `MusicianId` = ?', 'i', [$musicianId]]];
+    } elseif ($singerName !== null && $singerName !== '') {
+        $tries = [[' AND `MusicianId` IS NULL AND `SingerName` = ?', 's', [$singerName]]];
+        if ($byLinkedName) {
+            $tries[] = [' AND `MusicianId` IS NOT NULL AND `SingerName` = ?', 's', [$singerName]];
+        }
+    } else {
+        $tries = [[" AND `MusicianId` IS NULL AND (`SingerName` IS NULL OR `SingerName` = '')", '', []]];
+    }
+    foreach ($tries as [$where, $t, $more]) {
+        $stmt = $db->prepare($base . $where . ' ORDER BY `Id` LIMIT 1');
+        $params = array_merge($args, $more);
+        bindParamSafe(__FUNCTION__, $stmt, $types . $t, ...$params);
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+        if ($row !== null) {
+            return (int)$row['Id'];
+        }
+    }
+    return null;
+}
+
+/** The registry name for a musician id, or null when there is no such row. */
+function vocalPartsMusicianName(\mysqli $db, int $musicianId): ?string
+{
+    $stmt = $db->prepare('SELECT `Name` FROM `tblMusicians` WHERE `Id` = ? LIMIT 1');
+    bindParamSafe(__FUNCTION__, $stmt, 'i', $musicianId);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    return $row === null ? null : (string)$row['Name'];
+}
+
+/**
  * ELI5: "give me the part for this voice on this lyrics version — reuse it
  * if one already matches, otherwise make one." Rule #43's find-or-create
  * discipline, applied to the PART row (never to the fixed KIND vocabulary,
@@ -1959,14 +2067,11 @@ function vocalPartsKindFromTtmlAgent(array $agent, int $personOrdinal): string
  *
  * Match ladder (first hit wins, all scoped to `$lyricsId`):
  *   1. `$ttmlAgentId` given -> `(LyricsId, TtmlAgentId)` — `uq_Lyrics_Agent`
- *      (schema.sql:4518), the idempotent re-ingest key.
- *   2. `$kind === 'named-singer' && $musicianId` given -> the SAME musician
- *      already registered as a named-singer part on this version.
- *   3. Otherwise -> `(LyricsId, PartKind, Label <=> $label)` — the NULL-safe
- *      `<=>` operator so "no label" only matches another "no label" row,
- *      never accidentally matching a labelled one or vice versa.
- *   4. No match anywhere above -> INSERT a new row, `SortOrder` = the
- *      version's current max + 1 (read then bound — never interpolated).
+ *      (schema.sql), the idempotent re-ingest key.
+ *   2. Otherwise -> `vocalPartsFindMatch()`: same role, label and person. An
+ *      import with no person only ever matches a part with no person (#2597).
+ *   3. No match -> INSERT a new row, `SortOrder` = the version's current
+ *      max + 1 (read then bound — never interpolated).
  *
  * On a hit this NEVER overwrites `Label` / `SingerName` / `MusicianId` (a
  * curator's own edits always win over a re-ingest's guess); `MetaJson` is
@@ -2011,26 +2116,16 @@ function vocalPartsFindOrCreate(
             }
             return (int)$row['Id'];
         }
-    } elseif ($kind === 'named-singer' && $musicianId !== null) {
-        $stmt = $db->prepare(
-            "SELECT Id FROM tblVocalParts WHERE LyricsId = ? AND PartKind = 'named-singer' AND MusicianId = ? LIMIT 1"
-        );
-        bindParamSafe(__FUNCTION__ . ':musician', $stmt, 'ii', $lyricsId, $musicianId);
-        $stmt->execute();
-        $row = $stmt->get_result()->fetch_assoc();
-        $stmt->close();
-        if ($row !== null) {
-            return (int)$row['Id'];
-        }
     } else {
-        $stmt = $db->prepare('SELECT Id FROM tblVocalParts WHERE LyricsId = ? AND PartKind = ? AND Label <=> ? LIMIT 1');
-        bindParamSafe(__FUNCTION__ . ':label', $stmt, 'iss', $lyricsId, $kind, $label);
-        $stmt->execute();
-        $row = $stmt->get_result()->fetch_assoc();
-        $stmt->close();
-        if ($row !== null) {
-            return (int)$row['Id'];
+        $matchId = vocalPartsFindMatch($db, $lyricsId, $kind, $label, $musicianId, vocalPartsNormalizeLabelInput($singerName, 255));
+        if ($matchId !== null) {
+            return $matchId;
         }
+    }
+
+    /* A linked part also stores the musician's name: the safety copy (#2597). */
+    if ($musicianId !== null) {
+        $singerName = vocalPartsMusicianName($db, $musicianId) ?? $singerName;
     }
 
     $sortStmt = $db->prepare('SELECT COALESCE(MAX(SortOrder) + 1, 0) FROM tblVocalParts WHERE LyricsId = ?');
@@ -2066,6 +2161,99 @@ function vocalPartsFindOrCreate(
 }
 
 /**
+ * ELI5: work out the label, name and musician link a save should end up with,
+ * from what the caller sent and what the row already holds.
+ *
+ * Detail (#2597): left out means keep; `null` means clear. A linked part takes
+ * its name from Musicians. A different typed name sent without `musicianId`
+ * removes the old link. A label is the role's own wording, so removing the role
+ * drops it.
+ *
+ * @return array{0:?string,1:?string,2:?int}  label, singerName, musicianId
+ * @throws \InvalidArgumentException  `musicianId` does not exist
+ */
+function vocalPartsUpsertFields(\mysqli $db, array $input, ?array $existing, string $kind): array
+{
+    if (array_key_exists('label', $input)) {
+        $label = vocalPartsFoldHiddenLabel(vocalPartsNormalizeLabelInput($input['label']), $kind);
+    } else {
+        $roleRemoved = $existing !== null && $kind === 'named-singer' && (string)$existing['PartKind'] !== 'named-singer';
+        $label = ($existing === null || $roleRemoved || $existing['Label'] === null) ? null : (string)$existing['Label'];
+    }
+
+    $singerGiven = array_key_exists('singerName', $input);
+    $singerName = $singerGiven
+        ? vocalPartsNormalizeLabelInput($input['singerName'], 255)
+        : ($existing !== null && $existing['SingerName'] !== null ? (string)$existing['SingerName'] : null);
+
+    $musicianId = null;
+    if (array_key_exists('musicianId', $input)) {
+        if ($input['musicianId'] !== null) {
+            $musicianId = (int)$input['musicianId'];
+            $name = vocalPartsMusicianName($db, $musicianId);
+            if ($name === null) {
+                throw new \InvalidArgumentException('musicianId does not exist.');
+            }
+            $singerName = $name;
+        }
+    } elseif ($existing !== null && $existing['MusicianId'] !== null) {
+        $musicianId = (int)$existing['MusicianId'];
+        $name = vocalPartsMusicianName($db, $musicianId);
+        $same = static fn(?string $n): bool => $n !== null && $singerName !== null
+            && mb_strtolower($n, 'UTF-8') === mb_strtolower($singerName, 'UTF-8');
+        if ($singerGiven && !$same($name) && !$same($existing['SingerName'])) {
+            $musicianId = null;
+        } else {
+            $singerName = $name ?? $singerName;
+        }
+    }
+
+    return [$label, $singerName, $musicianId];
+}
+
+/**
+ * ELI5: on Save, make sure the person a part names by typed text is in
+ * Musicians, and link the part to them (#2597, D-255: always add, the same way
+ * song credits do).
+ *
+ * Detail: a part that has gone, is already linked or has no typed name is left
+ * alone (`musicianId` 0 or the existing link), so a late Save never fails. If
+ * linking would make this part a copy of another one, the musician is still
+ * added and the part keeps its typed name.
+ *
+ * @return array{musicianId:int,linked:bool}
+ */
+function vocalPartsRegisterSinger(\mysqli $db, string $songId, int $partId): array
+{
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'musician_helpers.php';
+    $row = vocalPartsResolvePart($db, $songId, $partId);
+    if ($row === null) {
+        return ['musicianId' => 0, 'linked' => false];
+    }
+    if ($row['MusicianId'] !== null) {
+        return ['musicianId' => (int)$row['MusicianId'], 'linked' => true];
+    }
+    $name = vocalPartsNormalizeLabelInput($row['SingerName'], 255);
+    if ($name === null) {
+        return ['musicianId' => 0, 'linked' => false];
+    }
+    $musicianId = registerMusicianByName($db, $name);
+    if ($musicianId <= 0) {
+        return ['musicianId' => 0, 'linked' => false];
+    }
+    $canonical = vocalPartsMusicianName($db, $musicianId) ?? $name;
+    $twin = vocalPartsFindMatch($db, (int)$row['LyricsId'], (string)$row['PartKind'], $row['Label'], $musicianId, $canonical, $partId, false);
+    if ($twin !== null) {
+        return ['musicianId' => $musicianId, 'linked' => false];
+    }
+    $stmt = $db->prepare('UPDATE `tblVocalParts` SET `MusicianId` = ?, `SingerName` = ? WHERE `Id` = ?');
+    bindParamSafe(__FUNCTION__, $stmt, 'isi', $musicianId, $canonical, $partId);
+    $stmt->execute();
+    $stmt->close();
+    return ['musicianId' => $musicianId, 'linked' => true];
+}
+
+/**
  * ELI5: create or edit ONE vocal part — the curator-facing counterpart of
  * `vocalPartsFindOrCreate()` (which is the ingest-facing one). An `id` means
  * "edit this exact row"; its absence means "find the matching part on this
@@ -2084,19 +2272,21 @@ function vocalPartsFindOrCreate(
  * check, §2.2) — a caller can never edit a part that does not belong to a
  * lyrics version of THIS song.
  *
- * Input `{id?, kind, label?, singerName?, gender?, musicianId?, sortOrder?}`.
- * Every field is OMITTED-MEANS-KEEP on an UPDATE (`array_key_exists`, the
- * same convention as this codebase's Label/SourceWorkId component fields,
- * rule #45) and REQUIRED-ISH on a CREATE (`kind` is the one field that must
- * actually be present; everything else defaults sensibly). `Source` and
+ * Input `{id?, kind?, label?, singerName?, gender?, musicianId?, sortOrder?}`.
+ * A part takes a role (`kind`), a person (`musicianId` or `singerName`), or
+ * both (#2597, D-253); with no role it is stored as `named-singer`. Every field
+ * is OMITTED-MEANS-KEEP on an UPDATE (`array_key_exists`, the same convention
+ * as this codebase's Label/SourceWorkId component fields, rule #45); an
+ * explicit `null` clears. `Source` and
  * `TtmlAgentId` are machine provenance — never settable through this
  * curator-facing function at all (a curator edits what a part SAYS, not
  * where it CAME FROM).
  *
  * @param array<string,mixed> $input
  * @return array  the shape (`vocalPartsShape()`) of the row as it now stands
- * @throws \InvalidArgumentException  bad kind/gender/label/musicianId, or a
- *                                     named-singer with neither name nor musician
+ * @throws \InvalidArgumentException  bad kind/gender/label/musicianId, neither
+ *                                     a role nor a person, or an edit that
+ *                                     would make two parts identical
  * @throws \RuntimeException          `id` given but not found for this song
  */
 function vocalPartsUpsert(\mysqli $db, string $songId, array $input, ?int $userId = null): array
@@ -2106,139 +2296,61 @@ function vocalPartsUpsert(\mysqli $db, string $songId, array $input, ?int $userI
     $id = isset($input['id']) ? (int)$input['id'] : 0;
     $existing = null;
 
+    $kindGiven = array_key_exists('kind', $input) && $input['kind'] !== null;
     if ($id > 0) {
         $existing = vocalPartsResolvePart($db, $songId, $id);
         if ($existing === null) {
             throw new \RuntimeException('Vocal part not found for this song.');
         }
         $lyricsId = (int)$existing['LyricsId'];
-        $kind = (array_key_exists('kind', $input) && $input['kind'] !== null)
+        /* An explicit `kind: null` removes the role (#2597). */
+        $kind = $kindGiven
             ? vocalPartsRequireKind((string)$input['kind'])
-            : (string)$existing['PartKind'];
+            : (array_key_exists('kind', $input) ? 'named-singer' : (string)$existing['PartKind']);
     } else {
-        $kind     = vocalPartsRequireKind((string)($input['kind'] ?? ''));
+        $kind     = $kindGiven ? vocalPartsRequireKind((string)$input['kind']) : 'named-singer';
         $lyricsId = lyricLinesEnsurePrimaryVersion($db, $songId);
     }
+    $editById = $id > 0;
 
-    $label = array_key_exists('label', $input)
-        ? vocalPartsFoldHiddenLabel(vocalPartsNormalizeLabelInput($input['label']), $kind)
-        : ($existing !== null ? $existing['Label'] : null);
-
-    $singerName = array_key_exists('singerName', $input)
-        ? vocalPartsNormalizeLabelInput($input['singerName'], 255)
-        : ($existing !== null ? $existing['SingerName'] : null);
-
-    $musicianId = null;
-    if (array_key_exists('musicianId', $input)) {
-        if ($input['musicianId'] !== null) {
-            $musicianId = (int)$input['musicianId'];
-            $chk = $db->prepare('SELECT 1 FROM tblMusicians WHERE Id = ? LIMIT 1');
-            bindParamSafe(__FUNCTION__ . ':musician-exists', $chk, 'i', $musicianId);
-            $chk->execute();
-            $found = $chk->get_result()->fetch_row() !== null;
-            $chk->close();
-            if (!$found) {
-                throw new \InvalidArgumentException('musicianId does not exist.');
-            }
-        }
-    } elseif ($existing !== null) {
-        $musicianId = $existing['MusicianId'] !== null ? (int)$existing['MusicianId'] : null;
-    }
+    [$label, $singerName, $musicianId] = vocalPartsUpsertFields($db, $input, $existing, $kind);
 
     vocalPartsValidateNamedSingerInputs($kind, $musicianId, $singerName);
 
-    /* ---- Duplicate-part guard (bug fix — a real bug found while building
-       the "Who sings" panel). BEFORE this fix, a CREATE request (`id`
-       absent) always INSERTed a brand-new row, even when this exact voice
-       already existed on the version: mark one run of lines "Women", mark a
-       second run "Women" again, and the song ends up with TWO separate
-       Women parts — one singing group silently split across two rows, with
-       no error anywhere. `vocalPartsFindOrCreate()` (this file, above) has
-       always had the matching check; this was the ONE creation path that
-       skipped it (verified: no api2 action called the sibling function).
-       The panel papered over this in the browser (`findExistingPartForKind()`
-       in voices-panel.js) — a check a curator's own browser session can
-       always be missed by, and that a script, a future native app, or
-       anyone hitting the API directly walks straight past. Fixing it here,
-       where every caller goes through it, is what actually closes it.
-       Match ladder (first hit wins) — mirrors `vocalPartsFindOrCreate()`'s
-       own ladder exactly, so the ingest path and the curator path treat
-       "is this the same voice?" the SAME way (rule #35), extended with the
-       one case that ladder has no caller for yet: a named singer typed by
-       name alone, no musician record:
-         1. named-singer WITH a musicianId  -> same LyricsId + PartKind +
-            MusicianId (the same real person can only have one part here).
-         2. named-singer WITHOUT a musicianId but WITH a singerName -> same
-            LyricsId + PartKind + (MusicianId IS NULL) + that exact
-            SingerName (case-insensitive — the column's own
-            utf8mb4_unicode_ci collation folds case the same way the panel's
-            own `.toLowerCase()` match already did). Scoped to MusicianId
-            IS NULL so a typed "the same name as a REGISTERED musician's"
-            can never collide with that musician's own part.
-         3. every other kind (and a named-singer match that only reaches
-            here because it has neither, which the validation call two
-            lines up has already refused) -> same LyricsId + PartKind +
-            Label <=> $label (NULL-safe, so "no label" only matches another
-            "no label" row).
-       A DIFFERENT label on the SAME kind is deliberately NOT folded into
-       the same part — "Women" and "Ladies" stay two separate rows. Silently
-       merging them would let a later create silently overwrite whatever a
-       curator had typed into the first one's Label, which is a worse
-       surprise than two same-kind parts; a curator who really did mean
-       "rename it" already has an explicit `id`-bearing edit for that. This
-       also matches the vocabulary itself: two "female" parts with different
-       labels are exactly how a curator would represent "Sopranos" and
-       "Altos" as two distinct rows of the one implied gender.
-       On a hit, this reruns the REST of the function as an EDIT of the
-       found row (falls straight into the `$id > 0` branch below) rather
-       than forking a second code path — every field the caller passed
-       still applies (an explicit `gender`, say); a field they left out
-       keeps what the found row already had, via the very same
-       `$existing !== null` fallbacks already written above and below this
-       block for the ordinary edit case. */
+    /* ---- Duplicate-part guard. Marking one run of lines "Women" and then a
+       second run "Women" must not split one voice across two rows, and this is
+       the only place every caller goes through. The match rule is
+       vocalPartsFindMatch()'s (rule #35: the same question the import path
+       asks). A DIFFERENT label stays a separate part on purpose, and so does a
+       different person: naming a singer never changes another part's lines
+       (#2597). On a hit the rest of the function edits the found row, and the
+       fields the caller left out are read again FROM that row, so they are kept
+       rather than blanked. */
     if ($id === 0) {
-        if ($kind === 'named-singer' && $musicianId !== null) {
-            $dupe = $db->prepare('SELECT Id FROM tblVocalParts WHERE LyricsId = ? AND PartKind = ? AND MusicianId = ? LIMIT 1');
-            bindParamSafe(__FUNCTION__ . ':dupe-musician', $dupe, 'isi', $lyricsId, $kind, $musicianId);
-        } elseif ($kind === 'named-singer' && $singerName !== null) {
-            $dupe = $db->prepare('SELECT Id FROM tblVocalParts WHERE LyricsId = ? AND PartKind = ? AND MusicianId IS NULL AND SingerName = ? LIMIT 1');
-            bindParamSafe(__FUNCTION__ . ':dupe-singer', $dupe, 'iss', $lyricsId, $kind, $singerName);
-        } else {
-            $dupe = $db->prepare('SELECT Id FROM tblVocalParts WHERE LyricsId = ? AND PartKind = ? AND Label <=> ? LIMIT 1');
-            bindParamSafe(__FUNCTION__ . ':dupe-label', $dupe, 'iss', $lyricsId, $kind, $label);
-        }
-        $dupe->execute();
-        $dupeRow = $dupe->get_result()->fetch_assoc();
-        $dupe->close();
-        if ($dupeRow !== null) {
-            $id = (int)$dupeRow['Id'];
+        $matchId = vocalPartsFindMatch($db, $lyricsId, $kind, $label, $musicianId, $singerName);
+        if ($matchId !== null) {
+            $id = $matchId;
             $existing = vocalPartsResolvePart($db, $songId, $id);
-
-            /* BUG FIX (independent review, 2026-09): $label / $singerName /
-               $musicianId above were all worked out BEFORE this duplicate
-               lookup ran, back when `$existing` was still null (this is a
-               CREATE call — `$id` starts at 0) — so any field the caller
-               did not explicitly supply was already locked in as null.
-               Now that a duplicate has been found and $existing points at
-               its REAL saved row, re-derive exactly those same
-               caller-omitted fields from it — otherwise the code below
-               falls into the "edit an existing part" branch and would
-               overwrite that part's saved label/singer/musician with the
-               nulls computed for a brand-new row, silently blanking
-               details that were never meant to change. This mirrors the
-               EXACT fallback each field already has for a normal `id>0`
-               edit call, just run again now that $existing exists. */
             if ($existing !== null) {
-                if (!array_key_exists('label', $input)) {
-                    $label = $existing['Label'] !== null ? (string)$existing['Label'] : null;
-                }
-                if (!array_key_exists('singerName', $input)) {
-                    $singerName = $existing['SingerName'] !== null ? (string)$existing['SingerName'] : null;
-                }
-                if (!array_key_exists('musicianId', $input)) {
-                    $musicianId = $existing['MusicianId'] !== null ? (int)$existing['MusicianId'] : null;
-                }
+                [$label, $singerName, $musicianId] = vocalPartsUpsertFields($db, $input, $existing, $kind);
             }
+        }
+    }
+
+    /* An edit must not turn one part into a copy of another. Only checked when
+       who or what the part is actually changes. */
+    if ($editById) {
+        $who = static fn(string $k, ?string $l, ?int $m, ?string $n): array =>
+            [$k, $k === 'named-singer' && ($m !== null || $n !== null) ? '' : mb_strtolower((string)$l, 'UTF-8'), $m, $m === null ? mb_strtolower((string)$n, 'UTF-8') : ''];
+        $was = $who(
+            (string)$existing['PartKind'],
+            $existing['Label'],
+            $existing['MusicianId'] !== null ? (int)$existing['MusicianId'] : null,
+            vocalPartsNormalizeLabelInput($existing['SingerName'], 255)
+        );
+        if ($was !== $who($kind, $label, $musicianId, $singerName)
+            && vocalPartsFindMatch($db, $lyricsId, $kind, $label, $musicianId, $singerName, $id, false) !== null) {
+            throw new \InvalidArgumentException('Another voice part in this song is already exactly that. Use that one instead.');
         }
     }
 
@@ -2320,16 +2432,8 @@ function vocalPartsUpsert(\mysqli $db, string $songId, array $input, ?int $userI
            shape back out of a function typed to return `array`. */
         throw new \RuntimeException('Vocal part not found for this song.');
     }
-    $musicianName = null;
-    if (!empty($row['MusicianId'])) {
-        $mStmt = $db->prepare('SELECT Name FROM tblMusicians WHERE Id = ? LIMIT 1');
-        bindParamSafe(__FUNCTION__ . ':musician-name', $mStmt, 'i', $row['MusicianId']);
-        $mStmt->execute();
-        $mRow = $mStmt->get_result()->fetch_assoc();
-        $mStmt->close();
-        $musicianName = $mRow['Name'] ?? null;
-    }
-    return vocalPartsShape($row, $musicianName !== null ? (string)$musicianName : null);
+    $musicianName = empty($row['MusicianId']) ? null : vocalPartsMusicianName($db, (int)$row['MusicianId']);
+    return vocalPartsShape($row, $musicianName);
 }
 
 /**

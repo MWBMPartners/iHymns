@@ -1,0 +1,173 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * iHymns — a sung part takes a role, a musician, or both (#2597, D-253, D-255)
+ *
+ * Copyright (c) 2026 MWBM Partners Ltd. All rights reserved.
+ *
+ * ELI5: on a real database, this saves each of the three cases, checks that an
+ * empty one is refused, that naming a singer never changes other lines, that a
+ * musician merge, delete or rename never loses the singer, and that a typed
+ * name joins Musicians when asked to.
+ *
+ *   IHYMNS_TEST_DSN="host=127.0.0.1;port=43811;user=root;pass=" php tests/php/test-vocal-parts-singer-db.php
+ */
+
+$repo = dirname(__DIR__, 2);
+$web  = $repo . '/appWeb/public_html';
+$dsn  = getenv('IHYMNS_TEST_DSN') ?: '';
+if ($dsn === '') {
+    echo "  SKIP  no database - NOT RUN. Set IHYMNS_TEST_DSN; this is a gap, not a pass.\n";
+    exit(0);
+}
+$o = ['host' => '127.0.0.1', 'port' => '3306', 'user' => 'root', 'pass' => ''];
+foreach (explode(';', $dsn) as $kv) { [$k, $v] = array_pad(explode('=', $kv, 2), 2, ''); $o[$k] = $v; }
+define('DB_HOST', $o['host']); define('DB_PORT', $o['port']); define('DB_USER', $o['user']); define('DB_PASS', $o['pass']);
+define('DB_NAME', 'ihymns_t2597_singer_' . getmypid()); define('DB_CHARSET', 'utf8mb4'); define('DB_PREFIX', '');
+mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+
+require_once $web . '/includes/db_mysql.php';
+require_once $web . '/includes/line_enrichment.php';
+require_once $web . '/includes/lyric_lines_sync.php';
+require_once $web . '/includes/vocal_parts.php';
+require_once $web . '/includes/musician_helpers.php';
+
+$admin = new mysqli($o['host'], $o['user'], $o['pass'], '', (int)$o['port']);
+$admin->query('DROP DATABASE IF EXISTS `' . DB_NAME . '`');
+$admin->query('CREATE DATABASE `' . DB_NAME . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
+register_shutdown_function(static function () use ($admin): void {
+    $admin->query('DROP DATABASE IF EXISTS `' . DB_NAME . '`');
+});
+
+$fail = 0; $pass = 0;
+function chk(string $label, bool $cond, string $detail = ''): void
+{
+    global $fail, $pass;
+    if ($cond) { $pass++; } else { $fail++; }
+    echo ($cond ? '  PASS  ' : '  FAIL  ') . $label . ($cond || $detail === '' ? '' : " - $detail") . "\n";
+}
+function refused(callable $fn): string
+{
+    try { $fn(); } catch (\InvalidArgumentException $e) { return $e->getMessage(); }
+    return '';
+}
+
+$db = getDbMysqli();
+$db->multi_query((string)file_get_contents($repo . '/appWeb/.sql/schema.sql'));
+do { if ($r = $db->store_result()) { $r->free(); } } while ($db->more_results() && $db->next_result());
+$db->query("INSERT INTO `tblSongbooks` (`Abbreviation`, `Name`) VALUES ('ZZ', 'Made up')");
+
+$songs = 0;
+$newSong = static function () use ($db, &$songs): array {
+    $songs++;
+    $id = "ZZ-{$songs}";
+    $db->query("INSERT INTO `tblSongs` (`SongId`, `Number`, `Title`, `SongbookAbbr`) VALUES ('{$id}', {$songs}, 'Made up {$songs}', 'ZZ')");
+    $db->query("INSERT INTO `tblLyrics` (`SongId`, `Source`, `IsPrimary`) VALUES ('{$id}', 'ihymns', 1)");
+    lyricLinesWriteComponents($db, $id, [['type' => 'verse', 'number' => 1, 'lines' => ['One made up line', 'Two made up line']]]);
+    $lines = array_map(
+        static fn(array $r): int => (int)$r[0],
+        $db->query("SELECT l.`Id` FROM `tblLyricLines` l JOIN `tblLyrics` y ON y.`Id` = l.`LyricsId` WHERE y.`SongId` = '{$id}' ORDER BY l.`SortOrder`")->fetch_all()
+    );
+    return [$id, $lines];
+};
+$musician = static function (string $name) use ($db): int {
+    return registerMusicianByName($db, $name);
+};
+$row = static fn(int $partId): array => $db->query("SELECT * FROM `tblVocalParts` WHERE `Id` = {$partId}")->fetch_assoc();
+$count = static fn(string $t): int => (int)$db->query("SELECT COUNT(*) FROM `{$t}`")->fetch_row()[0];
+
+/* 1 - the three cases, and neither */
+[$s, $l] = $newSong();
+$anna = $musician('Anna Smith');
+$role = vocalPartsUpsert($db, $s, ['kind' => 'female']);
+chk('role only is stored with no person', $role['kind'] === 'female' && $role['musicianId'] === null && $role['singerName'] === null);
+chk('role only reads as the role', $role['displayLabel'] === 'Women' && $role['roleLabel'] === 'Women' && $role['personName'] === '', json_encode($role));
+$mus = vocalPartsUpsert($db, $s, ['musicianId' => $anna]);
+chk('musician only is a named-singer part', $mus['kind'] === 'named-singer' && $mus['musicianId'] === $anna);
+chk('the linked name is copied onto the part', $row($mus['id'])['SingerName'] === 'Anna Smith');
+chk('musician only reads as the name', $mus['displayLabel'] === 'Anna Smith' && $mus['roleLabel'] === '' && $mus['personName'] === 'Anna Smith', json_encode($mus));
+$both = vocalPartsUpsert($db, $s, ['kind' => 'lead', 'musicianId' => $anna]);
+chk('both are stored', $both['kind'] === 'lead' && $both['musicianId'] === $anna && $both['id'] !== $mus['id']);
+chk('both read as "Lead: Anna Smith"', $both['displayLabel'] === 'Lead: Anna Smith' && $both['roleLabel'] === 'Lead', $both['displayLabel']);
+$typed = vocalPartsUpsert($db, $s, ['singerName' => 'Ben Jones', 'kind' => null]);
+chk('a typed name with no role is a named-singer part', $typed['kind'] === 'named-singer' && $typed['musicianId'] === null && $typed['displayLabel'] === 'Ben Jones');
+$msg = 'Choose a role, a musician, or both.';
+chk('neither is refused', refused(static fn() => vocalPartsUpsert($db, $s, [])) === $msg);
+chk('named-singer with no person is refused', refused(static fn() => vocalPartsUpsert($db, $s, ['kind' => 'named-singer'])) === $msg);
+chk('an unknown role is still refused', refused(static fn() => vocalPartsUpsert($db, $s, ['kind' => 'nope', 'singerName' => 'X'])) !== '');
+
+$kept = vocalPartsUpsert($db, $s, ['id' => $role['id'], 'label' => 'Ladies of the choir']);
+$hit = vocalPartsUpsert($db, $s, ['kind' => 'female', 'label' => 'Ladies of the choir']);
+chk('choosing an existing part again keeps its details', $hit['id'] === $kept['id'] && $hit['label'] === 'Ladies of the choir');
+vocalPartsUpsert($db, $s, ['id' => $role['id'], 'label' => null]);
+
+/* 2 - add and remove each half on an edit */
+$e = vocalPartsUpsert($db, $s, ['id' => $role['id'], 'musicianId' => $anna]);
+chk('a musician can be added to a role later', $e['kind'] === 'female' && $e['displayLabel'] === 'Women: Anna Smith', $e['displayLabel']);
+$e = vocalPartsUpsert($db, $s, ['id' => $role['id'], 'musicianId' => null, 'singerName' => null]);
+chk('the musician can be removed, keeping the role', $e['kind'] === 'female' && $e['musicianId'] === null && $e['singerName'] === null);
+$e = vocalPartsUpsert($db, $s, ['id' => $both['id'], 'label' => 'Worship leader']);
+chk('its own wording replaces the role word', $e['displayLabel'] === 'Worship leader: Anna Smith', $e['displayLabel']);
+$e = vocalPartsUpsert($db, $s, ['id' => $both['id'], 'label' => 'anna smith']);
+chk('a label equal to the name never shows the name twice', $e['displayLabel'] === 'Anna Smith', $e['displayLabel']);
+$e = vocalPartsUpsert($db, $s, ['id' => $both['id'], 'singerName' => 'Carol Brown']);
+chk('a different typed name removes the old link', $e['musicianId'] === null && $e['singerName'] === 'Carol Brown');
+$dana = $musician('Dana Role');
+$e = vocalPartsUpsert($db, $s, ['id' => $both['id'], 'musicianId' => $dana]);
+$e = vocalPartsUpsert($db, $s, ['id' => $both['id'], 'kind' => null]);
+chk('the role can be removed, keeping the person', $e['kind'] === 'named-singer' && $e['musicianId'] === $dana && $e['label'] === null, json_encode($e));
+chk('removing both is refused', refused(static fn() => vocalPartsUpsert($db, $s, ['id' => $typed['id'], 'singerName' => null])) === $msg);
+chk('removing the role of a role-only part is refused', refused(static fn() => vocalPartsUpsert($db, $s, ['id' => $role['id'], 'kind' => null])) === $msg);
+chk('an edit that makes two parts identical is refused', refused(static fn() => vocalPartsUpsert($db, $s, ['id' => $typed['id'], 'musicianId' => $anna])) !== '', 'musician-only Anna already exists twice');
+
+/* 3 - naming a singer never changes other lines */
+[$s, $l] = $newSong();
+$lead = vocalPartsUpsert($db, $s, ['kind' => 'lead']);
+vocalPartsAssignLines($db, $s, [$l[0]], [$lead['id']]);
+$leadAnna = vocalPartsUpsert($db, $s, ['kind' => 'lead', 'musicianId' => $anna]);
+vocalPartsAssignLines($db, $s, [$l[1]], [$leadAnna['id']]);
+chk('plain Lead and Lead + Anna are two parts', $leadAnna['id'] !== $lead['id']);
+chk('line 1 still says plain Lead', vocalPartsForSong($db, $s)['lineAssignments'][$l[0]][0]['partId'] === $lead['id'] && $row($lead['id'])['MusicianId'] === null);
+$again = vocalPartsUpsert($db, $s, ['kind' => 'lead', 'musicianId' => $anna]);
+chk('the same again makes no third part', $again['id'] === $leadAnna['id'] && count(vocalPartsForSong($db, $s)['parts']) === 2);
+chk('a typed name that matches the linked one reuses it', vocalPartsUpsert($db, $s, ['kind' => 'lead', 'singerName' => 'Anna Smith'])['id'] === $leadAnna['id']);
+chk('an import with no person matches only the part with no person', vocalPartsFindOrCreate($db, (int)$row($lead['id'])['LyricsId'], 'lead') === $lead['id']);
+[$s2] = $newSong();
+$only = vocalPartsUpsert($db, $s2, ['kind' => 'lead', 'musicianId' => $anna]);
+$imported = vocalPartsFindOrCreate($db, (int)$row($only['id'])['LyricsId'], 'lead');
+chk('an import never reuses a part that names somebody', $imported !== $only['id']);
+$named = vocalPartsFindOrCreate($db, (int)$row($only['id'])['LyricsId'], 'named-singer', singerName: 'Dee');
+chk('two different typed names stay two parts on import', vocalPartsFindOrCreate($db, (int)$row($only['id'])['LyricsId'], 'named-singer', singerName: 'Eve') !== $named);
+
+/* 4 - a typed name joins Musicians when registered (D-255) */
+[$s] = $newSong();
+$p = vocalPartsUpsert($db, $s, ['kind' => 'lead', 'singerName' => 'Fay Newname']);
+$before = $count('tblMusicians');
+chk('assigning a typed name creates nothing in Musicians', $db->query("SELECT COUNT(*) FROM `tblMusicians` WHERE `Name` = 'Fay Newname'")->fetch_row()[0] === '0');
+$r = vocalPartsRegisterSinger($db, $s, $p['id']);
+chk('registering adds the musician and links the part', $count('tblMusicians') === $before + 1 && (int)$row($p['id'])['MusicianId'] === $r['musicianId'] && $r['musicianId'] > 0);
+vocalPartsRegisterSinger($db, $s, $p['id']);
+chk('registering twice adds nothing more', $count('tblMusicians') === $before + 1);
+$q = vocalPartsUpsert($db, $s, ['kind' => 'choir', 'singerName' => 'anna smith']);
+$r = vocalPartsRegisterSinger($db, $s, $q['id']);
+chk('a name already in Musicians is linked, not added again', $r['musicianId'] === $anna && $count('tblMusicians') === $before + 1 && $row($q['id'])['SingerName'] === 'Anna Smith');
+$r = vocalPartsRegisterSinger($db, $s, 999999);
+chk('a part deleted before Save is skipped quietly', $r['musicianId'] === 0);
+
+/* 5 - never lose a singer */
+[$s] = $newSong();
+$gus = $musician('Gus Old');
+$hal = $musician('Hal Keep');
+$p = vocalPartsUpsert($db, $s, ['kind' => 'lead', 'musicianId' => $gus]);
+musicianMergeExecute($db, $gus, $hal);
+chk('a merge keeps the link, on the surviving musician', (int)$row($p['id'])['MusicianId'] === $hal && $row($p['id'])['SingerName'] === 'Hal Keep');
+$db->query("UPDATE `tblMusicians` SET `Name` = 'Hal Renamed' WHERE `Id` = {$hal}");
+chk('a rename shows the new name', vocalPartsForSong($db, $s)['parts'][0]['displayLabel'] === 'Lead: Hal Renamed');
+musicianKeepSingerNames($db, $hal);
+$db->query("DELETE FROM `tblMusicians` WHERE `Id` = {$hal}");
+chk('a delete keeps the name', $row($p['id'])['MusicianId'] === null && vocalPartsForSong($db, $s)['parts'][0]['displayLabel'] === 'Lead: Hal Renamed');
+
+echo "\n$pass passed, $fail failed\n";
+exit($fail ? 1 : 0);

@@ -179,6 +179,9 @@ test('cantor -> "cantor"', () => {
 test('named-singer WITH a label -> the singer\'s own name, case preserved (matches the PHP twin vocalPartsExportKeyword())', () => {
     assert.equal(openLyricsPartToken({ kind: 'named-singer', label: 'Fred Bloggs' }, () => 1), 'Fred Bloggs');
 });
+test('a role AND a musician ("Lead: Anna Smith") -> the ROLE keyword only (#2597)', () => {
+    assert.equal(openLyricsPartToken({ kind: 'lead', label: 'Lead: Anna Smith' }, () => 1), 'lead');
+});
 test('named-singer with NO label -> "solo" (the PHP twin\'s own documented fallback)', () => {
     assert.equal(openLyricsPartToken({ kind: 'named-singer', label: null }, () => 1), 'solo');
 });

@@ -665,12 +665,11 @@ echo "\n17 — vocalPartsUpsert() duplicate-part guard (no duplicate parts on CR
 $upsertCode = $vpUnits['vocalPartsUpsert']['code'] ?? '';
 ok('vocalPartsUpsert() exists and was found as its own analysis unit', $upsertCode !== '');
 
-ok('a named-singer create WITH a musicianId matches an existing part by (LyricsId, PartKind, MusicianId) — the same real person cannot get a second part',
-    llsSqlOnlyContains($vpUnits, 'vocalPartsUpsert', 'SELECT Id FROM tblVocalParts WHERE LyricsId = ? AND PartKind = ? AND MusicianId = ? LIMIT 1'));
-ok('a named-singer create with ONLY a typed name (no musicianId) matches an existing part by (LyricsId, PartKind, MusicianId IS NULL, SingerName) — a case vocalPartsFindOrCreate() itself has no real caller for, so this cannot just delegate to it',
-    llsSqlOnlyContains($vpUnits, 'vocalPartsUpsert', 'SELECT Id FROM tblVocalParts WHERE LyricsId = ? AND PartKind = ? AND MusicianId IS NULL AND SingerName = ? LIMIT 1'));
-ok('every other kind matches an existing part by (LyricsId, PartKind, Label <=> label) — the NULL-safe operator so "no label" only ever matches another "no label" row',
-    llsSqlOnlyContains($vpUnits, 'vocalPartsUpsert', 'SELECT Id FROM tblVocalParts WHERE LyricsId = ? AND PartKind = ? AND Label <=> ? LIMIT 1'));
+/* The match itself is now ONE helper (#2597), shared with the import path; the
+   behaviour is proven on a real database in test-vocal-parts-singer-db.php. */
+ok('vocalPartsUpsert() asks the shared vocalPartsFindMatch() for an existing part', str_contains($upsertCode, 'vocalPartsFindMatch($db'));
+ok('vocalPartsFindOrCreate() asks the same helper (one rule for the editor and an import)',
+    str_contains($vpUnits['vocalPartsFindOrCreate']['code'] ?? '', 'vocalPartsFindMatch($db'));
 
 $posGuard  = strpos($upsertCode, 'if ($id === 0) {');
 $posInsert = strpos($upsertCode, '@SQL:INSERT:tblVocalParts@');
@@ -783,47 +782,12 @@ ok('mutation-proof: the "AND VocalPartId = ?" check correctly FAILS the old (pre
  * ====================================================================== */
 echo "\n19 — vocalPartsUpsert() re-derives label/singerName/musicianId after a dedupe hit (bug 4)\n";
 
-$posDupeHit = strpos($upsertCode, '$dupeRow !== null');
-ok('vocalPartsUpsert() still has its dedupe-hit branch (section 17\'s own fix, untouched by this one)', $posDupeHit !== false);
-
-foreach (['label', 'singerName', 'musicianId'] as $field) {
-    $needle = "array_key_exists('$field', \$input)";
-    ok("the '$field' caller-omitted fallback is checked TWICE — once for an ordinary edit, once again after a dedupe hit",
-        substr_count($upsertCode, $needle) === 2);
-    ok("the SECOND '$field' check sits AFTER the dedupe-hit branch starts (it re-derives from the FOUND duplicate, not the pre-lookup nulls)",
-        $posDupeHit !== false && strrpos($upsertCode, $needle) > $posDupeHit);
-}
-
-/* MUTATION PROOF (rule #34): a synthetic copy of the OLD (pre-fix) shape —
-   the caller-omitted fallback computed only ONCE, before any dedupe check
-   — must be caught by the SAME "checked twice" assertion the real (fixed)
-   function passes above. */
-$oldUpsertSrc = "<?php function fakeOldUpsert(\\mysqli \$db, string \$songId, array \$input): array {
-    \$label = array_key_exists('label', \$input) ? \$input['label'] : null;
-    if (\$dupeRow !== null) {
-        \$existing = 1;
-    }
-    return [];
-}";
-$oldUpsertUnits = phpSourceUnits($oldUpsertSrc);
-$oldUpsertCode  = $oldUpsertUnits['fakeOldUpsert']['code'] ?? '';
-ok("mutation-proof: the 'checked twice' check correctly FAILS a synthetic function that only computes the fallback once (the old shape)",
-    substr_count($oldUpsertCode, "array_key_exists('label', \$input)") !== 2);
-
-/* MANUAL MUTATION PROOF, performed by hand against the real file while
-   writing this fix:
-     1. Removed the `if ($existing !== null) { … }` re-derivation block
-        (the one guarded by the "BUG FIX (independent review, 2026-09)"
-        comment) from the real vocalPartsUpsert() in
-        appWeb/public_html/includes/vocal_parts.php, restoring the
-        pre-fix shape where $label/$singerName/$musicianId are only ever
-        computed before the dedupe lookup.
-     2. Ran `php tests/php/test-vocal-parts-core.php` — every "checked
-        twice" and "sits AFTER" assertion in this section failed RED
-        (each field's fallback was back down to a single occurrence);
-        no other section's pass/fail count moved.
-     3. Restored the block from source control and re-ran — all back to
-        PASS. */
+$call = 'vocalPartsUpsertFields($db, $input, $existing, $kind)';
+$posMatch = strpos($upsertCode, 'vocalPartsFindMatch($db');
+ok('the fields the caller left out are worked out TWICE — once from the row being edited, once again after a dedupe hit',
+    substr_count($upsertCode, $call) === 2);
+ok('the second time is AFTER the match, so it reads the FOUND duplicate, not the nulls of a new row',
+    $posMatch !== false && strrpos($upsertCode, $call) > $posMatch);
 
 /* ====================================================================== */
 echo "\n";

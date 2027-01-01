@@ -158,6 +158,9 @@ test('backing -> "ECHO" (the FIRST marker word for that kind, not "BACKING")', (
 test('named-singer WITH a label -> the singer\'s own name, UPPER-CASED (unlike OpenLyrics\' openLyricsPartToken(), which keeps case — a plain-text CUE reads as a cue only in caps)', () => {
     assert.equal(markerKeyword({ kind: 'named-singer', label: 'Fred Bloggs' }, () => 1), 'FRED BLOGGS');
 });
+test('a role AND a musician ("Lead: Anna Smith") -> the ROLE cue only (#2597)', () => {
+    assert.equal(markerKeyword({ kind: 'lead', label: 'Lead: Anna Smith' }, () => 1), 'LEAD');
+});
 test('named-singer with NO label -> "SOLO" (matches the PHP twin vocalPartsExportKeyword()\'s own fallback)', () => {
     assert.equal(markerKeyword({ kind: 'named-singer', label: null }, () => 1), 'SOLO');
 });

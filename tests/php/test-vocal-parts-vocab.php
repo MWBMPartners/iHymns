@@ -355,7 +355,19 @@ assertEq($shape, [
     'id' => 7, 'kind' => 'female', 'label' => null, 'displayLabel' => 'Women',
     'singerName' => null, 'gender' => 'female', 'musicianId' => null,
     'ttmlAgentId' => null, 'source' => 'ihymns', 'sortOrder' => 2,
+    'roleLabel' => 'Women', 'personName' => '',
 ], 'vocalPartsShape() produces the full always-present editor shape');
+
+/* #2597 - what readers see for a role, a musician, or both. The SAME cases are
+   run against the editor's preview in tests/test-voice-label.js. */
+$cases = json_decode((string)file_get_contents(__DIR__ . '/fixtures/vocal-label-cases.json'), true);
+ok('the shared wording cases were read', count($cases) >= 6);
+foreach ($cases as $c) {
+    $row = ['PartKind' => $c['kind'], 'Label' => $c['label'], 'SingerName' => $c['singerName']];
+    assertEq(vocalPartsDisplayLabel($row, $c['musicianName']), $c['shown'], $c['name']);
+}
+assertEq(vocalPartsRoleLabel(['PartKind' => 'named-singer', 'Label' => 'Soprano soloist']), '', 'a musician-only part has no role word');
+assertEq(vocalPartsPersonName(['SingerName' => 'Typed'], 'Linked'), 'Linked', 'the linked musician\'s current name wins over the stored copy');
 
 /* ====================================================================== *
  * 7 — vocalPartsKindsProjection()
@@ -368,6 +380,7 @@ $firstKeys = array_column($projection, 'key');
 assertEq(array_slice($firstKeys, 0, 3), ['lead', 'soloist', 'named-singer'], 'projection preserves map declaration order');
 $namedSingerMatches = array_values(array_filter($projection, static fn($p) => $p['key'] === 'named-singer'));
 ok('named-singer is present in the projection', count($namedSingerMatches) === 1);
+assertEq(array_column(array_filter($projection, static fn($p) => !empty($p['personOnly'])), 'key'), ['named-singer'], 'only named-singer is marked personOnly');
 /* array_key_exists(), not `?? 'MISSING'` — `??` treats a genuinely-present
    `null` value the same as an absent key, which would make this assertion
    pass even if 'marker' vanished from the row entirely. */
@@ -388,6 +401,9 @@ assertEq(vocalPartsExportKeyword(['kind' => 'backing'], 'marker'), 'ECHO', 'back
 assertEq(vocalPartsExportKeyword(['kind' => 'named-singer', 'singerName' => 'Fanny Crosby'], 'openlyrics'), 'Fanny Crosby', 'named-singer openlyrics uses the singer name');
 assertEq(vocalPartsExportKeyword(['kind' => 'named-singer', 'singerName' => null, 'displayLabel' => null], 'openlyrics'), 'solo', 'named-singer with no name falls back to "solo"');
 assertEq(vocalPartsExportKeyword(['kind' => 'named-singer', 'singerName' => 'Fanny Crosby'], 'marker'), 'FANNY CROSBY', 'named-singer marker is the upper-cased name');
+assertEq(vocalPartsExportKeyword(['kind' => 'named-singer', 'singerName' => 'Fanny Crosby', 'displayLabel' => 'The soloist'], 'openlyrics'), 'The soloist', 'musician only exports what is shown, as the JavaScript exporter does');
+assertEq(vocalPartsExportKeyword(['kind' => 'lead', 'singerName' => 'Anna Smith', 'displayLabel' => 'Lead: Anna Smith'], 'openlyrics'), 'lead', 'role and person together export the role');
+assertEq(vocalPartsExportKeyword(['kind' => 'lead', 'singerName' => 'Anna Smith'], 'marker'), 'LEAD', 'role and person together export the role cue');
 
 $versionParts = [
     ['id' => 1, 'kind' => 'group', 'sortOrder' => 0],

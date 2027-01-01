@@ -2733,6 +2733,16 @@ function musicianMergeExecute(\mysqli $db, int $sourceId, int $targetId, array $
             }
         }
 
+        /* #2597 - singing parts that name the source move to the surviving
+           musician BEFORE the delete, which would otherwise empty the link. */
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'vocal_parts.php';
+        if (vocalPartsTablesReady($db)) {
+            $stmt = $db->prepare('UPDATE `tblVocalParts` SET `MusicianId` = ?, `SingerName` = ? WHERE `MusicianId` = ?');
+            $stmt->bind_param('isi', $targetId, $targetName, $sourceId);
+            $stmt->execute();
+            $stmt->close();
+        }
+
         /* Drop the source registry row. Cascade removes any child rows
            we chose not to migrate (links/IPI not kept, plus any alias/
            relation row that collided above and so was deliberately left
@@ -2848,6 +2858,27 @@ function musicianMergeExecute(\mysqli $db, int $sourceId, int $targetId, array $
         // were all empty too).
         'fieldsFilled'      => $fieldsFilled,
     ];
+}
+
+/**
+ * ELI5: before a musician is deleted, copy their current name onto every singing
+ * part that links to them, so the singer is still named afterwards (#2597). The
+ * database empties the link on delete. Call it in the same transaction as the
+ * delete, and do not delete if it fails.
+ */
+function musicianKeepSingerNames(\mysqli $db, int $musicianId): void
+{
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'vocal_parts.php';
+    if (!vocalPartsTablesReady($db)) {
+        return;
+    }
+    $stmt = $db->prepare(
+        'UPDATE `tblVocalParts` v JOIN `tblMusicians` m ON m.`Id` = v.`MusicianId`
+            SET v.`SingerName` = m.`Name` WHERE v.`MusicianId` = ?'
+    );
+    $stmt->bind_param('i', $musicianId);
+    $stmt->execute();
+    $stmt->close();
 }
 
 /**

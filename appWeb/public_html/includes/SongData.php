@@ -3524,6 +3524,9 @@ class SongData
                                         'ttmlAgentId'  => $shape['ttmlAgentId'],
                                         'source'       => $shape['source'],
                                         'sortOrder'    => $shape['sortOrder'],
+                                        /* #2597 - the two halves of displayLabel. */
+                                        'roleLabel'    => $shape['roleLabel'],
+                                        'personName'   => $shape['personName'],
                                     ];
                                 }
                                 if ($rows) { $out['vocalParts'] = $rows; }

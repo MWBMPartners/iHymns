@@ -1310,10 +1310,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') !=
                     break;
                 }
 
-                $stmt = $db->prepare('DELETE FROM tblMusicians WHERE Id = ?');
-                $stmt->bind_param('i', $id);
-                $stmt->execute();
-                $stmt->close();
+                /* #2597 - keep the singer's name on any singing part first; if that
+                   fails, nothing is deleted. */
+                $db->begin_transaction();
+                try {
+                    musicianKeepSingerNames($db, $id);
+                    $stmt = $db->prepare('DELETE FROM tblMusicians WHERE Id = ?');
+                    $stmt->bind_param('i', $id);
+                    $stmt->execute();
+                    $stmt->close();
+                    $db->commit();
+                } catch (\Throwable $e) {
+                    $db->rollback();
+                    throw $e;
+                }
 
                 $logMusician('delete_from_registry', (string)$id, [
                     'name'         => $name,

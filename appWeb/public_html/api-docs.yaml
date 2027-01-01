@@ -29230,8 +29230,12 @@ paths:
       tags: [Editor API v2]
       summary: Create or edit one voice part in a song's part registry (#2073)
       description: |
-        POST, editor role only (`edit_songs` entitlement). `part.kind` is
-        validated against the served `IHYMNS_VOCAL_PART_KINDS` vocabulary —
+        POST, editor role only (`edit_songs` entitlement). A part takes a role
+        (`part.kind`), a person (`part.musicianId` or `part.singerName`), or
+        both (#2597). With no role it is stored as `named-singer`; neither is
+        refused. Left out means keep; `null` clears. A typed name is not added
+        to Musicians by this call (see `vocal_part_singer_register`).
+        `part.kind` is validated against the served `IHYMNS_VOCAL_PART_KINDS` vocabulary —
         never free text. Omitting `part.id` creates a
         new part; `Source`/`ttmlAgentId` (machine provenance) can never be
         set through this curator-facing action. The response's `vocalParts`
@@ -29249,12 +29253,11 @@ paths:
                 songId: { type: string }
                 part:
                   type: object
-                  required: [kind]
                   properties:
                     id: { type: integer, description: Omit to create; present to edit that exact row. }
-                    kind: { type: string, description: One of IHYMNS_VOCAL_PART_KINDS' keys (or a known alias). }
-                    label: { type: string, nullable: true }
-                    singerName: { type: string, nullable: true, description: Required (with or instead of musicianId) when kind is named-singer. }
+                    kind: { type: string, nullable: true, description: "The role: one of IHYMNS_VOCAL_PART_KINDS' keys (or a known alias). Omit or null for a person with no role." }
+                    label: { type: string, nullable: true, description: The role's own wording. }
+                    singerName: { type: string, nullable: true, description: "A typed name. With a musicianId the name comes from Musicians instead." }
                     gender: { type: string, nullable: true, enum: [male, female, neutral] }
                     musicianId: { type: integer, nullable: true, description: Must exist in tblMusicians. }
                     sortOrder: { type: integer }
@@ -29270,7 +29273,7 @@ paths:
                   part: { type: object }
                   vocalParts: { type: object, description: "The whole song's voice-parts payload (rule #35 read-back)." }
         "400":
-          description: Missing songId, or the part payload fails validation (bad kind/gender/label, or a named-singer with neither name nor musician)
+          description: Missing songId, or the part payload fails validation (bad kind/gender/label, neither a role nor a person, or an edit that would make two parts identical)
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "403":
           description: The edit_songs entitlement is required
@@ -30696,7 +30699,13 @@ components:
           description: One of the fixed voice-part kinds — the preferred name going forward (see `partKind`).
         displayLabel:
           type: string
-          description: What to actually print — a curator's Label, then SingerName, then a registry musician's name, then the kind's own generic word.
+          description: 'What to actually print: the role, the person, or both as "Role: Name".'
+        roleLabel:
+          type: string
+          description: The role's word (the curator's label, else the kind's own). Empty when no role was given.
+        personName:
+          type: string
+          description: The linked musician's current name, else the typed name. Empty when nobody is named.
         ttmlAgentId:
           type: string
           nullable: true

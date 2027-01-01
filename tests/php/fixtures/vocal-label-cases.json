@@ -1,0 +1,8 @@
+[
+  {"name": "role only shows the role", "kind": "female", "label": null, "singerName": null, "musicianName": null, "shown": "Women"},
+  {"name": "musician only shows the name", "kind": "named-singer", "label": null, "singerName": "Anna Smith", "musicianName": "Anna Smith", "shown": "Anna Smith"},
+  {"name": "musician only with a label shows the label", "kind": "named-singer", "label": "Soprano soloist", "singerName": "Anna Smith", "musicianName": null, "shown": "Soprano soloist"},
+  {"name": "both shows role then name", "kind": "lead", "label": null, "singerName": "Anna Smith", "musicianName": "Anna Smith", "shown": "Lead: Anna Smith"},
+  {"name": "both with its own wording for the role", "kind": "lead", "label": "Worship leader", "singerName": "Anna Smith", "musicianName": null, "shown": "Worship leader: Anna Smith"},
+  {"name": "a label equal to the name never shows it twice", "kind": "lead", "label": "anna smith", "singerName": "Anna Smith", "musicianName": null, "shown": "Anna Smith"}
+]
