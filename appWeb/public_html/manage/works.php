@@ -1174,8 +1174,9 @@ if ($hasSchema) {
                                 </div>
                                 <div class="col-md-6">
                                     <label class="form-label">Notes</label>
-                                    <input type="text" name="notes" id="edit-work-notes"
-                                           class="form-control" maxlength="500">
+                                    <!-- A multi-line box: a one-line one drops stored line breaks on save. -->
+                                    <textarea name="notes" id="edit-work-notes" rows="2"
+                                              class="form-control"></textarea>
                                 </div>
                             </div>
                             <div class="row g-2 mb-3">

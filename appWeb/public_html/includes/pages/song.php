@@ -1703,9 +1703,16 @@ foreach ($components as $_c) {
                 <div class="text-uppercase small text-muted mb-1"><?= htmlspecialchars($catLabel) ?></div>
                 <div class="d-flex flex-wrap gap-2">
                     <?php foreach ($sLinksByCat[$cat] as $l): ?>
-                        <a href="<?= htmlspecialchars($l['url']) ?>"
+                        <?php /* Only a web address becomes a link; anything else is shown as text. */
+                              require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'external_link_helpers.php';
+                              $isWeb = externalLinkRowUsable(1, (string)$l['url']); ?>
+                        <?php if ($isWeb): ?>
+                        <a href="<?= htmlspecialchars(trim((string)$l['url'])) ?>"
                            target="_blank" rel="noopener nofollow"
                            class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-2">
+                        <?php else: ?>
+                        <span class="d-inline-flex align-items-center gap-2 text-break">
+                        <?php endif; ?>
                             <?php if (!empty($l['iconClass'])): ?>
                                 <i class="<?= htmlspecialchars($l['iconClass']) ?>" aria-hidden="true"></i>
                             <?php endif; ?>
@@ -1716,7 +1723,12 @@ foreach ($components as $_c) {
                             <?php if (!empty($l['verified'])): ?>
                                 <i class="fa-solid fa-circle-check text-success small" aria-label="Verified" title="Verified"></i>
                             <?php endif; ?>
+                        <?php if ($isWeb): ?>
                         </a>
+                        <?php else: ?>
+                            <span class="text-muted small"><?= htmlspecialchars((string)$l['url']) ?></span>
+                        </span>
+                        <?php endif; ?>
                     <?php endforeach; ?>
                 </div>
             </div>

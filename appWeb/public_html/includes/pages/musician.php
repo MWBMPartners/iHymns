@@ -941,13 +941,19 @@ $personDisambiguation = trim((string)($person['Disambiguation'] ?? ''));
                 </h2>
                 <div class="d-flex flex-wrap gap-2">
                     <?php foreach ($links as $l): ?>
+                        <?php $linkText = ($l['Label'] !== null && $l['Label'] !== '') ? (string)$l['Label'] : (string)$l['LinkType'];
+                              require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'external_link_helpers.php'; ?>
+                        <?php if (externalLinkRowUsable(1, (string)$l['Url'])): ?>
                         <a class="btn btn-sm btn-outline-secondary"
-                           href="<?= htmlspecialchars((string)$l['Url']) ?>"
+                           href="<?= htmlspecialchars(trim((string)$l['Url'])) ?>"
                            target="_blank" rel="noopener noreferrer"
                            title="<?= htmlspecialchars((string)$l['Url']) ?>">
-                            <?= htmlspecialchars(($l['Label'] !== null && $l['Label'] !== '') ? (string)$l['Label'] : (string)$l['LinkType']) ?>
+                            <?= htmlspecialchars($linkText) ?>
                             <i class="fa-solid fa-arrow-up-right-from-square ms-1 small" aria-hidden="true"></i>
                         </a>
+                        <?php else: /* not a web address: shown as text */ ?>
+                        <span class="small text-break"><?= htmlspecialchars($linkText . ': ' . (string)$l['Url']) ?></span>
+                        <?php endif; ?>
                     <?php endforeach; ?>
                 </div>
             </div>
