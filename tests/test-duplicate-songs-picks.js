@@ -36,7 +36,11 @@ check('the different-words list gets no Pick box', /\$actions = \$list !== 'diff
 /* 2. The browser asks for at least two. */
 const start = page.indexOf('<script>\n(function');
 const script = page.slice(start + 8, page.indexOf('</script>', start))
-    .replace('<?= json_encode($csrf) ?>', '"t"');
+    .replace('<?= json_encode($csrf) ?>', '"t"')
+    .replace(/<\?= json_encode\(userHasEntitlement\('confirm_public_domain', \$role\)\) \?>/, 'true');
+
+/* D-236 — the page first asks what the merge would move; here, nothing. */
+const nothingArriving = () => Promise.resolve({ ok: true, json: () => Promise.resolve({ success: true, arriving: [] }) });
 
 async function press(selector, ticked, keep, yes = false) {
     const seen = { toasts: [], posts: [], asked: 0 };
@@ -123,6 +127,7 @@ async function press(selector, ticked, keep, yes = false) {
             document: { querySelectorAll: (s) => (s === '.dup-merge-btn' ? [button] : []), querySelector: () => null },
             fetch: (_url, o) => {
                 const sent = new URLSearchParams(String(o.body));
+                if (sent.get('action') === 'merge_preview') { return nothingArriving(); }
                 seen.posts.push(sent);
                 const yes = sent.get('confirmDifferent') === '1';
                 return Promise.resolve({ ok: yes, json: () => Promise.resolve(yes ? { success: true } : { error: 'no', reason: 'words_differ' }) });
@@ -160,6 +165,7 @@ async function press(selector, ticked, keep, yes = false) {
             document: { querySelectorAll: (s) => (s === '.dup-merge-btn' ? [button] : []), querySelector: () => null },
             fetch: (_url, o) => {
                 const sent = new URLSearchParams(String(o.body));
+                if (sent.get('action') === 'merge_preview') { return nothingArriving(); }
                 posts.push(sent);
                 const ok = sent.get('duplicate_id') === 'C-1';
                 return Promise.resolve({ ok, json: () => Promise.resolve(ok ? { success: true } : { error: 'no', reason: 'words_differ' }) });
@@ -172,6 +178,45 @@ async function press(selector, ticked, keep, yes = false) {
             posts.map((p) => p.get('duplicate_id')).join() === 'B-1,C-1' && posts.every((p) => !p.has('confirmDifferent')));
         check('and says how many were merged and left', /Merged 1 song\(s\) into A-1; 1 left/.test(toasts[0] || ''));
     }
+
+    /* 4c. D-236 — files or chords arriving on confirmed music are asked about with the shared dialog. */
+    async function mergeArriving(choice) {
+        const seen = { posts: [], dialogs: [] };
+        let click = null;
+        const ticked = ['A-1', 'B-1'].map((value) => ({ value, dataset: { book: value.split('-')[0] } }));
+        const form = {
+            querySelectorAll: (s) => (s === '.dup-pick:checked' ? ticked : []),
+            querySelector: () => ({ value: 'A-1' }),
+        };
+        const button = { dataset: {}, closest: (s) => (s === '.dup-form' ? form : { remove: () => {} }), addEventListener: (_e, fn) => { click = fn; } };
+        vm.runInNewContext(script, {
+            window: {
+                iHymnsToast: { show: () => {} },
+                iHymnsConfirm: { confirm: () => Promise.resolve(true), choose: (o) => { seen.dialogs.push(o); return Promise.resolve(choice); } },
+            },
+            document: { querySelectorAll: (s) => (s === '.dup-merge-btn' ? [button] : []), querySelector: () => null },
+            fetch: (_url, o) => {
+                const sent = new URLSearchParams(String(o.body));
+                if (sent.get('action') === 'merge_preview') {
+                    return Promise.resolve({ ok: true, json: () => Promise.resolve({ success: true, arriving: [{ key: 'file:7', label: 'Audio: x.mp3' }, { key: 'chords:3:ab', label: 'Chords on 2 lines' }] }) });
+                }
+                seen.posts.push(sent);
+                return Promise.resolve({ ok: true, json: () => Promise.resolve({ success: true }) });
+            },
+            URLSearchParams,
+            setTimeout: () => {},
+        });
+        await click();
+        return seen;
+    }
+    const arrYes = await mergeArriving('yes');
+    check('what is arriving is listed in the dialog', arrYes.dialogs.length === 1
+        && arrYes.dialogs[0].body.includes('Audio: x.mp3') && arrYes.dialogs[0].body.includes('Chords on 2 lines'));
+    check('yes sends the keys that were shown', arrYes.posts.length === 1 && arrYes.posts[0].get('arrivingPublicDomain') === 'yes'
+        && arrYes.posts[0].get('arrivingShown') === 'file:7,chords:3:ab');
+    const arrNo = await mergeArriving('no');
+    check('no merges without a yes', arrNo.posts.length === 1 && !arrNo.posts[0].has('arrivingPublicDomain'));
+    check('"Do not merge" (or closing the dialog) sends no merge', (await mergeArriving('stay')).posts.length === 0);
 
     /* 5. #2441 step 6 — Auto-link lists first, ticks nothing, then sends the ticked groups. */
     const made = [];

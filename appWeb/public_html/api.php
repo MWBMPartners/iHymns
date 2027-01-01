@@ -26275,7 +26275,10 @@ if ($action !== null) {
          * here.
          * ----------------------------------------------------------------- */
 
-        /* POST body: { survivor_id, duplicate_id, force?: bool, confirmDifferent?: bool }
+        /* POST body: { survivor_id, duplicate_id, force?: bool, confirmDifferent?: bool,
+                        preview?: bool, arrivingPublicDomain?: "yes"|"no", arrivingShown?: string[] }
+           preview: true changes nothing and lists the files and chords the merge would put under
+           the survivor's music public-domain confirmation (D-236). No answer = "no".
            A 409 `words_differ` / `words_lost` lists the words in `lost`;
            confirmDifferent / confirmWordsLost accept them (#2441).
            force=1 is the #1218 §2 type-to-confirm escape hatch for a
@@ -26305,10 +26308,23 @@ if ($action !== null) {
 
             $confirmWordsLost = filter_var($body['confirmWordsLost'] ?? false, FILTER_VALIDATE_BOOLEAN);
 
+            /* D-236 — saying arriving files and chords are public domain confirms them. */
+            $arrivingYes = ($body['arrivingPublicDomain'] ?? '') === 'yes'
+                ? array_values(array_filter((array)($body['arrivingShown'] ?? []), 'is_string')) : null;
+            if ($arrivingYes !== null && !userHasEntitlement('confirm_public_domain', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Saying music is public domain needs the confirm_public_domain entitlement. Nothing was changed.'], 403);
+                break;
+            }
+
             try {
-                $verdict = duplicateSongMergeExecute($db, $survivor, $duplicate, $force, $userId, $confirmDifferent, $confirmWordsLost);
+                if (filter_var($body['preview'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+                    require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'duplicate_merge_music.php';
+                    sendJson(['ok' => true, 'preview' => true] + duplicateMergeArrivingPreview($db, trim($survivor), trim($duplicate)));
+                    break;
+                }
+                $verdict = duplicateSongMergeExecute($db, $survivor, $duplicate, $force, $userId, $confirmDifferent, $confirmWordsLost, $arrivingYes);
                 if (!$verdict['ok']) {
-                    sendJson(['error' => $verdict['error']] + array_intersect_key($verdict, ['reason' => 1, 'lost' => 1]), $verdict['status']);
+                    sendJson(['error' => $verdict['error']] + array_intersect_key($verdict, ['reason' => 1, 'lost' => 1, 'arriving' => 1]), $verdict['status']);
                     break;
                 }
                 logActivity('api.admin.song.merge', 'song', $verdict['survivorId'], [
@@ -26316,7 +26332,7 @@ if ($action !== null) {
                     'tables'      => $verdict['tables'],
                 ]);
                 sendJson(['ok' => true, 'survivorId' => $verdict['survivorId'], 'mergedFrom' => $verdict['mergedFrom']]
-                    + array_intersect_key($verdict, ['wordsConfirmationRemoved' => 1]));
+                    + array_intersect_key($verdict, ['wordsConfirmationRemoved' => 1, 'musicConfirmationRemoved' => 1]));
             } catch (\Throwable $e) {
                 logActivityError('api.admin.song.merge', 'song', $duplicate, $e);
                 error_log('[admin_song_merge] ' . $e->getMessage());

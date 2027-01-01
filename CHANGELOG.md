@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- feat(admin): merging songs now asks before files or chords come under a music public-domain confirmation. Yes keeps it; no, or no answer, moves them and removes it. `admin_song_merge` gains `preview`, `arrivingPublicDomain` and `arrivingShown`. A merge also refreshes the kept song's audio and sheet-music marks (#2508, D-236).
 - fix(import): re-sending lyrics no longer makes a new song each time when two titles differ only in punctuation and have the same words (#2518); "skip songs already there" reads "10,000" and "10000" as the same again and still keeps "2:3" and "23" apart (#2448); and a merge that removes a words public-domain confirmation now says so and records it in the activity log (#2508).
 - fix(songs): accepting or undoing a voice-marker suggestion now waits for a save of the same song instead of overwriting it, and restoring a private draft shows the restored language in the language boxes (#2552).
 - fix(access): the access check in the API counts a person's own lyrics licence, "Check a person" no longer calls every ability a level ability, "skip songs already there" keeps numbers such as 2:3 and 23 apart, and an import warning names an unnamed slide group properly (#2448).

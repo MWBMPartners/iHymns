@@ -19190,6 +19190,16 @@ paths:
         would be deleted, the answer is `409` with `reason: words_lost` and
         the lines in `lost` (a `words_differ` answer carries `lost` too);
         send `confirmWordsLost: true` to accept that.
+        When the survivor's MUSIC is confirmed as public domain, media and
+        chords moving onto it would come under that confirmation. Send
+        `preview: true` first (nothing is changed) to get the list. Then send
+        `arrivingPublicDomain: "yes"` with the listed keys in `arrivingShown`
+        to keep the confirmation (needs the `confirm_public_domain`
+        entitlement). Any other answer, or none, still merges but removes the
+        music confirmation (`musicConfirmationRemoved: true`). If more is
+        arriving than `arrivingShown` covers, the answer is `409` with
+        `reason: arriving_changed`, the current list in `arriving`, and
+        nothing changed.
       security:
         - bearerAuth: []
       parameters:
@@ -19210,6 +19220,9 @@ paths:
                 force:        { type: boolean, default: false, description: "Required to override the #1218 same-official-songbook guard." }
                 confirmDifferent: { type: boolean, default: false, description: "Required to merge two songs whose words are different." }
                 confirmWordsLost: { type: boolean, default: false, description: "Required when merging would delete words the survivor does not have." }
+                preview: { type: boolean, default: false, description: "Change nothing; list the files and chords that would come under the survivor's music public-domain confirmation." }
+                arrivingPublicDomain: { type: string, enum: ["yes", "no"], default: "no", description: "Are the arriving files and chords public domain too? Only with arrivingShown." }
+                arrivingShown: { type: array, items: { type: string }, description: "The keys from the preview that the yes covers." }
       responses:
         "200":
           description: Merge complete
@@ -19222,12 +19235,19 @@ paths:
                   survivorId:  { type: string }
                   mergedFrom:  { type: string }
                   wordsConfirmationRemoved: { type: boolean, description: "Present (true) only when the merge removed the survivor's words public-domain confirmation; confirm them again if they are public domain." }
+                  musicConfirmationRemoved: { type: boolean, description: "Present (true) only when the merge removed the survivor's music public-domain confirmation." }
+                  preview:        { type: boolean, description: "Present on a preview answer only." }
+                  musicConfirmed: { type: boolean, description: "Preview only: the survivor's music is confirmed public domain." }
+                  arriving:
+                    type: array
+                    description: "Preview only: what would arrive under that confirmation."
+                    items: { type: object, properties: { key: { type: string }, label: { type: string } } }
         "400":
           description: Missing/self/nonexistent ids
         "403":
-          description: The manage_duplicate_songs entitlement is required
+          description: "The manage_duplicate_songs entitlement is required (and confirm_public_domain for arrivingPublicDomain: yes)"
         "409":
-          description: "Same-official-songbook pair (retry with `force:true` if certain), `reason: same_songbook`, or `reason: words_differ` (retry with `confirmDifferent:true` if certain), or `reason: words_lost` (retry with `confirmWordsLost:true`); `lost` lists the words that would be deleted"
+          description: "Same-official-songbook pair (retry with `force:true` if certain), `reason: same_songbook`, or `reason: words_differ` (retry with `confirmDifferent:true` if certain), or `reason: words_lost` (retry with `confirmWordsLost:true`); `lost` lists the words that would be deleted; or `reason: arriving_changed`, with the current list in `arriving`"
         "500":
           description: "Merge failed, or `reason: words_unchecked`; nothing was changed"
 

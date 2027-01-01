@@ -666,6 +666,7 @@ $MAPPING = [
         'dismiss'   => 'api:song_link_suggestion_dismiss',
         'link'      => 'api:admin_song_link',
         'merge'     => 'api:admin_song_merge',
+        'merge_preview' => 'api:admin_song_merge',   /* D-236: `preview: true` on the same action */
         'rebuild'   => 'api:admin_song_suggestions_rebuild',
         'unlink'    => 'api:admin_song_unlink',
     ],

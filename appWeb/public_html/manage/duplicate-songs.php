@@ -41,6 +41,7 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_redirects.php';   /* #1343 */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_soft_delete.php';   /* #1694 */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_external_ids.php';   /* #1749 — merge must MOVE store rows, not let the FK cascade eat them (#1755) */
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'duplicate_merge_music.php';   /* D-236 */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'duplicate_song_admin.php'; /* #1969 API-coverage Batch 5 — merge/rebuild/auto_link core, shared with api.php's admin_song_merge/_suggestions_rebuild/_auto_link */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_link_admin.php';      /* #2441 — the one link/unlink core, shared with api2.php and api.php */
 
@@ -87,6 +88,24 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     }
     $action = (string)($_POST['action'] ?? '');
 
+    /* D-236 — what would arrive under the kept song's music confirmation. Changes nothing. */
+    if ($action === 'merge_preview') {
+        if (!$canMerge) {
+            http_response_code(403);
+            echo json_encode(['error' => 'Merge requires the manage_duplicate_songs entitlement.']);
+            exit;
+        }
+        try {
+            echo activityLogJsonEncode(['success' => true] + duplicateMergeArrivingPreview($db,
+                trim((string)($_POST['survivor_id'] ?? '')), trim((string)($_POST['duplicate_id'] ?? ''))));
+        } catch (\Throwable $e) {
+            error_log('[duplicate merge preview] ' . $e->getMessage());
+            http_response_code(500);
+            echo json_encode(['error' => 'Could not check what this merge would move. Nothing was changed.']);
+        }
+        exit;
+    }
+
     /* -------- merge (admin only) -------- */
     if ($action === 'merge') {
         if (!$canMerge) {
@@ -113,10 +132,19 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         $confirmDifferent = ($_POST['confirmDifferent'] ?? '') === '1';
         /* #2441 — and a yes to deleting the words listed in `lost`. */
         $confirmWordsLost = ($_POST['confirmWordsLost'] ?? '') === '1';
-        $verdict = duplicateSongMergeExecute($db, $survivor, $duplicate, $force, $mergeBy, $confirmDifferent, $confirmWordsLost);
+        /* D-236 — "yes, what is arriving is public domain too", with the keys that were shown.
+           Saying so confirms, so it needs the confirm entitlement. */
+        $arrivingYes = ($_POST['arrivingPublicDomain'] ?? '') === 'yes'
+            ? array_values(array_filter(explode(',', (string)($_POST['arrivingShown'] ?? '')), 'strlen')) : null;
+        if ($arrivingYes !== null && !userHasEntitlement('confirm_public_domain', $role)) {
+            http_response_code(403);
+            echo json_encode(['error' => 'Saying music is public domain needs the confirm_public_domain entitlement. Nothing was changed.']);
+            exit;
+        }
+        $verdict = duplicateSongMergeExecute($db, $survivor, $duplicate, $force, $mergeBy, $confirmDifferent, $confirmWordsLost, $arrivingYes);
         if (!$verdict['ok']) {
             http_response_code($verdict['status']);
-            echo json_encode(['error' => $verdict['error']] + array_intersect_key($verdict, ['reason' => 1, 'lost' => 1]));
+            echo json_encode(['error' => $verdict['error']] + array_intersect_key($verdict, ['reason' => 1, 'lost' => 1, 'arriving' => 1]));
             exit;
         }
 
@@ -129,7 +157,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             } catch (\Throwable $_e) { /* audit best-effort */ }
         }
         echo activityLogJsonEncode(['success' => true, 'survivorId' => $verdict['survivorId'], 'mergedFrom' => $verdict['mergedFrom']]
-            + array_intersect_key($verdict, ['wordsConfirmationRemoved' => 1]));
+            + array_intersect_key($verdict, ['wordsConfirmationRemoved' => 1, 'musicConfirmationRemoved' => 1]));
         exit;
     }
 
@@ -669,6 +697,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
 (function () {
     'use strict';
     var CSRF = <?= json_encode($csrf) ?>;
+    var CAN_CONFIRM = <?= json_encode(userHasEntitlement('confirm_public_domain', $role)) ?>;
     function toast(msg, ok) { window.iHymnsToast.show(msg, ok ? 'success' : 'error'); }
 
     /* Counterparts are in different songbooks (D-193): true when two ticked songs share one. */
@@ -711,31 +740,68 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 var a = row ? row.querySelector('a') : null;
                 return a ? a.textContent.trim() + ' (' + id + ')' : id;
             }
-            function mergeOne(dup, confirmDifferent, confirmWordsLost) {
+            function send(params) {
+                return fetch('/manage/duplicate-songs', { method: 'POST', body: new URLSearchParams(params), credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+            }
+            /* D-236 — the person's answer about arriving files and chords: null = not asked,
+               { yes: false }, or { yes: true, keys: what they were shown }. */
+            async function askArriving(dup, items) {
+                var choices = [{ id: 'no', label: 'No, or not sure', primary: true }, { id: 'stay', label: 'Do not merge' }];
+                if (CAN_CONFIRM) { choices.unshift({ id: 'yes', label: 'Yes, these too' }); }
+                var choice = await window.iHymnsConfirm.choose({
+                    title: 'Are these out of copyright too?',
+                    body: 'The music of ' + nameOf(survivor) + ' is confirmed as out of copyright, so anyone can get it. Merging ' + nameOf(dup) + ' moves these onto it:\n\n'
+                        + items.map(function (a) { return a.label; }).join('\n')
+                        + '\n\nIf you answer no, they still move, but the music confirmation is removed until someone confirms it again.',
+                    choices: choices
+                });
+                if (choice === 'stay') { return false; }
+                return choice === 'yes' ? { yes: true, keys: items.map(function (a) { return a.key; }) } : { yes: false };
+            }
+            async function arrivingFor(dup) {
+                var r = await send({ action: 'merge_preview', survivor_id: survivor, duplicate_id: dup, csrf_token: CSRF });
+                var j = await r.json();
+                if (!r.ok || !j.success) { throw new Error(j.error || 'Merge failed'); }
+                return j.arriving.length ? askArriving(dup, j.arriving) : null;
+            }
+            function mergeOne(dup, confirmDifferent, confirmWordsLost, answer) {
                 var params = { action: 'merge', survivor_id: survivor, duplicate_id: dup, csrf_token: CSRF };
+                if (answer && answer.yes) { params.arrivingPublicDomain = 'yes'; params.arrivingShown = answer.keys.join(','); }
                 if (force) { params.force = '1'; }
                 if (confirmDifferent) { params.confirmDifferent = '1'; }
                 if (confirmWordsLost) { params.confirmWordsLost = '1'; }
-                return fetch('/manage/duplicate-songs', { method: 'POST', body: new URLSearchParams(params), credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
-                    .then(function (r) { return r.json().then(function (j) { return { ok: r.ok && !!j.success, reason: j.reason, error: j.error, lost: j.lost || [], unconfirmed: !!j.wordsConfirmationRemoved }; }); });
+                return send(params)
+                    .then(function (r) { return r.json().then(function (j) { return { ok: r.ok && !!j.success, reason: j.reason, error: j.error, lost: j.lost || [], arriving: j.arriving || [], unconfirmed: !!j.wordsConfirmationRemoved, musicUnconfirmed: !!j.musicConfirmationRemoved }; }); });
             }
-            var merged = 0, left = 0, unconfirmed = false;
+            var merged = 0, left = 0, unconfirmed = false, wordsGone = false, musicGone = false;
             /* #2508 — stays on the page: a toast or a reload would take it away. */
             function sayUnconfirmed(before) {
                 var note = document.createElement('div');
                 note.className = 'alert alert-warning';
                 note.setAttribute('role', 'alert');
-                note.textContent = 'The words of ' + survivor + ' are no longer confirmed as public domain, because words nobody had confirmed were merged into it. Confirm them again if they are public domain.';
+                note.textContent = [
+                    wordsGone ? 'The words of ' + survivor + ' are no longer confirmed as public domain, because words nobody had confirmed were merged into it. Confirm them again if they are public domain.' : '',
+                    musicGone ? 'The music of ' + survivor + ' is no longer confirmed as public domain, because files or chords nobody had confirmed were merged into it. Confirm it again if they are public domain.' : ''
+                ].filter(Boolean).join(' ');
                 before.parentNode.insertBefore(note, before);
                 return note;
             }
             try {
                 for (var i = 0; i < dups.length; i++) {
-                    var res = await mergeOne(dups[i], false, false);
+                    var answer = await arrivingFor(dups[i]);
+                    if (answer === false) { left++; continue; }
+                    var res = await mergeOne(dups[i], false, false, answer);
                     /* Different words, or words that would be deleted: ask once more, naming
                        both songs and listing the words (#2441). */
                     var yesDifferent = false, yesLost = false, declined = false;
-                    while (!res.ok && ((res.reason === 'words_differ' && !yesDifferent) || (res.reason === 'words_lost' && !yesLost))) {
+                    while (!res.ok && (res.reason === 'arriving_changed' || (res.reason === 'words_differ' && !yesDifferent) || (res.reason === 'words_lost' && !yesLost))) {
+                        /* D-236 — more arrived after they answered: ask again with the new list. */
+                        if (res.reason === 'arriving_changed') {
+                            answer = await askArriving(dups[i], res.arriving);
+                            if (answer === false) { declined = true; break; }
+                            res = await mergeOne(dups[i], yesDifferent, yesLost, answer);
+                            continue;
+                        }
                         var ask = res.reason === 'words_differ'
                             ? 'The words of ' + nameOf(dups[i]) + ' and ' + nameOf(survivor) + ' are different. '
                             : nameOf(dups[i]) + ' has words that ' + nameOf(survivor) + ' does not. ';
@@ -744,12 +810,13 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                         if (!(await window.iHymnsConfirm.confirm({ body: ask + '\n\nMerge them anyway?', confirmLabel: 'Merge anyway' }))) { declined = true; break; }
                         if (res.reason === 'words_differ') { yesDifferent = true; }
                         if (res.reason === 'words_lost' || res.lost.length) { yesLost = true; }
-                        res = await mergeOne(dups[i], yesDifferent, yesLost);
+                        res = await mergeOne(dups[i], yesDifferent, yesLost, answer);
                     }
                     if (declined) { left++; continue; }
                     if (!res.ok) { throw new Error(res.error || 'Merge failed'); }
                     merged++;
-                    if (res.unconfirmed) { unconfirmed = true; }
+                    if (res.unconfirmed) { unconfirmed = true; wordsGone = true; }
+                    if (res.musicUnconfirmed) { unconfirmed = true; musicGone = true; }
                 }
             } catch (e) {
                 btn.disabled = false;

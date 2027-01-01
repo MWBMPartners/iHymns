@@ -197,8 +197,13 @@ const DUPLICATE_SONG_MERGE_LEFT = [
  *   caller's own logActivity() can report it exactly as the page always did.
  *   `wordsConfirmationRemoved` (only when true): the kept song's words are no longer confirmed
  *   as public domain (#2508); the caller must tell the person.
+ *   `musicConfirmationRemoved` (only when true): the same for the music (#2508, D-236).
+ *
+ * `$arrivingPublicDomain`: null = no answer, or "no". A list = the person said the arriving
+ * files and chords are public domain too, and these are the keys they were shown
+ * (includes/duplicate_merge_music.php). If more is arriving, 409 `arriving_changed`.
  */
-function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplicate, bool $force, ?int $userId, bool $confirmDifferent = false, bool $confirmWordsLost = false): array
+function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplicate, bool $force, ?int $userId, bool $confirmDifferent = false, bool $confirmWordsLost = false, ?array $arrivingPublicDomain = null): array
 {
     /* @disabled-visible: admin surface (#1765) — this whole curator merge
        workflow (the page it was extracted from, manage/duplicate-songs.php,
@@ -304,6 +309,9 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
         $words = ihymns_sim_compare($pair[$duplicate], $pair[$survivor])['words'];
         $plan  = duplicateMergeWordsPlan($db, $survivor, $duplicate);
         $clash = duplicateMergeRulesClash($db, $survivor, $duplicate);
+        /* D-236 — what would come under a music confirmation, read under the same lock. */
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'duplicate_merge_music.php';
+        $arriving = duplicateMergeMusicConfirmed($db, $survivor) ? duplicateMergeArriving($db, $duplicate, $plan) : [];
     } catch (\Throwable $e) {
         try { $db->rollback(); } catch (\Throwable $_) {}
         error_log('[duplicate merge] words not compared: ' . $e->getMessage());
@@ -325,11 +333,21 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
             'error' => "Not merged: {$duplicate} has words that {$survivor} does not, and merging would delete them.",
             'lost' => $plan['lost']];
     }
+    /* D-236 — a yes covers only what was shown. */
+    if ($arrivingPublicDomain !== null
+        && array_diff(array_column($arriving, 'key'), $arrivingPublicDomain) !== []) {
+        $db->rollback();
+        return ['ok' => false, 'status' => 409, 'reason' => 'arriving_changed',
+            'error' => "Not merged: {$duplicate} now has files or chords you were not shown.", 'arriving' => $arriving];
+    }
 
     try {
         /* #2520 — first, so the history copy is of the song as it was. */
         $ccli = duplicateMergeCcli($db, $survivor, $duplicate, $userId);
         $unconfirmed = duplicateMergeWordsApply($db, $survivor, $duplicate, $plan);
+        /* D-236 — no yes: they still move, but the music is no longer confirmed. */
+        $musicUnconfirmed = $arriving !== [] && $arrivingPublicDomain === null
+            && pdUnconfirm($db, [$survivor], 'music') !== [];
         /* #2520 — records that are not in the lists below. */
         $notKept = array_merge($ccli['notKept'], duplicateMergeRecordsApply($db, $survivor, $duplicate));
         /* Single-column FK tables. */
@@ -470,6 +488,9 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
         if ($ccli['carried']) { ed2_touchRevision($db, $survivor, $userId, 'merge', true, true); }
 
         $db->commit();
+        /* The kept song may now have audio or sheet music it did not have. Never throws. */
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_media_flags.php';
+        songMediaRecomputeFlags($db, $survivor);
         /* The number files the song with other versions of the same work (#1860). */
         if ($ccli['carried']) { ed2_songWorkAutolink($db, $survivor); }
         duplicateMergeRecordsLog($survivor, $duplicate, $notKept, $userId);
@@ -480,6 +501,14 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
             } catch (\Throwable $_) { /* the log is best effort */ }
         }
 
+        /* D-236, D-203 — what was done about the music confirmation. */
+        if ($arriving !== [] && function_exists('logActivity')) {
+            try {
+                logActivity($musicUnconfirmed ? 'song.merge_music_pd_removed' : 'song.merge_music_pd_kept', 'song', $survivor,
+                    ['merged_from' => $duplicate, 'arriving' => array_column($arriving, 'label')], 'success', $userId);
+            } catch (\Throwable $_) { /* the log is best effort */ }
+        }
+
         return [
             'ok'         => true,
             'survivorId' => $survivor,
@@ -487,7 +516,8 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
             'tables'     => count(DUPLICATE_SONG_MERGE_FK_TABLES_SINGLE)
                           + count(DUPLICATE_SONG_MERGE_FK_TABLES_PAIR)
                           + count(DUPLICATE_SONG_MERGE_SOFT_REFS),
-        ] + ($unconfirmed ? ['wordsConfirmationRemoved' => true] : []);
+        ] + ($unconfirmed ? ['wordsConfirmationRemoved' => true] : [])
+          + ($musicUnconfirmed ? ['musicConfirmationRemoved' => true] : []);
     } catch (\Throwable $e) {
         try { $db->rollback(); } catch (\Throwable $_) {}
         return ['ok' => false, 'status' => 500, 'error' => 'Merge failed (rolled back): ' . $e->getMessage()];
