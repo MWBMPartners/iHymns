@@ -118,4 +118,9 @@ assert.deepStrictEqual(shelfFaults(broken('/ViewingHistoryView.swift', (s) => s.
 assert.deepStrictEqual(shelfFaults(broken('/OfflineStorageView.swift', (s) => s.replace('viewModel.reset()', 'skip()'))), ['OfflineStorageView.swift']);
 assert.ok(!/loadIfNeeded/.test([...sources].find(([p]) => p.endsWith('/OfflineStorageView.swift'))[1]), 'Saved reloads every time it appears');
 
+/* A failed load can be tried again from the Number screen. */
+const retries = (files) => /"Try Again"\)? \{ Task \{ await rootViewModel\.loadCatalogue\(\)/.test([...files].find(([p]) => p.endsWith('/IHFeatures/NumberEntryView.swift'))?.[1] ?? '');
+assert.ok(retries(sources), 'Number offers a retry');
+assert.ok(!retries(broken('/NumberEntryView.swift', (s) => s.replace('loadCatalogue()', 'skip()'))));
+
 console.log('Apple number, shuffle and shake rules: passed.');

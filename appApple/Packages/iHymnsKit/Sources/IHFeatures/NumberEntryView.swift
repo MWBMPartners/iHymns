@@ -99,11 +99,19 @@ struct NumberEntryView: View {
         case .idle, .loading:
             ProgressView("Loading songs…").frame(maxWidth: .infinity, minHeight: 200)
         case .loaded, .error:
-            ContentUnavailableView(
-                "No Songs to Search", systemImage: "number",
-                description: Text("Connect to the internet to load the song list.")
-            )
+            ContentUnavailableView {
+                Label("No Songs to Search", systemImage: "number")
+            } description: {
+                Text("Connect to the internet to load the song list.")
+            } actions: {
+                if isOffline { retryButton.buttonStyle(.borderedProminent) }
+            }
         }
+    }
+
+    private var retryButton: some View {
+        Button("Try Again") { Task { await rootViewModel.loadCatalogue() } }
+            .accessibilityHint("Loads the song list again.")
     }
 
     private var bookSelection: Binding<String?> {
@@ -120,6 +128,11 @@ struct NumberEntryView: View {
             }
             NumberKeypadDisplay(digits: model.digits)
             NumberKeypad(model: $model, usesKeyboard: true) { goButton }
+            if isOffline {
+                Text("The song list did not load. Only songs saved on this device can be opened.")
+                    .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                retryButton
+            }
         }
         .frame(maxWidth: 420)
     }
