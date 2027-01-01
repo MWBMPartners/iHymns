@@ -302,9 +302,9 @@ function seimFindReforkedIsrcOrderBy(string $dir, string $exemptRelPath): array
  * "where inside them the mutations are".
  */
 const SEIM_EXTID_MUTATION_PATTERNS = [
-    '/INSERT\s+(IGNORE\s+)?INTO\s+tblSongExternalIds\b/i',
-    '/UPDATE\s+(IGNORE\s+)?tblSongExternalIds\b/i',
-    '/DELETE\s+FROM\s+tblSongExternalIds\b/i',
+    '/INSERT\s+(IGNORE\s+)?INTO\s+`?tblSongExternalIds\b/i',
+    '/UPDATE\s+(IGNORE\s+)?`?tblSongExternalIds\b/i',
+    '/DELETE\s+FROM\s+`?tblSongExternalIds\b/i',
 ];
 
 function seimFindExternalIdStoreMutationSites(string $dir, string $selfRelPath): array
@@ -383,7 +383,8 @@ function seimMutationFollowedBySync(string $src, int $pos, int $window = 2000): 
 {
     $slice = substr($src, $pos, $window);
     return strpos($slice, 'songExternalIdSyncIsrcDenorm(') !== false
-        || strpos($slice, 'songExternalIdMirrorIsrc(') !== false;
+        || strpos($slice, 'songExternalIdMirrorIsrc(') !== false
+        || strpos($slice, 'duplicateMergeSyncIsrc(') !== false;   /* #2572 — assertion 10 holds it to syncing */
 }
 
 /**
@@ -734,7 +735,7 @@ if ($helperSourceRef !== null && $backfillSourceRef !== null && $helperSourceRef
 
 /* ---- 4. The helper's DELETE carries the ownership predicate (a bare
    IdType='isrc' delete, with no SourceRef leg, would eat manual rows). ---- */
-if ($mirrorFnSlice !== '' && !preg_match('/DELETE\s+FROM\s+tblSongExternalIds[^;]{0,300}SourceRef\s*=/is', $mirrorFnSlice)) {
+if ($mirrorFnSlice !== '' && !preg_match('/DELETE\s+FROM\s+`?tblSongExternalIds[^;]{0,300}SourceRef`?\s*=/is', $mirrorFnSlice)) {
     $failures[] = 'songExternalIdMirrorIsrc()\'s DELETE does not carry a "SourceRef =" predicate — this would delete a curator\'s manual ISRC row too';
 }
 
@@ -948,8 +949,10 @@ if ($mergeSlice === '') {
     if (!preg_match('/SourceRef`?\s*=\s*IF\s*\(\s*`?IdType`?\s*=\s*\'isrc\'/', $mergeSlice)) {
         $failures[] = "duplicateSongMergeExecute() does not DEMOTE the duplicate's own isrc marker row (SourceRef = IF(IdType = 'isrc' ... NULL ...)) — the survivor could end up with two marker rows (§2.1 anomaly)";
     }
-    if (strpos($mergeSlice, 'songExternalIdSyncIsrcDenorm(') === false) {
-        $failures[] = "duplicateSongMergeExecute() never calls songExternalIdSyncIsrcDenorm() on the survivor — the store's post-merge primary ISRC would never reach tblSongs.Isrc";
+    /* #2572 — through the merge's own step, which keeps the code the field already holds. */
+    if (strpos($mergeSlice, 'duplicateMergeSyncIsrc(') === false
+        || strpos(seimSliceFunction($dupCoreSrc, 'duplicateMergeSyncIsrc'), 'songExternalIdSyncIsrcDenorm(') === false) {
+        $failures[] = "duplicateSongMergeExecute() never calls songExternalIdSyncIsrcDenorm() on the survivor (through duplicateMergeSyncIsrc()) — the store's post-merge primary ISRC would never reach tblSongs.Isrc";
     }
 }
 

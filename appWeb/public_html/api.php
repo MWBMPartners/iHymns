@@ -26296,7 +26296,12 @@ if ($action !== null) {
 
             try {
                 if (filter_var($body['preview'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
-                    sendJson(['ok' => true, 'preview' => true] + duplicateMergePreview($db, trim($survivor), trim($duplicate), $userId));
+                    $preview = duplicateMergePreview($db, trim($survivor), trim($duplicate), $userId);
+                    if (isset($preview['reason'])) {
+                        sendJson(['error' => $preview['error'], 'reason' => $preview['reason']], $preview['status']);
+                        break;
+                    }
+                    sendJson(['ok' => true, 'preview' => true] + $preview);
                     break;
                 }
                 /* D-238 — the questions shown, and those answered yes. */

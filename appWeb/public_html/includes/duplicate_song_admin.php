@@ -85,6 +85,7 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_soft_delete.php';   /* songVisibleSql() */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_similarity.php';    /* ihymns_sim_compare() / _kind() */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'title_normalize.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'identifier_normalize.php'; /* ihymns_canonical_isrc() */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_match_index.php';   /* songMatchLoad(), the title limit */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'duplicate_song_groups.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'duplicate_merge_words.php';  /* #2441 — the words, never dropped unasked */
@@ -210,26 +211,40 @@ function duplicateMergeSongCounts(\mysqli $db, string $songId): array
 }
 
 /**
- * The kept song's own recording code (ISRC) gets its row in the store of outside codes before the
- * store is copied back over the field (#2572): a code with no row would be blanked, or replaced by
- * another stored one. Rows with other codes are kept.
+ * Copies the store of outside codes back over the kept song's recording code (ISRC) field,
+ * without losing the code the field already holds (#2572). Where the store would pick another
+ * code, the field's code gets the mark that puts it first (a new row if it has none). Rows with
+ * other codes are kept. A hand-added row that gets the mark is never deleted by a later edit
+ * (songExternalIdMirrorIsrc()).
+ *
+ * The field is left as it is when the code's row has a source reference of its own, which the
+ * mark would overwrite, or when the field holds no letters or digits and the store has no code.
  */
-function duplicateMergeKeepIsrc(\mysqli $db, string $songId): void
+function duplicateMergeSyncIsrc(\mysqli $db, string $songId): void
 {
     /* @deleted-visible: a merge reads both songs whatever their state.
        @disabled-visible: the same, whatever their songbook. */
-    $code = trim((string)(duplicateMergeRows($db, 'SELECT `Isrc` FROM `tblSongs` WHERE `SongId` = ?', 's', $songId)[0]['Isrc'] ?? ''));
-    if ($code === '') { return; }
-    $mark = SONG_EXTERNAL_ID_ISRC_MIRROR_SOURCE_REF;
-    duplicateMergeRun($db, "UPDATE `tblSongExternalIds` SET `SourceRef` = NULL
-        WHERE `SongId` = ? AND `IdType` = 'isrc' AND `SourceRef` = ? AND `IdValue` <> ?", 'sss', $songId, $mark, $code);
-    $row = duplicateMergeRows($db, "SELECT `Id` FROM `tblSongExternalIds`
-        WHERE `SongId` = ? AND `IdType` = 'isrc' AND `IdValue` = ? LIMIT 1", 'ss', $songId, $code)[0] ?? null;
-    if ($row === null) {
-        songExternalIdMirrorIsrc($db, $songId, $code);
-        return;
+    $typed = trim((string)(duplicateMergeRows($db, 'SELECT `Isrc` FROM `tblSongs` WHERE `SongId` = ?', 's', $songId)[0]['Isrc'] ?? ''));
+    $picked = static fn(): ?string => duplicateMergeRows($db, songExternalIdIsrcProjectionSql('?'), 's', $songId)[0]['IdValue'] ?? null;
+    $code = ihymns_canonical_isrc($typed);
+    if ($typed !== '' && $code === '' && $picked() === null) { return; }
+    if ($code !== '' && $picked() !== $code) {
+        $mark = SONG_EXTERNAL_ID_ISRC_MIRROR_SOURCE_REF;
+        duplicateMergeRun($db, "UPDATE `tblSongExternalIds` SET `SourceRef` = NULL
+            WHERE `SongId` = ? AND `IdType` = 'isrc' AND `SourceRef` = ? AND `IdValue` <> ?", 'sss', $songId, $mark, $code);
+        if ($picked() !== $code) {
+            $row = duplicateMergeRows($db, "SELECT `Id`, `SourceRef` FROM `tblSongExternalIds`
+                WHERE `SongId` = ? AND `IdType` = 'isrc' AND `IdValue` = ? LIMIT 1", 'ss', $songId, $code)[0] ?? null;
+            if ($row === null) {
+                songExternalIdMirrorIsrc($db, $songId, $code);
+            } elseif ((string)$row['SourceRef'] !== '') {
+                return;
+            } else {
+                duplicateMergeRun($db, 'UPDATE `tblSongExternalIds` SET `SourceRef` = ? WHERE `Id` = ?', 'si', $mark, (int)$row['Id']);
+            }
+        }
     }
-    duplicateMergeRun($db, 'UPDATE `tblSongExternalIds` SET `SourceRef` = ? WHERE `Id` = ?', 'si', $mark, (int)$row['Id']);
+    songExternalIdSyncIsrcDenorm($db, $songId);
 }
 
 /** Plain names for what moved, for the log and the Deleted songs page. */
@@ -420,9 +435,7 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
         $details = duplicateMergeDetailsPlan($db, $survivor, $duplicate, $plan, $userId);
     } catch (\JsonException $e) {
         try { $db->rollback(); } catch (\Throwable $_) {}
-        error_log('[duplicate merge] details not readable: ' . $e->getMessage());
-        return ['ok' => false, 'status' => 500, 'reason' => 'details_unreadable',
-            'error' => 'Not merged: some details of these songs could not be read. Nothing was changed.'];
+        return duplicateMergeUnreadable($e);
     } catch (\Throwable $e) {
         try { $db->rollback(); } catch (\Throwable $_) {}
         error_log('[duplicate merge] words not compared: ' . $e->getMessage());
@@ -548,8 +561,6 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
            to a plain second-recording row (SourceRef -> NULL) as part of the
            SAME UPDATE, so the survivor never ends up with TWO marker rows. */
         if (songExternalIdsTableExists($db)) {
-            /* #2572 — before the sync below takes the store's word for it. */
-            duplicateMergeKeepIsrc($db, $survivor);
             $isrcMirrorSourceRef = SONG_EXTERNAL_ID_ISRC_MIRROR_SOURCE_REF;
             $extIdMove = $db->prepare(
                 "UPDATE IGNORE `tblSongExternalIds`
@@ -561,8 +572,9 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
             $extIdMove->execute();
             $extIdMove->close();
             /* D-1: re-project the survivor's now-possibly-changed set of
-               isrc rows into its tblSongs.Isrc column. */
-            songExternalIdSyncIsrcDenorm($db, $survivor);
+               isrc rows into its tblSongs.Isrc column, never losing the code
+               the column already holds (#2572). */
+            duplicateMergeSyncIsrc($db, $survivor);
         }
 
         duplicateMergeDetailsApplyLate($details);

@@ -315,7 +315,10 @@ function songExternalIdSyncIsrcDenorm(\mysqli $db, string $songId): ?string
  *      never THROW just because a caller (which has no reason to check the
  *      probe itself) invoked it on an un-migrated install.
  *   2. DELETE the mirror's OWN row for this song — `SongId = ? AND
- *      IdType = 'isrc' AND SourceRef = ?` (the ownership predicate; see the
+ *      IdType = 'isrc' AND SourceRef = ?`, and `Source` one of 'ihymns-mirror',
+ *      'ihymns-ingest', 'ihymns-backfill'. A merge may put the mark on a
+ *      hand-added row to keep it first (#2572): that row is never deleted, it
+ *      only loses the mark when the field changes. (The ownership predicate; see the
  *      file doc-block for why this is safe: a manual row's `SourceRef` is
  *      NULL and can never match this string comparison). This step alone
  *      is what a CLEARED ISRC (`$canonicalIsrc === null`) needs — the
@@ -358,10 +361,9 @@ function songExternalIdSyncIsrcDenorm(\mysqli $db, string $songId): ?string
  * @param string|null $canonicalIsrc Already-canonical (ihymns_canonical_isrc()) value, or null/'' to clear.
  * @param string      $source        #1751 — provenance label only, written into the INSERT's `Source`
  *                                     column (`'ihymns-mirror'` for a live editor edit, `'ihymns-ingest'`
- *                                     for a lyrics-ingest write). NEVER part of the DELETE's ownership
- *                                     predicate, which stays `SongId + IdType + SourceRef` regardless of
- *                                     which caller minted the row — SourceRef is the ownership key and is
- *                                     provenance-independent; Source is provenance only.
+ *                                     for a lyrics-ingest write). The DELETE takes a marked row only when
+ *                                     its `Source` is one of the program's own words (#2572), so a new
+ *                                     caller's word must be added to both statements below.
  * @return string|null #1749 — the PROJECTED value now in tblSongs.Isrc (per
  *                      the §2.1 primary-ISRC rule), or null when the column
  *                      was cleared/never set, or null on an un-migrated
@@ -393,15 +395,28 @@ function songExternalIdMirrorIsrc(\mysqli $db, string $songId, ?string $canonica
        fatal error, not a SQL bug. */
     $sourceRef = SONG_EXTERNAL_ID_ISRC_MIRROR_SOURCE_REF;
 
-    $del = $db->prepare(
-        'DELETE FROM tblSongExternalIds WHERE SongId = ? AND IdType = ? AND SourceRef = ?'
-    );
     $idType = 'isrc';
+    $value = $canonicalIsrc === null ? '' : trim($canonicalIsrc);
+
+    /* A hand-added row that carries the mark (#2572) loses only the mark, and only when the
+       field now says something else. */
+    $unmark = $db->prepare(
+        "UPDATE `tblSongExternalIds` SET `SourceRef` = NULL
+          WHERE `SongId` = ? AND `IdType` = ? AND `SourceRef` = ? AND `IdValue` <> ?
+            AND (`Source` IS NULL OR `Source` NOT IN ('ihymns-mirror', 'ihymns-ingest', 'ihymns-backfill'))"
+    );
+    $unmark->bind_param('ssss', $songId, $idType, $sourceRef, $value);
+    $unmark->execute();
+    $unmark->close();
+
+    $del = $db->prepare(
+        "DELETE FROM `tblSongExternalIds` WHERE `SongId` = ? AND `IdType` = ? AND `SourceRef` = ?
+            AND `Source` IN ('ihymns-mirror', 'ihymns-ingest', 'ihymns-backfill')"
+    );
     $del->bind_param('sss', $songId, $idType, $sourceRef);
     $del->execute();
     $del->close();
 
-    $value = $canonicalIsrc === null ? '' : trim($canonicalIsrc);
     if ($value === '') {
         /* #1749 — cleared: the DELETE above already dropped the marker row,
            but the store may still hold a MANUAL second-recording row for

@@ -51,6 +51,22 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'licence_registry.php';   /* which 
 /** The shared details a merge takes from the other copy (credits, themes and the CCLI number move anyway). */
 const DUPLICATE_MERGE_LINKED_FIELDS = ['tune', 'firstPublishedYear', 'iswc', 'originCity', 'copyright', 'altTitles'];
 
+/** Every `kind` word the API can send (api-docs.yaml lists the same; another word is sent as 'other'). */
+const DUPLICATE_MERGE_KINDS = [
+    'words', 'chords', 'translations', 'annotations', 'notes', 'parts', 'word_timings', 'line_timings', 'source_documents',
+    'section_names', 'section_languages', 'line_languages', 'source_work', 'slide_styles', 'slide_settings', 'running_order',
+    'main_order', 'genre', 'subtitle', 'upc', 'language', 'key', 'tempo', 'time_signature', 'licence_lyrics', 'licence_music',
+    'field_tune', 'field_firstPublishedYear', 'field_iswc', 'field_originCity', 'field_copyright', 'field_altTitles', 'other',
+];
+
+/** The refusal when a song's details cannot be read, for the merge and its preview. */
+function duplicateMergeUnreadable(\JsonException $e): array
+{
+    error_log('[duplicate merge] details not readable: ' . $e->getMessage());
+    return ['ok' => false, 'status' => 500, 'reason' => 'details_unreadable',
+        'error' => 'Not merged: some details of these songs could not be read. Nothing was changed.'];
+}
+
 /**
  * What the merge will copy, and what it must ask about. Reads only.
  *
@@ -631,7 +647,8 @@ function duplicateMergeDetailsPlan(\mysqli $db, string $survivor, string $duplic
  * listed as if accepted, each marked with the question's key (`detail`), so the screen can
  * leave them out when the answer is no.
  *
- * @return array{musicConfirmed:bool, removedMusicConfirmed:bool, arriving:list<array<string,string>>, details:array<string,list<mixed>>}
+ * @return array<string,mixed> `{musicConfirmed, removedMusicConfirmed, arriving, details}`, or
+ *   duplicateMergeUnreadable()'s refusal (`ok` false, `status`, `reason`, `error`).
  */
 function duplicateMergePreview(\mysqli $db, string $survivor, string $duplicate, ?int $userId): array
 {
@@ -644,7 +661,11 @@ function duplicateMergePreview(\mysqli $db, string $survivor, string $duplicate,
         return $none;
     }
     $words = duplicateMergeWordsPlan($db, $survivor, $duplicate);
-    $plan = duplicateMergeDetailsPlan($db, $survivor, $duplicate, $words, $userId);
+    try {
+        $plan = duplicateMergeDetailsPlan($db, $survivor, $duplicate, $words, $userId);
+    } catch (\JsonException $e) {
+        return duplicateMergeUnreadable($e);
+    }
     $out = $none;
     $out['details'] = duplicateMergeDetailsPublic($plan['copy'], $plan['ask'], duplicateMergeStayEitherWay($plan, $words),
         duplicateMergeKinds($plan, $words));
@@ -719,7 +740,7 @@ function duplicateMergeKinds(array $plan, array $words): array
 function duplicateMergeDetailsPublic(array $copy, array $ask, array $stay, array $kinds): array
 {
     $of = static fn(array $list): array => array_map(
-        static fn(string $label): array => ['kind' => $kinds[$label] ?? 'other', 'label' => $label], array_values($list));
+        static fn(string $label): array => ['kind' => in_array($kinds[$label] ?? '', DUPLICATE_MERGE_KINDS, true) ? $kinds[$label] : 'other', 'label' => $label], array_values($list));
     return ['copy' => $of($copy), 'ask' => array_values($ask), 'stay' => $of($stay)];
 }
 

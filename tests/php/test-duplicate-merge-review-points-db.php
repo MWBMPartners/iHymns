@@ -257,6 +257,77 @@ $db->query('SET character_set_results = utf8mb4');
 chk('16: the merge is refused and nothing changes', !$r['ok'] && ($r['status'] ?? 0) === 500 && ($r['reason'] ?? '') === 'details_unreadable'
     && !$hidden($b) && (int)$one('SELECT COUNT(*) FROM tblSongRevisions') === $before, json_encode($r));
 
+/* #2572 follow-up — the ISRC mark never makes a hand-added row one an edit may delete. */
+$codes = static fn(string $song): array => array_column($db->query("SELECT IdValue, Source, SourceRef FROM tblSongExternalIds
+    WHERE SongId = '{$song}' AND IdType = 'isrc' ORDER BY Id")->fetch_all(MYSQLI_ASSOC), null, 'IdValue');
+$row = static fn(string $song, string $code, string $source = 'manual', ?string $ref = null) => $add('tblSongExternalIds',
+    ['SongId' => $song, 'IdScope' => 'recording', 'IdType' => 'isrc', 'IdValue' => $code, 'Source' => $source, 'SourceRef' => $ref]);
+$mark = SONG_EXTERNAL_ID_ISRC_MIRROR_SOURCE_REF;
+$other = 'GBAAA2600008';
+
+[$a, $b] = $pair($two(), $two(), ['Isrc' => $isrc]);
+$row($a, $isrc);
+$merge($a, $b);
+chk('ISRC: a hand-added row the store already picks is not marked', $codes($a)[$isrc]['SourceRef'] === null, json_encode($codes($a)));
+
+foreach (['a later edit' => 'GBAAA2600009', 'clearing the field' => null] as $how => $typed) {
+    [$a, $b] = $pair($two(), $two(), ['Isrc' => $isrc]);
+    $row($a, $other);
+    $row($a, $isrc);
+    $merge($a, $b);
+    songExternalIdMirrorIsrc($db, $a, $isrc);   /* saving the same code again */
+    chk("ISRC: {$how}: saving the same code again keeps the field", $value($a, 'Isrc') === $isrc, (string)$value($a, 'Isrc'));
+    songExternalIdMirrorIsrc($db, $a, $typed);
+    $after = $codes($a);
+    chk("ISRC: {$how}: both hand-added rows are still there", isset($after[$isrc], $after[$other])
+        && $after[$isrc]['Source'] === 'manual', json_encode($after));
+    if ($typed !== null) { chk('ISRC: the typed code takes the field', $value($a, 'Isrc') === $typed, (string)$value($a, 'Isrc')); }
+}
+
+foreach (['the only row' => false, 'behind another code' => true] as $how => $behind) {
+    [$a, $b] = $pair($two(), $two(), ['Isrc' => $isrc]);
+    if ($behind) { $row($a, $other); }
+    $row($a, $isrc, 'luminate', 'ext-7');
+    $r = $merge($a, $b);
+    chk("ISRC: {$how}: a row's own source reference is kept, and so is the field", $r['ok']
+        && $codes($a)[$isrc]['SourceRef'] === 'ext-7' && $value($a, 'Isrc') === $isrc, json_encode([$codes($a), $value($a, 'Isrc')]));
+}
+
+[$a, $b] = $pair($two(), $two(), ['Isrc' => 'GB-AAA-26-00001']);
+$row($a, $isrc, 'ihymns-mirror', $mark);
+$r = $merge($a, $b);
+chk('ISRC: a code typed with hyphens is the same code as its stored row', $r['ok'] && array_keys($codes($a)) === [$isrc]
+    && $value($a, 'Isrc') === $isrc, json_encode([$codes($a), $value($a, 'Isrc')]));
+[$a, $b] = $pair($two(), $two(), ['Isrc' => 'GB-AAA-26-00001']);
+$r = $merge($a, $b);
+chk('ISRC: with no row, the stored one has no hyphens', $r['ok'] && array_keys($codes($a)) === [$isrc]
+    && $value($a, 'Isrc') === $isrc, json_encode([$codes($a), $value($a, 'Isrc')]));
+
+/* A preview on details that cannot be read says so. */
+[$a, $b] = $pair($two(), $oneSection());
+$db->query("UPDATE tblLyricLines SET Note = 'café' WHERE Id = " . $lineId($b));
+$db->query('SET character_set_results = latin1');
+try {
+    $p = duplicateMergePreview($db, $a, $b, 1);
+} catch (\JsonException $e) {
+    $p = ['threw' => $e->getMessage()];
+}
+$db->query('SET character_set_results = utf8mb4');
+chk('preview: unreadable details are named, and nothing was changed', ($p['ok'] ?? true) === false && ($p['status'] ?? 0) === 500
+    && ($p['reason'] ?? '') === 'details_unreadable' && str_contains((string)($p['error'] ?? ''), 'Nothing was changed'), json_encode($p));
+foreach (['api.php', 'manage/duplicate-songs.php'] as $caller) {
+    chk("preview: {$caller} passes the refusal on", str_contains((string)file_get_contents("{$web}/{$caller}"), "\$preview['reason']"));
+}
+
+/* The API description lists every kind word a merge can send. */
+$yaml = (string)file_get_contents($web . '/api-docs.yaml');
+preg_match('/stay: \{ type: array, items: \{ type: object, properties: \{ kind: \{ type: string, enum: \[([^\]]*)\]/', $yaml, $m);
+$documented = array_map('trim', explode(',', $m[1] ?? ''));
+chk('docs: details.stay[].kind lists the merge kind words', defined('DUPLICATE_MERGE_KINDS') && $documented === DUPLICATE_MERGE_KINDS,
+    json_encode($documented));
+$public = duplicateMergeDetailsPublic([], [], ['x'], ['x' => 'not_a_kind']);
+chk('docs: an unlisted word is sent as "other"', $public['stay'][0]['kind'] === 'other', json_encode($public));
+
 /* 9 — every table and column name in the merge files' SQL is in backticks. */
 $schema = (string)file_get_contents($repo . '/appWeb/.sql/schema.sql');
 preg_match_all('/CREATE TABLE IF NOT EXISTS\s+`?(\w+)`?\s*\((.*?)\n\)\s*ENGINE/s', $schema, $tables, PREG_SET_ORDER);

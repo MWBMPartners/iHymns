@@ -19296,6 +19296,11 @@ paths:
         answers do not stand for `confirmDifferent` or
         `arrivingPublicDomain`. What is not copied stays on the hidden copy
         and is listed in `leftOnRemoved`.
+        Chords are also asked about when the survivor names a key and the
+        duplicate names a different one or none.
+        A `500` with `reason: details_unreadable` (from a merge or a preview)
+        means some details of the songs could not be read and nothing was
+        changed.
         A "no" to the copyright question keeps the other copy's copyright holders
         on it, and a "no" to the alternative titles question keeps its titles.
         Send a key answered no even if its question has since gone. Where two
@@ -19357,7 +19362,7 @@ paths:
                     properties:
                       copy: { type: array, items: { type: object, properties: { kind: { type: string }, label: { type: string } } } }
                       ask: { type: array, items: { type: object, properties: { key: { type: string }, kind: { type: string }, label: { type: string }, why: { type: string } } } }
-                      stay: { type: array, items: { type: object, properties: { kind: { type: string }, label: { type: string } } } }
+                      stay: { type: array, items: { type: object, properties: { kind: { type: string, enum: [words, chords, translations, annotations, notes, parts, word_timings, line_timings, source_documents, section_names, section_languages, line_languages, source_work, slide_styles, slide_settings, running_order, main_order, genre, subtitle, upc, language, key, tempo, time_signature, licence_lyrics, licence_music, field_tune, field_firstPublishedYear, field_iswc, field_originCity, field_copyright, field_altTitles, other], description: "A fixed word for the sort of detail." }, label: { type: string } } } }
                   preview:        { type: boolean, description: "Present on a preview answer only." }
                   musicConfirmed: { type: boolean, description: "Preview only: the survivor's music is confirmed public domain." }
                   removedMusicConfirmed: { type: boolean, description: "Preview only, when musicConfirmed: the duplicate's music is confirmed public domain too." }

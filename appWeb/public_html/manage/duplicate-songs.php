@@ -96,9 +96,15 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             exit;
         }
         try {
-            echo activityLogJsonEncode(['success' => true] + duplicateMergePreview($db,
+            $preview = duplicateMergePreview($db,
                 trim((string)($_POST['survivor_id'] ?? '')), trim((string)($_POST['duplicate_id'] ?? '')),
-                (int)($currentUser['id'] ?? 0) ?: null));
+                (int)($currentUser['id'] ?? 0) ?: null);
+            if (isset($preview['reason'])) {
+                http_response_code($preview['status']);
+                echo json_encode(['error' => $preview['error'], 'reason' => $preview['reason']]);
+                exit;
+            }
+            echo activityLogJsonEncode(['success' => true] + $preview);
         } catch (\Throwable $e) {
             error_log('[duplicate merge preview] ' . $e->getMessage());
             http_response_code(500);
