@@ -142,4 +142,19 @@ struct AppleReviewFixTests {
         guard case .song(let song) = outcome else { Issue.record("no song: \(outcome)"); return }
         #expect(song.songId == detail.songId)
     }
+
+    @Test("Sign-out empties the stored list and Spotlight whatever the app knew about the account")
+    @MainActor
+    func signOutAlwaysEmptiesTheList() async throws {
+        for scope in [ContentScope.publicDomain, nil] {
+            let spy = SpySpotlight()
+            let viewModel = try makeViewModel(spy: spy, status: 503, body: Data())
+            try await viewModel.offlineStore.replaceAllSongSummaries(try Self.summaries())
+
+            await viewModel.clearContentScopeAtSignOut(memory: Self.memory(scope))
+
+            #expect(try await viewModel.offlineStore.allSongSummaries().isEmpty)
+            #expect(await spy.deletes >= 1)
+        }
+    }
 }

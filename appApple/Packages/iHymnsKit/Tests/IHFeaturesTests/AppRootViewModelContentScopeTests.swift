@@ -106,8 +106,8 @@ struct AppRootViewModelContentScopeTests {
         #expect(await spy.deletedDomains == [SpotlightIndexer.domainIdentifier])
     }
 
-    @Test("A licensed reader's sign-out empties, an unlicensed reader's does not, and both forget the kind")
-    func signOutClearsOnlyForLicensed() async throws {
+    @Test("Every sign-out empties the song list and Spotlight, and forgets the kind of reader")
+    func signOutEmptiesTheList() async throws {
         let (licensedMemory, suite1) = Self.memory()
         let (publicMemory, suite2) = Self.memory()
         defer {
@@ -126,7 +126,7 @@ struct AppRootViewModelContentScopeTests {
         let spyB = SpySpotlightIndex()
         let b = try await makeViewModel(spy: spyB)
         await b.clearContentScopeAtSignOut(memory: publicMemory)
-        #expect(await spyB.deletedDomains.isEmpty)
+        #expect(await spyB.deletedDomains.count == 1)
         #expect(publicMemory.load() == nil)
     }
 

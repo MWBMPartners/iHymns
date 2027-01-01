@@ -81,6 +81,10 @@ extension AppRootViewModel {
         if case .idle = catalogueLoadState { listWasAskedFor = false }
         if memory.load() == .licensed {
             await clearContentScopedLocalData(post: false)
+        } else {
+            // The app may not have heard that the account was licensed, so the list and Spotlight
+            // are emptied at every sign-out (#2580).
+            await forgetStoredSongList()
         }
         memory.forget()
         // Always (#2580): the list in memory was filtered for the account that just left.
@@ -96,10 +100,18 @@ extension AppRootViewModel {
         await discardCatalogue()
         try? await offlineStore.removeAllSavedSongs()
         try? await offlineStore.removeAllCachedMedia()
-        try? await offlineStore.removeAllSongSummaries()
         recentlyViewedStore.clear()
         recentlyViewedSongs = recentlyViewedStore.load()
-        await spotlightIndexer.removeAll()
+        await forgetStoredSongList()
         if post { ContentScopeReset.post(.scopeChanged, on: contentScopeCenter) }
+    }
+
+    /// Empties the song list kept on the device and in Spotlight.
+    func forgetStoredSongList() async {
+        await discardCatalogue()
+        try? await offlineStore.removeAllSongSummaries()
+        await spotlightIndexer.removeAll()
+        // Again: a load begun while the two above were emptying may have read what they held.
+        await discardCatalogue()
     }
 }
