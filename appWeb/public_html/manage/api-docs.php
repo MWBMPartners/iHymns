@@ -73,7 +73,8 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
           href="<?= htmlspecialchars($swagger['css_cdn'], ENT_QUOTES) ?>"
           integrity="<?= htmlspecialchars($swagger['css_sri'], ENT_QUOTES) ?>"
           crossorigin="anonymous"
-          onerror="this.onerror=null;this.removeAttribute('integrity');this.removeAttribute('crossorigin');this.href='/<?= htmlspecialchars($swagger['css_local'], ENT_QUOTES) ?>';">
+          data-fallback="/<?= htmlspecialchars($swagger['css_local'], ENT_QUOTES) ?>"
+          onerror="this.onerror=null;this.removeAttribute('integrity');this.removeAttribute('crossorigin');this.href=this.dataset.fallback;">
     <style>
         /* Constrain Swagger UI's hard-coded white background to the
            pane only — the rest of the page still respects the admin

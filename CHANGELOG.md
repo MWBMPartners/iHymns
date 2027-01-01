@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- fix(admin): the buttons and confirmation boxes on the Users, Organisations, Venues and other admin pages pass values safely, so names with apostrophes work.
 - fix(ci): deploys on all branches take turns, and none is dropped (#2513).
 
 ## [1.8.0] — 2026-12-24
