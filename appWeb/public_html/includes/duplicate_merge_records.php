@@ -9,16 +9,17 @@ declare(strict_types=1);
  *
  * Copyright (c) 2026 iHymns. All rights reserved.
  *
- * ELI5: merging deletes one song. Its licence-usage records, copyright
- * holders, royalty numbers, readers' requests and other records are moved to
- * the kept song first, so they are not deleted or blanked with it. What is
- * left behind, and why, is DUPLICATE_SONG_MERGE_LEFT in duplicate_song_admin.php.
+ * ELI5: merging hides one song. Its licence-usage records, copyright holders,
+ * royalty numbers, readers' requests and other records are moved to the kept
+ * song. No row is removed (D-238). What stays with the hidden copy, and why, is
+ * DUPLICATE_SONG_MERGE_LEFT in duplicate_song_admin.php; links to lines and
+ * sections are handled by duplicate_merge_links.php.
  *
  * Where both songs hold the same thing and only one row is allowed (a unique
  * key), the kept song's row stays. Its blank details are filled from the other
  * row, and anything that differs is written to the activity log in full.
  *
- * Call inside the merge's transaction, before the duplicate song is deleted.
+ * Call inside the merge's transaction, before the duplicate song is hidden.
  * A table that is not there yet (its database card not run) is skipped.
  */
 
@@ -98,10 +99,9 @@ function duplicateMergeRecordsApply(\mysqli $db, string $survivor, string $dupli
     $notKept = [];
 
     /* No unique key: every row moves. Plain UPDATE, never "IGNORE then delete",
-       so a row that cannot move stops the merge instead of being lost. */
+       so a row that cannot move stops the merge. */
     foreach ([
         'tblSongUsageEvents'    => 'UPDATE `tblSongUsageEvents` SET `SongId` = ? WHERE `SongId` = ?',
-        'tblLyricsConflicts'    => 'UPDATE `tblLyricsConflicts` SET `SongId` = ? WHERE `SongId` = ?',
         'tblSongIdentityMap'    => 'UPDATE `tblSongIdentityMap` SET `SongId` = ? WHERE `SongId` = ?',
         'tblIaImportCandidates' => 'UPDATE `tblIaImportCandidates` SET `BestSongId` = ? WHERE `BestSongId` = ?',
     ] as $table => $sql) {
@@ -128,10 +128,11 @@ function duplicateMergeRecordsApply(\mysqli $db, string $survivor, string $dupli
             'ss', $survivor, $duplicate);
     }
 
-    /* One royalty number for each authority. */
+    /* One royalty number for each authority: where both have one, the kept song's stays and
+       the other stays with the hidden copy. */
     if (duplicateMergeTableExists($db, 'tblSongRoyaltyIds')) {
         $both = duplicateMergeRows($db,
-            'SELECT d.`Id`, d.`Authority`, d.`AuthorityId`, d.`Note`, k.`Id` AS `KeptId`,
+            'SELECT d.`Authority`, d.`AuthorityId`, d.`Note`, k.`Id` AS `KeptId`,
                     k.`AuthorityId` AS `KeptAuthorityId`, k.`Note` AS `KeptNote`
                FROM `tblSongRoyaltyIds` d
                JOIN `tblSongRoyaltyIds` k ON k.`SongId` = ? AND k.`Authority` = d.`Authority`
@@ -145,69 +146,43 @@ function duplicateMergeRecordsApply(\mysqli $db, string $survivor, string $dupli
             } elseif ($keptNote === '' && $note !== '') {
                 duplicateMergeRun($db, 'UPDATE `tblSongRoyaltyIds` SET `Note` = ? WHERE `Id` = ?', 'si', $note, (int)$r['KeptId']);
             }
-            duplicateMergeRun($db, 'DELETE FROM `tblSongRoyaltyIds` WHERE `Id` = ?', 'i', (int)$r['Id']);
         }
-        duplicateMergeRun($db, 'UPDATE `tblSongRoyaltyIds` SET `SongId` = ? WHERE `SongId` = ?', 'ss', $survivor, $duplicate);
+        duplicateMergeRun($db, 'UPDATE IGNORE `tblSongRoyaltyIds` SET `SongId` = ? WHERE `SongId` = ?', 'ss', $survivor, $duplicate);
     }
 
     if (duplicateMergeTableExists($db, 'tblSongCopyrightHolders')) {
         $notKept = array_merge($notKept, duplicateMergeHolders($db, $survivor, $duplicate));
     }
 
-    /* Bible references: one the kept song already has, for the whole song, is not repeated. */
-    if (duplicateMergeTableExists($db, 'tblSongScriptureRefs')) {
-        $repeats = duplicateMergeRows($db, 'SELECT DISTINCT d.* FROM `tblSongScriptureRefs` d
-              JOIN `tblSongScriptureRefs` k ON k.`SongId` = ? AND k.`Book` = d.`Book` AND k.`Chapter` <=> d.`Chapter`
-               AND k.`VerseStart` <=> d.`VerseStart` AND k.`VerseEnd` <=> d.`VerseEnd` AND k.`StartLineId` IS NULL
-             WHERE d.`SongId` = ? AND d.`StartLineId` IS NULL', 'ss', $survivor, $duplicate);
-        foreach ($repeats as $r) {
-            $notKept[] = ['table' => 'tblSongScriptureRefs'] + $r;
-            duplicateMergeRun($db, 'DELETE FROM `tblSongScriptureRefs` WHERE `Id` = ?', 'i', (int)$r['Id']);
-        }
-        duplicateMergeRun($db, 'UPDATE `tblSongScriptureRefs` SET `SongId` = ? WHERE `SongId` = ?', 'ss', $survivor, $duplicate);
-    }
-
-    /* Theme choices: where the kept song has its own for the same audience and place, it stays. */
-    if (duplicateMergeTableExists($db, 'tblPresentationThemeAssignments')) {
-        $both = duplicateMergeRows($db, 'SELECT DISTINCT d.*
-               FROM `tblPresentationThemeAssignments` d
-               JOIN `tblPresentationThemeAssignments` k ON k.`SongId` = ? AND k.`AssignmentScope` = d.`AssignmentScope`
-                AND k.`OrgId` <=> d.`OrgId` AND k.`UserId` <=> d.`UserId` AND k.`DisplayRole` <=> d.`DisplayRole`
-                AND k.`ArrangementId` <=> d.`ArrangementId` AND k.`ComponentId` <=> d.`ComponentId`
-              WHERE d.`SongId` = ?', 'ss', $survivor, $duplicate);
-        foreach ($both as $r) {
-            $notKept[] = ['table' => 'tblPresentationThemeAssignments'] + $r;
-            duplicateMergeRun($db, 'DELETE FROM `tblPresentationThemeAssignments` WHERE `Id` = ?', 'i', (int)$r['Id']);
-        }
-        duplicateMergeRun($db, 'UPDATE `tblPresentationThemeAssignments` SET `SongId` = ? WHERE `SongId` = ?', 'ss', $survivor, $duplicate);
-    }
-
     /* Slide timings: a timeline moves whole, and only where the kept song has none of that name. */
     if (duplicateMergeTableExists($db, 'tblSongPresentationCues')) {
-        $lost = duplicateMergeRows($db, 'SELECT d.* FROM `tblSongPresentationCues` d WHERE d.`SongId` = ?
+        $stays = duplicateMergeRows($db, 'SELECT d.* FROM `tblSongPresentationCues` d WHERE d.`SongId` = ?
               AND EXISTS (SELECT 1 FROM `tblSongPresentationCues` k WHERE k.`SongId` = ? AND k.`ArrangementName` = d.`ArrangementName`)
             ORDER BY d.`ArrangementName`, d.`SortOrder`', 'ss', $duplicate, $survivor);
-        foreach ($lost as $r) {
+        foreach ($stays as $r) {
             $notKept[] = ['table' => 'tblSongPresentationCues', 'ArrangementName' => $r['ArrangementName'],
                 'SortOrder' => (int)$r['SortOrder'], 'TriggerSeconds' => $r['TriggerSeconds'], 'CueName' => $r['CueName']];
-            duplicateMergeRun($db, 'DELETE FROM `tblSongPresentationCues` WHERE `Id` = ?', 'i', (int)$r['Id']);
         }
-        /* A link to a section that goes with the removed song is emptied; the time stays. */
-        duplicateMergeRun($db, 'UPDATE `tblSongPresentationCues` c SET c.`ComponentId` = NULL
-             WHERE c.`SongId` = ? AND c.`ComponentId` IS NOT NULL
-               AND NOT EXISTS (SELECT 1 FROM `tblSongComponents` s WHERE s.`Id` = c.`ComponentId` AND s.`SongId` = ?)',
-            'ss', $duplicate, $survivor);
-        duplicateMergeRun($db, 'UPDATE `tblSongPresentationCues` SET `SongId` = ? WHERE `SongId` = ?', 'ss', $survivor, $duplicate);
+        duplicateMergeRun($db, 'UPDATE `tblSongPresentationCues` d LEFT JOIN
+              (SELECT DISTINCT `ArrangementName` FROM `tblSongPresentationCues` WHERE `SongId` = ?) k
+              ON k.`ArrangementName` = d.`ArrangementName`
+            SET d.`SongId` = ? WHERE d.`SongId` = ? AND k.`ArrangementName` IS NULL', 'sss', $survivor, $survivor, $duplicate);
     }
 
-    /* Access rules have no database link to the song. Rules that restrict follow
-       it, so merging never opens up what was closed. A rule that only lets
-       people in (a "block" rule set to allow) stays behind, so merging never
-       widens access either. */
+    /* Access rules have no database link to the song. Rules that restrict are COPIED to
+       the kept song, so merging never opens up what was closed, and the hidden copy keeps
+       its own, so restoring it does not open it up either. A rule that only lets people in
+       (a "block" rule set to allow) is not copied, so merging never widens access. */
     if (duplicateMergeTableExists($db, 'tblContentRestrictions')) {
-        duplicateMergeRun($db, "UPDATE `tblContentRestrictions` SET `EntityId` = ?
-             WHERE `EntityType` = 'song' AND `EntityId` = ?
-               AND NOT (BINARY `Effect` <> 'deny' AND LEFT(`RestrictionType`, 6) = 'block_')", 'ss', $survivor, $duplicate);
+        $columns = array_column(duplicateMergeRows($db, 'SELECT COLUMN_NAME AS `C` FROM INFORMATION_SCHEMA.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION', 's', 'tblContentRestrictions'), 'C');
+        $columns = array_values(array_diff($columns, ['Id', 'EntityId']));
+        $list = implode(', ', array_map(static fn(string $c): string => "`{$c}`", $columns));
+        duplicateMergeRun($db, "INSERT INTO `tblContentRestrictions` (`EntityId`, {$list})
+             SELECT ?, {$list} FROM `tblContentRestrictions`
+              WHERE `EntityType` = 'song' AND `EntityId` = ?
+                AND NOT (BINARY `Effect` <> 'deny' AND LEFT(`RestrictionType`, 6) = 'block_') ORDER BY `Id`",
+            'ss', $survivor, $duplicate);
     }
     return $notKept;
 }
@@ -242,7 +217,8 @@ function duplicateMergeRulesClash(\mysqli $db, string $survivor, string $duplica
 
 /**
  * Copyright holders: one row for each publisher and role. The duplicate's others
- * are listed after the kept song's own.
+ * are listed after the kept song's own; one the kept song already has stays with
+ * the hidden copy.
  *
  * @return list<array<string,mixed>>
  */
@@ -253,7 +229,7 @@ function duplicateMergeHolders(\mysqli $db, string $survivor, string $duplicate)
         FROM `tblSongCopyrightHolders` WHERE `SongId` = ?', 's', $survivor)[0];
 
     $both = duplicateMergeRows($db,
-        'SELECT d.`Id`, d.`PublisherId`, d.`Role`, d.`Note`, d.`ValidFrom`, d.`ValidTo`,
+        'SELECT d.`PublisherId`, d.`Role`, d.`Note`, d.`ValidFrom`, d.`ValidTo`,
                 k.`Id` AS `KeptId`, k.`Note` AS `KeptNote`, k.`ValidFrom` AS `KeptValidFrom`, k.`ValidTo` AS `KeptValidTo`
            FROM `tblSongCopyrightHolders` d
            JOIN `tblSongCopyrightHolders` k ON k.`SongId` = ? AND k.`PublisherId` = d.`PublisherId` AND k.`Role` = d.`Role`
@@ -273,10 +249,9 @@ function duplicateMergeHolders(\mysqli $db, string $survivor, string $duplicate)
             $notKept[] = ['table' => 'tblSongCopyrightHolders', 'PublisherId' => (int)$r['PublisherId'],
                 'Role' => $r['Role'], 'Note' => $r['Note'], 'ValidFrom' => $r['ValidFrom'], 'ValidTo' => $r['ValidTo']];
         }
-        duplicateMergeRun($db, 'DELETE FROM `tblSongCopyrightHolders` WHERE `Id` = ?', 'i', (int)$r['Id']);
     }
 
-    $moved = duplicateMergeRun($db, 'UPDATE `tblSongCopyrightHolders` SET `SongId` = ?, `SortOrder` = `SortOrder` + ?
+    $moved = duplicateMergeRun($db, 'UPDATE IGNORE `tblSongCopyrightHolders` SET `SongId` = ?, `SortOrder` = `SortOrder` + ?
         WHERE `SongId` = ?', 'sis', $survivor, (int)$own['Next'], $duplicate);
 
     /* tblSongs.CopyrightHolder mirrors the first holder. A kept song that had no

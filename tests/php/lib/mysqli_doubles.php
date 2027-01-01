@@ -274,12 +274,13 @@ final class GateRecorderMysqli extends \mysqli
            write-core read that also snapshots SongbookAbbr + Title under FOR
            UPDATE. Answered from the same songRows fixture; the extra keys are
            harmless to the caller that only reads IsDeleted. */
-        if (preg_match('/^SELECT IsDeleted(, SongbookAbbr, Title)? FROM tblSongs WHERE SongId = \? LIMIT 1( FOR UPDATE)?$/i', $sql)) {
+        if (preg_match('/^SELECT IsDeleted(, SongbookAbbr, Title(, DeletedReason)?)? FROM tblSongs WHERE SongId = \? LIMIT 1( FOR UPDATE)?$/i', $sql)) {
             $row = $this->songRows[(string)($params[0] ?? '')] ?? null;
             return $row === null ? null : [
                 'IsDeleted'    => (int)($row['IsDeleted'] ?? 0),
                 'SongbookAbbr' => (string)($row['SongbookAbbr'] ?? 'MISC'),
                 'Title'        => (string)($row['Title'] ?? 'Untitled'),
+                'DeletedReason' => $row['DeletedReason'] ?? null,
             ];
         }
         /* #1694 — songPublicId_resolveToSongId()'s lookup. */

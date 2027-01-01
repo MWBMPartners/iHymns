@@ -227,15 +227,15 @@ if ($dsn === '') {
     $mine = array_values(array_filter($rows(), static fn($x) => in_array('BB-2', [$x['SongIdA'], $x['SongIdB']], true)));
     chk('after the move the old order is found and replaced', $v['old'] === 'altered' && count($mine) === 1 && $mine[0]['SongIdA'] === 'BB-2', json_encode($mine));
 
-    /* unlinking keeps the row; merging a duplicate removes its answers */
+    /* unlinking keeps the row; merging a duplicate keeps its answers */
     songLinkRemove($db, null, 'BB-2');
     chk('unlinking keeps the answer', count($rows()) === 2);
     $merged = duplicateSongMergeExecute($db, 'MM-1', 'BB-2', true, null);
     chk('a duplicate is merged', $merged['ok'], json_encode($merged));
-    chk('the duplicate\'s answers go with it', count($rows()) === 1 && !in_array('BB-2', [$rows()[0]['SongIdA'], $rows()[0]['SongIdB']], true), json_encode($rows()));
+    chk('the duplicate\'s answers stay with the hidden copy (#2508)', count($rows()) === 2 && count(array_filter($rows(), static fn($x) => in_array('BB-2', [$x['SongIdA'], $x['SongIdB']], true))) === 1, json_encode($rows()));
 
     $db->query('DELETE FROM tblUsers WHERE Id = 7001');
-    chk('deleting the person keeps the answer without a name', count($rows()) === 1 && $rows()[0]['AnsweredBy'] === null, json_encode($rows()));
+    chk('deleting the person keeps the answer without a name', count($rows()) === 2 && $rows()[0]['AnsweredBy'] === null, json_encode($rows()));
     $db->query('DROP DATABASE `' . DB_NAME . '`');
 }
 

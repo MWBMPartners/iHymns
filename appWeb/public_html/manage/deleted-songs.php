@@ -18,7 +18,9 @@ declare(strict_types=1);
  *     columns via songRestore(). Because a soft delete writes NOTHING else
  *     anywhere (no redirect rows, no cascades fired), this one UPDATE is the
  *     entire recovery: favourites, work membership, revisions and redirect
- *     chains were never touched, so nothing needs repair.
+ *     chains were never touched, so nothing needs repair. A song hidden by a
+ *     merge (reason `merged`, #2508) is the exception: what the merge moved to
+ *     the kept song stays there, and this page says so.
  *   - PURGE (`purge_songs`, per-action gate — owner decision D3) — the real,
  *     irreversible cascade delete via songPurge(), reachable ONLY from the
  *     deleted state (two-step by construction: nothing on this page or
@@ -107,7 +109,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             'title'    => (string)($verdict['title'] ?? ''),
             'songbook' => (string)($verdict['songbook'] ?? ''),
         ]);
-        echo activityLogJsonEncode(['success' => true, 'songId' => $songId]);
+        echo activityLogJsonEncode(['success' => true, 'songId' => $songId]
+            + array_intersect_key($verdict, ['mergedInto' => 1, 'stayedOnKept' => 1]));
         exit;
     }
 
@@ -128,9 +131,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             exit;
         }
         /* The relink target is chosen HERE — the one place the redirect dance
-           runs (#1679). Blank / self / unknown → tombstone, resolved by the core. */
-        $redirectTo = trim((string)($_POST['redirect_to'] ?? ''));
-        $verdict = songPurge($db, $songId, $userId, $redirectTo === '' ? null : $redirectTo);
+           runs (#1679). Blank / self / unknown → tombstone, resolved by the core.
+           Not sent at all keeps a merged song's link to the song it went into (#2508). */
+        $redirectTo = isset($_POST['redirect_to']) ? trim((string)$_POST['redirect_to']) : null;
+        $verdict = songPurge($db, $songId, $userId, $redirectTo);
         if (!$verdict['ok']) {
             http_response_code($verdict['status']);
             echo json_encode(['error' => $verdict['error']]);
@@ -183,6 +187,15 @@ try {
         $q->execute();
         $deleted = $q->get_result()->fetch_all(MYSQLI_ASSOC);
         $q->close();
+        /* #2508 — for a song hidden by a merge: where it went, and what stays there. */
+        foreach ($deleted as &$merged) {
+            if (($merged['DeletedReason'] ?? '') !== 'merged') { continue; }
+            $merged['MergedInto'] = songMergedInto($db, (string)$merged['SongId']);
+            $moved = songMergedMoved($db, (string)$merged['SongId']);
+            $merged['Moved'] = $moved === null ? 'what moved cannot be listed'
+                : ($moved === [] ? 'nothing moved' : implode(', ', array_map(static fn($n, $c): string => "{$n}: {$c}", array_keys($moved), $moved)));
+        }
+        unset($merged);
     }
 } catch (\Throwable $e) {
     error_log('[deleted-songs] ' . $e->getMessage());
@@ -212,6 +225,8 @@ $reasonLabels = songDeleteReasons();
             Songs a curator has deleted. They are hidden from every listing, search and export,
             but everything about them — sections, credits, media, tags and the full revision
             history — is intact. <strong>Restore</strong> brings a song back exactly as it was.
+            A song that was <strong>merged</strong> into another is different: it comes back with what
+            stayed on it, and what the merge moved stays on the other song.
             <?php if ($canPurge): ?>
                 <strong>Purge</strong> permanently destroys it (and can point its old link at
                 another song); that cannot be undone.
@@ -255,6 +270,10 @@ $reasonLabels = songDeleteReasons();
                                 $sid    = (string)$row['SongId'];
                                 $reason = (string)($row['DeletedReason'] ?? '');
                                 $note   = (string)($row['DeleteNote'] ?? '');
+                                $into   = (string)($row['MergedInto'] ?? '');
+                                $stays  = $reason === 'merged'
+                                    ? 'What the merge moved to ' . ($into !== '' ? $into : 'the other song') . ' stays there (' . $row['Moved'] . ').'
+                                    : '';
                             ?>
                             <tr data-song-row="<?= htmlspecialchars($sid, ENT_QUOTES) ?>">
                                 <td data-col-priority="primary" class="font-monospace"><?= htmlspecialchars($sid) ?></td>
@@ -266,8 +285,11 @@ $reasonLabels = songDeleteReasons();
                                     <?php if ($reason !== ''): ?>
                                         <span class="badge bg-body-secondary text-body"><?= htmlspecialchars($reasonLabels[$reason] ?? $reason) ?></span>
                                     <?php endif; ?>
-                                    <?php if ($note !== ''): ?>
+                                    <?php if ($note !== '' && ($into === '' || $note !== "Merged into {$into}")): /* not said twice */ ?>
                                         <span class="text-secondary"><?= htmlspecialchars($note) ?></span>
+                                    <?php endif; ?>
+                                    <?php if ($stays !== ''): ?>
+                                        <div class="text-secondary"><?= $into !== '' ? 'Merged into <strong class="font-monospace">' . htmlspecialchars($into) . '</strong>. ' : '' ?><?= htmlspecialchars($stays) ?></div>
                                     <?php endif; ?>
                                     <?php if ($reason === '' && $note === ''): ?>
                                         <span class="text-secondary">—</span>
@@ -276,7 +298,8 @@ $reasonLabels = songDeleteReasons();
                                 <td data-col-priority="primary">
                                     <button type="button" class="btn btn-sm btn-outline-success ds-restore-btn"
                                             data-song-id="<?= htmlspecialchars($sid, ENT_QUOTES) ?>"
-                                            title="Bring this song back exactly as it was — nothing was lost">
+                                            data-stays="<?= htmlspecialchars($stays, ENT_QUOTES) ?>"
+                                            title="<?= $stays === '' ? 'Bring this song back exactly as it was — nothing was lost' : 'Bring this song back as its own song' ?>">
                                         <i class="bi bi-arrow-counterclockwise me-1" aria-hidden="true"></i>Restore
                                     </button>
                                     <?php if ($canPurge): ?>
@@ -301,6 +324,7 @@ $reasonLabels = songDeleteReasons();
                                                        aria-label="Type the song id to confirm the purge">
                                                 <input type="text" class="form-control form-control-sm ds-redirect-input"
                                                        style="max-width: 13rem" autocomplete="off" spellcheck="false"
+                                                       value="<?= htmlspecialchars($into, ENT_QUOTES) ?>"
                                                        placeholder="Redirect to… (optional)"
                                                        aria-label="Optional song id the old link should redirect to"
                                                        title="Optional: another Song ID the purged song's old link should point at; blank leaves a friendly removed page">
@@ -356,7 +380,9 @@ $reasonLabels = songDeleteReasons();
         document.querySelectorAll('.ds-restore-btn').forEach(function (btn) {
             btn.addEventListener('click', async function () {
                 var id = btn.dataset.songId;
-                if (!(await window.iHymnsConfirm.confirm({ body: 'Restore ' + id + '? It reappears everywhere, exactly as it was.', confirmLabel: 'Restore', danger: false }))) { return; }
+                var stays = btn.dataset.stays || '';
+                var ask = 'Restore ' + id + '? ' + (stays ? 'It reappears as its own song. ' + stays : 'It reappears everywhere, exactly as it was.');
+                if (!(await window.iHymnsConfirm.confirm({ body: ask, confirmLabel: 'Restore', danger: false }))) { return; }
                 btn.disabled = true;
                 post({ action: 'restore', song_id: id }).then(function () {
                     toast('Restored ' + id + '.', true);

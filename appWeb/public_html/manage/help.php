@@ -1053,6 +1053,16 @@ foreach ($sections as $s) {
                             repair on the way back: favourites, set lists, Work membership and edit
                             history were never touched.
                         </dd>
+                        <dt>A song that was merged into another</dt>
+                        <dd>
+                            A merge in <a href="#duplicate-songs">Find Duplicates</a> puts the other copy
+                            here, shown as &ldquo;Merged into&rdquo; that song. Its old address opens the
+                            song it was merged into. Restoring it brings it back as its own song with what
+                            stayed on it; what the merge moved (favourites, files and so on) stays on the
+                            other song, and the page lists it while the activity log still holds the merge.
+                            Purging it keeps the old address pointing at the other song unless you clear
+                            that box.
+                        </dd>
                         <dt>Purge</dt>
                         <dd>
                             The old permanent delete, and the <em>only</em> way to reach it. Licence-usage
@@ -1417,11 +1427,11 @@ foreach ($sections as $s) {
                     <dl class="actions">
                         <dt>Link <span class="badge bg-primary">editors and above</span></dt><dd>Records that two songs in <em>different</em> books are the same hymn so the public site can cross-reference them. Non-destructive.</dd>
                         <dt>Dismiss <span class="badge bg-primary">editors and above</span></dt><dd>Records songs you've judged <em>not</em> to match. On a card with several groups it separates the groups only, so songs whose words agree stay together; on a card with one group it dismisses every pair.</dd>
-                        <dt>Merge <span class="badge bg-warning text-dark">admins and above</span></dt><dd>The destructive one: collapses two song records into one. Merging two songs that share the <em>same official songbook</em> additionally requires typing the song ID of the one you are keeping, because that's the riskiest case. If the words of two songs are different, you are asked a second time, naming both songs; saying no leaves that song alone and carries on with any others you ticked. If the words cannot be compared, nothing is merged. Chords that only the other copy has move across when both copies have exactly the same lines in the same sections and the song you keep has no chords; otherwise the chords that would be deleted are listed and you are asked first. You are also asked before merging would delete words, notes or singing parts (including rounds and word timings) from either copy; they are listed, not moved. If the music of the song you keep is confirmed as out of copyright and the merge would move audio, sheet music, other files or chords onto it, they are listed and you are asked whether they are out of copyright too. Answer no (or not sure) and they still move, but the music confirmation is removed until someone confirms it again.</dd>
+                        <dt>Merge <span class="badge bg-warning text-dark">admins and above</span></dt><dd>Moves what can move from one song record to the other, and puts the other on <a href="#deleted-songs">Deleted Songs</a>. Nothing is deleted. Merging two songs that share the <em>same official songbook</em> additionally requires typing the song ID of the one you are keeping, because that's the riskiest case. If the words of two songs are different, you are asked a second time, naming both songs; saying no leaves that song alone and carries on with any others you ticked. If the words cannot be compared, nothing is merged. Chords that only the other copy has move across when both copies have exactly the same lines in the same sections and the song you keep has no chords. Words, notes, singing parts (including rounds and word timings) and chords that do not move stay on the other copy, and the page lists them after the merge. If the music of the song you keep is confirmed as out of copyright and the merge would move audio, sheet music, other files or chords onto it, they are listed and you are asked whether they are out of copyright too. Answer no (or not sure) and they still move, but the music confirmation is removed until someone confirms it again.</dd>
                         <dt>Auto-link by shared ID <span class="badge bg-warning text-dark">admins and above</span></dt><dd>First shows a list of songs in different books that share a code (ISWC, CCLI or ISRC), with their titles, books and whether their words match, and says what was left out and why. Nothing is linked yet and nothing is ticked. Tick the groups you want, then press <strong>Link ticked groups</strong>. A group holding songs with different words cannot be linked here. If the songs have changed since the list was shown, or two ticked groups share a song, nothing is linked.</dd>
                     </dl>
                     <div class="gotcha small">
-                        <strong>Gotcha:</strong> Link and Dismiss are reversible bookkeeping; Merge is not. Use Link when both copies should stay (e.g. the same hymn in two hymnals); reserve Merge for genuine accidental duplicates.
+                        <strong>Gotcha:</strong> Link and Dismiss are easily reversed. A merged song can be restored from Deleted Songs, but what moved to the song you kept stays there. Use Link when both copies should stay (e.g. the same hymn in two hymnals); reserve Merge for genuine accidental duplicates.
                     </div>
                     <p>
                         <strong>Empty copies of sections.</strong> A merge fault in June 2026 gave some songs a second verse or chorus heading with no words. The <em>Empty copies of sections</em> card on Database setup counts and lists them all when you press <em>Check for empty copies</em>. Its button backs up the database first (and refuses while a restore is running), then removes only an empty heading that repeats a section with words, in the same place, and holds nothing of its own. Others are listed as kept, to check in the song editor.
@@ -2690,7 +2700,7 @@ foreach ($sections as $s) {
 
                     <h3 class="h6">&ldquo;I deleted a song by mistake.&rdquo;</h3>
                     <p class="small">
-                        Open <a href="#deleted-songs">Deleted Songs</a> and click <strong>Restore</strong>. The song comes back exactly as it was, with its lyrics, credits, media, tags and edit history intact &mdash; deleting hid it, it never destroyed anything.
+                        Open <a href="#deleted-songs">Deleted Songs</a> and click <strong>Restore</strong>. The song comes back exactly as it was, with its lyrics, credits, media, tags and edit history intact &mdash; deleting hid it, it never destroyed anything. (A song that was merged into another comes back with what stayed on it; see <a href="#deleted-songs">Deleted Songs</a>.)
                     </p>
                     <p class="small">
                         Recovering a deleted song is <em>not</em> done through <a href="#revisions">Edit History &rarr; Restore</a> &mdash; that only undoes a bad <em>edit</em>. Deleted Songs is the page for undoing a bad <em>delete</em>.
@@ -2718,7 +2728,7 @@ foreach ($sections as $s) {
 
                     <h3 class="h6">&ldquo;Two songs / two people / two anything look like duplicates.&rdquo;</h3>
                     <p class="small">
-                        For people, use <a href="#musicians">Musicians &rarr; Merge</a>. For songs, use <a href="#duplicate-songs">Find Duplicates</a> &mdash; that page is the dedicated song-merge surface: it lists likely duplicates, says whether their words match, and lets you <strong>Link</strong> (keep both, cross-reference), <strong>Dismiss</strong> (not a duplicate), or <strong>Merge</strong> (collapse into one). For themes/tags, use <a href="#tags">Tags &amp; Themes &rarr; Merge</a>.
+                        For people, use <a href="#musicians">Musicians &rarr; Merge</a>. For songs, use <a href="#duplicate-songs">Find Duplicates</a> &mdash; that page is the dedicated song-merge surface: it lists likely duplicates, says whether their words match, and lets you <strong>Link</strong> (keep both, cross-reference), <strong>Dismiss</strong> (not a duplicate), or <strong>Merge</strong> (keep one; the other goes to Deleted Songs). For themes/tags, use <a href="#tags">Tags &amp; Themes &rarr; Merge</a>.
                     </p>
 
                     <h3 class="h6">&ldquo;Activity Log shows an action I don't recognise. What is it?&rdquo;</h3>

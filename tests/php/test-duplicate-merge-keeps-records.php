@@ -81,9 +81,11 @@ chk('merged', $r['ok'], json_encode($r));
 $is('every licence-usage record is now the kept song\'s', [['BB-1', '3', '43']], array_map(static fn($x) => array_map('strval', $x), $all('SELECT SongId, COUNT(*), SUM(Quantity) FROM tblSongUsageEvents GROUP BY SongId')));
 $is('copyright holders: the kept rows stay, blanks are filled, the rest move to the end',
     [['BB-1', '1', 'from removed', '2001-01-01', '0'], ['BB-1', '2', 'kept note', null, '1'], ['BB-1', '3', null, null, '4']],
-    array_map(static fn($x) => array_map(static fn($v) => $v === null ? null : (string)$v, $x), $all('SELECT SongId, PublisherId, Note, ValidFrom, SortOrder FROM tblSongCopyrightHolders ORDER BY PublisherId')));
+    array_map(static fn($x) => array_map(static fn($v) => $v === null ? null : (string)$v, $x), $all("SELECT SongId, PublisherId, Note, ValidFrom, SortOrder FROM tblSongCopyrightHolders WHERE SongId = 'BB-1' ORDER BY PublisherId")));
+$is('the clashing holder rows stay on the hidden copy', [['1'], ['2']], array_map(static fn($x) => array_map('strval', $x), $all("SELECT PublisherId FROM tblSongCopyrightHolders WHERE SongId = 'AA-1' ORDER BY PublisherId")));
 $is('royalty numbers: the kept one wins, the others move', [['BB-1', 'HFA', 'H-1', null], ['BB-1', 'MCPS', 'M-same', 'removed note'], ['BB-1', 'PRS', 'P-kept', null]],
-    $all('SELECT SongId, Authority, AuthorityId, Note FROM tblSongRoyaltyIds ORDER BY Authority'));
+    $all("SELECT SongId, Authority, AuthorityId, Note FROM tblSongRoyaltyIds WHERE SongId = 'BB-1' ORDER BY Authority"));
+$is('the clashing numbers stay on the hidden copy', [['MCPS'], ['PRS']], $all("SELECT Authority FROM tblSongRoyaltyIds WHERE SongId = 'AA-1' ORDER BY Authority"));
 $is('requests still name a song', [['add it', null, 'BB-1'], ['fix it', 'BB-1', null]], $all('SELECT Title, SongId, ResolvedSongId FROM tblSongRequests ORDER BY Title'));
 $log = (string)($all("SELECT Details FROM tblActivityLog WHERE Action = 'song.merge_not_kept'")[0][0] ?? '');
 chk('what could not be kept is in the activity log', str_contains($log, 'P-removed') && str_contains($log, 'removed differs'), $log);
@@ -114,14 +116,14 @@ $db->query("INSERT INTO tblLyricLines (LyricsId, LineText, SortOrder) VALUES ({$
 $db->query("INSERT INTO tblLyricsReviewQueue (LyricsId, SongId, Source) VALUES ({$other}, 'AA-3', 'other')");
 $r = duplicateSongMergeExecute($db, 'BB-3', 'AA-3', false, 7001, true, true);
 chk('merged', $r['ok'], json_encode($r));
-$is('theme choices: the kept one wins, the other moves', [['BB-3', '1', 'stage'], ['BB-3', '2', 'main']], array_map(static fn($x) => array_map('strval', $x), $all('SELECT SongId, ThemeId, DisplayRole FROM tblPresentationThemeAssignments ORDER BY ThemeId')));
-$is('Bible references move, without a repeat', [['BB-3', 'JHN'], ['BB-3', 'PSA']], $all('SELECT SongId, Book FROM tblSongScriptureRefs ORDER BY Book'));
-$is('slide timings: the kept timeline stays, a differently named one moves', [['BB-3', '', '9.0000'], ['BB-3', 'Sunday', '2.0000']], $all('SELECT SongId, ArrangementName, TriggerSeconds FROM tblSongPresentationCues ORDER BY ArrangementName'));
+$is('theme choices: the kept one wins and the clash stays on the hidden copy, the other moves', [['BB-3', '1', 'stage'], ['BB-3', '2', 'main'], ['AA-3', '1', 'main']], array_map(static fn($x) => array_map('strval', $x), $all('SELECT SongId, ThemeId, DisplayRole FROM tblPresentationThemeAssignments ORDER BY SongId DESC, ThemeId')));
+$is('Bible references move; a repeat stays on the hidden copy', [['AA-3', 'PSA'], ['BB-3', 'JHN'], ['BB-3', 'PSA']], $all('SELECT SongId, Book FROM tblSongScriptureRefs ORDER BY SongId, Book'));
+$is('slide timings: the kept timeline stays, a differently named one moves, the clash stays on the hidden copy', [['AA-3', '', '1.0000'], ['BB-3', '', '9.0000'], ['BB-3', 'Sunday', '2.0000']], $all('SELECT SongId, ArrangementName, TriggerSeconds FROM tblSongPresentationCues ORDER BY SongId, ArrangementName'));
 foreach (['tblSongIdentityMap' => 'SongId', 'tblLyricsConflicts' => 'SongId', 'tblIaImportCandidates' => 'BestSongId', 'tblLyricsReviewQueue' => 'SongId'] as $t => $c) {
     $is("{$t} moved", [['BB-3']], $all("SELECT {$c} FROM {$t}"));
 }
 $is('a live service shows the kept song, with a new revision', [['BB-3', '5']], array_map(static fn($x) => array_map('strval', $x), $all('SELECT CurrentSongId, StateRevision FROM tblLiveFollowSessions')));
-$is('rules that restrict follow', [['BB-3', 'block_platform'], ['BB-3', 'require_licence']], $all('SELECT EntityId, RestrictionType FROM tblContentRestrictions ORDER BY EntityId, RestrictionType'));
+$is('rules that restrict are copied, so restoring the hidden copy does not open it', [['AA-3', 'block_platform'], ['AA-3', 'require_licence'], ['BB-3', 'block_platform'], ['BB-3', 'require_licence']], $all('SELECT EntityId, RestrictionType FROM tblContentRestrictions ORDER BY EntityId, RestrictionType'));
 
 echo "\nthe CCLI number the report needs (the kept song has none)\n";
 $song('AA-4'); $song('BB-4'); $song('AA-5'); $song('BB-5');
@@ -135,7 +137,7 @@ chk('merged', $r['ok'], json_encode($r));
 $is('the kept song takes the number', [['123456']], $all("SELECT Ccli FROM tblSongs WHERE SongId = 'BB-4'"));
 $report = array_column(ccliReportSystemRows($db, '2026-05-01', '2026-05-02', false), 'printed_copies', 'song_id');
 $is('the CCLI report still counts the copies', 7, (int)($report['BB-4'] ?? -1));
-$is('history: a copy from before the change and one from after', [['baseline', ''], ['merge', '123456']],
+$is('history: a copy from before the change and one from after', [['before-merge', ''], ['merge', '123456']],
     $all("SELECT Action, JSON_UNQUOTE(JSON_EXTRACT(NewData, '$.song.Ccli')) FROM tblSongRevisions WHERE SongId = 'BB-4' ORDER BY Id"));
 $r = duplicateSongMergeExecute($db, 'BB-5', 'AA-5', false, 7001);
 chk('merged', $r['ok'], json_encode($r));

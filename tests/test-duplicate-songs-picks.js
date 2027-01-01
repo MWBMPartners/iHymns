@@ -220,28 +220,32 @@ async function press(selector, ticked, keep, yes = false) {
     check('no merges without a yes', arrNo.posts.length === 1 && !arrNo.posts[0].has('arrivingPublicDomain'));
     check('"Do not merge" (or closing the dialog) sends no merge', (await mergeArriving('stay')).posts.length === 0);
 
-    /* 4d. D-237 — chords that would be deleted are listed and asked about before anything is merged. */
-    async function mergeChords(accept, answer = { reason: 'chords_lost', chordsLost: ['G - one lantern'] }, flag = 'confirmChordsLost') {
-        const seen = { asked: [], posts: [] };
+    /* 4d. #2508 — nothing is deleted: what stays on the removed copy is said, never asked about. */
+    async function mergeStaying(accept, refuse) {
+        const seen = { asked: [], posts: [], notes: [] };
         let click = null;
         const ticked = ['A-1', 'B-1'].map((value) => ({ value, dataset: { book: value.split('-')[0] } }));
         const form = {
             querySelectorAll: (s) => (s === '.dup-pick:checked' ? ticked : []),
             querySelector: () => ({ value: 'A-1' }),
         };
-        const button = { dataset: {}, closest: (s) => (s === '.dup-form' ? form : { remove: () => {} }), addEventListener: (_e, fn) => { click = fn; } };
+        const card = { remove: () => {}, parentNode: { insertBefore: (n) => { seen.notes.push(n); return n; } } };
+        const button = { dataset: {}, closest: (s) => (s === '.dup-form' ? form : card), addEventListener: (_e, fn) => { click = fn; } };
         vm.runInNewContext(script, {
             window: {
                 iHymnsToast: { show: () => {} },
                 iHymnsConfirm: { confirm: (o) => { seen.asked.push(o.body); return Promise.resolve(seen.asked.length === 1 || accept); } },
             },
-            document: { querySelectorAll: (s) => (s === '.dup-merge-btn' ? [button] : []), querySelector: () => null },
+            document: {
+                querySelectorAll: (s) => (s === '.dup-merge-btn' ? [button] : []), querySelector: () => null,
+                createElement: () => ({ style: {}, setAttribute() {}, appendChild() {} }),
+            },
             fetch: (_url, o) => {
                 const sent = new URLSearchParams(String(o.body));
                 if (sent.get('action') === 'merge_preview') { return nothingArriving(); }
                 seen.posts.push(sent);
-                const ok = sent.get(flag) === '1';
-                return Promise.resolve({ ok, json: () => Promise.resolve(ok ? { success: true } : { error: 'no', ...answer }) });
+                const ok = !refuse || sent.get('confirmDifferent') === '1';
+                return Promise.resolve({ ok, json: () => Promise.resolve(ok ? { success: true, leftOnRemoved: ['G - one lantern'] } : { error: 'no', ...refuse }) });
             },
             URLSearchParams,
             setTimeout: () => {},
@@ -249,17 +253,15 @@ async function press(selector, ticked, keep, yes = false) {
         await click();
         return seen;
     }
-    const chNo = await mergeChords(false);
-    check('the chords that would be deleted are listed', chNo.asked.length === 2 && /chords would be deleted:\nG - one lantern/.test(chNo.asked[1]));
-    check('saying no to losing chords merges nothing', chNo.posts.length === 1 && !chNo.posts[0].has('confirmChordsLost'));
-    const chYes = await mergeChords(true);
-    check('saying yes sends confirmChordsLost and nothing else', chYes.posts.length === 2 && chYes.posts[1].get('confirmChordsLost') === '1'
-        && !chYes.posts[1].has('confirmWordsLost'));
-
-    const lostNo = await mergeChords(false, { reason: 'words_lost', lost: ['Presenter note: softly'] }, 'confirmWordsLost');
-    check('notes and parts that would be deleted are listed and named', lostNo.asked.length === 2
-        && /^Merging would delete words, notes or singing parts\./.test(lostNo.asked[1])
-        && /singing parts would be deleted:\nPresenter note: softly/.test(lostNo.asked[1]) && lostNo.posts.length === 1);
+    const kept = await mergeStaying(true);
+    check('the first question promises nothing is deleted', kept.asked.length === 1
+        && /Deleted songs/.test(kept.asked[0]) && /nothing is deleted/.test(kept.asked[0]) && !/cannot be undone/.test(kept.asked[0]));
+    check('what did not move is said on the page', kept.notes.length === 1 && /G - one lantern/.test(kept.notes[0].textContent || ''));
+    const stays = await mergeStaying(true, { reason: 'words_differ', lost: ['Presenter note: softly'], chordsLost: ['C - two kettles'] });
+    check('different words: what stays on the removed copy is listed', stays.asked.length === 2
+        && /stay only on B-1:\nPresenter note: softly\nC - two kettles/.test(stays.asked[1]) && !/delet.*cannot/i.test(stays.asked[1]));
+    check('saying yes sends confirmDifferent and no "delete" answer', stays.posts.length === 2 && stays.posts[1].get('confirmDifferent') === '1'
+        && !stays.posts[1].has('confirmWordsLost') && !stays.posts[1].has('confirmChordsLost'));
 
     /* 5. #2441 step 6 — Auto-link lists first, ticks nothing, then sends the ticked groups. */
     const made = [];

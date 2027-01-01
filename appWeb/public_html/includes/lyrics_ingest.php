@@ -1192,6 +1192,61 @@ function lyricsIngest_earlierSentSong(\mysqli $db, array $songIds): ?string
 }
 
 /**
+ * Words sent for a copy that was merged away go to the song it was merged into
+ * (#2508). Any other song comes back as it is.
+ *
+ * Null = do not follow: the kept song already holds a version from the same
+ * source with different words, which this send must not replace. (The send then
+ * makes or finds another song, so nothing is written over or hidden.)
+ */
+function lyricsIngest_followMerge(\mysqli $db, string $songId, array $payload, string $lyricsText): ?string
+{
+    /* @lyrics-version-exempt: it asks about the version from the sender's own source, not the shown one. */
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_soft_delete.php';
+    if (!songSoftDeleteReady($db)) {
+        return $songId;
+    }
+    /* @deleted-visible: the question is whether this row is a merged copy.
+       @disabled-visible: identity resolver — the same song, whatever its book. */
+    $st = $db->prepare('SELECT IsDeleted, DeletedReason FROM tblSongs WHERE SongId = ? LIMIT 1');
+    $st->bind_param('s', $songId);
+    $st->execute();
+    $row = $st->get_result()->fetch_row();
+    $st->close();
+    if ($row === null || (int)$row[0] !== 1 || $row[1] !== 'merged') {
+        return $songId;
+    }
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_redirects.php';
+    $into = songRedirectResolve($db, $songId)['target'];   /* follows A to B to C */
+    if ($into === null || $into === '' || $into === $songId) {
+        return $songId;
+    }
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'lyric_lines_read.php';
+    if (!lyricLinesMirrorPresent($db)) {
+        return $into;
+    }
+    $source = trim((string)($payload['source'] ?? '')) ?: 'applemusic-ttml';
+    /* @deleted-visible: identity resolver. @disabled-visible: identity resolver. */
+    $st = $db->prepare('SELECT y.Id, l.LineText FROM tblLyrics y LEFT JOIN tblLyricLines l ON l.LyricsId = y.Id
+        WHERE y.SongId = ? AND y.Source = ? ORDER BY y.Id, l.SortOrder, l.Id');
+    $st->bind_param('ss', $into, $source);
+    $st->execute();
+    $versions = [];
+    foreach ($st->get_result()->fetch_all(MYSQLI_NUM) as [$id, $text]) {
+        $versions[(int)$id][] = (string)$text;
+    }
+    $st->close();
+    $incoming = lyricsIngest_wordsKey($lyricsText);
+    foreach ($versions as $lines) {
+        $key = lyricsIngest_wordsKey(implode("\n", $lines));
+        if ($key !== '' && $key !== $incoming) {
+            return null;
+        }
+    }
+    return $into;
+}
+
+/**
  * Resolve the payload to a tblSongs.SongId, creating a provisional song if
  * nothing matches. $lyricsText (joined line text) seeds a created song's
  * FULLTEXT search column.
@@ -1237,7 +1292,11 @@ function lyricsIngest_resolveSong(\mysqli $db, array $payload, string $lyricsTex
         if (!$exists) {
             throw new \RuntimeException("song '$songId' not found");
         }
-        return ['songId' => $songId, 'matched' => true, 'created' => false];
+        $followed = lyricsIngest_followMerge($db, $songId, $payload, $lyricsText);
+        if ($followed === null) {
+            throw new \RuntimeException("song '$songId' was merged into another song that has different words from this source; nothing was written");
+        }
+        return ['songId' => $followed, 'matched' => true, 'created' => false];
     }
 
     /* 2. Match by ISRC (exact) — the strongest signal once songs carry one.
@@ -1282,7 +1341,10 @@ function lyricsIngest_resolveSong(\mysqli $db, array $payload, string $lyricsTex
         $row = $st->get_result()->fetch_assoc();
         $st->close();
         if ($row !== null) {
-            return ['songId' => (string)$row['SongId'], 'matched' => true, 'created' => false];
+            $followed = lyricsIngest_followMerge($db, (string)$row['SongId'], $payload, $lyricsText);
+            if ($followed !== null) {
+                return ['songId' => $followed, 'matched' => true, 'created' => false];
+            }
         }
     }
 
@@ -1312,8 +1374,9 @@ function lyricsIngest_resolveSong(\mysqli $db, array $payload, string $lyricsTex
         $seen       = [];
         $matches    = [];
         $same       = [];
+        $copies     = [];   /* kept song => itself and any merged copies found (#2508) */
         /* D-190 — the title only narrows the field; the words decide. */
-        $compare = static function (array $rows) use ($db, $norm, $incoming, &$unreadable, &$anyWords, &$seen, &$matches, &$same): void {
+        $compare = static function (array $rows) use ($db, $norm, $incoming, $payload, $lyricsText, &$unreadable, &$anyWords, &$seen, &$matches, &$same, &$copies): void {
             foreach ($rows as $c) {
                 $id = (string)$c['SongId'];
                 if (isset($seen[$id]) || ihymns_normalize_title((string)$c['Title']) !== $norm) { continue; }
@@ -1324,7 +1387,13 @@ function lyricsIngest_resolveSong(\mysqli $db, array $payload, string $lyricsTex
                 $key = lyricsIngest_wordsKey($words);
                 if ($key === '') { continue; }
                 $anyWords = true;
-                if ($key === $incoming) { $same[] = $id; }
+                if ($key === $incoming) {
+                    /* #2508 — a merged copy stands for the song it went into. */
+                    $kept = lyricsIngest_followMerge($db, $id, $payload, $lyricsText);
+                    if ($kept === null) { continue; }
+                    $copies[$kept][] = $id;
+                    if (!in_array($kept, $same, true)) { $same[] = $kept; }
+                }
             }
         };
         $compare($candidates);
@@ -1390,10 +1459,12 @@ function lyricsIngest_resolveSong(\mysqli $db, array $payload, string $lyricsTex
                 return ['songId' => (string)$hit[0], 'matched' => true, 'created' => false];
             }
             /* Never another artist's song: one naming artists, none of them the send's. */
-            $earlier = lyricsIngest_earlierSentSong($db, array_values(array_filter(
-                $same, static fn(string $id): bool => $named[$id] ?? true
+            $ours    = array_values(array_filter($same, static fn(string $id): bool => $named[$id] ?? true));
+            $earlier = lyricsIngest_earlierSentSong($db, array_merge([], ...array_map(
+                static fn(string $id): array => $copies[$id], $ours
             )));
             if ($earlier !== null) {
+                $earlier = lyricsIngest_followMerge($db, $earlier, $payload, $lyricsText) ?? $earlier;
                 return ['songId' => $earlier, 'matched' => true, 'created' => false];
             }
             /* None → fall through to create. */

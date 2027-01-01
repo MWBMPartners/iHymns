@@ -458,7 +458,7 @@ $is('...and after undo the difference is accepted again', [true, false], [in_arr
 $held = static fn(string $id): int => (int)$one("SELECT COUNT(*) FROM tblSongDetailDifferences WHERE SongId = '{$id}'");
 $had = $held($c);
 $merged = duplicateSongMergeExecute($db, $a, $c, true, null);
-chk('merging a duplicate takes its marks with it', ($merged['ok'] ?? false) && $had > 0 && $held($c) === 0, json_encode($merged));
+chk('a merged duplicate keeps its own marks (#2508)', ($merged['ok'] ?? false) && $had > 0 && $held($c) === $had, json_encode($merged));
 $had = $held($b);
 $db->query("DELETE FROM tblSongLinks WHERE SongId = '{$b}'");
 $db->query("DELETE FROM tblSongs WHERE SongId = '{$b}'");

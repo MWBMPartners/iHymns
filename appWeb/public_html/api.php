@@ -2335,6 +2335,9 @@ if ($action !== null) {
                    declared language (its root xml:lang, already read with the
                    shared file reader) when the sender gave none, rather than the
                    guessed 'en' it used to get. With neither, it is `und`. */
+                /* #2508 — the matcher needs the source: a merged copy's words are not
+                   written over a different version from the same source. */
+                $matchPayload['source'] = $source ?: 'applemusic-ttml';
                 if (trim((string)($matchPayload['language'] ?? '')) === '' && ($parsed['language'] ?? null) !== null) {
                     $matchPayload['language'] = $parsed['language'];
                 }
@@ -7877,7 +7880,7 @@ if ($action !== null) {
 
             $db = getDbMysqli();
             $stmt = $db->prepare(
-                'SELECT SongId, Tags FROM tblUserFavorites WHERE UserId = ? ORDER BY CreatedAt DESC'
+                'SELECT SongId, Tags FROM tblUserFavorites WHERE UserId = ? AND ' . songNotMergedAwaySql($db) . ' ORDER BY CreatedAt DESC'
             );
             $authUserId = (int)$authUser['Id'];
             $stmt->bind_param('i', $authUserId);
@@ -7968,7 +7971,7 @@ if ($action !== null) {
                arm its deleting syncs). */
             if ($readOnly) {
                 $stmt = $db->prepare(
-                    'SELECT SongId, Tags FROM tblUserFavorites WHERE UserId = ? ORDER BY CreatedAt DESC'
+                    'SELECT SongId, Tags FROM tblUserFavorites WHERE UserId = ? AND ' . songNotMergedAwaySql($db) . ' ORDER BY CreatedAt DESC'
                 );
                 $stmt->bind_param('i', $userId);
                 $stmt->execute();
@@ -8079,7 +8082,9 @@ if ($action !== null) {
                CreatedAt is the only age signal this table carries, and it is
                written by the DB itself (DEFAULT CURRENT_TIMESTAMP) so it shares
                userSyncNow()'s clock exactly. */
-            $stmt = $db->prepare('SELECT SongId, Tags, CreatedAt FROM tblUserFavorites WHERE UserId = ?');
+            /* #2508 — a favourite on a merged copy stays stored but is not listed, and
+               leaving it out here means a 'replace' never removes it. */
+            $stmt = $db->prepare('SELECT SongId, Tags, CreatedAt FROM tblUserFavorites WHERE UserId = ? AND ' . songNotMergedAwaySql($db));
             $stmt->bind_param('i', $userId);
             $stmt->execute();
             $serverRows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
@@ -8160,6 +8165,22 @@ if ($action !== null) {
             $tagsBound = null;
             $upsert->bind_param('iss', $userId, $songIdBound, $tagsBound);
             $newlyAdded = 0;
+            /* #2508 — a device that still has a merged copy must not add it again. */
+            $mergedAway = [];
+            if (songSoftDeleteReady($db) && $plan['upsert'] !== []) {
+                $marks = implode(',', array_fill(0, count($plan['upsert']), '?'));
+                /* @deleted-visible: it asks for the merged copies in order to skip them.
+                   @disabled-visible: the question is about the merge, not the songbook. */
+                $m = $db->prepare("SELECT SongId FROM tblSongs WHERE SongId IN ({$marks}) AND IsDeleted = 1 AND DeletedReason = 'merged'");
+                $ids = array_values($plan['upsert']);
+                $m->bind_param(str_repeat('s', count($ids)), ...$ids);
+                $m->execute();
+                $mergedAway = array_column($m->get_result()->fetch_all(MYSQLI_NUM), 0);
+                $m->close();
+            }
+            if ($mergedAway !== []) {
+                $plan['upsert'] = array_values(array_filter($plan['upsert'], static fn(string $id): bool => !in_array($id, $mergedAway, true)));
+            }
             foreach ($plan['upsert'] as $sid) {
                 $tags = $localFavs[$sid];
                 $songIdBound = $sid;
@@ -8207,7 +8228,7 @@ if ($action !== null) {
 
             /* Return the stored list as {id, tags} objects. */
             $stmt = $db->prepare(
-                'SELECT SongId, Tags FROM tblUserFavorites WHERE UserId = ? ORDER BY CreatedAt DESC'
+                'SELECT SongId, Tags FROM tblUserFavorites WHERE UserId = ? AND ' . songNotMergedAwaySql($db) . ' ORDER BY CreatedAt DESC'
             );
             $stmt->bind_param('i', $userId);
             $stmt->execute();
@@ -26308,8 +26329,8 @@ if ($action !== null) {
             /* #2441 step 5 — a separate yes for songs with different words. */
             $confirmDifferent = filter_var($body['confirmDifferent'] ?? false, FILTER_VALIDATE_BOOLEAN);
 
+            /* #2508 — both accepted and ignored: a merge deletes nothing. Kept for older callers. */
             $confirmWordsLost = filter_var($body['confirmWordsLost'] ?? false, FILTER_VALIDATE_BOOLEAN);
-
             $confirmChordsLost = filter_var($body['confirmChordsLost'] ?? false, FILTER_VALIDATE_BOOLEAN);
 
             /* D-236 — saying arriving files and chords are public domain confirms them. */
@@ -26336,7 +26357,7 @@ if ($action !== null) {
                     'tables'      => $verdict['tables'],
                 ]);
                 sendJson(['ok' => true, 'survivorId' => $verdict['survivorId'], 'mergedFrom' => $verdict['mergedFrom']]
-                    + array_intersect_key($verdict, ['wordsConfirmationRemoved' => 1, 'musicConfirmationRemoved' => 1]));
+                    + array_intersect_key($verdict, ['wordsConfirmationRemoved' => 1, 'musicConfirmationRemoved' => 1, 'leftOnRemoved' => 1]));
             } catch (\Throwable $e) {
                 logActivityError('api.admin.song.merge', 'song', $duplicate, $e);
                 error_log('[admin_song_merge] ' . $e->getMessage());
@@ -27136,7 +27157,9 @@ if ($action !== null) {
                     'title'    => (string)($verdict['title'] ?? ''),
                     'songbook' => (string)($verdict['songbook'] ?? ''),
                 ]);
-                sendJson(['ok' => true, 'songId' => $songId]);
+                /* #2508 — a merged song: what it was merged into, and what stayed there. */
+                sendJson(['ok' => true, 'songId' => $songId]
+                    + array_intersect_key($verdict, ['mergedInto' => 1, 'stayedOnKept' => 1]));
             } catch (\Throwable $e) {
                 logActivityError('api.admin.song.restore', 'song', $songId, $e);
                 error_log('[admin_song_restore] ' . $e->getMessage());
@@ -27168,11 +27191,13 @@ if ($action !== null) {
                 sendJson(['error' => 'Type the exact song id to confirm the purge.'], 400);
                 break;
             }
-            $redirectTo = trim((string)($body['redirect_to'] ?? ''));
+            /* #2508 — not sent: a merged song's old address keeps opening the song it was
+               merged into. Sent as '': the "song removed" page. */
+            $redirectTo = array_key_exists('redirect_to', $body) ? trim((string)$body['redirect_to']) : null;
             $userId     = (int)($authUser['Id'] ?? 0) ?: null;
 
             try {
-                $verdict = songPurge($db, $songId, $userId, $redirectTo === '' ? null : $redirectTo);
+                $verdict = songPurge($db, $songId, $userId, $redirectTo);
                 if (!$verdict['ok']) {
                     sendJson(['error' => $verdict['error']]
                         + (isset($verdict['reason']) ? ['reason' => $verdict['reason']] : []), $verdict['status']);

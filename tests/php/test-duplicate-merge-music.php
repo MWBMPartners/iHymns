@@ -87,7 +87,8 @@ $song = static function (string $id, array $lines) use ($db): void {
     $db->query("INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, Language) VALUES ('{$id}', {$num}, 'Wicker lantern', '{$book}', 'en')");
     if ($lines !== []) { lyricLinesWriteComponents($db, $id, [['type' => 'verse', 'number' => 1, 'lines' => $lines]]); }
 };
-$there = static fn(string $id): bool => (int)$db->query("SELECT COUNT(*) FROM tblSongs WHERE SongId = '{$id}'")->fetch_row()[0] === 1;
+/* "There" means visible: a merged song stays, on the deleted list. */
+$there = static fn(string $id): bool => (int)$db->query("SELECT COUNT(*) FROM tblSongs WHERE SongId = '{$id}' AND IsDeleted = 0")->fetch_row()[0] === 1;
 $refused = static fn(array $r): bool => !$r['ok'] && $r['status'] === 409 && ($r['reason'] ?? '') === 'words_differ';
 
 require_once $web . '/includes/pd_scope.php';

@@ -89,14 +89,16 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_match_index.php';   /* songMa
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'duplicate_song_groups.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'duplicate_merge_words.php';  /* #2441 — the words, never dropped unasked */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'duplicate_merge_records.php';  /* #2520 — records that move with the song */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'duplicate_merge_links.php';    /* D-238 — links to lines and sections */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'php_limits.php';         /* phpEnsureMemoryFor() for a large catalogue */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_redirects.php';     /* #1343 — permalink forwarding on merge */
-require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_external_ids.php';  /* #1749 — move the store's rows, don't let the FK cascade eat them */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_external_ids.php';  /* #1749 — move the store's rows to the kept song */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_public_id.php';     /* #1343-B — keep the /song/<PublicId> permalink alive too */
 
 /**
  * Every table that references tblSongs.SongId (authoritative, from
- * schema.sql). A merge re-points each to the survivor. tblLyrics and
+ * schema.sql). A merge re-points each to the survivor; a row that cannot move
+ * (the kept song has its own) stays with the hidden copy (D-238). tblLyrics and
  * tblSongComponents are NOT here: see duplicate_merge_words.php (#2441). Table + column names
  * are fixed constants from THIS source (never user input) — safe to
  * interpolate; the SongId VALUES are always bound (rule #5).
@@ -113,7 +115,6 @@ const DUPLICATE_SONG_MERGE_FK_TABLES_PAIR = [
 ];
 const DUPLICATE_SONG_MERGE_SOFT_REFS = [
     'tblSongRequests'                 => ['ResolvedSongId'],
-    'tblSongRevisions'                => ['SongId'],
     'tblSongLinkSuggestionsDismissed' => ['SongIdA', 'SongIdB'],
 ];
 
@@ -128,12 +129,12 @@ const DUPLICATE_SONG_MERGE_MOVED_ELSEWHERE = [
     'tblSongComponents.SongId'              => 'duplicate_merge_words.php',   /* only with words that move */
     'tblLyrics.SongId'                      => 'duplicate_merge_words.php',   /* asks before words are lost */
     'tblSongArrangements.SongId'            => 'duplicate_merge_words.php',   /* only with words that move (#2508) */
-    'tblUserSongMarkup.SongId'              => 'duplicate_merge_words.php',
+    'tblUserSongMarkup.SongId'              => 'duplicate_merge_links.php',
     'tblLyricsReviewQueue.SongId'           => 'duplicate_merge_words.php',   /* follows its words */
     'tblVocalPartSuggestions.SongId'        => 'duplicate_merge_words.php',   /* follows its words */
     'tblSongExternalIds.SongId'             => 'duplicate_song_admin.php',
-    'tblImportItems.SongId'                 => 'duplicate_song_admin.php',
-    'tblImportItems.MatchSongId'            => 'duplicate_song_admin.php',
+    'tblImportItems.SongId'                 => 'duplicate_merge_links.php',   /* follows its words */
+    'tblImportItems.MatchSongId'            => 'duplicate_merge_links.php',
     'tblSongDetailBatches.SourceSongId'     => 'duplicate_song_admin.php',
     'tblSongDetailBatchItems.SongId'        => 'duplicate_song_admin.php',
     'tblSongRedirects.NewSongId'            => 'song_redirects.php',
@@ -141,18 +142,19 @@ const DUPLICATE_SONG_MERGE_MOVED_ELSEWHERE = [
     'tblSongRequests.SongId'                => 'duplicate_merge_records.php',
     'tblSongCopyrightHolders.SongId'        => 'duplicate_merge_records.php',
     'tblSongRoyaltyIds.SongId'              => 'duplicate_merge_records.php',
-    'tblLyricsConflicts.SongId'             => 'duplicate_merge_records.php',
+    'tblLyricsConflicts.SongId'             => 'duplicate_merge_links.php',   /* follows its words */
     'tblSongIdentityMap.SongId'             => 'duplicate_merge_records.php',
     'tblIaImportCandidates.BestSongId'      => 'duplicate_merge_records.php',
     'tblLiveFollowSessions.CurrentSongId'   => 'duplicate_merge_records.php',
-    'tblSongScriptureRefs.SongId'           => 'duplicate_merge_records.php',
-    'tblPresentationThemeAssignments.SongId' => 'duplicate_merge_records.php',
+    'tblSongScriptureRefs.SongId'           => 'duplicate_merge_links.php',
+    'tblPresentationThemeAssignments.SongId' => 'duplicate_merge_links.php',
     'tblSongPresentationCues.SongId'        => 'duplicate_merge_records.php',
-    'tblContentRestrictions.EntityId'       => 'duplicate_merge_records.php', /* rules that restrict */
+    'tblContentRestrictions.EntityId'       => 'duplicate_merge_records.php', /* rules that restrict, copied */
 ];
-/** Not moved, and why that is right. */
+/** Not moved, and why that is right. Nothing here is removed: it stays with the hidden copy. */
 const DUPLICATE_SONG_MERGE_LEFT = [
-    'tblSongs.SongId'                       => 'the removed song itself',
+    'tblSongs.SongId'                       => 'the hidden copy itself',
+    'tblSongRevisions.SongId'               => 'the hidden copy\'s own history',
     'tblSongRedirects.OldSongId'            => 'the old address; the merge writes a forwarding note for it',
     'tblSongUsageEvents.KeptSongId'         => 'a plain copy kept for reports, never a link; refreshed from the song at deletion (#2523)',
     'tblSongQualityFindings.SongId'         => 'worked out from the removed copy; says nothing about the kept one',
@@ -172,31 +174,89 @@ const DUPLICATE_SONG_MERGE_LEFT = [
     'tblUserSyncTombstones.ItemId'          => 'records a removal; re-pointed, it would remove the kept song on other devices',
 ];
 
+/** Credit tables: the kept song's own row for a name stays, the other copy's stays with it. */
+const DUPLICATE_SONG_MERGE_CREDIT_TABLES = [
+    'tblSongWriters', 'tblSongComposers', 'tblSongArrangers', 'tblSongAdaptors', 'tblSongTranslators', 'tblSongArtists',
+];
+
 /**
- * iHymns — merge $duplicate into $survivor: re-point every FK, migrate the
- * external-id store, forward permalinks, then delete the duplicate row.
- * Irreversible. Byte-identical extraction of manage/duplicate-songs.php's
- * former `case 'merge'` (#1064/#1218/#1343/#1749) — see the file doc-block.
+ * How many rows each song column the merge can move holds for this song, keyed
+ * `table.column`. Taken before and after a merge, the difference is what moved.
+ * A table that is not there yet is left out.
+ *
+ * @return array<string,int>
+ */
+function duplicateMergeSongCounts(\mysqli $db, string $songId): array
+{
+    $present = [];
+    foreach ($db->query('SELECT TABLE_NAME, COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE()')->fetch_all(MYSQLI_NUM) as $c) {
+        $present[$c[0] . '.' . $c[1]] = true;
+    }
+    $keys = array_keys(DUPLICATE_SONG_MERGE_MOVED_ELSEWHERE);
+    foreach (DUPLICATE_SONG_MERGE_FK_TABLES_SINGLE as $t) { $keys[] = "{$t}.SongId"; }
+    foreach (DUPLICATE_SONG_MERGE_FK_TABLES_PAIR + DUPLICATE_SONG_MERGE_SOFT_REFS as $t => $columns) {
+        foreach ($columns as $c) { $keys[] = "{$t}.{$c}"; }
+    }
+    $out = [];
+    foreach ($keys as $key) {
+        /* Access rules are copied, and a forwarding note is written, not moved. */
+        if (!isset($present[$key]) || in_array($key, ['tblContentRestrictions.EntityId', 'tblSongRedirects.NewSongId'], true)) { continue; }
+        [$table, $column] = explode('.', $key);
+        /* Both names come from the fixed lists above. */
+        $out[$key] = (int)(duplicateMergeRows($db, "SELECT COUNT(*) AS `N` FROM `{$table}` WHERE `{$column}` = ?", 's', $songId)[0]['N'] ?? 0);
+    }
+    return $out;
+}
+
+/** Plain names for what moved, for the log and the Deleted songs page. */
+function duplicateMergeMovedSummary(array $before, array $after): array
+{
+    $names = [
+        'tblSongWriters' => 'writers', 'tblSongComposers' => 'composers', 'tblSongArrangers' => 'arrangers',
+        'tblSongAdaptors' => 'adaptors', 'tblSongTranslators' => 'translators', 'tblSongArtists' => 'artists',
+        'tblUserFavorites' => 'favourites', 'tblSongTagMap' => 'themes', 'tblSongMedia' => 'files',
+        'tblLyrics' => 'versions of the words', 'tblSongComponents' => 'sections', 'tblSongArrangements' => 'running orders',
+        'tblSongbookEntries' => 'songbook entries', 'tblSongExternalLinks' => 'links', 'tblSongExternalIds' => 'recording ids',
+        'tblUserSongMarkup' => 'private notes', 'tblSongUsageEvents' => 'usage records', 'tblSongRequests' => 'requests',
+    ];
+    $out = [];
+    foreach ($before as $key => $count) {
+        $moved = $count - ($after[$key] ?? 0);
+        if ($moved <= 0) { continue; }
+        [$table] = explode('.', $key);
+        $name = $names[$table] ?? 'other records';
+        $out[$name] = ($out[$name] ?? 0) + $moved;
+    }
+    return $out;
+}
+
+/**
+ * iHymns — merge $duplicate into $survivor: re-point what can move, forward the
+ * old addresses, then HIDE the duplicate. No row is removed (D-238): the other
+ * copy goes to Deleted songs with reason `merged`, holding whatever could not be
+ * moved, and can be restored or purged there.
+ *
+ * Refused (409 `not_migrated`) where a song cannot be hidden or its old address
+ * cannot be kept: there is no falling back to a delete.
  *
  * Songs whose words are different need `$confirmDifferent`, a second and
  * separate yes that `$force` does not give; if the words cannot be compared,
  * nothing is merged (#2441 step 5, D-188). The words alone are compared, so a
  * recorded translation asks too.
  *
- * A kept song with no words takes the merged song's. Any words, notes, singing
- * parts, rounds or word timings that would be deleted, from either song, are
- * listed in `lost` and need `$confirmWordsLost` (#2441, #2508).
+ * A kept song with no words takes the merged song's. Words, notes, singing parts,
+ * chords and the like that are not copied stay on the hidden copy and are listed
+ * in `leftOnRemoved`.
  *
- * Chords only the merged song has move across when that is certain; otherwise those that
- * would be deleted are listed in `chordsLost` and need `$confirmChordsLost` (#2508, D-237).
+ * `$confirmWordsLost` and `$confirmChordsLost` are accepted and ignored: nothing
+ * is lost any more, so nothing is asked.
  *
- * Every validation step returns the SAME status/error text the page always
- * returned, so a caller can relay `$verdict['status']`/`$verdict['error']`
- * verbatim (rule #35 — status is the contract).
+ * Every validation step returns its status/error text verbatim (rule #35 —
+ * status is the contract).
  *
  * @return array{
  *   ok: bool, status?: int, error?: string, reason?: string,
- *   survivorId?: string, mergedFrom?: string, tables?: int
+ *   survivorId?: string, mergedFrom?: string, tables?: int, leftOnRemoved?: list<string>
  * } `tables` (present only on success) is the FK-table count, carried so a
  *   caller's own logActivity() can report it exactly as the page always did.
  *   `wordsConfirmationRemoved` (only when true): the kept song's words are no longer confirmed
@@ -222,6 +282,14 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
     }
     if ($survivor === $duplicate) {
         return ['ok' => false, 'status' => 400, 'error' => 'A song cannot be merged into itself.'];
+    }
+
+    /* D-238 — the other copy is hidden, never removed, and its old address must keep working.
+       Where either cannot be done, nothing is merged. */
+    if (!songSoftDeleteReady($db) || !songRedirectsTableReady($db)) {
+        return ['ok' => false, 'status' => 409, 'reason' => 'not_migrated', 'error' =>
+            'Not merged: this site cannot yet hide a song and keep its old address. '
+            . 'Run the database updates on the Setup page, then try again. Nothing was changed.'];
     }
 
     /* Both must exist AND be visible (#1694) — a soft-deleted song is never
@@ -264,9 +332,9 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
         }
     }
 
-    /* #2410 S1 — the songbooks of BOTH songs, read before the duplicate is
-       removed, so their stored counts can be refreshed afterwards (a merge
-       that removes a book's last song must make the book "not found"). */
+    /* #2410 S1 — the songbooks of BOTH songs, read before the merge, so
+       their stored counts can be refreshed afterwards (a merge
+       that hides a book's last song must make the book "not found"). */
     $bookAbbrs = [];
     $bk = $db->prepare('SELECT SongbookAbbr FROM tblSongs WHERE SongId IN (?, ?)');
     $bk->bind_param('ss', $survivor, $duplicate);
@@ -300,7 +368,7 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
     }
 
     /* #2441 — a last look at the words as they are now, inside the merge's own
-       transaction. A failure here refuses: merging deletes a song. */
+       transaction. A failure here refuses: nothing has been checked. */
     $db->begin_transaction();
     try {
         $st = $db->prepare('SELECT SongId FROM tblSongs WHERE SongId IN (?, ?) ORDER BY SongId FOR UPDATE');
@@ -332,18 +400,6 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
             'error' => "Not merged: {$survivor} and {$duplicate} have different words.", 'lost' => $plan['lost'],
             'chordsLost' => $plan['chordsLost']];
     }
-    if ($plan['lost'] !== [] && !$confirmWordsLost) {
-        $db->rollback();
-        return ['ok' => false, 'status' => 409, 'reason' => 'words_lost',
-            'error' => 'Not merged: merging would delete words, notes or singing parts.',
-            'lost' => $plan['lost'], 'chordsLost' => $plan['chordsLost']];
-    }
-    if ($plan['chordsLost'] !== [] && !$confirmChordsLost) {
-        $db->rollback();
-        return ['ok' => false, 'status' => 409, 'reason' => 'chords_lost',
-            'error' => 'Not merged: merging would delete these chords.',
-            'chordsLost' => $plan['chordsLost']];
-    }
     /* D-236 — a yes covers only what was shown. */
     if ($arrivingPublicDomain !== null
         && array_diff(array_column($arriving, 'key'), $arrivingPublicDomain) !== []) {
@@ -353,39 +409,49 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
     }
 
     try {
-        /* #2508 — part of the kept song is about to be replaced: keep a copy of it first. */
-        if ($plan['keepCopy']) { ed2_touchRevision($db, $survivor, $userId, 'before-merge', true, true); }
-        /* #2520 — first, so the history copy is of the song as it was. */
-        $ccli = duplicateMergeCcli($db, $survivor, $duplicate, $userId);
-        /* D-237 — chords are about to be added to the kept song's lines: keep a copy of it as it was. */
-        if ($plan['chordsOnto'] !== []
-            && duplicateMergeRows($db, 'SELECT 1 FROM `tblSongRevisions` WHERE `SongId` = ? LIMIT 1', 's', $survivor) === []) {
-            ed2_touchRevision($db, $survivor, null, 'baseline', true, true);
-        }
+        /* D-238 — a copy of BOTH songs as they were, before anything moves. */
+        ed2_touchRevision($db, $survivor, $userId, 'before-merge', true, true);
+        ed2_touchRevision($db, $duplicate, $userId, 'before-merge', true, true);
+        /* Which line and section of one is certainly which of the other: before anything moves. */
+        $pairs = duplicateMergeCounterparts($db, $survivor, $duplicate);
+        $before = duplicateMergeSongCounts($db, $duplicate);
+        $ccli = duplicateMergeCcli($db, $survivor, $duplicate, $userId);   /* #2520 */
         $unconfirmed = duplicateMergeWordsApply($db, $survivor, $duplicate, $plan);
+        /* Anything swapped ONTO the hidden copy has not been confirmed there. */
+        if ($plan['moveIn'] || $plan['remove'] !== []) { pdUnconfirm($db, [$duplicate], 'both'); }
         /* D-236 — no yes: they still move, but the music is no longer confirmed. */
         $musicUnconfirmed = $arriving !== [] && $arrivingPublicDomain === null
             && pdUnconfirm($db, [$survivor], 'music') !== [];
         /* #2520 — records that are not in the lists below. */
         $notKept = array_merge($ccli['notKept'], duplicateMergeRecordsApply($db, $survivor, $duplicate));
-        /* Single-column FK tables. */
+
+        /* A person who had both keeps one favourite, with the themes of both. */
+        $tags = static fn(?string $json): array => is_array($list = json_decode((string)$json, true)) ? $list : [];
+        foreach (duplicateMergeRows($db, 'SELECT k.`UserId`, k.`Tags` AS `KeptTags`, d.`Tags` FROM `tblUserFavorites` d
+              JOIN `tblUserFavorites` k ON k.`UserId` = d.`UserId` AND k.`SongId` = ? WHERE d.`SongId` = ?',
+              'ss', $survivor, $duplicate) as $r) {
+            $joined = array_values(array_unique(array_merge($tags($r['KeptTags']), $tags($r['Tags']))));
+            if ($joined === $tags($r['KeptTags'])) { continue; }
+            duplicateMergeRun($db, 'UPDATE `tblUserFavorites` SET `Tags` = ? WHERE `UserId` = ? AND `SongId` = ?', 'sis',
+                (string)json_encode($joined, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), (int)$r['UserId'], $survivor);
+        }
+
+        /* Single-column FK tables. A row that cannot move (the kept song has its own) stays. */
         foreach (DUPLICATE_SONG_MERGE_FK_TABLES_SINGLE as $t) {
-            $u = $db->prepare("UPDATE IGNORE `{$t}` SET SongId = ? WHERE SongId = ?");
-            $u->bind_param('ss', $survivor, $duplicate);
-            $u->execute();
-            $u->close();
-            /* Any rows that couldn't move (UNIQUE collision with a survivor
-               row) are leftover duplicates — drop them. */
-            $d = $db->prepare("DELETE FROM `{$t}` WHERE SongId = ?");
-            $d->bind_param('s', $duplicate);
-            $d->execute();
-            $d->close();
+            if (in_array($t, DUPLICATE_SONG_MERGE_CREDIT_TABLES, true)) {
+                /* No unique key here, so a name the kept song already has is not added twice. */
+                $sql = "UPDATE `{$t}` d LEFT JOIN `{$t}` k ON k.`SongId` = ? AND BINARY k.`Name` = BINARY d.`Name`
+                           SET d.`SongId` = ? WHERE d.`SongId` = ? AND k.`SongId` IS NULL";
+                duplicateMergeRun($db, $sql, 'sss', $survivor, $survivor, $duplicate);
+                continue;
+            }
+            /* The hidden copy keeps its own place in its home songbook. */
+            $home = $t === 'tblSongbookEntries' ? ' AND `IsHome` = 0' : '';
+            duplicateMergeRun($db, "UPDATE IGNORE `{$t}` SET `SongId` = ? WHERE `SongId` = ?{$home}", 'ss', $survivor, $duplicate);
         }
 
         /* #1749 — the store is the recording-ID authority; move the
-           duplicate's tblSongExternalIds rows to the survivor rather than
-           letting fk_SongExternalIds_Song's ON DELETE CASCADE silently eat
-           them the moment the duplicate row is deleted below (#1755). The
+           duplicate's tblSongExternalIds rows to the survivor. The
            duplicate's own ISRC-mirror MARKER row, if it has one, is demoted
            to a plain second-recording row (SourceRef -> NULL) as part of the
            SAME UPDATE, so the survivor never ends up with TWO marker rows. */
@@ -400,68 +466,34 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
             $extIdMove->bind_param('sss', $survivor, $isrcMirrorSourceRef, $duplicate);
             $extIdMove->execute();
             $extIdMove->close();
-            $extIdLeftover = $db->prepare('DELETE FROM tblSongExternalIds WHERE SongId = ?');
-            $extIdLeftover->bind_param('s', $duplicate);
-            $extIdLeftover->execute();
-            $extIdLeftover->close();
             /* D-1: re-project the survivor's now-possibly-changed set of
                isrc rows into its tblSongs.Isrc column. */
             songExternalIdSyncIsrcDenorm($db, $survivor);
         }
 
-        /* Two-column relationship tables. */
-        foreach (DUPLICATE_SONG_MERGE_FK_TABLES_PAIR as $t => $cols) {
-            foreach ($cols as $c) {
-                $u = $db->prepare("UPDATE IGNORE `{$t}` SET `{$c}` = ? WHERE `{$c}` = ?");
-                $u->bind_param('ss', $survivor, $duplicate);
-                $u->execute();
-                $u->close();
-                $d = $db->prepare("DELETE FROM `{$t}` WHERE `{$c}` = ?");
-                $d->bind_param('s', $duplicate);
-                $d->execute();
-                $d->close();
+        /* Translation links. One between the two songs stays as it is: re-pointed, it would
+           name the kept song twice. */
+        foreach (['SourceSongId' => 'TranslatedSongId', 'TranslatedSongId' => 'SourceSongId'] as $column => $other) {
+            duplicateMergeRun($db, "UPDATE IGNORE `tblSongTranslations` SET `{$column}` = ? WHERE `{$column}` = ? AND `{$other}` NOT IN (?, ?)",
+                'ssss', $survivor, $duplicate, $survivor, $duplicate);
+        }
+        /* #2441 — pairs are stored lower id first; one that cannot move stays. */
+        foreach (['tblSongLinkSuggestions', 'tblSongLinkSuggestionsDismissed'] as $t) {
+            foreach (duplicateMergeRows($db, "SELECT `Id`, `SongIdA`, `SongIdB` FROM `{$t}` WHERE `SongIdA` = ? OR `SongIdB` = ?",
+                    'ss', $duplicate, $duplicate) as $r) {
+                $other = (string)($r['SongIdA'] === $duplicate ? $r['SongIdB'] : $r['SongIdA']);
+                if ($other === $survivor || $other === $duplicate) { continue; }
+                [$a, $b] = strcmp($survivor, $other) < 0 ? [$survivor, $other] : [$other, $survivor];
+                duplicateMergeRun($db, "UPDATE IGNORE `{$t}` SET `SongIdA` = ?, `SongIdB` = ? WHERE `Id` = ?", 'ssi', $a, $b, (int)$r['Id']);
             }
         }
-        /* #2508 — a link between the two songs now names the kept one twice. */
-        $self = $db->prepare('DELETE FROM tblSongTranslations WHERE SourceSongId = ? AND TranslatedSongId = ?');
-        $self->bind_param('ss', $survivor, $survivor);
-        $self->execute();
-        $self->close();
-        /* Soft references (no FK constraint → repoint explicitly or they
-           dangle after the delete). Same UPDATE IGNORE + DELETE-leftover. */
-        foreach (DUPLICATE_SONG_MERGE_SOFT_REFS as $t => $cols) {
-            foreach ($cols as $c) {
-                $u = $db->prepare("UPDATE IGNORE `{$t}` SET `{$c}` = ? WHERE `{$c}` = ?");
-                $u->bind_param('ss', $survivor, $duplicate);
-                $u->execute();
-                $u->close();
-                $d = $db->prepare("DELETE FROM `{$t}` WHERE `{$c}` = ?");
-                $d->bind_param('s', $duplicate);
-                $d->execute();
-                $d->close();
-            }
-        }
-        /* #2441 — a moved pair can now be the wrong way round. */
-        duplicateMergeResortPairs($db, 'tblSongLinkSuggestions', $survivor);
-        duplicateMergeResortPairs($db, 'tblSongLinkSuggestionsDismissed', $survivor);
-        /* #1766 — import inbox items follow the surviving song. NOT in the
-           lists above: those delete what cannot be moved, and an inbox item
-           must never be deleted. The table is absent until its migration. */
-        if ($db->query("SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE()
-                         AND TABLE_NAME = 'tblImportItems'")->fetch_row() !== null) {
-            foreach (['SongId', 'MatchSongId'] as $c) {
-                $u = $db->prepare("UPDATE `tblImportItems` SET `{$c}` = ? WHERE `{$c}` = ?");
-                $u->bind_param('ss', $survivor, $duplicate);
-                $u->execute();
-                $u->close();
-            }
-        }
+        duplicateMergeRun($db, 'UPDATE `tblSongRequests` SET `ResolvedSongId` = ? WHERE `ResolvedSongId` = ?', 'ss', $survivor, $duplicate);
+
         /* #2441 — the record of details copied between linked songs follows the
-           kept song; its foreign keys would otherwise delete or blank it with the
-           duplicate. Those rows are marked `merged`: the values in them were the
-           removed song's, so undo must never write them onto the kept one.
+           kept song. Those rows are marked `merged`: the values in them were the
+           other song's, so undo must never write them onto the kept one.
            Answers and accepted differences about the duplicate are NOT moved (they
-           were about other words and values): the delete below drops them. */
+           were about other words and values). */
         if ($db->query("SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE()
                          AND TABLE_NAME = 'tblSongDetailBatchItems'")->fetch_row() !== null) {
             $u = $db->prepare("UPDATE `tblSongDetailBatchItems`
@@ -475,11 +507,14 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
             $u->execute();
             $u->close();
         }
-        /* #1343 — keep the duplicate's permalink alive: forward any
-           redirects that already pointed AT the duplicate to the survivor,
-           then add the duplicate -> survivor redirect itself. Done before
-           the delete so the cascade can't strand a chain. */
-        songRedirectRepoint($db, $duplicate, $survivor);
+
+        /* Notes, Bible references, themes, timings, conflicts and inbox items: each must point
+           at something in its own song now. */
+        $notKept = array_merge($notKept, duplicateMergeLinksApply($db, $survivor, $duplicate, $pairs));
+        $moved = duplicateMergeMovedSummary($before, duplicateMergeSongCounts($db, $duplicate));
+
+        /* #1343 — keep the duplicate's permalink alive. Earlier redirects AT the duplicate are
+           left as they are: they are followed through it, and restoring it then works again. */
         songRedirectWrite($db, $duplicate, $survivor, 'merge', $userId);
         /* #1343-B — also keep the duplicate's opaque PublicId permalink
            alive (a shared /song/<PublicId> must survive the merge). */
@@ -492,11 +527,9 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
             if ($dupPubId !== '') { songRedirectWrite($db, $dupPubId, $survivor, 'merge', $userId); }
         }
 
-        /* Finally remove the duplicate song. */
-        $del = $db->prepare('DELETE FROM tblSongs WHERE SongId = ?');
-        $del->bind_param('s', $duplicate);
-        $del->execute();
-        $del->close();
+        /* Finally hide the duplicate song. */
+        $hidden = songSoftDeleteApply($db, $duplicate, $userId, 'merged', "Merged into {$survivor}");
+        if (!$hidden['ok']) { throw new \RuntimeException($hidden['error']); }
 
         /* #2410 S1 — refresh the stored count of every book involved (inside
            the transaction, so a failure rolls the whole merge back rather than
@@ -509,9 +542,20 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
         /* The kept song may now have audio or sheet music it did not have. Never throws. */
         require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_media_flags.php';
         songMediaRecomputeFlags($db, $survivor);
+        songMediaRecomputeFlags($db, $duplicate);
         /* The number files the song with other versions of the same work (#1860). */
         if ($ccli['carried']) { ed2_songWorkAutolink($db, $survivor); }
         duplicateMergeRecordsLog($survivor, $duplicate, $notKept, $userId);
+        /* What the Deleted songs page reads back when the hidden copy is restored. */
+        if (function_exists('logActivity')) {
+            try {
+                logActivity('song.merged_away', 'song', $duplicate, ['into' => $survivor, 'moved' => $moved], 'success', $userId);
+            } catch (\Throwable $_) { /* the log is best effort */ }
+        }
+        /* #1909 — to a partner the other copy is gone, as with any deletion. */
+        webhookEmitSongEvent($db, 'song.deleted', $duplicate,
+            ['title' => (string)($hidden['title'] ?? ''), 'songbook_abbr' => (string)($hidden['songbook'] ?? '')],
+            ['source' => 'merge', 'actor_user_id' => $userId]);
         /* #2508, D-203 — removing a confirmation is an action of its own in the log. */
         if ($unconfirmed && function_exists('logActivity')) {
             try {
@@ -534,7 +578,9 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
             'tables'     => count(DUPLICATE_SONG_MERGE_FK_TABLES_SINGLE)
                           + count(DUPLICATE_SONG_MERGE_FK_TABLES_PAIR)
                           + count(DUPLICATE_SONG_MERGE_SOFT_REFS),
-        ] + ($unconfirmed ? ['wordsConfirmationRemoved' => true] : [])
+        ] + ($plan['lost'] !== [] || $plan['chordsLost'] !== []
+                ? ['leftOnRemoved' => array_values(array_merge($plan['lost'], $plan['chordsLost']))] : [])
+          + ($unconfirmed ? ['wordsConfirmationRemoved' => true] : [])
           + ($musicUnconfirmed ? ['musicConfirmationRemoved' => true] : []);
     } catch (\Throwable $e) {
         try { $db->rollback(); } catch (\Throwable $_) {}

@@ -19154,11 +19154,15 @@ paths:
     post:
       operationId: adminSongMerge
       tags: [Admin — Duplicate Songs]
-      summary: Merge a duplicate song into its survivor (irreversible)
+      summary: Merge a duplicate song into its survivor (nothing is deleted)
       description: |
-        Mirrors `/manage/duplicate-songs`'s `merge` action. Re-points every
-        FK table + the external-ID store from the duplicate to the
-        survivor, forwards permalinks, then deletes the duplicate row.
+        Mirrors `/manage/duplicate-songs`'s `merge` action. Moves what can
+        move from the duplicate to the survivor, forwards permalinks, then
+        hides the duplicate on the Deleted songs list with reason `merged`.
+        No row is deleted; whatever cannot move stays on the hidden copy,
+        which can be restored or purged. A `409` with `reason: not_migrated`
+        means this install cannot hide a song or keep its old address yet,
+        so nothing was changed.
         `force: true` is required to merge two songs that sit in the SAME
         *official* songbook (#1218 §2) — without it the request is refused
         with `409` (almost certainly two distinct hymns sharing a title).
@@ -19179,28 +19183,18 @@ paths:
         Records that move to the survivor include: songbook entries, credits,
         favourites, view history, tags, catalogue and work membership,
         counterpart and translation links, media, external links and ids,
-        revisions, private notes, song requests, licence-usage records,
-        copyright holders, royalty ids, Bible references, theme choices, slide
-        timings, identity mappings, lyrics conflicts, import records, a live
-        service's current song, and access rules that restrict the duplicate
-        (a `block_` rule set to `allow` is not moved). Named running orders
-        move only when the words do. Where the survivor may hold only one such
-        row, its own stays; some of what differs is written to the activity
-        log (`song.merge_not_kept`). Results worked out from the duplicate
-        (quality findings, match keys) and answers about it are dropped.
-        A survivor with no words takes the duplicate's words. If any words,
-        notes, singing parts, rounds or word timings would be deleted, from
-        either song, the answer is `409` with `reason: words_lost` and they
-        are listed in `lost` (word timings and parts on single words as a
-        count; a `words_differ` answer carries `lost` too); send
-        `confirmWordsLost: true` to accept that.
-        Chords that only the duplicate has move onto the survivor's lines when
-        both have exactly the same lines in the same sections and the survivor
-        has no chords; the survivor's line ids are kept. Otherwise the chords
-        that would be deleted are listed in `chordsLost` with `409`,
-        `reason: chords_lost` (a `words_differ` or `words_lost` answer carries
-        `chordsLost` too); send `confirmChordsLost: true` to accept that.
-        Nothing is changed until then.
+        private notes, song requests, licence-usage records, copyright
+        holders, royalty ids, Bible references, theme choices, slide timings,
+        identity mappings, lyrics conflicts, import records and a live
+        service's current song. Access rules that restrict the duplicate are
+        copied (a `block_` rule set to `allow` is not). Each song keeps its
+        own revision history. Named running orders move only when the words
+        do. Where the survivor may hold only one such row, its own stays and
+        the duplicate's stays on the hidden copy. A survivor with no words
+        takes the duplicate's words, and chords that only the duplicate has
+        move when both have exactly the same lines in the same sections and
+        the survivor has no chords. Words, notes, singing parts, rounds, word
+        timings and chords that did not move are listed in `leftOnRemoved`.
         When the survivor's MUSIC is confirmed as public domain, media and
         chords moving onto it would come under that confirmation. Send
         `preview: true` first (nothing is changed) to get the list. Then send
@@ -19227,11 +19221,11 @@ paths:
               required: [survivor_id, duplicate_id]
               properties:
                 survivor_id:  { type: string, description: The SongId that survives. }
-                duplicate_id: { type: string, description: The SongId that is merged away and deleted. }
+                duplicate_id: { type: string, description: The SongId that is merged away and hidden. }
                 force:        { type: boolean, default: false, description: "Required to override the #1218 same-official-songbook guard." }
                 confirmDifferent: { type: boolean, default: false, description: "Required to merge two songs whose words are different." }
-                confirmWordsLost: { type: boolean, default: false, description: "Required when merging would delete words, notes or singing parts." }
-                confirmChordsLost: { type: boolean, default: false, description: "Required when merging would delete chords that cannot be moved to the survivor." }
+                confirmWordsLost: { type: boolean, default: false, description: "Accepted and ignored: a merge deletes nothing." }
+                confirmChordsLost: { type: boolean, default: false, description: "Accepted and ignored: a merge deletes nothing." }
                 preview: { type: boolean, default: false, description: "Change nothing; list the files and chords that would come under the survivor's music public-domain confirmation." }
                 arrivingPublicDomain: { type: string, enum: ["yes", "no"], default: "no", description: "Are the arriving files and chords public domain too? Only with arrivingShown." }
                 arrivingShown: { type: array, items: { type: string }, description: "The keys from the preview that the yes covers." }
@@ -19246,6 +19240,7 @@ paths:
                   ok:          { type: boolean, example: true }
                   survivorId:  { type: string }
                   mergedFrom:  { type: string }
+                  leftOnRemoved: { type: array, items: { type: string }, description: "Present when words, notes, singing parts or chords did not move; they are still on the hidden copy." }
                   wordsConfirmationRemoved: { type: boolean, description: "Present (true) only when the merge removed the survivor's words public-domain confirmation; confirm them again if they are public domain." }
                   musicConfirmationRemoved: { type: boolean, description: "Present (true) only when the merge removed the survivor's music public-domain confirmation." }
                   preview:        { type: boolean, description: "Present on a preview answer only." }
@@ -19260,7 +19255,7 @@ paths:
         "403":
           description: "The manage_duplicate_songs entitlement is required (and confirm_public_domain for arrivingPublicDomain: yes)"
         "409":
-          description: "Same-official-songbook pair (retry with `force:true` if certain), `reason: same_songbook`, or `reason: words_differ` (retry with `confirmDifferent:true` if certain), or `reason: words_lost` (retry with `confirmWordsLost:true`); `lost` lists the words, notes or singing parts that would be deleted; or `reason: chords_lost` (retry with `confirmChordsLost:true`), with `chordsLost` listing the chords that would be deleted; or `reason: arriving_changed`, with the current list in `arriving`"
+          description: "Same-official-songbook pair (retry with `force:true` if certain), `reason: same_songbook`, or `reason: words_differ` (retry with `confirmDifferent:true` if certain; `lost` and `chordsLost` list what would stay on the hidden copy), `reason: access_rules`, `reason: not_migrated`, or `reason: arriving_changed`, with the current list in `arriving`"
         "500":
           description: "Merge failed, or `reason: words_unchecked`; nothing was changed"
 
@@ -20963,7 +20958,8 @@ paths:
         Mirrors `/manage/deleted-songs`'s `restore` action
         (`includes/song_soft_delete.php`'s `songRestore()`). A soft delete
         writes nothing else, so restore is the single UPDATE that clears
-        the five soft-delete columns.
+        the five soft-delete columns. A song hidden by a merge also has its
+        forwarding note removed; what the merge moved stays on the other song.
       security:
         - bearerAuth: []
       parameters:
@@ -20990,6 +20986,8 @@ paths:
                 properties:
                   ok:     { type: boolean, example: true }
                   songId: { type: string }
+                  mergedInto: { type: string, nullable: true, description: "Only for a song hidden by a merge: the song it was merged into." }
+                  stayedOnKept: { type: object, nullable: true, additionalProperties: { type: integer }, description: "Only for a song hidden by a merge: what the merge moved and stays there, as name and count; null if it cannot be listed." }
         "400":
           description: song_id required
         "403":
@@ -21028,7 +21026,7 @@ paths:
               properties:
                 song_id:      { type: string }
                 confirm:      { type: string, description: Must equal song_id (case-insensitive). }
-                redirect_to:  { type: string, description: "Optional SongId the old permalink should now redirect to; blank leaves a tombstone." }
+                redirect_to:  { type: string, description: "Optional SongId the old permalink should now redirect to; an empty string leaves a removed page. Left out: a removed page too, except for a song hidden by a merge, whose address keeps opening the song it was merged into." }
       responses:
         "200":
           description: Purged

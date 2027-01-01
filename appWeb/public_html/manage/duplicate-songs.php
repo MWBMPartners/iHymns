@@ -20,9 +20,9 @@ declare(strict_types=1);
  * that fresh comparison. A score only orders a list.
  *
  * Actions (POST, CSRF-gated; per-action entitlements):
- *   - merge   (manage_duplicate_songs) — repoints every SongId FK to the
- *     survivor, then deletes the duplicate. Irreversible. Same-official-songbook
- *     pairs require force=1 (#1218).
+ *   - merge   (manage_duplicate_songs) — moves what can move to the song
+ *     kept and puts the other on the Deleted songs list (#2508). Nothing is
+ *     deleted. Same-official-songbook pairs require force=1 (#1218).
  *   - link    (edit_songs) — write tblSongLinks counterpart group (#1219). Never
  *     two songs of one songbook (D-193): the page offers Merge or Dismiss instead.
  *   - unlink  (edit_songs) — remove ONE song from its tblSongLinks group,
@@ -130,7 +130,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
            always returned (rule #35 — status is the contract). */
         /* #2441 step 5 — the second yes for different words; `force` does not stand in for it. */
         $confirmDifferent = ($_POST['confirmDifferent'] ?? '') === '1';
-        /* #2441 — and a yes to deleting the words listed in `lost`. */
+        /* #2508 — accepted and ignored: a merge deletes nothing. Kept for older callers. */
         $confirmWordsLost = ($_POST['confirmWordsLost'] ?? '') === '1';
         /* D-236 — "yes, what is arriving is public domain too", with the keys that were shown.
            Saying so confirms, so it needs the confirm entitlement. */
@@ -141,7 +141,6 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             echo json_encode(['error' => 'Saying music is public domain needs the confirm_public_domain entitlement. Nothing was changed.']);
             exit;
         }
-        /* D-237 — yes, the chords that cannot be moved may be deleted. */
         $confirmChordsLost = ($_POST['confirmChordsLost'] ?? '') === '1';
         $verdict = duplicateSongMergeExecute($db, $survivor, $duplicate, $force, $mergeBy, $confirmDifferent, $confirmWordsLost, $arrivingYes, $confirmChordsLost);
         if (!$verdict['ok']) {
@@ -159,7 +158,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             } catch (\Throwable $_e) { /* audit best-effort */ }
         }
         echo activityLogJsonEncode(['success' => true, 'survivorId' => $verdict['survivorId'], 'mergedFrom' => $verdict['mergedFrom']]
-            + array_intersect_key($verdict, ['wordsConfirmationRemoved' => 1, 'musicConfirmationRemoved' => 1]));
+            + array_intersect_key($verdict, ['wordsConfirmationRemoved' => 1, 'musicConfirmationRemoved' => 1, 'leftOnRemoved' => 1]));
         exit;
     }
 
@@ -473,8 +472,8 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             <p class="text-secondary small mb-0" style="max-width:60rem;">
                 Songs that might be the same hymn. A shared title alone is not enough: the words are
                 compared. <strong>Link</strong> the same hymn in different songbooks;
-                <strong>Merge</strong> two records that are truly the same into one (this cannot be
-                undone); <strong>Dismiss</strong> songs that are not a match.
+                <strong>Merge</strong> two records that are truly the same into one (nothing is
+                deleted: the other goes to Deleted songs); <strong>Dismiss</strong> songs that are not a match.
                 No song is ticked for you: tick <strong>Pick</strong> beside each song you mean to Link or
                 Merge (at least two, including the one you keep when merging).
             </p>
@@ -735,7 +734,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             /* Nothing is ticked for the curator, so the pre-selected Keep song may not be one they chose. */
             if (picked.indexOf(survivor) === -1) { toast('Tick the song you are keeping as well, or choose Keep on one of the ticked songs.', false); return; }
             var dups = picked.filter(function (id) { return id !== survivor; });
-            if (!(await window.iHymnsConfirm.confirm({ body: 'Merge ' + dups.length + ' song(s) into ' + survivor + '? This re-points all references and deletes the other song(s). Records of details copied to or from them move to the song you keep; answers and accepted differences about them are dropped. This cannot be undone.', confirmLabel: 'Merge' }))) { return; }
+            if (!(await window.iHymnsConfirm.confirm({ body: 'Merge ' + dups.length + ' song(s) into ' + survivor + '? What can move goes to the song you keep. The other song(s) go to Deleted songs, where you can restore them; nothing is deleted. Anything that does not move stays on them.', confirmLabel: 'Merge' }))) { return; }
             btn.disabled = true;
             function nameOf(id) {
                 var row = Array.prototype.find.call(form.querySelectorAll('tr[data-song]'), function (r) { return r.dataset.song === id; });
@@ -771,17 +770,24 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 return j.arriving.length ? askArriving(dup, j.arriving, theirMusic) : null;
             }
             var theirMusic = false;
-            function mergeOne(dup, confirmDifferent, confirmWordsLost, confirmChordsLost, answer) {
+            function mergeOne(dup, confirmDifferent, answer) {
                 var params = { action: 'merge', survivor_id: survivor, duplicate_id: dup, csrf_token: CSRF };
                 if (answer && answer.yes) { params.arrivingPublicDomain = 'yes'; params.arrivingShown = answer.keys.join(','); }
                 if (force) { params.force = '1'; }
                 if (confirmDifferent) { params.confirmDifferent = '1'; }
-                if (confirmWordsLost) { params.confirmWordsLost = '1'; }
-                if (confirmChordsLost) { params.confirmChordsLost = '1'; }
                 return send(params)
-                    .then(function (r) { return r.json().then(function (j) { return { ok: r.ok && !!j.success, reason: j.reason, error: j.error, lost: j.lost || [], chordsLost: j.chordsLost || [], arriving: j.arriving || [], unconfirmed: !!j.wordsConfirmationRemoved, musicUnconfirmed: !!j.musicConfirmationRemoved }; }); });
+                    .then(function (r) { return r.json().then(function (j) { return { ok: r.ok && !!j.success, reason: j.reason, error: j.error, lost: j.lost || [], chordsLost: j.chordsLost || [], stayed: j.leftOnRemoved || [], arriving: j.arriving || [], unconfirmed: !!j.wordsConfirmationRemoved, musicUnconfirmed: !!j.musicConfirmationRemoved }; }); });
             }
-            var merged = 0, left = 0, unconfirmed = false, wordsGone = false, musicGone = false;
+            var merged = 0, left = 0, unconfirmed = false, wordsGone = false, musicGone = false, stayed = [];
+            /* #2508 — what did not move is still on the removed copy. It stays on the page. */
+            function sayStayed(before) {
+                var note = document.createElement('div');
+                note.className = 'alert alert-info';
+                note.setAttribute('role', 'status');
+                note.style.whiteSpace = 'pre-line';
+                note.textContent = 'These did not move to ' + survivor + '. They are still on the removed copy, in Deleted songs:\n' + stayed.join('\n');
+                before.parentNode.insertBefore(note, before);
+            }
             /* #2508 — stays on the page: a toast or a reload would take it away. */
             function sayUnconfirmed(before) {
                 var note = document.createElement('div');
@@ -798,41 +804,36 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 for (var i = 0; i < dups.length; i++) {
                     var answer = await arrivingFor(dups[i]);
                     if (answer === false) { left++; continue; }
-                    var res = await mergeOne(dups[i], false, false, false, answer);
-                    /* Different words, or words that would be deleted: ask once more, naming
-                       both songs and listing the words (#2441). */
-                    var yesDifferent = false, yesLost = false, yesChords = false, declined = false;
-                    while (!res.ok && (res.reason === 'arriving_changed' || (res.reason === 'words_differ' && !yesDifferent) || (res.reason === 'words_lost' && !yesLost)
-                        || (res.reason === 'chords_lost' && !yesChords))) {
+                    var res = await mergeOne(dups[i], false, answer);
+                    /* Different words: ask once more, naming both songs (#2441). */
+                    var yesDifferent = false, declined = false;
+                    while (!res.ok && (res.reason === 'arriving_changed' || (res.reason === 'words_differ' && !yesDifferent))) {
                         /* D-236 — more arrived after they answered: ask again with the new list. */
                         if (res.reason === 'arriving_changed') {
                             answer = await askArriving(dups[i], res.arriving, theirMusic);
                             if (answer === false) { declined = true; break; }
-                            res = await mergeOne(dups[i], yesDifferent, yesLost, yesChords, answer);
+                            res = await mergeOne(dups[i], yesDifferent, answer);
                             continue;
                         }
-                        var ask = res.reason === 'words_differ'
-                            ? 'The words of ' + nameOf(dups[i]) + ' and ' + nameOf(survivor) + ' are different. '
-                            : (res.reason === 'chords_lost' ? 'Merging would delete these chords. '
-                                : 'Merging would delete words, notes or singing parts. ');
-                        ask += 'Merging deletes ' + nameOf(dups[i]) + ' and cannot be undone.';
-                        if (res.lost.length) { ask += '\n\nThese words, notes or singing parts would be deleted:\n' + res.lost.join('\n'); }
-                        if (res.chordsLost.length) { ask += '\n\nThese chords would be deleted:\n' + res.chordsLost.join('\n'); }
+                        var ask = 'The words of ' + nameOf(dups[i]) + ' and ' + nameOf(survivor) + ' are different. '
+                            + 'Merging moves ' + nameOf(dups[i]) + ' to Deleted songs, and its words stay with it.';
+                        var staying = res.lost.concat(res.chordsLost);
+                        if (staying.length) { ask += '\n\nThese stay only on ' + nameOf(dups[i]) + ':\n' + staying.join('\n'); }
                         if (!(await window.iHymnsConfirm.confirm({ body: ask + '\n\nMerge them anyway?', confirmLabel: 'Merge anyway' }))) { declined = true; break; }
-                        if (res.reason === 'words_differ') { yesDifferent = true; }
-                        if (res.reason === 'words_lost' || res.lost.length) { yesLost = true; }
-                        if (res.chordsLost.length) { yesChords = true; }
-                        res = await mergeOne(dups[i], yesDifferent, yesLost, yesChords, answer);
+                        yesDifferent = true;
+                        res = await mergeOne(dups[i], true, answer);
                     }
                     if (declined) { left++; continue; }
                     if (!res.ok) { throw new Error(res.error || 'Merge failed'); }
                     merged++;
+                    stayed = stayed.concat(res.stayed);
                     if (res.unconfirmed) { unconfirmed = true; wordsGone = true; }
                     if (res.musicUnconfirmed) { unconfirmed = true; musicGone = true; }
                 }
             } catch (e) {
                 btn.disabled = false;
                 if (unconfirmed) { sayUnconfirmed(btn.closest('.dup-cluster') || form); }
+                if (stayed.length) { sayStayed(btn.closest('.dup-cluster') || form); }
                 toast(e.message || 'Merge failed.', false);
                 return;
             }
@@ -840,12 +841,22 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 toast('Merged into ' + survivor + '.', true);
                 var card = btn.closest('.dup-cluster');
                 if (unconfirmed) { sayUnconfirmed(card || form); }
+                if (stayed.length) { sayStayed(card || form); }
                 if (card) { card.remove(); }
                 return;
             }
             if (!merged) { btn.disabled = false; return; }
-            if (unconfirmed) {
-                var note = sayUnconfirmed(btn.closest('.dup-cluster') || form);
+            if (unconfirmed || stayed.length) {
+                var here = btn.closest('.dup-cluster') || form;
+                if (stayed.length) { sayStayed(here); }
+                var note;
+                if (unconfirmed) {
+                    note = sayUnconfirmed(here);
+                } else {
+                    note = document.createElement('div');
+                    note.className = 'alert alert-info';
+                    here.parentNode.insertBefore(note, here);
+                }
                 note.appendChild(document.createTextNode(' Merged ' + merged + ' song(s) into ' + survivor + '; ' + left + ' left as they were. Reload the page to see the list as it is now.'));
                 return;
             }

@@ -9,19 +9,20 @@ declare(strict_types=1);
  *
  * Copyright (c) 2026 iHymns. All rights reserved.
  *
- * ELI5: merging deletes one song. Before it does, this works out which words
- * would go with it. If the song being kept has none, the words move across.
- * If any words would be lost, the person is shown them and asked first.
+ * ELI5: merging hides one song and keeps the other. This works out which words
+ * the kept song takes. If it has none, the words move across, and its own empty
+ * ones go to the hidden copy. Nothing is removed (D-238); what is not copied is
+ * listed, and stays on the hidden copy.
  *
- * Chords (#2508, D-237): chords held only by the song being removed move onto the
+ * Chords (#2508, D-237): chords held only by the song being hidden move onto the
  * kept lines when both have exactly the same lines in the same sections and the
- * kept song has no chords; every other chord that would go is listed, and asked about.
+ * kept song has no chords; every other chord that is not copied is listed.
  *
  * DETAILED: a song holds one `tblLyrics` row for each source, unique on
  * (SongId, Source). A plain re-point cannot move a row the kept song already
- * has, even an empty one, and deleting what did not move takes its lines,
- * translations, annotations and voice marks with it. So the lyrics rows and
- * the sections are handled here, not by the merge's generic table loop.
+ * has, even an empty one, so the two songs swap those rows. Lines, translations,
+ * annotations and voice marks follow their row. So the lyrics rows and the
+ * sections are handled here, not by the merge's generic table loop.
  *
  * A line counts as kept when its words appear in the lines the kept song will
  * hold, ignoring capitals, punctuation and where the lines break. That is used
@@ -409,43 +410,58 @@ function duplicateMergeWordsPlan(\mysqli $db, string $survivor, string $duplicat
 }
 
 /**
- * Move what the plan says to move, before the duplicate song is deleted.
- * Lyrics rows and line ids are kept, so everything anchored on them follows.
- * The duplicate's other sections are left to go with it: none are carried
- * unless words that move belong to them.
+ * Move what the plan says to move. Lyrics rows and line ids are kept, so
+ * everything anchored on them follows. A version the kept song gives up goes to
+ * the other copy. Links to lines and sections are put right afterwards by
+ * duplicateMergeLinksApply().
  *
  * @return bool true when the kept song's words public-domain confirmation was removed (#2508).
+ *
+ * @lyrics-version-exempt: a merge works on every version of the words, by name.
  */
 function duplicateMergeWordsApply(\mysqli $db, string $survivor, string $duplicate, array $plan): bool
 {
+    /* @lyrics-version-exempt: a merge works on every version of the words, by name. */
     $main = (int)$plan['moveMain'];
     $keptBefore = $plan['moveIn'] ? lyricLinesEditableComponents($db, $survivor) : null;
 
+    $run = static function (string $sql, string $types, mixed ...$values) use ($db): void {
+        $st = $db->prepare($sql);
+        $st->bind_param($types, ...$values);
+        $st->execute();
+        $st->close();
+    };
+    $rows = static function (string $sql, string $types, mixed ...$values) use ($db): array {
+        $st = $db->prepare($sql);
+        $st->bind_param($types, ...$values);
+        $st->execute();
+        $out = $st->get_result()->fetch_all(MYSQLI_ASSOC);
+        $st->close();
+        return $out;
+    };
+    /* Waiting word reviews and part suggestions are about a version's words. */
+    $follow = static function (int $lyricsId, string $song) use ($db, $run): void {
+        foreach (['tblLyricsReviewQueue', 'tblVocalPartSuggestions'] as $table) {
+            if (duplicateMergeTableExists($db, $table)) {
+                $run("UPDATE `{$table}` SET SongId = ? WHERE LyricsId = ?", 'si', $song, $lyricsId);
+            }
+        }
+    };
+
+    /* The versions swap places. Each one the kept song gives up first takes a passing name,
+       so the arriving one of the same name has somewhere to go. */
+    $givenUp = [];
     foreach ($plan['remove'] as $id) {
-        $db->query('DELETE FROM tblLyrics WHERE Id = ' . (int)$id);   /* its blank lines go with it */
+        $givenUp[(int)$id] = (string)($rows('SELECT Source FROM tblLyrics WHERE Id = ?', 'i', (int)$id)[0]['Source'] ?? '');
+        $run("UPDATE tblLyrics SET Source = CONCAT('swap-', Id) WHERE Id = ?", 'i', (int)$id);
     }
     foreach ($plan['move'] as $id) {
-        $st = $db->prepare('UPDATE tblLyrics SET SongId = ? WHERE Id = ?');
-        $st->bind_param('si', $survivor, $id);
-        $st->execute();
-        $st->close();
-        /* Waiting word reviews and part suggestions are about these words. */
-        foreach (['tblLyricsReviewQueue', 'tblVocalPartSuggestions'] as $table) {
-            if (!duplicateMergeTableExists($db, $table)) { continue; }
-            $st = $db->prepare("UPDATE `{$table}` SET SongId = ? WHERE LyricsId = ?");
-            $st->bind_param('si', $survivor, $id);
-            $st->execute();
-            $st->close();
-        }
+        $run('UPDATE tblLyrics SET SongId = ? WHERE Id = ?', 'si', $survivor, (int)$id);
+        $follow((int)$id, $survivor);
     }
-    /* People's private notes and highlights (#2507). All of them follow the kept song, whether
-       or not any words move: left behind, they are deleted with the duplicate. The table has no
-       unique key, so none collide. A link to a line that goes is emptied by the database. */
-    if (duplicateMergeTableExists($db, 'tblUserSongMarkup')) {
-        $st = $db->prepare('UPDATE tblUserSongMarkup SET SongId = ? WHERE SongId = ?');
-        $st->bind_param('ss', $survivor, $duplicate);
-        $st->execute();
-        $st->close();
+    foreach ($givenUp as $id => $source) {
+        $run('UPDATE tblLyrics SET SongId = ?, Source = ? WHERE Id = ?', 'ssi', $duplicate, $source, $id);
+        $follow($id, $duplicate);
     }
     if ($plan['chordsOnto'] !== []) { duplicateMergeChordsApply($db, $survivor, $plan['chordsOnto']); }
     if ($keptBefore === null) { return false; }
@@ -462,98 +478,84 @@ function duplicateMergeWordsApply(\mysqli $db, string $survivor, string $duplica
         $st->close();
     }
 
-    /* The kept song's sections that hold no line at all make way for the ones arriving. */
-    $st = $db->prepare('DELETE FROM tblSongComponents WHERE SongId = ?
-        AND NOT EXISTS (SELECT 1 FROM tblLyricLines l WHERE l.ComponentId = tblSongComponents.Id)');
-    $st->bind_param('s', $survivor);
-    $st->execute();
-    $st->close();
-
-    $st = $db->prepare('SELECT c.Id FROM tblSongComponents c WHERE c.SongId = ?
-        AND EXISTS (SELECT 1 FROM tblLyricLines l WHERE l.ComponentId = c.Id AND l.LyricsId = ?) ORDER BY c.SortOrder, c.Id');
-    $st->bind_param('si', $duplicate, $main);
-    $st->execute();
-    $arriving = array_map('intval', array_column($st->get_result()->fetch_all(MYSQLI_NUM), 0));
-    $st->close();
-    $st = $db->prepare('SELECT Id FROM tblSongComponents WHERE SongId = ? ORDER BY SortOrder, Id');
-    $st->bind_param('s', $survivor);
-    $st->execute();
-    $staying = array_map('intval', array_column($st->get_result()->fetch_all(MYSQLI_NUM), 0));
-    $st->close();
-    $st = $db->prepare('UPDATE tblSongComponents SET SongId = ?, SortOrder = ? WHERE Id = ?');
-    foreach (array_merge($arriving, $staying) as $position => $cid) {
-        $st->bind_param('sii', $survivor, $position, $cid);
-        $st->execute();
+    /* The main running order and the search copy of the words swap too: read both first. */
+    $swap = array_column($rows("SELECT COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+        AND TABLE_NAME = 'tblSongs' AND COLUMN_NAME IN (?, ?, ?)", 'sss', 'ArrangementJson', 'LyricsText', 'LyricsTextFolded'), 'c');
+    $was = [];
+    /* @deleted-visible: a merge reads both songs whatever their state.
+       @disabled-visible: the same, whatever their songbook. */
+    foreach ($swap as $column) {
+        foreach ([$survivor, $duplicate] as $song) {
+            $was[$column][$song] = $rows("SELECT `{$column}` AS v FROM tblSongs WHERE SongId = ?", 's', $song)[0]['v'] ?? null;
+        }
     }
-    $st->close();
+
+    /* The kept song's sections that hold none of the words it still has go to the other copy. */
+    $leaving = array_map('intval', array_column($rows('SELECT c.Id FROM tblSongComponents c WHERE c.SongId = ?
+        AND NOT EXISTS (SELECT 1 FROM tblLyricLines l JOIN tblLyrics y ON y.Id = l.LyricsId
+                         WHERE l.ComponentId = c.Id AND y.SongId = c.SongId)
+        ORDER BY c.SortOrder, c.Id', 's', $survivor), 'Id'));
+    $arriving = array_map('intval', array_column($rows('SELECT c.Id FROM tblSongComponents c WHERE c.SongId = ?
+        AND EXISTS (SELECT 1 FROM tblLyricLines l WHERE l.ComponentId = c.Id AND l.LyricsId = ?) ORDER BY c.SortOrder, c.Id',
+        'si', $duplicate, $main), 'Id'));
+
+    /* Named running orders. A name both songs use swaps, through a passing name. This is done
+       before the kept song's orders are rewritten, so the ones leaving keep what they hold. */
+    $arrivingOrders = [];
+    $sameName = [];
+    if (duplicateMergeTableExists($db, 'tblSongArrangements')) {
+        $arrivingOrders = array_map('intval', array_column($rows('SELECT Id FROM tblSongArrangements WHERE SongId = ?', 's', $duplicate), 'Id'));
+        $sameName = $rows('SELECT s.Id, s.Name FROM tblSongArrangements s JOIN tblSongArrangements d ON d.Name = s.Name AND d.SongId = ?
+            WHERE s.SongId = ?', 'ss', $duplicate, $survivor);
+        foreach ($sameName as $r) {
+            $run("UPDATE tblSongArrangements SET SongId = ?, Name = CONCAT('swap-', Id) WHERE Id = ?", 'si', $duplicate, (int)$r['Id']);
+        }
+    }
+
+    $place = static function (array $ids, string $song) use ($run): void {
+        foreach ($ids as $position => $id) {
+            $run('UPDATE tblSongComponents SET SongId = ?, SortOrder = ? WHERE Id = ?', 'sii', $song, $position, (int)$id);
+        }
+    };
+    $staying = array_values(array_diff(array_map('intval', array_column(
+        $rows('SELECT Id FROM tblSongComponents WHERE SongId = ? ORDER BY SortOrder, Id', 's', $survivor), 'Id')), $leaving));
+    $otherStays = array_values(array_diff(array_map('intval', array_column(
+        $rows('SELECT Id FROM tblSongComponents WHERE SongId = ? ORDER BY SortOrder, Id', 's', $duplicate), 'Id')), $arriving));
+    $place(array_merge($arriving, $staying), $survivor);
+    $place(array_merge($leaving, $otherStays), $duplicate);
 
     /* Running orders are lists of section positions. The arriving sections go first, in
        their own order, so the merged song's orders still fit; the kept song's old ones
        are followed by section id. */
     $after = lyricLinesEditableComponents($db, $survivor);
     runningOrdersWrite($db, $survivor, runningOrdersPlan($db, $survivor, $keptBefore, $after, 'drop'));
-    if (arrangementColumnExists($db)) {
-        $st = $db->prepare('UPDATE tblSongs s, tblSongs d SET s.ArrangementJson = d.ArrangementJson WHERE s.SongId = ? AND d.SongId = ?');
-        $st->bind_param('ss', $survivor, $duplicate);
-        $st->execute();
-        $st->close();
-    }
-    if (duplicateMergeTableExists($db, 'tblSongArrangements')) {
-        /* The arriving words bring their named running orders; a same-named one for the empty song goes. */
-        foreach ([
-            'DELETE s FROM tblSongArrangements s JOIN tblSongArrangements d ON d.Name = s.Name AND d.SongId = ? WHERE s.SongId = ?' => [$duplicate, $survivor],
-            'UPDATE tblSongArrangements s JOIN (SELECT COUNT(*) n FROM tblSongArrangements WHERE SongId = ? AND IsDefault = 1) d
-                SET s.IsDefault = 0 WHERE s.SongId = ? AND d.n > 0' => [$duplicate, $survivor],
-            'UPDATE tblSongArrangements SET SongId = ? WHERE SongId = ?' => [$survivor, $duplicate],
-        ] as $sql => [$x, $y]) {
-            $st = $db->prepare($sql);
-            $st->bind_param('ss', $x, $y);
-            $st->execute();
-            $st->close();
+
+    if ($arrivingOrders !== []) {
+        /* The arriving default, if there is one, is the merged song's default. */
+        $run('UPDATE tblSongArrangements s JOIN (SELECT COUNT(*) n FROM tblSongArrangements WHERE SongId = ? AND IsDefault = 1) d
+            SET s.IsDefault = 0 WHERE s.SongId = ? AND d.n > 0', 'ss', $duplicate, $survivor);
+        foreach ($arrivingOrders as $id) {
+            $run('UPDATE tblSongArrangements SET SongId = ? WHERE Id = ?', 'si', $survivor, $id);
         }
     }
+    foreach ($sameName as $r) {
+        $run('UPDATE tblSongArrangements SET Name = ? WHERE Id = ?', 'si', (string)$r['Name'], (int)$r['Id']);
+    }
 
-    /* The search copy of the words. */
-    $st = $db->prepare("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
-        AND TABLE_NAME = 'tblSongs' AND COLUMN_NAME IN ('LyricsText', 'LyricsTextFolded')");
-    $st->execute();
-    $columns = array_column($st->get_result()->fetch_all(MYSQLI_NUM), 0);
-    $st->close();
-    foreach ($columns as $column) {
-        $st = $db->prepare("UPDATE tblSongs s, tblSongs d SET s.`{$column}` = d.`{$column}` WHERE s.SongId = ? AND d.SongId = ?");
-        $st->bind_param('ss', $survivor, $duplicate);
-        $st->execute();
-        $st->close();
+    foreach ($swap as $column) {
+        $value = $column === 'ArrangementJson' ? 'CONVERT(? USING utf8mb4)' : '?';
+        foreach ([$survivor => $duplicate, $duplicate => $survivor] as $to => $from) {
+            $run("UPDATE tblSongs SET `{$column}` = {$value} WHERE SongId = ?", 'ss', $was[$column][$from], (string)$to);
+        }
+    }
+    /* Both songs' folded search copies follow the words they now hold. */
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'search_fold.php';
+    if (in_array('LyricsText', $swap, true)) {
+        foreach ([$survivor, $duplicate] as $song) {
+            /* @deleted-visible: as above. @disabled-visible: as above. */
+            $row = $rows('SELECT Title, LyricsText FROM tblSongs WHERE SongId = ?', 's', $song)[0] ?? null;
+            if ($row !== null) { searchFoldSyncSong($db, $song, (string)$row['Title'], (string)$row['LyricsText']); }
+        }
     }
     return $unconfirmed;
-}
-
-/**
- * Put the pairs a merge has moved back in "lower id first" order, the order
- * every reader expects. A song paired with itself, or a pair already stored the
- * right way round, is removed.
- */
-function duplicateMergeResortPairs(\mysqli $db, string $table, string $songId): void
-{
-    if ($table !== 'tblSongLinkSuggestions' && $table !== 'tblSongLinkSuggestionsDismissed') { return; }
-    $st = $db->prepare("SELECT Id, SongIdA, SongIdB FROM `{$table}` WHERE SongIdA = ? OR SongIdB = ?");
-    $st->bind_param('ss', $songId, $songId);
-    $st->execute();
-    $rows = $st->get_result()->fetch_all(MYSQLI_ASSOC);
-    $st->close();
-    foreach ($rows as $r) {
-        $id = (int)$r['Id'];
-        $a = (string)$r['SongIdA'];
-        $b = (string)$r['SongIdB'];
-        if (strcmp($a, $b) < 0) { continue; }
-        if ($a !== $b) {
-            $st = $db->prepare("UPDATE IGNORE `{$table}` SET SongIdA = ?, SongIdB = ? WHERE Id = ?");
-            $st->bind_param('ssi', $b, $a, $id);
-            $st->execute();
-            $moved = $st->affected_rows === 1;
-            $st->close();
-            if ($moved) { continue; }
-        }
-        $db->query("DELETE FROM `{$table}` WHERE Id = {$id}");
-    }
 }

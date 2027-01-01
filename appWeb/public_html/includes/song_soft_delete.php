@@ -83,6 +83,8 @@ function songDeleteReasons(): array
         'copyright'  => 'Copyright / licensing concern',
         'data-error' => 'Bad or unusable data',
         'requested'  => 'Removal requested',
+        /* D-238 — set only by the duplicate merge, never offered to a person. */
+        'merged'     => 'Merged into another song',
         'other'      => 'Other',
     ];
 }
@@ -207,6 +209,25 @@ function songVisibleSqlFor(bool $ready, string $alias = 's'): string
 function songVisibleSql(\mysqli $db, string $alias = 's'): string
 {
     return songVisibleSqlFor(songSoftDeleteReady($db), $alias);
+}
+
+/**
+ * SQL that leaves out rows naming a copy that was merged into another song
+ * (#2508). `$column` is the column holding the song id, typed by the caller.
+ * Such rows stay stored with the hidden copy; they are just not listed, so one
+ * favourite does not show twice. `1=1` where songs cannot be hidden yet.
+ */
+function songNotMergedAwaySql(\mysqli $db, string $column = 'SongId'): string
+{
+    if (preg_match('/\A[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?\z/', $column) !== 1) {
+        throw new \InvalidArgumentException('songNotMergedAwaySql(): refusing unsafe column');
+    }
+    if (!songSoftDeleteReady($db)) {
+        return '1=1';
+    }
+    /* @deleted-visible: it asks for the merged copies in order to leave them out.
+       @disabled-visible: the question is about the merge, not the songbook. */
+    return $column . " NOT IN (SELECT SongId FROM tblSongs WHERE IsDeleted = 1 AND DeletedReason = 'merged')";
 }
 
 /**
@@ -359,7 +380,7 @@ function songSoftDeleteVerdict(string $op, string $songId, bool $ready, ?int $is
  * locked row, instead of a second unlocked SELECT that could disagree with
  * the row the lock is holding.
  *
- * @return array{isDeleted:int, songbookAbbr:string, title:string}|null
+ * @return array{isDeleted:int, songbookAbbr:string, title:string, deletedReason:string}|null
  *         null = no such row.
  */
 function _songSoftDeleteRowState(\mysqli $db, string $songId): ?array
@@ -367,7 +388,7 @@ function _songSoftDeleteRowState(\mysqli $db, string $songId): ?array
     /* @disabled-visible: admin write-path row lock (#1765) — delete/restore/
        purge must reach a song regardless of its songbook's disabled state
        (a curator can delete a song inside a disabled book, or restore one). */
-    $stmt = $db->prepare('SELECT IsDeleted, SongbookAbbr, Title FROM tblSongs WHERE SongId = ? LIMIT 1 FOR UPDATE');
+    $stmt = $db->prepare('SELECT IsDeleted, SongbookAbbr, Title, DeletedReason FROM tblSongs WHERE SongId = ? LIMIT 1 FOR UPDATE');
     $stmt->bind_param('s', $songId);
     $stmt->execute();
     $row = $stmt->get_result()->fetch_assoc();
@@ -379,6 +400,7 @@ function _songSoftDeleteRowState(\mysqli $db, string $songId): ?array
         'isDeleted'    => (int)$row['IsDeleted'],
         'songbookAbbr' => (string)($row['SongbookAbbr'] ?? ''),
         'title'        => (string)($row['Title'] ?? ''),
+        'deletedReason' => (string)($row['DeletedReason'] ?? ''),
     ];
 }
 
@@ -490,34 +512,18 @@ function songSoftDelete(\mysqli $db, string $songId, ?int $userId, ?string $reas
     if (!songDeleteReasonValid($reason)) {
         return songSoftDeleteVerdict('delete', $songId, true, null, $reason);
     }
+    /* "Merged" promises a forwarding note to the kept song, which only the merge writes. */
+    if (trim((string)$reason) === 'merged') {
+        return ['ok' => false, 'status' => 422, 'error' => 'That reason is set only by merging two songs.'];
+    }
 
     $db->begin_transaction();
     try {
-        $state   = _songSoftDeleteRowState($db, $songId);
-        $verdict = songSoftDeleteVerdict('delete', $songId, true, $state['isDeleted'] ?? null, $reason);
+        $verdict = songSoftDeleteApply($db, $songId, $userId, $reason, $note);
         if (!$verdict['ok']) {
             $db->rollback();
             return $verdict;
         }
-        /* UTC_TIMESTAMP(), not NOW(): DeletedAt is a DATETIME holding a UTC
-           instant (rule #20), independent of the session time zone. The
-           IsDeleted = 0 predicate is belt-and-braces under the FOR UPDATE
-           lock. The stored reason is NULL for "none", never ''. */
-        $storedReason = ($reason === null || trim($reason) === '') ? null : trim($reason);
-        $storedNote   = mb_substr(trim($note), 0, 255);
-        $stmt = $db->prepare(
-            'UPDATE tblSongs
-                SET IsDeleted = 1, DeletedAt = UTC_TIMESTAMP(), DeletedBy = ?,
-                    DeletedReason = ?, DeleteNote = ?
-              WHERE SongId = ? AND IsDeleted = 0'
-        );
-        $stmt->bind_param('isss', $userId, $storedReason, $storedNote, $songId);
-        $stmt->execute();
-        $stmt->close();
-        /* The song just left its book's VISIBLE population (D1) — refresh the
-           cached tile count. Inside the transaction so a rollback rolls it
-           back too; see the helper for the trigger-less-host reasoning. */
-        _songSoftDeleteRecountSongbook($db, (string)($state['songbookAbbr'] ?? ''));
         $db->commit();
         /* #1695 — AFTER the commit, never inside it. The notification is the
            safeguard that makes curator-level deletion defensible, but it must
@@ -526,19 +532,16 @@ function songSoftDelete(\mysqli $db, string $songId, ?int $userId, ?string $reas
            reason. Fired from the core so no present or future funnel can
            forget it. */
         songSoftDeleteNotify($db, 'deleted', $songId,
-            (string)($state['title'] ?? ''), $userId);
+            (string)($verdict['title'] ?? ''), $userId);
         /* #1909 — partner webhook, post-commit like the notify above and for the
            same reason: it must never roll back or fail a delete that has already
            succeeded (webhookEmitSongEvent swallows everything, dormant no-op).
            Fired from the core so every delete funnel (editor api/api2, bulk) gets
            it (rule #22). */
         webhookEmitSongEvent($db, 'song.deleted', $songId,
-            ['title' => (string)($state['title'] ?? ''), 'songbook_abbr' => (string)($state['songbookAbbr'] ?? '')],
+            ['title' => (string)($verdict['title'] ?? ''), 'songbook_abbr' => (string)($verdict['songbook'] ?? '')],
             ['source' => 'soft_delete', 'actor_user_id' => $userId]);
-        return $verdict + [
-            'title'    => (string)($state['title'] ?? ''),
-            'songbook' => (string)($state['songbookAbbr'] ?? ''),
-        ];
+        return $verdict;
     } catch (\Throwable $e) {
         $db->rollback();
         throw $e;   /* a failed write is FATAL to the caller, never swallowed */
@@ -546,7 +549,93 @@ function songSoftDelete(\mysqli $db, string $songId, ?int $userId, ?string $reas
 }
 
 /**
+ * Hide one song INSIDE the caller's transaction (D-238): the write songSoftDelete()
+ * makes, with no transaction of its own and no notification. The caller has checked
+ * songSoftDeleteReady() and tells whoever needs telling after it commits.
+ *
+ * @return array{ok:bool, status:int, error:string, title?:string, songbook?:string}
+ */
+function songSoftDeleteApply(\mysqli $db, string $songId, ?int $userId, ?string $reason = null, string $note = ''): array
+{
+    $state   = _songSoftDeleteRowState($db, $songId);
+    $verdict = songSoftDeleteVerdict('delete', $songId, true, $state['isDeleted'] ?? null, $reason);
+    if (!$verdict['ok']) {
+        return $verdict;
+    }
+    /* UTC_TIMESTAMP(), not NOW(): DeletedAt is a DATETIME holding a UTC
+       instant (rule #20), independent of the session time zone. The
+       IsDeleted = 0 predicate is belt-and-braces under the FOR UPDATE
+       lock. The stored reason is NULL for "none", never ''. */
+    $storedReason = ($reason === null || trim($reason) === '') ? null : trim($reason);
+    $storedNote   = mb_substr(trim($note), 0, 255);
+    $stmt = $db->prepare(
+        'UPDATE tblSongs
+            SET IsDeleted = 1, DeletedAt = UTC_TIMESTAMP(), DeletedBy = ?,
+                DeletedReason = ?, DeleteNote = ?
+          WHERE SongId = ? AND IsDeleted = 0'
+    );
+    $stmt->bind_param('isss', $userId, $storedReason, $storedNote, $songId);
+    $stmt->execute();
+    $stmt->close();
+    /* The song just left its book's VISIBLE population (D1) — refresh the
+       cached tile count. Inside the transaction so a rollback rolls it
+       back too; see the helper for the trigger-less-host reasoning. */
+    _songSoftDeleteRecountSongbook($db, (string)($state['songbookAbbr'] ?? ''));
+    return $verdict + [
+        'title'    => (string)($state['title'] ?? ''),
+        'songbook' => (string)($state['songbookAbbr'] ?? ''),
+    ];
+}
+
+/**
+ * The forwarding note a merge left for a hidden copy: the kept song's id, or null.
+ */
+function songMergedInto(\mysqli $db, string $songId): ?string
+{
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_redirects.php';
+    if (!songRedirectsTableReady($db)) {
+        return null;
+    }
+    $stmt = $db->prepare("SELECT NewSongId FROM tblSongRedirects WHERE OldSongId = ? AND Reason = 'merge' LIMIT 1");
+    $stmt->bind_param('s', $songId);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_row();
+    $stmt->close();
+    return ($row[0] ?? null) === null ? null : (string)$row[0];
+}
+
+/**
+ * What the merge log says moved to the kept song from this hidden copy, as
+ * `name => count`, or null when it cannot be listed (no log line, or it was cleared
+ * out by age).
+ *
+ * @return array<string,int>|null
+ */
+function songMergedMoved(\mysqli $db, string $songId): ?array
+{
+    try {
+        $stmt = $db->prepare("SELECT Details FROM tblActivityLog WHERE Action = 'song.merged_away'
+            AND EntityType = 'song' AND EntityId = ? ORDER BY Id DESC LIMIT 1");
+        $stmt->bind_param('s', $songId);
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_row();
+        $stmt->close();
+        $moved = json_decode((string)($row[0] ?? ''), true)['moved'] ?? null;
+        return is_array($moved) ? $moved : null;
+    } catch (\Throwable $e) {
+        /* @lock-check-ignore: not a lock check; "cannot be listed". */
+        error_log('[songMergedMoved] ' . $e->getMessage());
+        return null;
+    }
+}
+
+/**
  * Restore one soft-deleted song: ONE UPDATE clearing all five columns.
+ *
+ * A copy hidden by a merge (reason `merged`, D-238) also has its own forwarding
+ * note removed, or its address would still lead to the kept song. What the merge
+ * moved to the kept song stays there; the verdict says which song (`mergedInto`)
+ * and, from the merge's log line, what (`stayedOnKept`, null = cannot be listed).
  *
  * ELI5: un-hide the song and wipe the who/when/why bookkeeping.
  *
@@ -588,6 +677,27 @@ function songRestore(\mysqli $db, string $songId, ?int $userId): array
         $stmt->bind_param('s', $songId);
         $stmt->execute();
         $stmt->close();
+        $merged = [];
+        if (($state['deletedReason'] ?? '') === 'merged') {
+            $merged = ['mergedInto' => songMergedInto($db, $songId), 'stayedOnKept' => songMergedMoved($db, $songId)];
+            if (songRedirectsTableReady($db)) {
+                $pubId = '';
+                /* @deleted-visible: the song being restored, by its own id.
+                   @disabled-visible: its address is its own whatever its songbook. */
+                if (songPublicId_columnReady($db)) {
+                    $pp = $db->prepare('SELECT PublicId FROM tblSongs WHERE SongId = ? LIMIT 1');
+                    $pp->bind_param('s', $songId);
+                    $pp->execute();
+                    $pubId = (string)($pp->get_result()->fetch_assoc()['PublicId'] ?? '');
+                    $pp->close();
+                }
+                $other = $pubId !== '' ? $pubId : $songId;
+                $del = $db->prepare("DELETE FROM tblSongRedirects WHERE OldSongId IN (?, ?) AND Reason = 'merge'");
+                $del->bind_param('ss', $songId, $other);
+                $del->execute();
+                $del->close();
+            }
+        }
         /* The song just re-joined its book's visible population — the
            mirror-image of the delete's recompute (D1). */
         _songSoftDeleteRecountSongbook($db, (string)($state['songbookAbbr'] ?? ''));
@@ -603,7 +713,7 @@ function songRestore(\mysqli $db, string $songId, ?int $userId): array
         webhookEmitSongEvent($db, 'song.restored', $songId,
             ['title' => (string)($state['title'] ?? ''), 'songbook_abbr' => (string)($state['songbookAbbr'] ?? '')],
             ['source' => 'restore', 'actor_user_id' => $userId]);
-        return $verdict + [
+        return $verdict + $merged + [
             'title'    => (string)($state['title'] ?? ''),
             'songbook' => (string)($state['songbookAbbr'] ?? ''),
         ];
@@ -663,7 +773,9 @@ function songRestore(\mysqli $db, string $songId, ?int $userId): array
  * @param int|null    $userId     Acting user (recorded on the redirect rows;
  *                                endpoint layers write the logActivity row).
  * @param string|null $redirectTo Optional relink target for the permalink
- *                                dance; blank/self/unknown → tombstone.
+ *                                dance; null → the song a merged copy was merged
+ *                                into, otherwise tombstone; blank/self/unknown →
+ *                                tombstone.
  * @return array{ok:bool, status:int, error:string, deleted?:int,
  *               redirectTo?:?string, title?:string, songbook?:string}
  *         the verdict; on success `deleted` = tblSongs rows removed (1),
@@ -700,6 +812,11 @@ function songPurge(\mysqli $db, string $songId, ?int $userId, ?string $redirectT
         /* Resolve the relink target: a DIFFERENT, EXISTING song, else null =
            tombstone (verbatim rule from both old bodies). */
         $target = null;
+        /* D-238 — no choice given for a merged copy: its address keeps leading to the
+           kept song. An empty choice still means the "removed" page. */
+        if ($redirectTo === null && ($state['deletedReason'] ?? '') === 'merged') {
+            $redirectTo = songMergedInto($db, $songId);
+        }
         $redirectTo = trim((string)$redirectTo);
         if ($redirectTo !== '' && $redirectTo !== $songId) {
             /* @disabled-visible: relink-target existence probe (#1765, one

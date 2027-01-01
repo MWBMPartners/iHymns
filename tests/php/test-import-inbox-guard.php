@@ -211,7 +211,7 @@ foreach ($inbox as $rel) {
 /* ---- 3. who writes the eight tables ----------------------------------- */
 echo "\n3. Only named files write the inbox tables\n";
 $named = array_merge($inbox, [
-    'public_html/includes/duplicate_song_admin.php', /* a merged song keeps its inbox items */
+    'public_html/includes/duplicate_merge_links.php', /* a merged song keeps its inbox items */
 ]);
 $writing = [];
 foreach ($stripped as $rel => $code) {
@@ -219,7 +219,7 @@ foreach ($stripped as $rel => $code) {
 }
 $strangers = array_values(array_diff($writing, $named));
 check('no other file writes them', $strangers === [], implode("\n", $strangers));
-check('the duplicate-song merge entry is still needed', in_array('public_html/includes/duplicate_song_admin.php', $writing, true));
+check('the duplicate-song merge entry is still needed', in_array('public_html/includes/duplicate_merge_links.php', $writing, true));
 
 /* ---- 4. the book check ------------------------------------------------ */
 echo "\n4. Every function that stores or accepts words asks importSourceIsOpen()\n";

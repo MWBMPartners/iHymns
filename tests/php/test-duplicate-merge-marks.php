@@ -59,7 +59,8 @@ require_once $web . '/includes/duplicate_merge_music.php';
 require_once $web . '/manage/includes/auth.php';
 
 $one = static fn(string $sql): mixed => $db->query($sql)->fetch_row()[0] ?? null;
-$there = static fn(string $id): bool => (int)$one("SELECT COUNT(*) FROM tblSongs WHERE SongId = '{$id}'") === 1;
+/* "There" means visible: a merged song stays, on the deleted list. */
+$there = static fn(string $id): bool => (int)$one("SELECT COUNT(*) FROM tblSongs WHERE SongId = '{$id}' AND IsDeleted = 0") === 1;
 $v1 = ['one lantern by the door', 'two kettles on the floor', 'three ribbons in the rain', 'four buttons on a chain'];
 $v2 = ['five pebbles in a row', 'six candles burning low', 'seven sparrows on the wall', 'eight apples in the hall'];
 $sec = static fn(array $lines, ?array $chords = null, string $type = 'verse', int $n = 1): array
@@ -130,36 +131,32 @@ $marks = [
 foreach ($marks as $name => [$mark, $entry]) {
     [$a, $b] = $same();
     $mark($line($b, $v1[0]));
+    $id = $line($b, $v1[0]);
     $r = $merge($a, $b);
-    chk("{$name} only on the removed copy: listed and asked", !$r['ok'] && ($r['reason'] ?? '') === 'words_lost'
-        && in_array($entry, $r['lost'] ?? [], true) && $there($b), json_encode($r));
-    $r = $merge($a, $b, false, false, true);
-    chk("{$name}: accepted, merged", $r['ok'] && !$there($b), json_encode($r));
+    chk("{$name} only on the removed copy: merged, listed, and the line stays on the hidden copy", $r['ok'] && in_array($entry, $r['leftOnRemoved'] ?? [], true)
+        && !$there($b) && $line($b, $v1[0]) === $id, json_encode($r));
 
     [$a, $b] = $same();
     $mark($line($a, $v1[0]));
     $mark($line($b, $v1[0]));
     $r = $merge($a, $b);
-    chk("{$name} on the same line of both: no question", $r['ok'], json_encode($r));
+    chk("{$name} on the same line of both: nothing listed", $r['ok'] && !isset($r['leftOnRemoved']), json_encode($r));
 
     [$a, $b] = $same();
     $mark($line($a, $v1[1]));
     $mark($line($b, $v1[0]));
     $r = $merge($a, $b);
-    chk("{$name} on another line of the kept copy: asked", !$r['ok'] && ($r['reason'] ?? '') === 'words_lost' && $there($b), json_encode($r));
+    chk("{$name} on another line of the kept copy: listed", $r['ok'] && in_array($entry, $r['leftOnRemoved'] ?? [], true), json_encode($r));
 }
-chk('the refusal names words, notes or singing parts', str_contains($r['error'] ?? '', 'words, notes or singing parts'), json_encode($r));
 
-/* The kept copy's own words are empty lines that still carry something: it is replaced, so ask. */
+/* The kept copy's own words are empty lines that still carry something: it is replaced, so it is listed. */
 $blank = static fn(?array $chords = null): array => [$sec(['', ''], $chords)];
 $copies = static fn(string $id): array => $db->query("SELECT NewData FROM tblSongRevisions WHERE SongId = '{$id}' AND Action = 'before-merge'")->fetch_all(MYSQLI_NUM);
 $chordEntry = 'G - (a line with no words)';
 [$a, $b] = $pair($blank(['G', null]), [$sec($v1)]);
-$r = $merge($a, $b, false, true, true);
-chk('chords on the kept copy\'s empty lines: asked', !$r['ok'] && ($r['reason'] ?? '') === 'chords_lost' && ($r['chordsLost'] ?? []) === [$chordEntry] && $there($b), json_encode($r));
-chk('the wording does not blame the removed copy', ($r['error'] ?? '') === 'Not merged: merging would delete these chords.', json_encode($r));
-$r = $merge($a, $b, true, true, true);
-chk('accepted: merged, and the kept song as it was is in its history', $r['ok'] && count($copies($a)) === 1 && str_contains((string)$copies($a)[0][0], '"G"'), json_encode($r));
+$r = $merge($a, $b, false, true);
+chk('chords on the kept copy\'s empty lines: listed', $r['ok'] && ($r['leftOnRemoved'] ?? []) === [$chordEntry], json_encode($r));
+chk('and the kept song as it was is in its history', count($copies($a)) === 1 && str_contains((string)$copies($a)[0][0], '"G"'), json_encode($r));
 
 /* The same, with history already there: a fresh copy is still taken. */
 [$a, $b] = $pair($blank(), [$sec($v1)]);
@@ -167,15 +164,14 @@ $id = (int)$one("SELECT MIN(l.Id) FROM tblLyricLines l JOIN tblLyrics y ON y.Id 
 $db->query("UPDATE tblLyricLines SET Note = 'hum here' WHERE Id = {$id}");
 $add('tblSongRevisions', ['SongId' => $a, 'Action' => 'save', 'NewData' => '{}', 'Status' => 'approved']);
 $r = $merge($a, $b, false, true);
-chk('a note on the kept copy\'s empty line: asked', !$r['ok'] && ($r['reason'] ?? '') === 'words_lost' && ($r['lost'] ?? []) === ['Presenter note: hum here (on a line with no words)'], json_encode($r));
-$r = $merge($a, $b, false, true, true);
-chk('accepted: a copy with the note is kept', $r['ok'] && count($copies($a)) === 1 && str_contains((string)$copies($a)[0][0], 'hum here'), json_encode($r));
+chk('a note on the kept copy\'s empty line: listed', $r['ok'] && ($r['leftOnRemoved'] ?? []) === ['Presenter note: hum here (on a line with no words)'], json_encode($r));
+chk('and a copy with the note is kept', count($copies($a)) === 1 && str_contains((string)$copies($a)[0][0], 'hum here'), json_encode($r));
 
 [$a, $b] = $pair($blank(), [$sec($v1)]);
 $id = (int)$one("SELECT MIN(l.Id) FROM tblLyricLines l JOIN tblLyrics y ON y.Id = l.LyricsId WHERE y.SongId = '{$a}'");
 $marks['a singing part'][0]($id);
 $r = $merge($a, $b, false, true);
-chk('a singing part on the kept copy\'s empty line: asked', !$r['ok'] && ($r['lost'] ?? []) === ['Singing part: Deep voices (on a line with no words)'], json_encode($r));
+chk('a singing part on the kept copy\'s empty line: listed', $r['ok'] && ($r['leftOnRemoved'] ?? []) === ['Singing part: Deep voices (on a line with no words)'], json_encode($r));
 
 /* An older install without these tables still works. */
 [$a, $b] = $same();

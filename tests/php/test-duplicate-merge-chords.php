@@ -83,7 +83,8 @@ require_once $web . '/includes/duplicate_merge_music.php';
 require_once $web . '/manage/includes/auth.php';
 
 $one = static fn(string $sql): mixed => $db->query($sql)->fetch_row()[0] ?? null;
-$there = static fn(string $id): bool => (int)$one("SELECT COUNT(*) FROM tblSongs WHERE SongId = '{$id}'") === 1;
+/* "There" means visible: a merged song stays, on the deleted list. */
+$there = static fn(string $id): bool => (int)$one("SELECT COUNT(*) FROM tblSongs WHERE SongId = '{$id}' AND IsDeleted = 0") === 1;
 $v1 = ['one lantern by the door', 'two kettles on the floor', 'three ribbons in the rain', 'four buttons on a chain'];
 $v2 = ['five pebbles in a row', 'six candles burning low', 'seven sparrows on the wall', 'eight apples in the hall'];
 $sec = static fn(array $lines, ?array $chords = null, string $type = 'verse', int $n = 1): array
@@ -109,7 +110,6 @@ $lines = static fn(string $id): array => $db->query("SELECT l.Id, l.LineText, l.
 $chordsOf = static fn(string $id): array => array_map(static fn($r) => $r['ChordsJson'] === null ? null : json_decode($r['ChordsJson']), $lines($id));
 $merge = static fn(string $a, string $b, bool $chordsOk = false, bool $differ = false, bool $wordsOk = false, ?array $yes = null): array
     => duplicateSongMergeExecute($db, $a, $b, true, 1, $differ, $wordsOk, $yes, $chordsOk);
-$asked = static fn(array $r): bool => !$r['ok'] && $r['status'] === 409 && ($r['reason'] ?? '') === 'chords_lost';
 
 /* Certain: the same lines in the same sections, and the kept copy has no chords. */
 [$a, $b] = $pair($two(), $two($chordsA, $chordsB));
@@ -124,7 +124,7 @@ chk('the kept line identities, sections, words and notes are unchanged',
     === array_map(static fn($r) => [$r['Id'], $r['LineText'], $r['ComponentId'], $r['Note']], $before), json_encode($after));
 chk('and the song as it is now is in its history', (int)$one("SELECT COUNT(*) FROM tblSongRevisions WHERE SongId = '{$a}' AND Action = 'merge'") === 1);
 
-/* Anything that differs: ask, and change nothing until then. */
+/* Anything that differs: the chords stay on the hidden copy, and are listed. */
 $nearly = $two($chordsA, $chordsB);
 $nearly[0]['lines'][1] = 'Two kettles on the floor,';
 $cases = [
@@ -136,31 +136,27 @@ $cases = [
 ];
 foreach ($cases as $name => [$kept, $going, $differ]) {
     [$a, $b] = $pair($kept, $going);
-    $was = [$lines($a), $lines($b)];
-    $r = $merge($a, $b, false, $differ, true);
-    chk("{$name}: asks first", $asked($r) && count($r['chordsLost'] ?? []) === 3, json_encode($r));
-    chk("{$name}: nothing changed", $there($b) && [$lines($a), $lines($b)] === $was);
     $keptChords = $chordsOf($a);
-    $r = $merge($a, $b, true, $differ, true);
-    chk("{$name}: accepted, merged, no chords moved", $r['ok'] && !$there($b) && $chordsOf($a) === $keptChords, json_encode($r));
+    $goingLines = $lines($b);
+    $r = $merge($a, $b, false, $differ);
+    chk("{$name}: merged, no chords moved, all three listed", $r['ok'] && !$there($b) && $chordsOf($a) === $keptChords && count($r['leftOnRemoved'] ?? []) === 3, json_encode($r));
+    chk("{$name}: the hidden copy is as it was", $lines($b) === $goingLines);
 }
 [$a, $b] = $pair($two(), $nearly);
 $r = $merge($a, $b);
-chk('the list names the chords and their lines', ($r['chordsLost'] ?? []) === ["G - {$v1[0]}", 'C D - Two kettles on the floor,', "Em - {$v2[2]}"], json_encode($r));
+chk('the list names the chords and their lines', ($r['leftOnRemoved'] ?? []) === ["G - {$v1[0]}", 'C D - Two kettles on the floor,', "Em - {$v2[2]}"], json_encode($r));
 
 /* Words and chords would both be lost: the first answer lists both. */
 [$a, $b] = $pair([$sec($v1)], [$sec($v2, $chordsB)]);
 $r = $merge($a, $b);
-chk('words that would be lost: the chords are listed with them', in_array($r['reason'] ?? '', ['words_differ', 'words_lost'], true) && ($r['chordsLost'] ?? []) === ["Em - {$v2[2]}"], json_encode($r));
-$r = $merge($a, $b, false, true, true);
-chk('accepting the words does not accept the chords', $asked($r) && $there($b), json_encode($r));
+chk('words that stay behind: the chords are listed with them', $r['ok'] && in_array("Em - {$v2[2]}", $r['leftOnRemoved'] ?? [], true) && !$there($b), json_encode($r));
 
 /* Nothing to lose. */
 [$a, $b] = $pair($two($chordsA, $chordsB), $two($chordsA, $chordsB));
 $r = $merge($a, $b);
-chk('the same chords on the same lines: no question', $r['ok'] && $chordsOf($a) === array_merge($chordsA, $chordsB), json_encode($r));
+chk('the same chords on the same lines: nothing listed', $r['ok'] && !isset($r['leftOnRemoved']) && $chordsOf($a) === array_merge($chordsA, $chordsB), json_encode($r));
 
-/* Another version of the words (not the ones the one writer holds): never moved, always asked. */
+/* Another version of the words (not the ones the one writer holds): never moved, listed. */
 [$a, $b] = $pair($two(), $two());
 foreach ([[$a, null], [$b, '"F"']] as [$id, $chord]) {
     $db->query("INSERT INTO tblLyrics (SongId, Source, FormatVersion, IsPrimary, Status) VALUES ('{$id}', 'ttml', '1.0', 0, 'approved')");
@@ -170,7 +166,7 @@ foreach ([[$a, null], [$b, '"F"']] as [$id, $chord]) {
     $st->execute();
 }
 $r = $merge($a, $b);
-chk('chords on another version of the words are asked about', $asked($r) && ($r['chordsLost'] ?? []) === ["F - {$v1[0]}"] && $there($b), json_encode($r));
+chk('chords on another version of the words are listed', $r['ok'] && ($r['leftOnRemoved'] ?? []) === ["F - {$v1[0]}"], json_encode($r));
 
 /* D-236 covers chords that move. */
 $confirm = static fn(string $id) => $db->query("UPDATE tblSongs SET LyricsPublicDomain = 1, LyricsPdConfirmedAt = UTC_TIMESTAMP(), LyricsPdConfirmedBy = 1,
@@ -199,14 +195,12 @@ $post = static function (array $fields): array {
 [$a, $b] = $pair($two(), $nearly);
 $base = ['action' => 'merge', 'survivor_id' => $a, 'duplicate_id' => $b, 'force' => '1'];
 [$status, $body] = $post($base);
-chk('the page answers 409 chords_lost with the list', $status === 409 && ($body['reason'] ?? '') === 'chords_lost' && count($body['chordsLost'] ?? []) === 3 && $there($b), $status . ' ' . json_encode($body));
-[$status, $body] = $post($base + ['confirmChordsLost' => '1']);
-chk('the page passes the acceptance on', ($body['success'] ?? false) === true && !$there($b), $status . ' ' . json_encode($body));
+chk('the page merges and returns the list', ($body['success'] ?? false) === true && count($body['leftOnRemoved'] ?? []) === 3 && !$there($b), $status . ' ' . json_encode($body));
 
 $api = (string)file_get_contents($web . '/api.php');
 $case = substr($api, (int)strpos($api, "case 'admin_song_merge':"), 6000);
 chk('admin_song_merge takes the acceptance and returns the list', str_contains($case, "\$body['confirmChordsLost']")
-    && str_contains($case, '$arrivingYes, $confirmChordsLost)') && str_contains($case, "'chordsLost' => 1"));
+    && str_contains($case, '$arrivingYes, $confirmChordsLost)') && str_contains($case, "'chordsLost' => 1") && str_contains($case, "'leftOnRemoved' => 1"));
 
 $db->query('DROP DATABASE `' . DB_NAME . '`');
 echo "\n{$pass} passed, {$fail} failed\n";

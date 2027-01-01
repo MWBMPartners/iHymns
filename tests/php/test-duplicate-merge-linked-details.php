@@ -87,7 +87,7 @@ $r = duplicateSongMergeExecute($db, 'CC-1', 'BB-1', false, 7001);
 chk('merged', $r['ok'], json_encode($r));
 $is('its history is now the kept song\'s, marked as from a merged song', [
     ['CC-1', 'ccli', 'merged'], ['CC-1', 'firstPublishedYear', 'merged'], ['CC-1', 'firstPublishedYear', '']], $items());
-$is('answers and marks about the removed copy are gone', [0, 0],
+$is('answers and marks about the removed copy stay with it', [1, 1],
     [(int)$one('SELECT COUNT(*) FROM tblSongLinkAnswers'), (int)$one('SELECT COUNT(*) FROM tblSongDetailDifferences')]);
 $listed = linkedDetailsBatches($db, 1);
 $is('the list keeps the kept song\'s own status', ['', 'merged'], [$listed[0]['songs']['CC-1']['firstPublishedYear'] ?? null, $listed[0]['songs']['CC-1']['ccli'] ?? null]);
