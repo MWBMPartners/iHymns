@@ -51,15 +51,15 @@ struct SectionRouteAndSavedPlaceTests {
     func clearing() {
         let state = AppNavigationState()
         state.show(.song(song("HYM-0001")), in: .search)
-        state.show(.song(song("HYM-0002")), in: .favorites)
-        state.open(song("HYM-0003"), in: .favorites)
+        state.show(.song(song("HYM-0002")), in: .library)
+        state.open(song("HYM-0003"), in: .library)
         state.clearSelection(.search)
         #expect(state.selection[.search] == nil)
         #expect(state.compactColumnBinding(for: .search).wrappedValue == .sidebar)
-        #expect(state.selection[.favorites] != nil)
-        state.popToRoot(.favorites)
-        #expect(state.selection[.favorites] == nil)
-        #expect(state.depth(of: .favorites) == 0)
+        #expect(state.selection[.library] != nil)
+        state.popToRoot(.library)
+        #expect(state.selection[.library] == nil)
+        #expect(state.depth(of: .library) == 0)
     }
 
     @Test("a pick from the list replaces the selection and empties the pushed screens; clearing it works")
@@ -149,7 +149,7 @@ struct SectionRouteAndSavedPlaceTests {
         let state = AppNavigationState()
         try #require(SavedPlace.decoded(try JSONEncoder().encode(partial))).restore(into: state)
         #expect(state.selection[.search] == .song(song("HYM-0003")))
-        #expect(state.selection[.favorites] == nil)
+        #expect(state.selection[.library] == nil)
         #expect(state.depth(of: .search) == 0)
     }
 
@@ -161,25 +161,25 @@ struct SectionRouteAndSavedPlaceTests {
     @Test("a link that already chose something wins over the remembered place")
     func launchLinkWins() throws {
         let source = AppNavigationState()
-        source.show(.song(song("HYM-0001")), in: .favorites)
+        source.show(.song(song("HYM-0001")), in: .library)
         let place = SavedPlace.capture(from: source)
 
         let target = AppNavigationState()
         target.show(.song(song("HYM-0005")), in: .search)   // the launch link
         place.restore(into: target)
         #expect(target.selection[.search] == .song(song("HYM-0005")))
-        #expect(target.selection[.favorites] == nil)
+        #expect(target.selection[.library] == nil)
         #expect(target.selectedSection == .search)
     }
 
     @Test("pruning removes a set list that no longer exists, keeps one that does, and leaves songs")
     func pruning() {
         let state = AppNavigationState()
-        state.show(.setlist("gone"), in: .setlists)
+        state.show(.setlist("gone"), in: .library)
         state.show(.setlist("kept"), in: .home)
         state.show(.song(song("HYM-0001")), in: .search)
         SavedPlace.pruneSetlists(in: state, existingIds: ["kept"])
-        #expect(state.selection[.setlists] == nil)
+        #expect(state.selection[.library] == nil)
         #expect(state.selection[.home] == .setlist("kept"))
         #expect(state.selection[.search] != nil)
     }
@@ -188,13 +188,13 @@ struct SectionRouteAndSavedPlaceTests {
     func clearingPersonal() {
         let state = AppNavigationState()
         state.show(.setlist("a"), in: .home)
-        state.show(.setlist("b"), in: .setlists)
-        state.open(song("HYM-0002"), in: .setlists)
+        state.show(.setlist("b"), in: .library)
+        state.open(song("HYM-0002"), in: .library)
         state.show(.song(song("HYM-0001")), in: .search)
         SavedPlace.clearPersonal(in: state)
         #expect(state.selection[.home] == nil)
-        #expect(state.selection[.setlists] == nil)
-        #expect(state.depth(of: .setlists) == 0)
+        #expect(state.selection[.library] == nil)
+        #expect(state.depth(of: .library) == 0)
         #expect(state.selection[.search] == .song(song("HYM-0001")))
     }
 }

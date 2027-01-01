@@ -101,8 +101,9 @@ public final class WindowRegistry {
             target.pendingDeepLink = link
         }
         if let section = delivered.section {
-            mailbox.selectedSection = .home
-            target.selectedSection = section
+            mailbox.go(to: .home)
+            if section == .library { target.libraryShelf = mailbox.libraryShelf }
+            target.go(to: section)
         }
     }
 }

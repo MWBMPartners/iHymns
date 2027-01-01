@@ -61,7 +61,7 @@ public extension OnboardingPage {
         OnboardingPage(
             id: "setlists",
             title: "Build & Share Setlists",
-            message: "Put together a setlist for worship or practice, then share it with your team in one tap.",
+            message: "Put together a set list in My Library for worship or practice, then share it with your team in one tap.",
             systemImage: "list.bullet.rectangle.portrait"
         )
     ]

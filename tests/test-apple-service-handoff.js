@@ -98,7 +98,7 @@ function judgeReceiver(src) {
     if (!/ServiceHandoff\.resolve\(target, in: rootViewModel\.setlists\)/.test(fn[0])) p.push('the receiver does not decide from this device\'s own set lists');
     if (/\.title\b|SongSummary|title:/.test(fn[0])) p.push('the receiver reads a title');
     const miss = /case \.missing:\s*([^\n]*)\n/.exec(fn[0]);
-    if (!miss || !/^navigationState\.selectedSection = \.setlists\s*$/.test(miss[1].trim())) p.push('a missing set list must only show the set lists, and start nothing');
+    if (!miss || !/^navigationState\.go\(to: \.library\)\s*$/.test(miss[1].trim())) p.push('a missing set list must only show the set lists, and start nothing');
     if (!/\.onContinueService \{ continueService\(\$0\) \}/.test(code)) p.push('the window root does not receive a handed-off service');
     return p;
 }
@@ -148,7 +148,7 @@ mustFail('a second advertiser', judgeSites([...sites, ['x/Other.swift', 'x.userA
 mustFail('the type typed elsewhere', judgeSites([...sites, ['x/Other.swift', 'let t = "app.ihymns.service"']]));
 mustFail('song page advertises over the service', judgeSongPage(sub(song, 'if let webpageURL, !serviceOwns', 'if let webpageURL')));
 mustFail('receiver reads a title', judgeReceiver(sub(root, 'case .missing:', 'case .missing where target.title != nil:')));
-mustFail('receiver starts a service for a missing set list', judgeReceiver(sub(root, '        case .missing:\n            navigationState.selectedSection = .setlists', '        case .missing:\n            navigationState.show(.setlist(target.setlistId), in: .setlists)')));
+mustFail('receiver starts a service for a missing set list', judgeReceiver(sub(root, '        case .missing:\n            navigationState.go(to: .library)', '        case .missing:\n            navigationState.show(.setlist(target.setlistId), in: .library)')));
 mustFail('receiver ignores this device\'s set lists', judgeReceiver(sub(root, 'ServiceHandoff.resolve(target, in: rootViewModel.setlists)', 'ServiceHandoff.resolve(target, in: [])')));
 mustFail('wrong plist entry', judgePlist([['Info.plist', '<key>NSUserActivityTypes</key><array><string>other</string></array>']]));
 

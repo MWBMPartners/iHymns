@@ -40,7 +40,7 @@ public struct JoinServiceByCodeIntent: AppIntent {
         } catch let error as LiveSyncError {
             throw AppIntentGateError(joinFailure: error)
         }
-        navigationState.selectedSection = .live
+        navigationState.go(to: .live)
         return .result(dialog: "You're in — following the service live.")
     }
 }

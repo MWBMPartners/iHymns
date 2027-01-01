@@ -138,7 +138,7 @@ const sheetUsers = linkUserFiles(true);
 const sectionLinkSrc = load('SectionLink.swift');
 const good = rules(shellSrc, rootSrc, barSrc, pathsSrc, listFiles, users, sectionLinkSrc, sheetUsers);
 good.forEach(([n, c]) => check(n, c));
-check('the five list sections are derived (home, songbooks, search, favorites, setlists)', JSON.stringify(listFiles.map((x) => x[0])) === JSON.stringify(['home', 'songbooks', 'search', 'favorites', 'setlists']));
+check('the six list sections are derived (home, search, number, songbooks, library, shuffle)', JSON.stringify(listFiles.map((x) => x[0])) === JSON.stringify(['home', 'search', 'number', 'songbooks', 'library', 'shuffle']));
 
 // Mutation proof on the REAL source: each edit below must break EXACTLY the rules named (by words in the rule's
 // name), so none can be green by accident and none breaks something it should not. Matching is by name, not by

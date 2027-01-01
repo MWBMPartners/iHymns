@@ -34,7 +34,7 @@ public struct HelpView: View {
     public var body: some View {
         List {
             Section("Browse & Search") {
-                Text("Use the Songbooks tab to explore a hymnal, or the Search tab to find a song by title, number, or songbook. Tap the filter icon to narrow results by language. Know the hymn number? Tap \"Go to a Song Number\" on Home, or \"Go to Number…\" in a song's ... menu (Go menu on a Mac), type it and press Go.")
+                Text("Use Songbooks to explore a hymnal, or Search to find a song by title, number, or songbook. Tap the filter icon to narrow results by language. Know the hymn number? Open Number, tap \"Go to a Song Number\" on Home, or \"Go to Number…\" in a song's ... menu (Go menu on a Mac), type it and press Go.")
                 Text("Tap Shuffle at the top of Home, Search or Songbooks for a random song; touch and hold it to pick the songbook first. In a song, the ... menu has Another Random Song.")
                 #if os(iOS)
                 Text("You can also shake to shuffle: turn on Shake to Shuffle in Settings. It stays quiet while you type, while there is something to undo, during a set-list service or live session, and while you are using a TV or outside screen.")
@@ -44,10 +44,10 @@ public struct HelpView: View {
                 Text("Open any song to read its lyrics. Tap Aa to change the text size, letter style and line spacing or to show chords; you can also pinch the words to resize them. The ... menu holds Compare, Save for Offline and Share, and the song's recording and sheet music appear under About this song.")
             }
             Section("Favourites & Setlists") {
-                Text("Tap the heart icon on a song to favourite it. Build a setlist from the Setlists tab, add songs to it, then share it with your team.")
+                Text("Tap the heart icon on a song to favourite it. My Library holds your favourites, set lists, saved songs and history: choose which at the top. Build a set list there, add songs to it, then share it with your team.")
             }
             Section("Live Sessions") {
-                Text("Open the Live tab to follow along in real time. Tap \"Join with a Code…\" and enter the code from the venue screen or your worship leader — no sign-in needed. If you're signed in, tap \"Go Live\" to broadcast the songs you open, then share the code shown with your group.")
+                Text("Open Live & TV (the button at the top of Home on an iPhone) to follow along in real time. Tap \"Join with a Code…\" and enter the code from the venue screen or your worship leader — no sign-in needed. If you're signed in, tap \"Go Live\" to broadcast the songs you open, then share the code shown with your group.")
             }
             Section("Show on a Screen & Two Windows") {
                 Text("On an iPhone or iPad, open a song, tap More at the bottom, then \"Show on Screen\" to put the words on a projector, TV or AirPlay screen while your phone stays the remote. Only confirmed public-domain songs can be shown this way. On an iPad or an open iPhone Duo, \"Open in New Window\" shows another song or a set list beside the first.")

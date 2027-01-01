@@ -36,7 +36,7 @@ public struct SearchSongsIntent: ShowInAppSearchResultsIntent {
             navigationState.pendingDeepLink = .song(id)
         case .showSearch:
             rootViewModel.searchText = words
-            navigationState.selectedSection = .search
+            navigationState.go(to: .search)
         }
         return .result()
     }

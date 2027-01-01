@@ -52,10 +52,19 @@ function buttonFaults(files) {
     return faults;
 }
 
+/** Every change of section goes through `go(to:)`, so a section with no tab is never selected. */
+function directSelections(files) {
+    return [...files]
+        .filter(([p]) => !/\/AppNavigationState[A-Za-z+]*\.swift$/.test(p))
+        .filter(([, s]) => /\b(navigationState|navigation|mailbox|target|state)\??\.selectedSection\s*=(?!=)/.test(s))
+        .map(([p]) => p);
+}
+
 assert.ok(sources.size > 100, 'found the Swift sources');
 assert.deepStrictEqual(serverPicks(sources), []);
 assert.deepStrictEqual(shakeFaults(sources), []);
 assert.deepStrictEqual(buttonFaults(sources), []);
+assert.deepStrictEqual(directSelections(sources), []);
 
 // Each rule must be able to fail.
 const broken = (suffix, change) =>
@@ -64,5 +73,7 @@ assert.strictEqual(serverPicks(broken('/SongShuffle.swift', (s) => `${s}\nlet x 
 assert.ok(shakeFaults(broken('/ShakeSupport.swift', (s) => s.replace('ShakeRules.allows(', 'skip('))).length > 0);
 assert.ok(shakeFaults(broken('/HomeView.swift', (s) => `${s}\nfunc motionEnded() {}`)).length > 0);
 assert.deepStrictEqual(buttonFaults(broken('/HomeView.swift', (s) => s.replace('.shuffleToolbar(', '.x('))), ['HomeView.swift']);
+
+assert.strictEqual(directSelections(broken('/LiveStatusBanner.swift', (s) => `${s}\nnavigationState.selectedSection = .live`)).length, 1);
 
 console.log('Apple number, shuffle and shake rules: passed.');

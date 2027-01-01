@@ -31,13 +31,15 @@ public struct OfflineStorageView: View {
     @State private var viewModel: OfflineStorageViewModel
     @State private var isPresentingRemoveAllConfirmation = false
 
+    @Environment(\.ihShelfTitle) private var shelfTitle
+
     public init(rootViewModel: AppRootViewModel) {
         _viewModel = State(initialValue: OfflineStorageViewModel(rootViewModel: rootViewModel))
     }
 
     public var body: some View {
         content
-            .navigationTitle("Storage & Offline")
+            .navigationTitle(shelfTitle ?? "Storage & Offline")
             .task { await viewModel.loadIfNeeded() }
             .alert("Remove All Downloads?", isPresented: $isPresentingRemoveAllConfirmation) {
                 Button("Cancel", role: .cancel) {}
@@ -114,6 +116,11 @@ public struct OfflineStorageView: View {
     }
 
     private func savedSongRow(_ song: SavedSongInfo) -> some View {
+        // In My Library a saved song opens when tapped.
+        ShelfSongRow(songId: song.songId) { savedSongText(song) }
+    }
+
+    private func savedSongText(_ song: SavedSongInfo) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(song.title.isEmpty ? song.songId.rawValue : song.title)
             Text(song.songbookAbbreviation)

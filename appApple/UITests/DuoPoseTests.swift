@@ -325,7 +325,7 @@ final class DuoPoseTests: DuoUITestCase {
         XCTAssertLessThan(aa.frame.maxY, tabBar.frame.minY, "Aa is above the tab bar, not under it")
         XCTAssertLessThan(aa.frame.minY, 120, "Aa is in the top bar")
         aa.tap(); Thread.sleep(forTimeInterval: 1.5); shot(app, "r2-aa-opened")
-        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label == 'Favourites' AND isSelected == true")).firstMatch.exists, "Aa did not open Favourites")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label == 'My Library' AND isSelected == true")).firstMatch.exists, "Aa did not open My Library")
         XCTAssertTrue(app.buttons["Done"].firstMatch.exists || app.sliders.firstMatch.exists || app.steppers.firstMatch.exists || app.switches.firstMatch.exists, "the reading options panel opened")
     }
 

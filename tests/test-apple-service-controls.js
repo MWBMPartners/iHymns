@@ -80,7 +80,7 @@ function judgeIntents(src) {
         if (byName[name] && !/openAppWhenRun = false/.test(byName[name])) p.push(name + ' opens the app (a step must work without leaving what you are doing)');
     }
     if (!byName.WhatIsNextInServiceIntent || !/reply\(forLook: RemoteControlRelayHub\.shared\.serviceRun\)/.test(byName.WhatIsNextInServiceIntent) || /performServiceStep/.test(byName.WhatIsNextInServiceIntent)) p.push('"what is next" must look without stepping');
-    if (!byName.ResumeServiceIntent || /performServiceStep/.test(byName.ResumeServiceIntent) || !/selectedSection = \.setlists/.test(byName.ResumeServiceIntent)) p.push('resume must only look, and open the set lists when no service is open');
+    if (!byName.ResumeServiceIntent || /performServiceStep/.test(byName.ResumeServiceIntent) || !/libraryShelf = \.setlists\s+navigationState\.go\(to: \.library\)/.test(byName.ResumeServiceIntent)) p.push('resume must only look, and open the set lists when no service is open');
     const dialog = /var dialog: IntentDialog \{[\s\S]*?\n    \}\n/.exec(code);
     if (!dialog) return p.concat('the spoken sentences are not found');
     for (const c of ['noService', 'place', 'movedUnknownPlace', 'atStart', 'atEnd']) if (!new RegExp('case \\.' + c + '\\b').test(dialog[0])) p.push('no spoken sentence for ' + c);

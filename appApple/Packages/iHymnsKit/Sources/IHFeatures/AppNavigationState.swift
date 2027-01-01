@@ -54,6 +54,34 @@ public final class AppNavigationState {
     /// `RootContainerView`'s pre-#185 default exactly (no behaviour change
     /// for anyone who never touches a keyboard shortcut).
     public var selectedSection: RootSection = .home
+    /// The iPhone's bottom bar while the width is narrow; `nil` when every section has room.
+    public private(set) var phoneTabs: [RootSection]?
+    /// A section that is not in the bar, shown as a sheet.
+    public var sheetSection: RootSection?
+    /// The shelf showing in My Library.
+    public var libraryShelf: LibraryShelf = .favorites
+
+    /// The one way to change section (#2580).
+    public func go(to section: RootSection) {
+        if let phoneTabs, !phoneTabs.contains(section) {
+            sheetSection = section
+        } else {
+            sheetSection = nil
+            selectedSection = section
+        }
+    }
+
+    /// The width changed (or a Duo was opened or closed): keep the reader's section on screen.
+    public func fit(phoneTabs: [RootSection]?) {
+        self.phoneTabs = phoneTabs
+        if let phoneTabs, !phoneTabs.contains(selectedSection) {
+            sheetSection = selectedSection
+            selectedSection = .home
+        } else if let sheet = sheetSection, phoneTabs?.contains(sheet) ?? true {
+            sheetSection = nil
+            selectedSection = sheet
+        }
+    }
 
     /// Whether the "Keyboard Shortcuts" help sheet (`KeyboardShortcutsOverlayView`)
     /// is currently presented — flipped `true` by the Mac ⌘/ command or a
@@ -199,60 +227,4 @@ public final class AppNavigationState {
     public var bottomStripHeight: CGFloat = 0
 
     public init() {}
-}
-
-/// The top-level screens `RootContainerView` switches between — a tab on
-/// iPhone, a sidebar row on iPad/Mac/vision. `public` (moved out of
-/// `RootContainerView.swift`, where it was `private`) so `IHymnsApp.swift`'s
-/// Mac `CommandGroup` can target one by name (e.g. `navigationState
-/// .selectedSection = .search` for ⌘F).
-public enum RootSection: String, CaseIterable, Identifiable, Hashable, Sendable, Codable {
-    case home
-    case songbooks
-    case search
-    case favorites
-    case setlists
-    case live
-    // The former standalone `.account` section became `.settings`: the
-    // Settings screen (`SettingsView`) NESTS the account UI inside it (an
-    // "Account" row → `AccountView`), matching the conventional iOS "Apple
-    // ID sits at the top of Settings" shape and keeping the compact
-    // `TabView` at 7 tabs rather than overflowing into a system "More" tab.
-    case settings
-
-    public var id: String { rawValue }
-
-    public var title: String {
-        switch self {
-        case .home: "Home"
-        case .songbooks: "Songbooks"
-        case .search: "Search"
-        case .favorites: "Favourites"
-        case .setlists: "Setlists"
-        case .live: "Live"
-        case .settings: "Settings"
-        }
-    }
-
-    public var systemImage: String {
-        switch self {
-        case .home: "house"
-        case .songbooks: "books.vertical"
-        case .search: "magnifyingglass"
-        case .favorites: "heart"
-        case .setlists: "list.bullet.rectangle.portrait"
-        case .live: "dot.radiowaves.left.and.right"
-        case .settings: "gearshape"
-        }
-    }
-
-    /// A single digit `1`–`7`, matching this section's position in
-    /// `allCases` — the Mac `CommandGroup`'s ⌘1…⌘7 section-switch shortcuts
-    /// key off this so the menu labels/shortcuts and this enum's case order
-    /// can never drift apart into two competing "which number is Search?"
-    /// sources of truth.
-    public var keyboardShortcutDigit: Character {
-        let index = Self.allCases.firstIndex(of: self) ?? 0
-        return Character("\(index + 1)")
-    }
 }

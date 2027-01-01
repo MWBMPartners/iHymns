@@ -29,7 +29,7 @@ public struct StartServiceIntent: AppIntent {
             throw AppIntentGateError.signInRequired
         }
         let code = try await rootViewModel.goLive()
-        navigationState.selectedSection = .live
+        navigationState.go(to: .live)
         return .result(dialog: "You're live. Your join code is \(code).")
     }
 }

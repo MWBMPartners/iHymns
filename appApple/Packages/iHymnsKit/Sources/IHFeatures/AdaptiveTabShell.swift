@@ -38,9 +38,17 @@ struct AdaptiveTabShell: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    private let plan = TabPlan()
+
+    /// A phone's width, upright or sideways. An open iPhone Duo and an iPad have room for everything.
+    private var isNarrow: Bool { horizontalSizeClass == .compact || verticalSizeClass == .compact }
+
+    private func fitTabs() { navigationState.fit(phoneTabs: isNarrow ? plan.chosen : nil) }
+
     var body: some View {
         TabView(selection: $navigationState.selectedSection) {
-            ForEach(RootSection.allCases) { section in
+            ForEach(plan.order) { section in
                 Tab(section.title, systemImage: section.systemImage, value: section) {
                     sectionContent(section)
                         // S1 (#2403, D-125): ordinary pages end above the now-playing strip, so their last rows can be scrolled
@@ -61,9 +69,16 @@ struct AdaptiveTabShell: View {
                             navigationState.tabContentBottomInset = inset
                         }
                 }
+                .hidden(!plan.isShown(section, wide: !isNarrow))
             }
         }
         .tabViewStyle(.sidebarAdaptable)
+        // A section with no tab here (Settings, Live & TV) opens over the top.
+        .sheet(item: $navigationState.sheetSection) { section in
+            sectionContent(section, isSheet: true)
+                .ihSheetScope()
+        }
+        .onChange(of: isNarrow) { _, _ in fitTabs() }
         .onChange(of: horizontalSizeClass == .compact && navigationState.songPageShowing, initial: true) { _, hidden in
             navigationState.tabBarHiddenForSong = hidden
         }
@@ -73,6 +88,7 @@ struct AdaptiveTabShell: View {
         // (before any link from launch, which always wins: `restore` skips what a link already chose).
         .onAppear {
             restorePlaceOnce()
+            fitTabs()
             #if DEBUG
             openDemoServiceIfAsked()
             #endif
@@ -156,12 +172,14 @@ struct AdaptiveTabShell: View {
     }
 
     @ViewBuilder
-    private func sectionContent(_ section: RootSection) -> some View {
+    private func sectionContent(_ section: RootSection, isSheet: Bool = false) -> some View {
         if section.hasListAndSongSplit {
-            ListAndSongSplit(section: section, viewModel: viewModel, navigationState: navigationState) { sectionRoot(section) }
+            ListAndSongSplit(section: section, viewModel: viewModel, navigationState: navigationState) {
+                sectionRoot(section).modifier(SheetDoneButton(shown: isSheet, navigationState: navigationState))
+            }
         } else {
             NavigationStack(path: navigationState.pathBinding(for: section)) {
-                sectionRoot(section)
+                sectionRoot(section).modifier(SheetDoneButton(shown: isSheet, navigationState: navigationState))
             }
         }
     }
@@ -172,8 +190,9 @@ struct AdaptiveTabShell: View {
         case .home: HomeView(rootViewModel: viewModel)
         case .songbooks: SongbooksView(rootViewModel: viewModel)
         case .search: CatalogueListView(viewModel: viewModel)
-        case .favorites: FavoritesView(rootViewModel: viewModel)
-        case .setlists: SetlistsView(rootViewModel: viewModel)
+        case .number: NumberSectionView(rootViewModel: viewModel)
+        case .library: LibraryView(rootViewModel: viewModel)
+        case .shuffle: ShuffleSectionView(rootViewModel: viewModel)
         case .live: LiveHubView(rootViewModel: viewModel)
         case .settings: SettingsView(rootViewModel: viewModel, settings: settingsViewModel)
         }
@@ -181,6 +200,19 @@ struct AdaptiveTabShell: View {
 }
 
 /// Everything `reconcilePersonalPlace` reads, so the shell re-checks when any of it changes.
+private struct SheetDoneButton: ViewModifier {
+    let shown: Bool
+    let navigationState: AppNavigationState
+
+    func body(content: Content) -> some View {
+        content.toolbar {
+            if shown {
+                ToolbarItem(placement: .cancellationAction) { Button("Done") { navigationState.sheetSection = nil } }
+            }
+        }
+    }
+}
+
 private struct PersonalPlaceInputs: Equatable {
     let finishedRestore: Bool
     let signedIn: Bool

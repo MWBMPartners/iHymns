@@ -86,9 +86,12 @@ public enum ScreenshotDemo {
     public static func applyLaunchRoute(model: AppRootViewModel, navigation: AppNavigationState) {
         if let query = argument("-IHYMNS_DEMO_QUERY") { model.searchText = query }
         switch argument("-IHYMNS_DEMO_SCREEN") {
-        case "songbooks": navigation.selectedSection = .songbooks
-        case "search": navigation.selectedSection = .search
-        case "settings": navigation.selectedSection = .settings
+        case "songbooks": navigation.go(to: .songbooks)
+        case "search": navigation.go(to: .search)
+        case "number": navigation.go(to: .number)
+        case "library": navigation.go(to: .library)
+        case "live": navigation.go(to: .live)
+        case "settings": navigation.go(to: .settings)
         case "song":
             if let id = SongID(rawValue: argument("-IHYMNS_DEMO_SONG") ?? "HYM-0001") {
                 // Wait until the first screen exists, so the app's own change

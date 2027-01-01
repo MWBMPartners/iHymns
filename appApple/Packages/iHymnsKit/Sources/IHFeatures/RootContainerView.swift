@@ -114,13 +114,13 @@ import SwiftUI
 /// window, a 3-column `NavigationSplitView` everywhere with room for a
 /// section sidebar.
 public struct RootContainerView: View {
-    private let viewModel: AppRootViewModel
+    let viewModel: AppRootViewModel
 
     /// Which top-level section is showing, plus whether the
     /// keyboard-shortcuts help sheet is open (#185) — see
     /// `AppNavigationState.swift`'s header for why this moved out of a
     /// local `@State` here.
-    @Bindable private var navigationState: AppNavigationState
+    @Bindable var navigationState: AppNavigationState
 
     /// The most recently resolved inbound Universal Link / Handoff
     /// continuation, set by `IHymnsApp.swift`'s `.onOpenURL`/
@@ -147,7 +147,7 @@ public struct RootContainerView: View {
     /// the `Settings` section's `SettingsView`. `@State` with a default-value
     /// initializer so it's built exactly once at first `body` evaluation,
     /// reading whatever was last persisted to `UserDefaults.standard`.
-    @State private var settingsViewModel = SettingsViewModel()
+    @State var settingsViewModel = SettingsViewModel()
 
     /// The ONE `NowPlayingViewModel` this app run uses (#1441).
     @State private var nowPlayingViewModel = NowPlayingViewModel()
@@ -277,6 +277,7 @@ public struct RootContainerView: View {
         presentedDeepLink = nil
         navigationState.isPresentingKeyboardShortcutsHelp = false
         navigationState.isPresentingNumberEntry = false
+        navigationState.sheetSection = nil
         let section = navigationState.selectedSection.hasListAndSongSplit ? navigationState.selectedSection : .search
         navigationState.show(.song(songId), in: section)
         return true
@@ -284,7 +285,7 @@ public struct RootContainerView: View {
         return false
         #endif
     }
-    private var liveStatusBanner: some View { LiveStatusBanner(rootViewModel: viewModel, navigationState: navigationState) }
+    var liveStatusBanner: some View { LiveStatusBanner(rootViewModel: viewModel, navigationState: navigationState) }
     /// Persists `IHSettingsStore.hasSeenOnboarding = true` — see the
     /// `.sheet(onDismiss:)` call above for why this fires regardless of
     /// which affordance closed the sheet.
@@ -355,56 +356,6 @@ public struct RootContainerView: View {
         await viewModel.loadFavoritesIfNeeded()
         viewModel.resumeLiveIfPossible()
     }
-
-    #if os(macOS) || os(visionOS)
-    /// Mac/visionOS root: a 3-column `NavigationSplitView` —
-    /// a section-picker SIDEBAR (#1437's "sidebar section" ask), the chosen
-    /// section's own list as the CONTENT column, and the pushed song (or
-    /// the placeholder) as the DETAIL column.
-    private var splitView: some View {
-        NavigationSplitView {
-            // `List(selection:)` wants an OPTIONAL binding (a sidebar
-            // selection can be momentarily empty mid-diff); `navigationState
-            // .selectedSection` itself stays non-optional (simpler for
-            // `TabView`/the Mac commands, neither of which has a "nothing
-            // selected" state) — this small adapter bridges the two, folding
-            // a cleared selection straight back to `.home` rather than ever
-            // leaving the content column blank.
-            let sidebarSelection = Binding<RootSection?>(
-                get: { navigationState.selectedSection },
-                set: { navigationState.selectedSection = $0 ?? .home }
-            )
-            List(RootSection.allCases, selection: sidebarSelection) { section in
-                Label(section.title, systemImage: section.systemImage).tag(section)
-            }
-            .navigationTitle("iHymns")
-        } content: {
-            switch navigationState.selectedSection {
-            case .home:
-                HomeView(rootViewModel: viewModel)
-            case .songbooks:
-                SongbooksView(rootViewModel: viewModel)
-            case .search:
-                CatalogueListView(viewModel: viewModel)
-            case .favorites:
-                FavoritesView(rootViewModel: viewModel)
-            case .setlists:
-                SetlistsView(rootViewModel: viewModel)
-            case .live:
-                LiveHubView(rootViewModel: viewModel)
-            case .settings:
-                SettingsView(rootViewModel: viewModel, settings: settingsViewModel)
-            }
-        } detail: {
-            ContentUnavailableView(
-                "Select a Song",
-                systemImage: "music.note.list",
-                description: Text("Choose a song from the list to view its lyrics.")
-            )
-        }
-        .safeAreaInset(edge: .bottom) { liveStatusBanner }
-    }
-    #endif
 }
 
 // `RootSection` (#185: moved to `AppNavigationState.swift`, and made

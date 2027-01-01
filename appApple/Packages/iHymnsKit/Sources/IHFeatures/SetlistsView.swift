@@ -41,13 +41,15 @@ public struct SetlistsView: View {
     @State private var duplicateNotice: String?
     #endif
 
+    @Environment(\.ihShelfTitle) private var shelfTitle
+
     public init(rootViewModel: AppRootViewModel) {
         self.rootViewModel = rootViewModel
     }
 
     public var body: some View {
         content
-            .navigationTitle("Setlists")
+            .navigationTitle(shelfTitle ?? "Setlists")
             // #2283 — a list screen keeps the tab bar when the side strip is full.
             .ihToolbarPrefers(.tabBar)
             .ihStandaloneDestination(for: Setlist.self) { setlist in

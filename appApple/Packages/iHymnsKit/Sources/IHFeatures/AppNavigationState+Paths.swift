@@ -38,7 +38,7 @@ extension AppNavigationState {
     /// `value` must be one of the types the section's views register with
     /// `.navigationDestination(for:)` (`SongID`, `SongPagerRequest`, `Songbook`, `Setlist`).
     public func open<Value: Hashable>(_ value: Value, in section: RootSection) {
-        selectedSection = section
+        go(to: section)
         var path = paths[section] ?? NavigationPath()
         path.append(value)
         paths[section] = path
@@ -49,7 +49,7 @@ extension AppNavigationState {
     /// type known to be `Codable` at the call site, so a generic `Hashable` call would make the whole saved
     /// path unwritable (`NavigationPath.codable` answers `nil`).
     public func open<Value: Hashable & Codable>(_ value: Value, in section: RootSection) {
-        selectedSection = section
+        go(to: section)
         var path = paths[section] ?? NavigationPath()
         path.append(value)
         paths[section] = path
@@ -80,7 +80,7 @@ extension AppNavigationState {
     /// "tapped" can never behave differently. Replaces whatever was there, including screens pushed on
     /// top of it, and makes a folded (closed) phone show the song side.
     public func show(_ route: SectionRoute, in section: RootSection) {
-        selectedSection = section
+        go(to: section)
         paths[section] = nil
         selection[section] = route
         compactColumn[section] = .detail
@@ -178,7 +178,7 @@ extension RootSection {
     /// side and the song on the other. Live and Settings are menus of controls, not lists of songs.
     var hasListAndSongSplit: Bool {
         switch self {
-        case .home, .songbooks, .search, .favorites, .setlists: true
+        case .home, .search, .number, .songbooks, .library, .shuffle: true
         case .live, .settings: false
         }
     }

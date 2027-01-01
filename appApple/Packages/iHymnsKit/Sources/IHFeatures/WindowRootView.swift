@@ -93,14 +93,15 @@ public struct WindowRootView: View {
     /// A service handed off from another device (#2305 A6): decided from THIS device's own live set lists, by slot.
     /// Missing set list or slot: land on the set lists, start nothing.
     private func continueService(_ target: ServiceHandoff.Target) {
+        navigationState.libraryShelf = .setlists
         switch ServiceHandoff.resolve(target, in: rootViewModel.setlists) {
         case .openService(let songId, let slot):
             let context = SongNavigationContext(songIds: rootViewModel.setlists.first { $0.id == target.setlistId }?.songs.map(\.songId) ?? [songId])
-            navigationState.show(.pager(SongPagerRequest(songId: songId, context: context, setlistId: target.setlistId, slot: slot)), in: .setlists)
+            navigationState.show(.pager(SongPagerRequest(songId: songId, context: context, setlistId: target.setlistId, slot: slot)), in: .library)
         case .openSetlist(let id):
-            navigationState.show(.setlist(id), in: .setlists)
+            navigationState.show(.setlist(id), in: .library)
         case .missing:
-            navigationState.selectedSection = .setlists
+            navigationState.go(to: .library)
         }
     }
 

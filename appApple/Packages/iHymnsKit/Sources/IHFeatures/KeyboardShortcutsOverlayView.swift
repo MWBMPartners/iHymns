@@ -43,11 +43,11 @@ struct KeyboardShortcutDescription: Identifiable {
 enum KeyboardShortcutCatalog {
     static let shortcuts: [KeyboardShortcutDescription] = [
         KeyboardShortcutDescription(keys: "⌘1", action: "Go to Home"),
-        KeyboardShortcutDescription(keys: "⌘2", action: "Go to Songbooks"),
-        KeyboardShortcutDescription(keys: "⌘3", action: "Go to Search"),
-        KeyboardShortcutDescription(keys: "⌘4", action: "Go to Favourites"),
-        KeyboardShortcutDescription(keys: "⌘5", action: "Go to Setlists"),
-        KeyboardShortcutDescription(keys: "⌘6", action: "Go to Live"),
+        KeyboardShortcutDescription(keys: "⌘2", action: "Go to Search"),
+        KeyboardShortcutDescription(keys: "⌘3", action: "Go to Number"),
+        KeyboardShortcutDescription(keys: "⌘4", action: "Go to Songbooks"),
+        KeyboardShortcutDescription(keys: "⌘5", action: "Go to \(RootSection.library.title)"),
+        KeyboardShortcutDescription(keys: "⌘6", action: "Go to \(RootSection.live.title)"),
         KeyboardShortcutDescription(keys: "⌘7", action: "Go to Settings"),
         KeyboardShortcutDescription(keys: "⌘F", action: "Find (jump to Search)"),
         KeyboardShortcutDescription(keys: "⇧⌘G", action: "Go to a song number (Mac)"),

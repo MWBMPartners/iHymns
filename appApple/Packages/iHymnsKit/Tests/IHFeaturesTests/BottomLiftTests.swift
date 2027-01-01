@@ -92,7 +92,7 @@ struct BottomLiftTests {
         let page = UUID()
         s.selectedSection = .home
         s.songPages[page] = true
-        s.songPageSections[page] = .favorites
+        s.songPageSections[page] = .library
         #expect(s.bottomLift == 83)
     }
 

@@ -26,7 +26,7 @@ struct LiveStatusBanner: View {
         if rootViewModel.liveState != .idle {
             HStack(spacing: 12) {
                 Button {
-                    navigationState.selectedSection = .live
+                    navigationState.go(to: .live)
                 } label: {
                     Label(label, systemImage: "dot.radiowaves.left.and.right")
                         .font(.subheadline.weight(.semibold))

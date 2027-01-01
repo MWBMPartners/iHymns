@@ -194,13 +194,7 @@ struct IHymnsApp: App {
             // mirroring `RootSection.keyboardShortcutDigit`'s numbering so
             // the menu and this list can never silently drift apart.
             CommandMenu("Go") {
-                sectionCommand(.home)
-                sectionCommand(.songbooks)
-                sectionCommand(.search)
-                sectionCommand(.favorites)
-                sectionCommand(.setlists)
-                sectionCommand(.live)
-                sectionCommand(.settings)
+                ForEach(RootSection.sidebar) { sectionCommand($0) }
                 // #2404, D-121: the standard Command-[ "go back" for pushed screens. Command-[ ONLY: Escape is
                 // not bound, because it must keep closing sheets. Off when nothing is pushed.
                 Button("Back") { navigationState?.goBack() }
@@ -215,7 +209,7 @@ struct IHymnsApp: App {
                 // search field" (Safari, Mail, Xcode all use ⌘F for their
                 // own in-window find/search) — here it means "switch to the
                 // Search section," the closest equivalent this app has.
-                Button("Find") { navigationState?.selectedSection = .search }
+                Button("Find") { navigationState?.go(to: .search) }
                     .keyboardShortcut("f", modifiers: .command)
             }
             // `.after(.help)` APPENDS to the existing Help menu rather than
@@ -241,7 +235,7 @@ struct IHymnsApp: App {
     /// OUTER `.commands { }` scene modifier itself uses `@CommandsBuilder`.
     @ViewBuilder
     private func sectionCommand(_ section: RootSection) -> some View {
-        Button(section.title) { navigationState?.selectedSection = section }
+        Button(section.title) { navigationState?.go(to: section) }
             .keyboardShortcut(KeyEquivalent(section.keyboardShortcutDigit), modifiers: .command)
     }
     #endif

@@ -27,8 +27,20 @@ struct ViewingHistoryView: View {
     @State private var busy = false
     @State private var isConfirmingClear = false
 
+    @Environment(\.ihShelfTitle) private var shelfTitle
+
     var body: some View {
-        NavigationStack {
+        if shelfTitle == nil {
+            NavigationStack {
+                list.toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
+            }
+            .ihProfileSheetSize()
+        } else {
+            list
+        }
+    }
+
+    private var list: some View {
             List {
                 if let problem {
                     Section {
@@ -58,10 +70,7 @@ struct ViewingHistoryView: View {
                 }
             }
             .ihAnnounce(problem)
-            .navigationTitle("Viewing History")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
-            }
+            .navigationTitle(shelfTitle ?? "Viewing History")
             .task { await load() }
             .refreshable { await load() }
             .confirmationDialog(HistoryControlsMessages.clearTitle, isPresented: $isConfirmingClear, titleVisibility: .visible) {
@@ -70,16 +79,16 @@ struct ViewingHistoryView: View {
             } message: {
                 Text(HistoryControlsMessages.clearMessage)
             }
-        }
-        .ihProfileSheetSize()
     }
 
     @ViewBuilder
     private func row(_ song: ViewedSong) -> some View {
         HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(song.title).font(.headline)
-                if let detail = detail(song) { Text(detail).font(.footnote).foregroundStyle(.secondary) }
+            ShelfSongRow(songId: song.songId) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(song.title).font(.headline)
+                    if let detail = detail(song) { Text(detail).font(.footnote).foregroundStyle(.secondary) }
+                }
             }
             Spacer(minLength: 8)
             Button("Remove", role: .destructive) { Task { await remove(song) } }

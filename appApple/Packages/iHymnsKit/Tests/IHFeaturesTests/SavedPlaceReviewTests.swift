@@ -21,11 +21,11 @@ struct SavedPlaceReviewTests {
     @Test("A pager opened from a deleted set list is dropped; one from an existing set list stays")
     func prunesPagers() {
         let state = AppNavigationState()
-        state.show(pager("HYM-0001", setlistId: "gone"), in: .setlists)
+        state.show(pager("HYM-0001", setlistId: "gone"), in: .library)
         state.show(pager("HYM-0002", setlistId: "kept"), in: .home)
         state.show(pager("HYM-0003", setlistId: nil), in: .search)
         SavedPlace.pruneSetlists(in: state, existingIds: ["kept"])
-        #expect(state.selection[.setlists] == nil)
+        #expect(state.selection[.library] == nil)
         #expect(state.selection[.home] != nil)
         #expect(state.selection[.search] != nil)
     }
@@ -33,11 +33,11 @@ struct SavedPlaceReviewTests {
     @Test("Signed out clears set list picks and set list pagers, and keeps ordinary songs")
     func clearsPersonal() {
         let state = AppNavigationState()
-        state.show(.setlist("a"), in: .setlists)
+        state.show(.setlist("a"), in: .library)
         state.show(pager("HYM-0001", setlistId: "a"), in: .home)
         state.show(.song(song("HYM-0002")), in: .search)
         SavedPlace.clearPersonal(in: state)
-        #expect(state.selection[.setlists] == nil)
+        #expect(state.selection[.library] == nil)
         #expect(state.selection[.home] == nil)
         #expect(state.selection[.search] != nil)
     }

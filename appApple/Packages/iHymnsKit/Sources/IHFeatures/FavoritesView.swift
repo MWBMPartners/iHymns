@@ -27,6 +27,7 @@ public struct FavoritesView: View {
     private let rootViewModel: AppRootViewModel
 
     @State private var isPresentingLogin = false
+    @Environment(\.ihShelfTitle) private var shelfTitle
 
     public init(rootViewModel: AppRootViewModel) {
         self.rootViewModel = rootViewModel
@@ -34,7 +35,7 @@ public struct FavoritesView: View {
 
     public var body: some View {
         content
-            .navigationTitle("Favourites")
+            .navigationTitle(shelfTitle ?? "Favourites")
             // #2283 — a list screen keeps the tab bar when the side strip is full.
             .ihToolbarPrefers(.tabBar)
             .ihStandaloneDestination(for: SongID.self) { songId in

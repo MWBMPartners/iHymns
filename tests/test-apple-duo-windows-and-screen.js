@@ -51,7 +51,7 @@ const rules = (S, map, plistTexts) => {
         /* 6 */ ['a window marks itself active when its scene is active', /registry\.markActive\(id:\s*windowId\)/.test(win) && /scenePhase/.test(win)],
         /* 7 */ ['a window drains the mailbox when an intent writes to it', /registry\.mailbox\.pendingDeepLink[^]*?drainMailbox\(\)/.test(win) && /registry\.mailbox\.selectedSection[^]*?drainMailbox\(\)/.test(win)],
         /* 8 */ ['Mac menu commands act on the focused window', /@FocusedValue\(\\\.ihWindowNavigation\)/.test(app) && /focusedSceneValue\(\\\.ihWindowNavigation,\s*navigationState\)/.test(win)],
-        /* 9 */ ['the mailbox goes to the active window and empties itself', /target\.pendingDeepLink\s*=\s*link/.test(reg) && /mailbox\.pendingDeepLink\s*=\s*nil/.test(reg) && /mailbox\.selectedSection\s*=\s*\.home/.test(reg)],
+        /* 9 */ ['the mailbox goes to the active window and empties itself', /target\.pendingDeepLink\s*=\s*link/.test(reg) && /mailbox\.pendingDeepLink\s*=\s*nil/.test(reg) && /mailbox\.go\(to:\s*\.home\)/.test(reg)],
         /* 10 */ ['a new window is failure-safe: needs multiple scenes and handles an error from the system', /supportsMultipleScenes/.test(act) && /activateSceneSession\(for:\s*request\)\s*\{/.test(act) && /onFailure\(/.test(act)],
         /* 11 */ ['the song fetch for the outside screen is the normal API call only (server filters, D-017)', presenterBuilders(map).length === 1 && /songDetail\(id:\s*id\)/.test(presenterBuilders(map)[0][1])],
         /* 12 */ ['the presenter reads nothing but that fetch: no network, disk or offline store of its own', pres.length > 200 && !/URLSession|apiClient|offlineStore|FileManager|UserDefaults|IHAPI/.test(pres)],

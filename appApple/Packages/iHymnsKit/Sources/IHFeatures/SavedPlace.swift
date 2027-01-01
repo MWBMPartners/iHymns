@@ -28,18 +28,28 @@ public struct SavedPlace: Codable, Equatable, Sendable {
     /// happens when a value of a type that is not `Codable` was pushed). The pick is still kept; only the
     /// screens on top of it are lost, and this list says so out loud instead of dropping them silently.
     public var unsavedPathSections: [String] = []
+    public var libraryShelf: String?
 
     public init() {}
 
-    private enum CodingKeys: String, CodingKey { case version, selectedSection, selections, paths, unsavedPathSections }
+    private enum CodingKeys: String, CodingKey { case version, selectedSection, selections, paths, unsavedPathSections, libraryShelf }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         version = try c.decodeIfPresent(Int.self, forKey: .version) ?? SavedPlace.currentVersion
-        selectedSection = try c.decodeIfPresent(RootSection.self, forKey: .selectedSection)
+        // A section this version does not know must not lose the rest of the saved place.
+        let name = try c.decodeIfPresent(String.self, forKey: .selectedSection)
+        selectedSection = name.flatMap(RootSection.init(savedName:))
+        libraryShelf = try c.decodeIfPresent(String.self, forKey: .libraryShelf)
+        if name == "setlists" { libraryShelf = LibraryShelf.setlists.rawValue }
         selections = try c.decodeIfPresent([String: Data].self, forKey: .selections) ?? [:]
         paths = try c.decodeIfPresent([String: Data].self, forKey: .paths) ?? [:]
         unsavedPathSections = try c.decodeIfPresent([String].self, forKey: .unsavedPathSections) ?? []
+        // Places saved under the old Favourites and Setlists sections move to My Library.
+        for old in name == "favorites" ? ["favorites", "setlists"] : ["setlists", "favorites"] {
+            if let data = selections.removeValue(forKey: old), selections["library"] == nil { selections["library"] = data }
+            if let data = paths.removeValue(forKey: old), paths["library"] == nil { paths["library"] = data }
+        }
     }
 
     // MARK: - Capture and restore
@@ -48,7 +58,8 @@ public struct SavedPlace: Codable, Equatable, Sendable {
     @MainActor
     public static func capture(from state: AppNavigationState) -> SavedPlace {
         var place = SavedPlace()
-        place.selectedSection = state.selectedSection
+        place.selectedSection = state.sheetSection ?? state.selectedSection
+        place.libraryShelf = state.libraryShelf == .favorites ? nil : state.libraryShelf.rawValue
         for section in RootSection.allCases where section.hasListAndSongSplit {
             if let route = state.selection[section], let data = try? JSONEncoder().encode(route) {
                 place.selections[section.rawValue] = data
@@ -80,7 +91,8 @@ public struct SavedPlace: Codable, Equatable, Sendable {
             }
         }
         // A launch route (a demo screen, a link) may already have picked a section; only fill in Home.
-        if state.selectedSection == .home, let selectedSection { state.selectedSection = selectedSection }
+        if let shelf = libraryShelf.flatMap(LibraryShelf.init(rawValue:)) { state.libraryShelf = shelf }
+        if state.selectedSection == .home, let selectedSection { state.go(to: selectedSection) }
     }
 
     // MARK: - Storage form
@@ -124,6 +136,6 @@ public struct SavedPlace: Codable, Equatable, Sendable {
             if state.selection[section]?.isPersonal == true { state.clearSelection(section) }
             if case .pager(let request)? = state.selection[section], request.setlistId != nil { state.clearSelection(section) }
         }
-        state.popToRoot(.setlists)
+        if state.libraryShelf == .setlists { state.popToRoot(.library) }
     }
 }

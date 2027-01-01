@@ -90,7 +90,8 @@ public struct ResumeServiceIntent: AppIntent {
     public func perform() async throws -> some IntentResult & ProvidesDialog {
         let reply = ServiceVoiceControl.reply(forLook: RemoteControlRelayHub.shared.serviceRun)
         if reply == .noService {
-            navigationState.selectedSection = .setlists
+            navigationState.libraryShelf = .setlists
+            navigationState.go(to: .library)
             return .result(dialog: "No service is open. I've opened your set lists. Tap a song to start.")
         }
         return .result(dialog: reply.dialog)

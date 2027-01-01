@@ -32,11 +32,11 @@ struct AppNavigationPathsTests {
     func sectionsAreIndependent() {
         let state = AppNavigationState()
         state.open(SongID(rawValue: "HYM-0001")!, in: .search)
-        state.open(SongID(rawValue: "HYM-0002")!, in: .favorites)
-        state.open(SongID(rawValue: "HYM-0003")!, in: .favorites)
+        state.open(SongID(rawValue: "HYM-0002")!, in: .library)
+        state.open(SongID(rawValue: "HYM-0003")!, in: .library)
         state.selectedSection = .search
         #expect(state.depth(of: .search) == 1)
-        #expect(state.depth(of: .favorites) == 2)
+        #expect(state.depth(of: .library) == 2)
     }
 
     @Test("The binding reads and writes the shared path (what a layout change sees)")
@@ -78,11 +78,11 @@ struct AppNavigationPathsTests {
     func spreadIsPerSection() {
         let state = AppNavigationState()
         state.open(SongID(rawValue: "HYM-0001")!, in: .search)
-        state.open(SongID(rawValue: "HYM-0002")!, in: .favorites)
+        state.open(SongID(rawValue: "HYM-0002")!, in: .library)
         state.setSpread(true, in: .search)
         #expect(state.isSpread(in: .search))
-        #expect(!state.isSpread(in: .favorites))
-        state.selectedSection = .favorites
+        #expect(!state.isSpread(in: .library))
+        state.selectedSection = .library
         #expect(state.isSpread(in: .search))
         state.setSpread(false, in: .search)
         #expect(!state.isSpread(in: .search))
@@ -92,12 +92,12 @@ struct AppNavigationPathsTests {
     func popEndsSpread() {
         let state = AppNavigationState()
         state.open(SongID(rawValue: "HYM-0001")!, in: .search)
-        state.open(SongID(rawValue: "HYM-0002")!, in: .favorites)
+        state.open(SongID(rawValue: "HYM-0002")!, in: .library)
         state.setSpread(true, in: .search)
-        state.setSpread(true, in: .favorites)
+        state.setSpread(true, in: .library)
         state.popToRoot(.search)
         #expect(!state.spreadSections.contains(.search))
-        #expect(state.spreadSections.contains(.favorites))
+        #expect(state.spreadSections.contains(.library))
     }
 
     @Test("Go back pops one pushed screen of the shown section, and is off when nothing is pushed (D-121)")

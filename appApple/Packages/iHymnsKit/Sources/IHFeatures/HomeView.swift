@@ -68,6 +68,7 @@ public struct HomeView: View {
         .task { await viewModel.loadIfNeeded() }
         .numberEntrySheet(isPresented: $isEnteringNumber, rootViewModel: rootViewModel)
         .shuffleToolbar(rootViewModel: rootViewModel)
+        .homeSectionButtons()
         // #185 — pull-to-refresh: Home's Song of the Day is the one
         // network-backed piece of this screen (the resume/recently-viewed
         // sections are local-only), so a manual refresh here re-fetches
