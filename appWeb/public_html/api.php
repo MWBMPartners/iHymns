@@ -19807,11 +19807,6 @@ if ($action !== null) {
                    may edit licences; otherwise the submitted type is ignored
                    entirely (preserved from the stored row below), so validating
                    it would spuriously 400 a legitimate description-only edit. */
-                if ($canEditOrgLicences && !orgLicenceValidateType($db, $licenceType, true)) {
-                    sendJson(['error' => 'Unknown licence type.'], 400);
-                    break;
-                }
-
                 $stmt = $db->prepare('SELECT Id FROM tblOrganisations WHERE Slug = ? AND Id <> ?');
                 $stmt->bind_param('si', $slug, $id);
                 $stmt->execute();
@@ -19842,6 +19837,21 @@ if ($action !== null) {
                 if (!$canEditOrgLicences) {
                     $licenceType = (string)($beforeOrg['LicenceType']   ?? 'none');
                     $licenceNum  = (string)($beforeOrg['LicenceNumber'] ?? '');
+                } else {
+                    /* A switched-off licence the call does not mention is kept. A
+                       switched-off type can be sent back unchanged, not newly chosen. */
+                    $storedType = (string)($beforeOrg['LicenceType'] ?? '');
+                    if (!array_key_exists('licence_type', $body) && $storedType !== '' && $storedType !== 'none'
+                        && !orgLicenceValidateType($db, $storedType)) {
+                        $licenceType = $storedType;
+                        if (!array_key_exists('licence_number', $body)) {
+                            $licenceNum = (string)($beforeOrg['LicenceNumber'] ?? '');
+                        }
+                    }
+                    if ($licenceType !== 'none' && !licenceKeyMayBeSaved($db, $licenceType, $storedType)) {
+                        sendJson(['error' => 'Unknown licence type.'], 400);
+                        break;
+                    }
                 }
 
                 $parentOrNull = $parent ?: null;

@@ -4,6 +4,7 @@
 - Apple apps: a Shuffle button on Home, Search, Songbooks, Number, a song's menu, Apple TV Home and the Mac Go menu (#2580).
 - feat(apple): a number pad screen (songbook, number, Go), from Home, a song's menu and the Mac Go menu (#2580).
 - fix(apple): signing out clears the song list held in memory, and a withdrawn song no longer stays in the offline list (#2580).
+- fix(admin): editing an organisation or a songbook no longer removes a licence whose type has been switched off. It is shown marked "(switched off)", stays selected and is kept unless you change it; it cannot be newly chosen. The API and the song editor follow the same rule.
 - fix(admin): the Users page buttons now pass values to the page safely, so names with apostrophes work.
 - fix(export): a verse with an empty line inside it, exported to OpenSong with "Whole section", imports back as one verse, not two (#2574 item 13). Files made elsewhere are read as before.
 - fix(setlists): saving a set list dated with a time zone mark (every new list made on the website) no longer fails on a strict database; an unreadable date is replaced by the current time (#2575).

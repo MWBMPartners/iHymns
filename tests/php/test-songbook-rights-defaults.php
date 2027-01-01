@@ -70,8 +70,8 @@ $code = srdPhpCode($raw);
 if (strpos($code, 'licence_registry.php') === false) {
     $failures[] = 'songbooks.php does not require licence_registry.php';
 }
-if (strpos($code, 'licenceTypeKeys(') === false) {
-    $failures[] = 'songbooks.php does not validate default rights keys against licenceTypeKeys() (the ONE registry)';
+if (strpos($code, 'licenceKeyMayBeSaved(') === false) {
+    $failures[] = 'songbooks.php does not validate default rights keys with licenceKeyMayBeSaved() (the ONE registry)';
 }
 
 /* ==== B. the default columns are written behind a column-existence gate ==== */

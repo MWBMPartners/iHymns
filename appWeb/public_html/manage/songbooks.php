@@ -1208,18 +1208,39 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                    else must be a live licence key (validated against the ONE
                    registry, never a hand-typed list — rule #35). $applyRights
                    drives the fill-NULL-only sweep further down. */
-                $defLyricsRights = trim((string)($_POST['default_lyrics_rights'] ?? ''));
-                $defMusicRights  = trim((string)($_POST['default_music_rights']  ?? ''));
+                /* What the book holds now: a switched-off key may be kept, and a
+                   form that does not send the field leaves it as it is. */
+                $storedRights = ['lyrics' => '', 'music' => ''];
+                if (placeColumnExists($db, 'tblSongbooks', 'DefaultLyricsRightsLicenceKey')
+                    && placeColumnExists($db, 'tblSongbooks', 'DefaultMusicRightsLicenceKey')) {
+                    $stmt = $db->prepare(
+                        'SELECT DefaultLyricsRightsLicenceKey, DefaultMusicRightsLicenceKey
+                           FROM tblSongbooks WHERE Id = ?'
+                    );
+                    $stmt->bind_param('i', $id);
+                    $stmt->execute();
+                    $storedRow = $stmt->get_result()->fetch_assoc();
+                    $stmt->close();
+                    $storedRights = [
+                        'lyrics' => (string)($storedRow['DefaultLyricsRightsLicenceKey'] ?? ''),
+                        'music'  => (string)($storedRow['DefaultMusicRightsLicenceKey']  ?? ''),
+                    ];
+                }
+                $defLyricsRights = trim((string)($_POST['default_lyrics_rights'] ?? $storedRights['lyrics']));
+                $defMusicRights  = trim((string)($_POST['default_music_rights']  ?? $storedRights['music']));
                 $applyRights     = !empty($_POST['apply_rights_to_songs']);
-                $rightsKeyValid  = licenceTypeKeys($db);
                 foreach ([['lyrics', $defLyricsRights], ['music', $defMusicRights]] as [$_side, $_val]) {
-                    if ($_val !== '' && !in_array($_val, $rightsKeyValid, true)) {
+                    if ($_val !== '' && !licenceKeyMayBeSaved($db, $_val, $storedRights[$_side])) {
                         $error = "Default {$_side} rights key '{$_val}' is not a defined licence type.";
                         break 2;
                     }
                 }
                 $defLyricsRights = $defLyricsRights === '' ? null : $defLyricsRights;
                 $defMusicRights  = $defMusicRights  === '' ? null : $defMusicRights;
+                /* A switched-off key stays on the book but is not given to more songs.
+                   Asked here, before the save's transaction starts. */
+                $applyLyricsRights = $defLyricsRights !== null && licenceKeyMayBeSaved($db, $defLyricsRights);
+                $applyMusicRights  = $defMusicRights  !== null && licenceKeyMayBeSaved($db, $defMusicRights);
                 /* Places adoption sweep — display string + FK. */
                 $publicationCity   = trim((string)($_POST['publication_city']    ?? '')) ?: null;
                 $publicationCityId = (int)($_POST['publication_city_id'] ?? 0) ?: null;
@@ -1557,7 +1578,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $songRightsColsLive  = placeColumnExists($db, 'tblSongs', 'LyricsRightsLicenceKey')
                             && placeColumnExists($db, 'tblSongs', 'MusicRightsLicenceKey');
                         if ($applyRights && $songRightsColsLive) {
-                            if ($defLyricsRights !== null) {
+                            if ($applyLyricsRights) {
                                 $stmt = $db->prepare(
                                     'UPDATE tblSongs SET LyricsRightsLicenceKey = ?
                                       WHERE SongbookAbbr = ? AND LyricsRightsLicenceKey IS NULL'
@@ -1567,7 +1588,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 $rightsAppliedLyrics = $stmt->affected_rows;
                                 $stmt->close();
                             }
-                            if ($defMusicRights !== null) {
+                            if ($applyMusicRights) {
                                 $stmt = $db->prepare(
                                     'UPDATE tblSongs SET MusicRightsLicenceKey = ?
                                       WHERE SongbookAbbr = ? AND MusicRightsLicenceKey IS NULL'
@@ -3037,6 +3058,13 @@ $ietfPickerVer    = is_file($_ietfPickerPath) ? (string)filemtime($_ietfPickerPa
                     </tr>
                 </thead>
                 <tbody>
+                    <?php
+                    /* Labels for stored default rights keys that are switched off. */
+                    $rightsForRows = licenceTypesForEditForm($db, array_merge(
+                        array_column($rows, 'DefaultLyricsRightsLicenceKey'),
+                        array_column($rows, 'DefaultMusicRightsLicenceKey')
+                    ));
+                    ?>
                     <?php foreach ($rows as $r): ?>
                         <tr class="songbook-row"
                             data-row-id="<?= (int)$r['Id'] ?>"
@@ -3228,6 +3256,16 @@ $ietfPickerVer    = is_file($_ietfPickerPath) ? (string)filemtime($_ietfPickerPa
                                            or pre-migration; the SELECT NULL-fills the columns either way). */
                                         'default_lyrics_rights' => $r['DefaultLyricsRightsLicenceKey'] ?? '',
                                         'default_music_rights'  => $r['DefaultMusicRightsLicenceKey']  ?? '',
+                                        'rights_switched_off'   => array_map(
+                                            static fn(array $d): string => $d['label'],
+                                            array_filter(
+                                                array_intersect_key($rightsForRows, array_flip(array_filter([
+                                                    (string)($r['DefaultLyricsRightsLicenceKey'] ?? ''),
+                                                    (string)($r['DefaultMusicRightsLicenceKey']  ?? ''),
+                                                ]))),
+                                                static fn(array $d): bool => !empty($d['off'])
+                                            )
+                                        ),
                                         /* #782 phase B — parent fields. Defaults
                                            keep the modal openable on a pre-migration
                                            deployment (the LEFT JOIN above only
@@ -4614,10 +4652,21 @@ $ietfPickerVer    = is_file($_ietfPickerPath) ? (string)filemtime($_ietfPickerPa
                gating-facts columns are migrated). Pre-select the saved defaults;
                always reset the apply-to-songs checkbox so a re-open never re-runs
                a fill the curator didn't ask for this time. */
-            var _dlr = document.getElementById('edit-default-lyrics-rights');
-            if (_dlr) { _dlr.value = row.default_lyrics_rights || ''; }
-            var _dmr = document.getElementById('edit-default-music-rights');
-            if (_dmr) { _dmr.value = row.default_music_rights || ''; }
+            /* A stored key that is switched off gets its own option, so it stays
+               selected and is sent back; the option leaves with this book. */
+            [['edit-default-lyrics-rights', row.default_lyrics_rights],
+             ['edit-default-music-rights', row.default_music_rights]].forEach(function (pair) {
+                var sel = document.getElementById(pair[0]);
+                if (!sel) { return; }
+                sel.querySelectorAll('option[data-off]').forEach(function (o) { o.remove(); });
+                var label = pair[1] && row.rights_switched_off ? row.rights_switched_off[pair[1]] : null;
+                if (label) {
+                    var opt = new Option(label, pair[1]);
+                    opt.dataset.off = '1';
+                    sel.add(opt);
+                }
+                sel.value = pair[1] || '';
+            });
             var _art = document.getElementById('edit-apply-rights-to-songs');
             if (_art) { _art.checked = false; }
 

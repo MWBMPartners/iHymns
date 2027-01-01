@@ -290,6 +290,52 @@ function rightsFactColumnForLicence(?array $covers): ?string
     return null;
 }
 
+/**
+ * May a form or API save $new where $stored is what the record holds now?
+ * A type that is switched off can be KEPT but never newly chosen. The empty
+ * value and 'none' are the caller's to allow.
+ */
+function licenceKeyMayBeSaved(\mysqli $db, string $new, ?string $stored = null): bool
+{
+    return ($new !== '' && $new === $stored) || in_array($new, licenceTypeKeys($db), true);
+}
+
+/**
+ * The picker for an EDIT form: every type that may be chosen, plus each stored
+ * type that may not (switched off), so the form shows it, keeps it selected and
+ * sends it back. Those entries carry 'off' => true and say so in the label.
+ * Without this a save would silently send "none" in their place.
+ *
+ * @param array<int,?string> $stored The keys the record(s) on the form hold now.
+ * @return array<string,array{label:string,description:string,off?:bool}>
+ */
+function licenceTypesForEditForm(\mysqli $db, array $stored, bool $includeNone = false): array
+{
+    $out = licenceTypesForPicker($db, $includeNone);
+    foreach (array_unique(array_map('strval', $stored)) as $key) {
+        if ($key === '' || $key === 'none' || isset($out[$key])) { continue; }
+        $row = null;
+        try {
+            if (licenceTypesTableExists($db)) {
+                $stmt = $db->prepare('SELECT Label, Description FROM tblLicenceTypes WHERE LicenceKey = ?');
+                $stmt->bind_param('s', $key);
+                $stmt->execute();
+                $row = $stmt->get_result()->fetch_assoc();
+                $stmt->close();
+            }
+        } catch (\Throwable $e) {
+            /* @lock-check-ignore: only the wording of a switched-off type on an admin form; nothing is shown or hidden by it. */
+            error_log('[licenceTypesForEditForm] ' . $e->getMessage()); /* the key still shows */
+        }
+        $out[$key] = [
+            'label'       => (string)($row['Label'] ?? $key) . ' (switched off)',
+            'description' => (string)($row['Description'] ?? ''),
+            'off'         => true,
+        ];
+    }
+    return $out;
+}
+
 /** All licence keys, in registry (SortOrder) order. */
 function licenceTypeKeys(?\mysqli $db = null): array
 {

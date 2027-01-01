@@ -1863,10 +1863,6 @@ try {
             ed2_requireEntitlement('edit_songs');
             require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'licence_registry.php';
             $rightsKey = trim((string)($raw ?? ''));
-            if ($rightsKey !== '' && !in_array($rightsKey, licenceTypeKeys($db), true)) {
-                /* Status is the contract (rule #35) — the panel branches on 422. */
-                ed2_respond(['ok' => false, 'error' => 'Unknown licence key "' . $rightsKey . '". Pick one defined on /manage/licence-types.'], 422);
-            }
             $rightsValue = $rightsKey === '' ? null : $rightsKey;
 
             /* Before/after for the audit — read the current value first.
@@ -1886,6 +1882,11 @@ try {
             $ps->close();
             if ($prevRow) { $prev = $prevRow[$column]; }
 
+            /* A switched-off key may be sent back unchanged, not newly chosen. */
+            if ($rightsKey !== '' && !licenceKeyMayBeSaved($db, $rightsKey, $prev === null ? null : (string)$prev)) {
+                /* Status is the contract (rule #35) — the panel branches on 422. */
+                ed2_respond(['ok' => false, 'error' => 'Unknown licence key "' . $rightsKey . '". Pick one defined on /manage/licence-types.'], 422);
+            }
             $db->begin_transaction();
             try {
                 $u = $db->prepare("UPDATE tblSongs SET `{$column}` = ? WHERE SongId = ?");

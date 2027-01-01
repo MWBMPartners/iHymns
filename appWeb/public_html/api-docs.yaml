@@ -14163,6 +14163,9 @@ paths:
         (#1969 — staying rows keep their number/expiry/active/notes),
         with `licence_type` folded in so the primary + per-row views
         stay coherent. Types are validated against the licence registry.
+        A licence type that is switched off cannot be newly chosen. One the
+        organisation already holds may be sent back unchanged, and is kept when
+        the call does not mention it.
       security:
         - bearerAuth: []
       parameters:

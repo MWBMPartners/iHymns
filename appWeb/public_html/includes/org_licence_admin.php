@@ -291,9 +291,14 @@ function orgLicenceDeleteById(\mysqli $db, int $orgId, int $licenceId): array
  *   is ADDITIVE only (insert new + refresh the primary number, never delete) —
  *   used by the web org-edit form, where a separate per-row editor owns removals
  *   and the form only guarantees the primary licence has a matching join row.
+ *
+ * @param ?array<int,string> $offered The types the caller's form showed. Pruning
+ *   then removes only those. Null (an API call) prunes only types that are
+ *   switched on: a switched-off licence the call does not mention is kept.
+ *
  * @return array{ok:bool,error?:string}
  */
-function orgLicenceSyncSet(\mysqli $db, int $orgId, array $desiredTypes, string $primaryType, string $primaryNumber, bool $prune = true): array
+function orgLicenceSyncSet(\mysqli $db, int $orgId, array $desiredTypes, string $primaryType, string $primaryNumber, bool $prune = true, ?array $offered = null): array
 {
     if ($orgId <= 0) {
         return ['ok' => false, 'error' => 'Invalid organisation.'];
@@ -305,21 +310,6 @@ function orgLicenceSyncSet(\mysqli $db, int $orgId, array $desiredTypes, string 
     $primaryType   = trim($primaryType);
     $primaryNumber = mb_substr(trim($primaryNumber), 0, 100);
 
-    /* Validated desired set (registry-checked, de-duped, none/'' dropped). */
-    $valid = [];
-    foreach ($desiredTypes as $t) {
-        $t = trim((string)$t);
-        if ($t === '' || $t === 'none') { continue; }
-        if (orgLicenceValidateType($db, $t) && !in_array($t, $valid, true)) {
-            $valid[] = $t;
-        }
-    }
-    /* Fold in the primary so the two surfaces agree. */
-    if ($primaryType !== '' && $primaryType !== 'none'
-        && orgLicenceValidateType($db, $primaryType) && !in_array($primaryType, $valid, true)) {
-        $valid[] = $primaryType;
-    }
-
     try {
         /* Existing types. */
         $existing = [];
@@ -330,6 +320,18 @@ function orgLicenceSyncSet(\mysqli $db, int $orgId, array $desiredTypes, string 
             $existing[] = (string)$r['LicenceType'];
         }
         $sel->close();
+
+        /* Validated desired set: switched-on types, or types already held (a
+           switched-off one can be kept, never added). De-duped, none/'' dropped,
+           with the primary folded in so the two surfaces agree. */
+        $valid = [];
+        foreach (array_merge($desiredTypes, [$primaryType]) as $t) {
+            $t = trim((string)$t);
+            if ($t === '' || $t === 'none' || in_array($t, $valid, true)) { continue; }
+            if (in_array($t, $existing, true) || orgLicenceValidateType($db, $t)) {
+                $valid[] = $t;
+            }
+        }
 
         /* INSERT genuinely-new types (only metadata is the primary's number). */
         $toAdd = array_values(array_diff($valid, $existing));
@@ -362,7 +364,8 @@ function orgLicenceSyncSet(\mysqli $db, int $orgId, array $desiredTypes, string 
         /* DELETE only the types the admin removed — skipped entirely in
            additive mode ($prune = false), where a separate per-row editor
            owns removals. */
-        $toRemove = $prune ? array_values(array_diff($existing, $valid)) : [];
+        $removable = $offered !== null ? array_map('strval', $offered) : licenceTypeKeys($db);
+        $toRemove = $prune ? array_values(array_intersect(array_diff($existing, $valid), $removable)) : [];
         if ($toRemove) {
             $del = $db->prepare(
                 'DELETE FROM tblOrganisationLicences WHERE OrganisationId = ? AND LicenceType = ?'

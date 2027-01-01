@@ -82,7 +82,6 @@ $db      = getDbMysqli();
    The picker now also offers `mrl` + `custom` (registry rows the old literal
    omitted); it degrades to LICENCE_TYPES_FALLBACK on an un-migrated install. */
 $LICENCE_TYPES  = licenceTypesForPicker($db, true);
-$LICENCE_TYPE_KEYS = array_keys($LICENCE_TYPES);
 /* Member roles + slugify lifted into includes/organisation_validation.php
    (#719 PR 2c). Closure kept as a thin wrapper so existing call sites
    below keep working unchanged. */
@@ -318,7 +317,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($id <= 0) { $error = 'Organisation id missing.'; break; }
                 if ($name === '') { $error = 'Name is required.'; break; }
                 if ($slug === '') { $error = 'Slug is required.'; break; }
-                if (!in_array($licenceType, $LICENCE_TYPE_KEYS, true)) { $error = 'Unknown licence type.'; break; }
                 if ($parent === $id) { $error = 'An organisation cannot be its own parent.'; break; }
 
                 $stmt = $db->prepare('SELECT Id FROM tblOrganisations WHERE Slug = ? AND Id <> ?');
@@ -356,6 +354,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if (!$canEditOrgLicences) {
                     $licenceType = (string)($beforeOrg['LicenceType']   ?? 'none');
                     $licenceNum  = (string)($beforeOrg['LicenceNumber'] ?? '');
+                } elseif ($licenceType !== 'none'
+                    && !licenceKeyMayBeSaved($db, $licenceType, (string)($beforeOrg['LicenceType'] ?? ''))) {
+                    $error = 'Unknown licence type.';
+                    break;
                 }
 
                 $stmt = $db->prepare(
@@ -426,7 +428,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                    below the form via the `licence_change` action. */
                 if ($canEditOrgLicences) {
                     $picked = array_map('strval', (array)($_POST['additional_licences'] ?? []));
-                    orgLicenceSyncSet($db, $id, $picked, $licenceType, $licenceNum, true);
+                    $offered = array_map('strval', (array)($_POST['offered_licences'] ?? []));
+                    orgLicenceSyncSet($db, $id, $picked, $licenceType, $licenceNum, true, $offered);
                 }
 
                 if ($beforeOrg !== null) {
@@ -1080,7 +1083,8 @@ $wizardLicenceTableReady = orgLicenceTableExists($db);
                         <label class="form-label small" for="edit-org-licence-type">Primary licence</label>
                         <select name="licence_type" id="edit-org-licence-type" class="form-select form-select-sm"
                                 <?= $canEditOrgLicences ? '' : 'disabled' ?>>
-                            <?php foreach ($LICENCE_TYPES as $key => $info): ?>
+                            <?php /* Includes the stored type when it is switched off, so a save keeps it. */ ?>
+                            <?php foreach (licenceTypesForEditForm($db, [$editOrg['LicenceType']], true) as $key => $info): ?>
                                 <option value="<?= htmlspecialchars($key) ?>"
                                         title="<?= htmlspecialchars($info['description']) ?>"
                                         <?= $editOrg['LicenceType'] === $key ? 'selected' : '' ?>>
@@ -1115,9 +1119,9 @@ $wizardLicenceTableReady = orgLicenceTableExists($db);
                 <div class="mb-2">
                     <label class="form-label small mb-1" id="edit-org-additional-licences-label">Additional licences <small class="text-muted">(beyond the primary above)</small></label>
                     <div class="d-flex flex-wrap gap-3" role="group" aria-labelledby="edit-org-additional-licences-label">
-                        <?php foreach ($LICENCE_TYPES as $key => $info): ?>
-                            <?php if ($key === 'none') continue; ?>
+                        <?php foreach (licenceTypesForEditForm($db, $editLicences) as $key => $info): ?>
                             <div class="form-check small">
+                                <input type="hidden" name="offered_licences[]" value="<?= htmlspecialchars($key) ?>">
                                 <input class="form-check-input" type="checkbox"
                                        name="additional_licences[]"
                                        value="<?= htmlspecialchars($key) ?>"

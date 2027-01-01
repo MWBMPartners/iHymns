@@ -122,7 +122,7 @@ if ($branchPos === false) {
     $need = [
         'ed2_rightsColsPresent('              => 'existence gate (409 on un-migrated)',
         "ed2_requireEntitlement('edit_songs')" => 'edit_songs entitlement (D3)',
-        'licenceTypeKeys('                     => 'validates the key against the live registry',
+        'licenceKeyMayBeSaved('                => 'validates the key against the live registry',
         "logActivity('admin.song.rights_set'"  => 'admin.song.rights_set audit',
     ];
     foreach ($need as $needle => $why) {
