@@ -294,7 +294,8 @@ foreach ($scenarios as $name => [$keptLines, $goneLines]) {
     chk("{$name}: every table that hangs off a song was filled", $unfilled === [], json_encode($unfilled));
     chk("{$name}: nothing crossed before the merge", $crossed() === [], json_encode($crossed()));
     $before = $snapshot();
-    $r = duplicateSongMergeExecute($db, $kept, $gone, true, 1, true, true, null, true);
+    require_once __DIR__ . '/lib/duplicate_merge_answers.php';
+    $r = mergeAnswering($db, true, $kept, $gone, true, 1, true, true, null, true);
     chk("{$name}: merged", $r['ok'] === true, json_encode($r));
     $after = $snapshot();
     $lost = [];

@@ -196,13 +196,14 @@ chk('admin_song_link checks the whole list before its first write', str_contains
 
 echo "\na merge does not make such a link either\n";
 require_once $web . '/includes/duplicate_song_admin.php';
+require_once __DIR__ . '/lib/duplicate_merge_answers.php';
 $db->query('DELETE FROM tblSongLinks');
 songLinkSet($db, ['TWO-1', 'OTH-1'], null);
 $before = $rows();
 $r = duplicateSongMergeExecute($db, 'OTH-2', 'TWO-1', true, null);
 chk('merging into a song whose book is already in the group is refused', !$r['ok'] && $r['status'] === 409 && ($r['reason'] ?? '') === 'same_songbook'
     && $rows() === $before && (int)$db->query("SELECT COUNT(*) FROM tblSongs WHERE SongId = 'TWO-1'")->fetch_row()[0] === 1, json_encode($r));
-$r = duplicateSongMergeExecute($db, 'NEW-1', 'TWO-1', false, null);
+$r = mergeAnswering($db, false, 'NEW-1', 'TWO-1');
 chk('any other merge still carries the link over', $r['ok'] && $group('NEW-1') > 0 && $group('NEW-1') === $group('OTH-1'), json_encode($r));
 
 $db->query('DROP DATABASE `' . DB_NAME . '`');

@@ -88,7 +88,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     }
     $action = (string)($_POST['action'] ?? '');
 
-    /* D-236 — what would arrive under the kept song's music confirmation. Changes nothing. */
+    /* D-236, D-238 — what would arrive, and what must be asked, before merging. Changes nothing. */
     if ($action === 'merge_preview') {
         if (!$canMerge) {
             http_response_code(403);
@@ -96,8 +96,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             exit;
         }
         try {
-            echo activityLogJsonEncode(['success' => true] + duplicateMergeArrivingPreview($db,
-                trim((string)($_POST['survivor_id'] ?? '')), trim((string)($_POST['duplicate_id'] ?? ''))));
+            echo activityLogJsonEncode(['success' => true] + duplicateMergePreview($db,
+                trim((string)($_POST['survivor_id'] ?? '')), trim((string)($_POST['duplicate_id'] ?? '')),
+                (int)($currentUser['id'] ?? 0) ?: null));
         } catch (\Throwable $e) {
             error_log('[duplicate merge preview] ' . $e->getMessage());
             http_response_code(500);
@@ -142,10 +143,13 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             exit;
         }
         $confirmChordsLost = ($_POST['confirmChordsLost'] ?? '') === '1';
-        $verdict = duplicateSongMergeExecute($db, $survivor, $duplicate, $force, $mergeBy, $confirmDifferent, $confirmWordsLost, $arrivingYes, $confirmChordsLost);
+        /* D-238 — the questions shown, and those answered yes. Keys have no commas. */
+        $keysOf = static fn(string $field): array => array_values(array_filter(explode(',', (string)($_POST[$field] ?? '')), 'strlen'));
+        $verdict = duplicateSongMergeExecute($db, $survivor, $duplicate, $force, $mergeBy, $confirmDifferent, $confirmWordsLost, $arrivingYes, $confirmChordsLost,
+            $keysOf('detailsShown'), $keysOf('detailsCopy'));
         if (!$verdict['ok']) {
             http_response_code($verdict['status']);
-            echo json_encode(['error' => $verdict['error']] + array_intersect_key($verdict, ['reason' => 1, 'lost' => 1, 'chordsLost' => 1, 'arriving' => 1]));
+            echo json_encode(['error' => $verdict['error']] + array_intersect_key($verdict, ['reason' => 1, 'lost' => 1, 'chordsLost' => 1, 'arriving' => 1, 'details' => 1]));
             exit;
         }
 
@@ -159,7 +163,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         }
         echo activityLogJsonEncode(['success' => true, 'survivorId' => $verdict['survivorId'], 'mergedFrom' => $verdict['mergedFrom']]
             + array_intersect_key($verdict, ['wordsConfirmationRemoved' => 1, 'musicConfirmationRemoved' => 1, 'leftOnRemoved' => 1,
-                'detailsCopied' => 1]));
+                'detailsCopied' => 1, 'details' => 1]));
         exit;
     }
 
@@ -478,6 +482,12 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 No song is ticked for you: tick <strong>Pick</strong> beside each song you mean to Link or
                 Merge (at least two, including the one you keep when merging).
             </p>
+            <?php if ($canMerge): ?>
+            <div class="form-check small mt-2">
+                <input class="form-check-input dup-copy-unsure" type="checkbox" id="dup-copy-unsure" autocomplete="off">
+                <label class="form-check-label" for="dup-copy-unsure">Copy unsure details without asking, for merges until I leave this page</label>
+            </div>
+            <?php endif; ?>
         </div>
         <div class="d-flex flex-wrap gap-2">
             <a class="btn btn-sm btn-outline-primary" href="/manage/linked-songs">
@@ -740,7 +750,9 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
             function nameOf(id) {
                 var row = Array.prototype.find.call(form.querySelectorAll('tr[data-song]'), function (r) { return r.dataset.song === id; });
                 var a = row ? row.querySelector('a') : null;
-                return a ? a.textContent.trim() + ' (' + id + ')' : id;
+                if (!a) { return id; }
+                var text = a.textContent.trim();
+                return text.indexOf('(' + id + ')') === -1 && text.indexOf(id + ' ') !== 0 ? text + ' (' + id + ')' : text;
             }
             function send(params) {
                 return fetch('/manage/duplicate-songs', { method: 'POST', body: new URLSearchParams(params), credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
@@ -763,21 +775,73 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 if (choice === 'stay') { return false; }
                 return choice === 'yes' ? { yes: true, keys: items.map(function (a) { return a.key; }) } : { yes: false };
             }
-            async function arrivingFor(dup) {
+            async function preview(dup) {
                 var r = await send({ action: 'merge_preview', survivor_id: survivor, duplicate_id: dup, csrf_token: CSRF });
                 var j = await r.json();
                 if (!r.ok || !j.success) { throw new Error(j.error || 'Merge failed'); }
+                return j;
+            }
+            /* D-238 — the chords arrive only if their own question was answered yes. */
+            async function arrivingFor(dup, j, details) {
                 theirMusic = !!j.removedMusicConfirmed;
-                return j.arriving.length ? askArriving(dup, j.arriving, theirMusic) : null;
+                var items = j.arriving.filter(function (a) { return !a.detail || details.copy.indexOf(a.detail) !== -1; });
+                return items.length ? askArriving(dup, items, theirMusic) : null;
             }
             var theirMusic = false;
-            function mergeOne(dup, confirmDifferent, answer) {
+
+            /* D-238, D-239 — the details nobody can be sure belong on the kept song. An answer is
+               { shown: question keys, copy: those to copy }; false means "do not merge". */
+            var quick = document.querySelector('.dup-copy-unsure');
+            function keysOf(list) { return list.map(function (q) { return q.key; }); }
+            function listed(questions, stays) {
+                var text = questions.map(function (q) { return '• ' + q.label + (q.why ? ' (' + q.why + ')' : ''); }).join('\n');
+                return stays.length ? text + '\nStays on the removed copy either way:\n' + stays.map(function (x) { return x.label; }).join('\n') : text;
+            }
+            async function askOne(dup, details) {
+                var choice = await window.iHymnsConfirm.choose({
+                    title: 'Copy these details from ' + nameOf(dup) + '?',
+                    body: 'It is not certain they belong on ' + nameOf(survivor) + '.\n\n' + listed(details.ask, details.stay)
+                        + '\n\nWhat is not copied stays on ' + nameOf(dup) + ', in Deleted songs.',
+                    choices: [{ id: 'all', label: 'Copy these' }, { id: 'none', label: 'Do not copy', primary: true }, { id: 'stay', label: 'Do not merge this one' }]
+                });
+                if (choice === 'stay') { return false; }
+                return { shown: keysOf(details.ask), copy: choice === 'all' ? keysOf(details.ask) : [] };
+            }
+            /* One dialog for the whole run. Returns { song id: answer or false }. */
+            async function askRun(found) {
+                var answers = {};
+                var asking = dups.filter(function (id) { return found[id].details.ask.length; });
+                dups.forEach(function (id) { answers[id] = { shown: keysOf(found[id].details.ask), copy: [] }; });
+                if (!asking.length) { return answers; }
+                var choice = 'all';
+                if (!quick || !quick.checked) {
+                    var choices = [{ id: 'all', label: 'Copy all' }];
+                    if (asking.length > 1) { choices.push({ id: 'each', label: 'Decide song by song' }); }
+                    choices.push({ id: 'none', label: 'Copy none', primary: true }, { id: 'stay', label: 'Do not merge' });
+                    choice = await window.iHymnsConfirm.choose({
+                        title: 'Copy these details too?',
+                        body: 'It is not certain these belong on ' + nameOf(survivor) + '.\n\n'
+                            + asking.map(function (id) { return nameOf(id) + ':\n' + listed(found[id].details.ask, found[id].details.stay); }).join('\n\n')
+                            + '\n\nWhat is not copied stays on the removed copy, in Deleted songs.',
+                        choices: choices
+                    });
+                }
+                if (choice === 'stay') { return false; }
+                for (var i = 0; i < asking.length; i++) {
+                    var id = asking[i];
+                    if (choice === 'all') { answers[id].copy = answers[id].shown; }
+                    if (choice === 'each') { answers[id] = await askOne(id, found[id].details); }
+                }
+                return answers;
+            }
+            function mergeOne(dup, confirmDifferent, answer, details) {
                 var params = { action: 'merge', survivor_id: survivor, duplicate_id: dup, csrf_token: CSRF };
                 if (answer && answer.yes) { params.arrivingPublicDomain = 'yes'; params.arrivingShown = answer.keys.join(','); }
+                if (details.shown.length) { params.detailsShown = details.shown.join(','); params.detailsCopy = details.copy.join(','); }
                 if (force) { params.force = '1'; }
                 if (confirmDifferent) { params.confirmDifferent = '1'; }
                 return send(params)
-                    .then(function (r) { return r.json().then(function (j) { return { ok: r.ok && !!j.success, reason: j.reason, error: j.error, lost: j.lost || [], chordsLost: j.chordsLost || [], stayed: j.leftOnRemoved || [], copied: j.detailsCopied || [], arriving: j.arriving || [], unconfirmed: !!j.wordsConfirmationRemoved, musicUnconfirmed: !!j.musicConfirmationRemoved }; }); });
+                    .then(function (r) { return r.json().then(function (j) { return { ok: r.ok && !!j.success, reason: j.reason, error: j.error, details: j.details, lost: j.lost || [], chordsLost: j.chordsLost || [], stayed: j.leftOnRemoved || [], copied: j.detailsCopied || [], arriving: j.arriving || [], unconfirmed: !!j.wordsConfirmationRemoved, musicUnconfirmed: !!j.musicConfirmationRemoved }; }); });
             }
             var merged = 0, left = 0, unconfirmed = false, wordsGone = false, musicGone = false, stayed = [], copied = [];
             /* #2508 — what did not move is still on the removed copy. It stays on the page. */
@@ -805,18 +869,43 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                 return note;
             }
             try {
+                /* Every ticked song is looked at first, so the questions come in one go. */
+                var found = {};
+                for (var p = 0; p < dups.length; p++) {
+                    var seen = await preview(dups[p]);
+                    seen.details = seen.details || { ask: [], stay: [] };
+                    found[dups[p]] = seen;
+                }
+                var answers = await askRun(found);
+                if (answers === false) { btn.disabled = false; return; }
                 for (var i = 0; i < dups.length; i++) {
-                    var answer = await arrivingFor(dups[i]);
+                    var details = answers[dups[i]];
+                    if (details === false) { left++; continue; }
+                    /* Once a song has been merged, what is arriving is looked at again. */
+                    var answer = await arrivingFor(dups[i], merged ? await preview(dups[i]) : found[dups[i]], details);
                     if (answer === false) { left++; continue; }
-                    var res = await mergeOne(dups[i], false, answer);
+                    var res = await mergeOne(dups[i], false, answer, details);
                     /* Different words: ask once more, naming both songs (#2441). */
-                    var yesDifferent = false, declined = false;
-                    while (!res.ok && (res.reason === 'arriving_changed' || (res.reason === 'words_differ' && !yesDifferent))) {
+                    var yesDifferent = false, declined = false, askedAgain = 0;
+                    while (!res.ok && (res.reason === 'arriving_changed' || (res.reason === 'words_differ' && !yesDifferent)
+                        || (res.reason === 'details_ask' && askedAgain < 3))) {
                         /* D-236 — more arrived after they answered: ask again with the new list. */
                         if (res.reason === 'arriving_changed') {
                             answer = await askArriving(dups[i], res.arriving, theirMusic);
                             if (answer === false) { declined = true; break; }
-                            res = await mergeOne(dups[i], yesDifferent, answer);
+                            res = await mergeOne(dups[i], yesDifferent, answer, details);
+                            continue;
+                        }
+                        /* D-238 — a question changed since it was asked: ask again for this song only. */
+                        if (res.reason === 'details_ask') {
+                            askedAgain++;
+                            details = quick && quick.checked
+                                ? { shown: keysOf(res.details.ask), copy: keysOf(res.details.ask) }
+                                : await askOne(dups[i], res.details);
+                            if (details === false) { declined = true; break; }
+                            answer = await arrivingFor(dups[i], await preview(dups[i]), details);
+                            if (answer === false) { declined = true; break; }
+                            res = await mergeOne(dups[i], yesDifferent, answer, details);
                             continue;
                         }
                         var ask = 'The words of ' + nameOf(dups[i]) + ' and ' + nameOf(survivor) + ' are different. '
@@ -825,7 +914,7 @@ require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'head
                         if (staying.length) { ask += '\n\nThese stay only on ' + nameOf(dups[i]) + ':\n' + staying.join('\n'); }
                         if (!(await window.iHymnsConfirm.confirm({ body: ask + '\n\nMerge them anyway?', confirmLabel: 'Merge anyway' }))) { declined = true; break; }
                         yesDifferent = true;
-                        res = await mergeOne(dups[i], true, answer);
+                        res = await mergeOne(dups[i], true, answer, details);
                     }
                     if (declined) { left++; continue; }
                     if (!res.ok) { throw new Error(res.error || 'Merge failed'); }

@@ -92,6 +92,7 @@ $refused = static fn(array $r): bool => !$r['ok'] && $r['status'] === 409 && ($r
 
 $song('AAA-1', $h('a'));
 $song('BBB-1', $h('b'));
+require_once __DIR__ . '/lib/duplicate_merge_answers.php';
 $r = duplicateSongMergeExecute($db, 'AAA-1', 'BBB-1', false, null);
 chk('songs with different words are not merged', $refused($r) && $there('BBB-1'), json_encode($r));
 $r = duplicateSongMergeExecute($db, 'AAA-1', 'BBB-1', true, null);
@@ -137,7 +138,7 @@ chk('a song without words merges as before', $r['ok'] && !$there('BBB-5'), json_
 $api = (string)file_get_contents($web . '/api.php');
 $case = substr($api, (int)strpos($api, "case 'admin_song_merge':"), 5000);
 chk('admin_song_merge passes the confirmation on', str_contains($case, "\$body['confirmDifferent']")
-    && preg_match('/duplicateSongMergeExecute\(\$db, \$survivor, \$duplicate, \$force, \$userId, \$confirmDifferent, \$confirmWordsLost, \$arrivingYes, \$confirmChordsLost\)/', $case) === 1
+    && preg_match('/duplicateSongMergeExecute\(\$db, \$survivor, \$duplicate, \$force, \$userId, \$confirmDifferent, \$confirmWordsLost, \$arrivingYes, \$confirmChordsLost,\s*\$keysOf\(\'detailsShown\'\), \$keysOf\(\'detailsCopy\'\)\)/', $case) === 1
     && str_contains($case, "\$body['confirmWordsLost']")
     && str_contains($case, "'reason' => 1, 'lost' => 1")
     && str_contains($case, "'leftOnRemoved' => 1"));
@@ -204,7 +205,7 @@ $song('AAA-11', ['Amazing grace']);
 $song('BBB-11', ['Amazing grace', 'How sweet the sound']);
 $lyr = $one("SELECT Id FROM tblLyrics WHERE SongId = 'BBB-11'");
 $db->query("INSERT INTO tblLyricLineTranslations (LineId, LyricsId, TargetLanguage, Text) VALUES ({$ids('BBB-11')[0]}, {$lyr}, 'cy', 'Gras')");
-$r = duplicateSongMergeExecute($db, 'AAA-11', 'BBB-11', false, null, true);
+$r = mergeAnswering($db, false, 'AAA-11', 'BBB-11', false, null, true);
 chk('a translation that does not move is listed and kept', $r['ok'] && in_array('Translation: Gras', $r['leftOnRemoved'] ?? [], true)
     && $one("SELECT COUNT(*) FROM tblLyricLineTranslations WHERE LyricsId = {$lyr}") === 1, json_encode($r));
 

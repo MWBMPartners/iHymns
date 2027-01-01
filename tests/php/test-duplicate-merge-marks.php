@@ -84,8 +84,9 @@ $pair = static function (array $kept, array $going) use ($db, &$next): array {
 $lines = static fn(string $id): array => $db->query("SELECT l.Id, l.LineText, l.ChordsJson, l.Note, l.ComponentId FROM tblLyricLines l JOIN tblLyrics y ON y.Id = l.LyricsId
     WHERE y.SongId = '{$id}' AND y.Source = 'ihymns' ORDER BY l.SortOrder, l.Id")->fetch_all(MYSQLI_ASSOC);
 $chordsOf = static fn(string $id): array => array_map(static fn($r) => $r['ChordsJson'] === null ? null : json_decode($r['ChordsJson']), $lines($id));
+require_once __DIR__ . '/lib/duplicate_merge_answers.php';
 $merge = static fn(string $a, string $b, bool $chordsOk = false, bool $differ = false, bool $wordsOk = false, ?array $yes = null): array
-    => duplicateSongMergeExecute($db, $a, $b, true, 1, $differ, $wordsOk, $yes, $chordsOk);
+    => mergeAnswering($db, false, $a, $b, true, 1, $differ, $wordsOk, $yes, $chordsOk);
 $asked = static fn(array $r): bool => !$r['ok'] && $r['status'] === 409 && ($r['reason'] ?? '') === 'chords_lost';
 
 

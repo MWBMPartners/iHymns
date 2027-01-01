@@ -75,6 +75,7 @@ ini_set('error_log', '/dev/null');
 require_once $web . '/includes/db_mysql.php';
 require_once $web . '/includes/song_relocate.php';
 require_once $web . '/includes/duplicate_song_admin.php';
+require_once __DIR__ . '/lib/duplicate_merge_answers.php';
 $GLOBALS['_mysqliConnection'] = $db;
 
 $db->query("INSERT IGNORE INTO tblSongbooks (Abbreviation, Name, IsOfficial, SongCount) VALUES ('TST', 'Test', 0, 0), ('OTH', 'Other', 0, 0)");
@@ -97,7 +98,7 @@ $newId = (string)$db->query("SELECT SongId FROM tblSongs WHERE Title = 'Invented
 chk('a song moved to another book is followed by the item', str_starts_with($newId, 'OTH-') && $item()['SongId'] === $newId && $item()['MatchSongId'] === $newId,
     json_encode($item()) . ' ' . $newId);
 
-$r = duplicateSongMergeExecute($db, 'TST-2', $newId, true, null);
+$r = mergeAnswering($db, false, 'TST-2', $newId, true);
 chk('merging the songs moves the item to the survivor', ($r['ok'] ?? false) && $item()['SongId'] === 'TST-2' && $item()['MatchSongId'] === 'TST-2',
     json_encode($r) . json_encode($item()));
 
@@ -116,7 +117,7 @@ foreach ($new as $t) { $db->query("DROP TABLE `{$t}`"); }
 $db->query('SET FOREIGN_KEY_CHECKS = 1');
 $db->query("INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr, Language) VALUES
     ('TST-3', 3, 'Invented Three', 'TST', 'en'), ('TST-4', 4, 'Invented Four', 'TST', 'en')");
-$r = duplicateSongMergeExecute($db, 'TST-3', 'TST-4', true, null);
+$r = mergeAnswering($db, false, 'TST-3', 'TST-4', true);
 chk('a merge without the inbox tables still works', $r['ok'] ?? false, json_encode($r));
 
 importTestDone();

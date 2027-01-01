@@ -349,6 +349,42 @@ function ed2_songRightsFacts(\mysqli $db, array $songIds): array {
 }
 
 /**
+ * Give a song the licence its words or music need (#2508). For the merge, on the curator's
+ * yes; the key is checked again here, and the log is written by ed2_songRightsFactLog()
+ * after the merge is committed.
+ *
+ * @throws \RuntimeException when the key is not a licence type, or $part is unknown.
+ */
+function ed2_songRightsFactApply(\mysqli $db, string $songId, string $part, string $key): void {
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'licence_registry.php';
+    /* One fixed statement each, as in ed2_songSharedFieldApply(). */
+    $sql = match ($part) {
+        'lyrics' => 'UPDATE `tblSongs` SET `LyricsRightsLicenceKey` = ? WHERE `SongId` = ?',
+        'music'  => 'UPDATE `tblSongs` SET `MusicRightsLicenceKey` = ? WHERE `SongId` = ?',
+        default  => throw new \RuntimeException('Not a part of a song: ' . $part),
+    };
+    if (!in_array($key, licenceTypeKeys($db), true)) {
+        throw new \RuntimeException('Not a licence type any more: ' . $key);
+    }
+    $u = $db->prepare($sql);
+    $u->bind_param('ss', $key, $songId);
+    $u->execute();
+    $u->close();
+}
+
+/** The same log line the editor writes when a curator sets a licence (admin.song.rights_set). */
+function ed2_songRightsFactLog(string $songId, string $part, string $key, ?int $userId): void {
+    if (!function_exists('logActivity')) { return; }
+    $part = $part === 'music' ? 'music' : 'lyrics';
+    logActivity('admin.song.rights_set', 'song', $songId, [
+        'field'  => $part . 'RightsLicenceKey',
+        'column' => ucfirst($part) . 'RightsLicenceKey',
+        'from'   => null,
+        'to'     => $key,
+    ], 'success', $userId);
+}
+
+/**
  * Memoised probe: does `tblSongs.TuneId` exist on this install (#1090 tune-
  * registry migration)? A dedicated, SELF-CONTAINED probe — rather than
  * reaching for `includes/places.php`'s generic `placeColumnExists()` — so

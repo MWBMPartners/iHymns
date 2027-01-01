@@ -263,6 +263,73 @@ async function press(selector, ticked, keep, yes = false) {
     check('saying yes sends confirmDifferent and no "delete" answer', stays.posts.length === 2 && stays.posts[1].get('confirmDifferent') === '1'
         && !stays.posts[1].has('confirmWordsLost') && !stays.posts[1].has('confirmChordsLost'));
 
+    /* 4e. #2508, D-238 — one question for the whole run about the details nobody can be sure of. */
+    async function mergeAsking({ choices, ticked = false, stale = false, ids = ['A-1', 'B-1', 'C-1', 'D-1'] }) {
+        const seen = { posts: [], dialogs: [], previews: 0, notes: [] };
+        let click = null;
+        const picks = ids.map((value) => ({ value, dataset: { book: value.split('-')[0] } }));
+        const form = {
+            querySelectorAll: (s) => (s === '.dup-pick:checked' ? picks : []),
+            querySelector: () => ({ value: 'A-1' }),
+        };
+        const card = { remove: () => {}, parentNode: { insertBefore: (n) => { seen.notes.push(n); return n; } } };
+        const button = { dataset: {}, closest: (s) => (s === '.dup-form' ? form : card), addEventListener: (_e, fn) => { click = fn; } };
+        const ask = (id, extra = '') => [{ key: 'subtitle:' + id + extra, kind: 'subtitle', label: 'Subtitle of ' + id + extra, why: 'the song you keep has none' }];
+        vm.runInNewContext(script, {
+            window: {
+                iHymnsToast: { show: () => {} },
+                iHymnsConfirm: { confirm: () => Promise.resolve(true), choose: (o) => { seen.dialogs.push(o); return Promise.resolve(choices[seen.dialogs.length - 1]); } },
+            },
+            document: {
+                querySelectorAll: (s) => (s === '.dup-merge-btn' ? [button] : []),
+                querySelector: (s) => (s === '.dup-copy-unsure' ? { checked: ticked } : null),
+                createElement: () => ({ style: {}, setAttribute() {}, appendChild() {} }),
+                createTextNode: () => ({}),
+            },
+            fetch: (_url, o) => {
+                const sent = new URLSearchParams(String(o.body));
+                const id = sent.get('duplicate_id');
+                if (sent.get('action') === 'merge_preview') {
+                    seen.previews++;
+                    return Promise.resolve({ ok: true, json: () => Promise.resolve({ success: true, arriving: [], details: { ask: ask(id), stay: [{ label: 'Tune of ' + id }] } }) });
+                }
+                seen.posts.push(sent);
+                const again = stale && seen.posts.length === 1;
+                return Promise.resolve({ ok: !again, json: () => Promise.resolve(again
+                    ? { error: 'no', reason: 'details_ask', details: { ask: ask(id, 'x'), stay: [] } }
+                    : { success: true, detailsCopied: sent.get('detailsCopy') ? ['Subtitle of ' + id] : [] }) });
+            },
+            URLSearchParams,
+            setTimeout: () => {},
+        });
+        await click();
+        return seen;
+    }
+    const sentCopy = (r) => r.posts.map((p) => p.get('detailsCopy')).join();
+    const all = await mergeAsking({ choices: ['all'] });
+    check('three songs are asked about in one dialog that names each and what stays', all.dialogs.length === 1
+        && ['B-1', 'C-1', 'D-1'].every((id) => all.dialogs[0].body.includes('Subtitle of ' + id) && all.dialogs[0].body.includes('Tune of ' + id)));
+    check('its buttons are the four of the plan', all.dialogs[0].choices.map((c) => c.id).join() === 'all,each,none,stay');
+    check('Copy all sends every shown key as accepted', all.posts.length === 3 && sentCopy(all) === 'subtitle:B-1,subtitle:C-1,subtitle:D-1'
+        && all.posts.every((p) => p.get('detailsShown') === p.get('detailsCopy')));
+    check('and what was copied is said on the page', /Subtitle of D-1/.test((all.notes[0] || {}).textContent || ''));
+    const none = await mergeAsking({ choices: ['none'] });
+    check('Copy none shows the keys and accepts none', none.posts.length === 3 && sentCopy(none) === ',,'
+        && none.posts.every((p) => p.get('detailsShown') !== null));
+    check('"Do not merge" (or closing the dialog) sends no merge', (await mergeAsking({ choices: ['stay'] })).posts.length === 0);
+    const each = await mergeAsking({ choices: ['each', 'all', 'none', 'stay'] });
+    check('song by song: each is asked and answered on its own', each.dialogs.length === 4 && each.posts.length === 2
+        && sentCopy(each) === 'subtitle:B-1,' && each.posts.map((p) => p.get('duplicate_id')).join() === 'B-1,C-1');
+    const one = await mergeAsking({ choices: ['none'], ids: ['A-1', 'B-1'] });
+    check('one song has no "song by song" button', one.dialogs[0].choices.map((c) => c.id).join() === 'all,none,stay');
+    const quick = await mergeAsking({ choices: [], ticked: true });
+    check('with the page box ticked nothing is asked and everything is copied', quick.dialogs.length === 0 && quick.posts.length === 3
+        && quick.posts.every((p) => p.get('detailsShown') === p.get('detailsCopy')) && quick.notes.length === 1);
+    const changed = await mergeAsking({ choices: ['all', 'none'], stale: true });
+    check('a changed question is asked again for that song only', changed.dialogs.length === 2
+        && changed.dialogs[1].title.includes('B-1') && changed.posts.length === 4 && changed.posts[1].get('detailsShown') === 'subtitle:B-1x'
+        && changed.posts[1].get('detailsCopy') === '' && changed.posts[2].get('detailsCopy') === 'subtitle:C-1');
+
     /* 5. #2441 step 6 — Auto-link lists first, ticks nothing, then sends the ticked groups. */
     const made = [];
     const el = (tag) => {

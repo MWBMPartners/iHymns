@@ -26357,13 +26357,15 @@ if ($action !== null) {
 
             try {
                 if (filter_var($body['preview'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
-                    require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'duplicate_merge_music.php';
-                    sendJson(['ok' => true, 'preview' => true] + duplicateMergeArrivingPreview($db, trim($survivor), trim($duplicate)));
+                    sendJson(['ok' => true, 'preview' => true] + duplicateMergePreview($db, trim($survivor), trim($duplicate), $userId));
                     break;
                 }
-                $verdict = duplicateSongMergeExecute($db, $survivor, $duplicate, $force, $userId, $confirmDifferent, $confirmWordsLost, $arrivingYes, $confirmChordsLost);
+                /* D-238 — the questions shown, and those answered yes. */
+                $keysOf = static fn(string $field): array => array_values(array_filter((array)($body[$field] ?? []), 'is_string'));
+                $verdict = duplicateSongMergeExecute($db, $survivor, $duplicate, $force, $userId, $confirmDifferent, $confirmWordsLost, $arrivingYes, $confirmChordsLost,
+                    $keysOf('detailsShown'), $keysOf('detailsCopy'));
                 if (!$verdict['ok']) {
-                    sendJson(['error' => $verdict['error']] + array_intersect_key($verdict, ['reason' => 1, 'lost' => 1, 'chordsLost' => 1, 'arriving' => 1]), $verdict['status']);
+                    sendJson(['error' => $verdict['error']] + array_intersect_key($verdict, ['reason' => 1, 'lost' => 1, 'chordsLost' => 1, 'arriving' => 1, 'details' => 1]), $verdict['status']);
                     break;
                 }
                 logActivity('api.admin.song.merge', 'song', $verdict['survivorId'], [
@@ -26372,7 +26374,7 @@ if ($action !== null) {
                 ]);
                 sendJson(['ok' => true, 'survivorId' => $verdict['survivorId'], 'mergedFrom' => $verdict['mergedFrom']]
                     + array_intersect_key($verdict, ['wordsConfirmationRemoved' => 1, 'musicConfirmationRemoved' => 1, 'leftOnRemoved' => 1,
-                'detailsCopied' => 1]));
+                'detailsCopied' => 1, 'details' => 1]));
             } catch (\Throwable $e) {
                 logActivityError('api.admin.song.merge', 'song', $duplicate, $e);
                 error_log('[admin_song_merge] ' . $e->getMessage());

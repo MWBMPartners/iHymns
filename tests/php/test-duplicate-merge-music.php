@@ -194,7 +194,7 @@ chk('the page with no answer removes the confirmation and says so', ($body['musi
 chk('the page passes a yes on', ($body['success'] ?? false) === true && $music($a), $status . ' ' . json_encode($body));
 
 $case = substr((string)file_get_contents($web . '/api.php'), (int)strpos((string)file_get_contents($web . '/api.php'), "case 'admin_song_merge':"), 6000);
-chk('admin_song_merge previews, passes the answer on and guards it', str_contains($case, 'duplicateMergeArrivingPreview(') && str_contains($case, '$confirmWordsLost, $arrivingYes, $confirmChordsLost)')
+chk('admin_song_merge previews, passes the answer on and guards it', str_contains($case, 'duplicateMergePreview(') && str_contains($case, '$confirmWordsLost, $arrivingYes, $confirmChordsLost,')
     && str_contains($case, "userHasEntitlement('confirm_public_domain'") && str_contains($case, "'arriving' => 1") && str_contains($case, "'musicConfirmationRemoved' => 1"));
 $page = (string)file_get_contents($web . '/manage/duplicate-songs.php');
 chk('the page asks with the shared dialog and shows the removal', str_contains($page, 'iHymnsConfirm.choose(') && str_contains($page, "action: 'merge_preview'")

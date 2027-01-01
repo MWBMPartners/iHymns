@@ -19219,8 +19219,18 @@ paths:
         rounds, section names and languages, slide styles, named running
         orders), as are song details that are safe to take (such as the key,
         genre, first published year and tune). They are listed in
-        `detailsCopied`. Anything doubtful stays on the hidden copy and is
-        listed in `leftOnRemoved`.
+        `detailsCopied`. Where it is not certain a detail belongs on the
+        survivor, it is a QUESTION: one for each kind of detail of each song.
+        Every question must be answered before anything is merged. Send
+        `detailsShown` (the keys of all the questions you showed) and
+        `detailsCopy` (the keys to copy; leave it out or empty for none). If a
+        current question is not in `detailsShown`, whether it was never shown
+        or the songs changed since, the answer is `409` with
+        `reason: details_ask`, the questions in `details.ask`, and nothing
+        changed. A `preview: true` answer lists the same questions. These
+        answers do not stand for `confirmDifferent` or
+        `arrivingPublicDomain`. What is not copied stays on the hidden copy
+        and is listed in `leftOnRemoved`.
         When the survivor's MUSIC is confirmed as public domain, media and
         chords moving onto it would come under that confirmation. Send
         `preview: true` first (nothing is changed) to get the list. Then send
@@ -19252,7 +19262,9 @@ paths:
                 confirmDifferent: { type: boolean, default: false, description: "Required to merge two songs whose words are different." }
                 confirmWordsLost: { type: boolean, default: false, description: "Accepted and ignored: a merge deletes nothing." }
                 confirmChordsLost: { type: boolean, default: false, description: "Accepted and ignored: a merge deletes nothing." }
-                preview: { type: boolean, default: false, description: "Change nothing; list the files and chords that would come under the survivor's music public-domain confirmation." }
+                preview: { type: boolean, default: false, description: "Change nothing; list the questions about details (`details`), and the files and chords that would come under the survivor's music public-domain confirmation." }
+                detailsShown: { type: array, items: { type: string }, description: "The keys of every detail question that was shown." }
+                detailsCopy: { type: array, items: { type: string }, description: "The keys of the questions answered yes. Only keys also in detailsShown count." }
                 arrivingPublicDomain: { type: string, enum: ["yes", "no"], default: "no", description: "Are the arriving files and chords public domain too? Only with arrivingShown." }
                 arrivingShown: { type: array, items: { type: string }, description: "The keys from the preview that the yes covers." }
       responses:
@@ -19270,6 +19282,13 @@ paths:
                   detailsCopied: { type: array, items: { type: string }, description: "Present when details were copied to the survivor, by kind." }
                   wordsConfirmationRemoved: { type: boolean, description: "Present (true) only when the merge removed the survivor's words public-domain confirmation; confirm them again if they are public domain." }
                   musicConfirmationRemoved: { type: boolean, description: "Present (true) only when the merge removed the survivor's music public-domain confirmation." }
+                  details:
+                    type: object
+                    description: "Details of the duplicate: `copy` will be or were copied, `ask` are questions (empty after a merge), `stay` remain on the hidden copy."
+                    properties:
+                      copy: { type: array, items: { type: object, properties: { kind: { type: string }, label: { type: string } } } }
+                      ask: { type: array, items: { type: object, properties: { key: { type: string }, kind: { type: string }, label: { type: string }, why: { type: string } } } }
+                      stay: { type: array, items: { type: object, properties: { kind: { type: string }, label: { type: string } } } }
                   preview:        { type: boolean, description: "Present on a preview answer only." }
                   musicConfirmed: { type: boolean, description: "Preview only: the survivor's music is confirmed public domain." }
                   removedMusicConfirmed: { type: boolean, description: "Preview only, when musicConfirmed: the duplicate's music is confirmed public domain too." }
@@ -19282,7 +19301,7 @@ paths:
         "403":
           description: "The manage_duplicate_songs entitlement is required (and confirm_public_domain for arrivingPublicDomain: yes)"
         "409":
-          description: "Same-official-songbook pair (retry with `force:true` if certain), `reason: same_songbook`, or `reason: words_differ` (retry with `confirmDifferent:true` if certain; `lost` and `chordsLost` list what would stay on the hidden copy), `reason: access_rules`, `reason: not_migrated`, or `reason: arriving_changed`, with the current list in `arriving`"
+          description: "`reason: details_ask` (answer the questions in `details.ask` with `detailsShown` and `detailsCopy`), same-official-songbook pair (retry with `force:true` if certain), `reason: same_songbook`, or `reason: words_differ` (retry with `confirmDifferent:true` if certain; `lost` and `chordsLost` list what would stay on the hidden copy), `reason: access_rules`, `reason: not_migrated`, or `reason: arriving_changed`, with the current list in `arriving`"
         "500":
           description: "Merge failed, or `reason: words_unchecked`; nothing was changed"
 

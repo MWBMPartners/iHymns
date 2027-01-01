@@ -52,6 +52,7 @@ do { if ($res = $db->store_result()) { $res->free(); } } while ($db->more_result
 require_once $web . '/includes/db_mysql.php';
 require_once $web . '/includes/song_editor_core.php';
 require_once $web . '/includes/duplicate_song_admin.php';
+require_once __DIR__ . '/lib/duplicate_merge_answers.php';
 $GLOBALS['_mysqliConnection'] = $db;
 
 $one = static fn(string $sql): mixed => $db->query($sql)->fetch_row()[0] ?? null;
@@ -457,7 +458,7 @@ $is('...and after undo the difference is accepted again', [true, false], [in_arr
 
 $held = static fn(string $id): int => (int)$one("SELECT COUNT(*) FROM tblSongDetailDifferences WHERE SongId = '{$id}'");
 $had = $held($c);
-$merged = duplicateSongMergeExecute($db, $a, $c, true, null);
+$merged = mergeAnswering($db, false, $a, $c, true);
 chk('a merged duplicate keeps its own marks (#2508)', ($merged['ok'] ?? false) && $had > 0 && $held($c) === $had, json_encode($merged));
 $had = $held($b);
 $db->query("DELETE FROM tblSongLinks WHERE SongId = '{$b}'");
@@ -465,7 +466,7 @@ $db->query("DELETE FROM tblSongs WHERE SongId = '{$b}'");
 chk('deleting a song takes its marks with it', $had > 0 && $held($b) === 0);
 
 $had = (int)$one("SELECT COUNT(*) FROM tblSongDetailBatchItems WHERE SongId = 'CC-1'");
-$merged = duplicateSongMergeExecute($db, 'AA-1', 'CC-1', true, null);
+$merged = mergeAnswering($db, false, 'AA-1', 'CC-1', true);
 chk('merging a duplicate takes its batch items with it', ($merged['ok'] ?? false) && $had > 0
     && (int)$one("SELECT COUNT(*) FROM tblSongDetailBatchItems WHERE SongId = 'CC-1'") === 0, json_encode($merged));
 

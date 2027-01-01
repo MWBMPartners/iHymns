@@ -48,7 +48,8 @@ if (str_starts_with((string)($argv[1] ?? ''), '--merge=')) {
     require_once $web . '/includes/duplicate_song_admin.php';
     require_once $web . '/manage/includes/auth.php';
     [$a, $b] = explode(',', substr($argv[1], 8));
-    echo json_encode(duplicateSongMergeExecute($db, $a, $b, true, 1, true, true, null, true));
+    require_once __DIR__ . '/lib/duplicate_merge_answers.php';
+    echo json_encode(mergeAnswering($db, false, $a, $b, true, 1, true, true, null, true));
     exit;
 }
 $db->query('DROP DATABASE IF EXISTS `' . DB_NAME . '`');
@@ -105,7 +106,8 @@ $lineId = static fn(string $song, int $at = 0): int => (int)$one("SELECT l.Id FR
     WHERE y.SongId = '{$song}' AND y.Source = 'ihymns' ORDER BY l.SortOrder, l.Id LIMIT {$at}, 1");
 $lyrics = static fn(string $song): int => (int)$one("SELECT Id FROM tblLyrics WHERE SongId = '{$song}' AND Source = 'ihymns'");
 $section = static fn(string $song, int $at = 0): int => (int)$one("SELECT Id FROM tblSongComponents WHERE SongId = '{$song}' ORDER BY SortOrder, Id LIMIT {$at}, 1");
-$merge = static fn(string $a, string $b): array => duplicateSongMergeExecute($db, $a, $b, true, 1, true, true, null, true);
+require_once __DIR__ . '/lib/duplicate_merge_answers.php';
+$merge = static fn(string $a, string $b): array => mergeAnswering($db, false, $a, $b, true, 1, true, true, null, true);
 $copied = static fn(array $r, string $what): bool => array_filter($r['detailsCopied'] ?? [], static fn(string $c): bool => str_starts_with($c, $what)) !== [];
 $listed = static fn(array $r, string $what): bool => array_filter($r['leftOnRemoved'] ?? [], static fn(string $c): bool => str_starts_with($c, $what)) !== [];
 

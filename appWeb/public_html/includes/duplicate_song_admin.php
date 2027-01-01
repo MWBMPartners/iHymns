@@ -128,8 +128,8 @@ const DUPLICATE_SONG_MERGE_SOFT_REFS = [
  */
 const DUPLICATE_SONG_MERGE_MOVED_ELSEWHERE = [
     'tblSongComponents.SongId'              => 'duplicate_merge_words.php',   /* only with words that move */
-    'tblLyrics.SongId'                      => 'duplicate_merge_words.php',   /* asks before words are lost */
-    'tblSongArrangements.SongId'            => 'duplicate_merge_words.php',   /* only with words that move (#2508) */
+    'tblLyrics.SongId'                      => 'duplicate_merge_words.php',   /* what does not move stays on the hidden copy */
+    'tblSongArrangements.SongId'            => 'duplicate_merge_words.php',   /* with words that move, or as a detail (D-238) */
     'tblUserSongMarkup.SongId'              => 'duplicate_merge_links.php',
     'tblLyricsReviewQueue.SongId'           => 'duplicate_merge_words.php',   /* follows its words */
     'tblVocalPartSuggestions.SongId'        => 'duplicate_merge_words.php',   /* follows its words */
@@ -252,6 +252,13 @@ function duplicateMergeMovedSummary(array $before, array $after): array
  * `$confirmWordsLost` and `$confirmChordsLost` are accepted and ignored: nothing
  * is lost any more, so nothing is asked.
  *
+ * Details that might belong on the kept song are questions (D-238), one for each kind:
+ * `$detailsShown` holds the keys the person was shown and `$detailsCopy` those they
+ * accepted; a shown key not accepted is a "no". A question that was not shown, because
+ * the caller never asked or because the songs changed since, is 409 `details_ask` with
+ * `details`, and nothing is changed. D-239: these answers do not stand for the answers
+ * about different words or about arriving files.
+ *
  * Every validation step returns its status/error text verbatim (rule #35 —
  * status is the contract).
  *
@@ -267,8 +274,11 @@ function duplicateMergeMovedSummary(array $before, array $after): array
  * `$arrivingPublicDomain`: null = no answer, or "no". A list = the person said the arriving
  * files and chords are public domain too, and these are the keys they were shown
  * (includes/duplicate_merge_music.php). If more is arriving, 409 `arriving_changed`.
+ *
+ * `details` (in the result): `{copy, ask, stay}` of `{kind, label}` (`ask` is empty).
  */
-function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplicate, bool $force, ?int $userId, bool $confirmDifferent = false, bool $confirmWordsLost = false, ?array $arrivingPublicDomain = null, bool $confirmChordsLost = false): array
+function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplicate, bool $force, ?int $userId, bool $confirmDifferent = false, bool $confirmWordsLost = false, ?array $arrivingPublicDomain = null, bool $confirmChordsLost = false,
+    ?array $detailsShown = null, array $detailsCopy = []): array
 {
     /* @disabled-visible: admin surface (#1765) — this whole curator merge
        workflow (the page it was extracted from, manage/duplicate-songs.php,
@@ -383,9 +393,8 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
         $words = ihymns_sim_compare($pair[$duplicate], $pair[$survivor])['words'];
         $plan  = duplicateMergeWordsPlan($db, $survivor, $duplicate);
         $clash = duplicateMergeRulesClash($db, $survivor, $duplicate);
-        /* D-236 — what would come under a music confirmation, read under the same lock. */
-        require_once __DIR__ . DIRECTORY_SEPARATOR . 'duplicate_merge_music.php';
-        $arriving = duplicateMergeMusicConfirmed($db, $survivor) ? duplicateMergeArriving($db, $duplicate, $plan) : [];
+        /* D-238 — what is certain enough to copy, and what to ask, decided before anything moves. */
+        $details = duplicateMergeDetailsPlan($db, $survivor, $duplicate, $plan, $userId);
     } catch (\Throwable $e) {
         try { $db->rollback(); } catch (\Throwable $_) {}
         error_log('[duplicate merge] words not compared: ' . $e->getMessage());
@@ -398,9 +407,38 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
     }
     if ($words === 'different' && !$confirmDifferent) {
         $db->rollback();
+        /* Chords the person has already said yes to are not listed as staying behind. */
+        $staying = $plan['chordsLost'];
+        foreach (array_intersect($detailsCopy, $detailsShown ?? []) as $key) {
+            $staying = array_values(array_diff($staying, $details['asks'][$key]['chords']['lost'] ?? []));
+        }
         return ['ok' => false, 'status' => 409, 'reason' => 'words_differ',
             'error' => "Not merged: {$survivor} and {$duplicate} have different words.", 'lost' => $plan['lost'],
-            'chordsLost' => $plan['chordsLost']];
+            'chordsLost' => $staying];
+    }
+    /* D-238 — every question must have been shown. */
+    $keys = array_column($details['ask'], 'key');
+    if (array_diff($keys, $detailsShown ?? []) !== []) {
+        $db->rollback();
+        return ['ok' => false, 'status' => 409, 'reason' => 'details_ask',
+            'error' => "Not merged: some details of {$duplicate} need an answer first.",
+            'details' => duplicateMergeDetailsPublic($details['copy'], $details['ask'], array_values(array_unique(array_merge(
+                $plan['lostLines'], duplicateMergeDetailsLeft($details), $plan['chordsLost']))))];
+    }
+    $details = duplicateMergeDetailsChoose($details, array_values(array_intersect($detailsCopy, $detailsShown ?? [], $keys)));
+    if ($details['chords'] !== null) {
+        $plan['chordsOnto'] = $details['chords']['onto'];
+        $plan['chordsFrom'] = $details['chords']['from'];
+        $plan['chordsLost'] = array_values(array_diff($plan['chordsLost'], $details['chords']['lost']));
+    }
+    try {
+        /* D-236 — what would come under a music confirmation, read under the same lock. */
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'duplicate_merge_music.php';
+        $arriving = duplicateMergeMusicConfirmed($db, $survivor) ? duplicateMergeArriving($db, $duplicate, $plan) : [];
+    } catch (\Throwable $e) {
+        try { $db->rollback(); } catch (\Throwable $_) {}
+        error_log('[duplicate merge] arriving files not read: ' . $e->getMessage());
+        return ['ok' => false, 'status' => 500, 'error' => 'Not merged: what would move could not be read. Nothing was changed.'];
     }
     /* D-236 — a yes covers only what was shown. */
     if ($arrivingPublicDomain !== null
@@ -417,13 +455,13 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
         /* Which line and section of one is certainly which of the other: before anything moves. */
         $pairs = duplicateMergeCounterparts($db, $survivor, $duplicate);
         $before = duplicateMergeSongCounts($db, $duplicate);
-        /* D-238 — what is certain enough to copy, decided before anything moves. */
-        $details = duplicateMergeDetailsPlan($db, $survivor, $duplicate, $plan, $userId);
         $ccli = duplicateMergeCcli($db, $survivor, $duplicate, $userId);   /* #2520 */
         /* Which words differ, before any of them move: for words sent again later. */
         $differ = duplicateMergeWordsDiffer($db, $survivor, $duplicate);
         $unconfirmed = duplicateMergeWordsApply($db, $survivor, $duplicate, $plan);
         duplicateMergeDetailsApply($db, $details);
+        /* Words or notes added with a yes to confirmed words take the confirmation off. */
+        if ($details['unconfirm'] && pdUnconfirm($db, [$survivor], 'lyrics') !== []) { $unconfirmed = true; }
         /* Anything swapped ONTO the hidden copy has not been confirmed there. */
         if ($plan['moveIn'] || $plan['remove'] !== []) { pdUnconfirm($db, [$duplicate], 'both'); }
         /* D-236 — no yes: they still move, but the music is no longer confirmed. */
@@ -563,6 +601,7 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
         /* The number files the song with other versions of the same work (#1860). */
         if ($ccli['carried']) { ed2_songWorkAutolink($db, $survivor); }
         duplicateMergeRecordsLog($survivor, $duplicate, $notKept, $userId);
+        foreach ($details['rights'] as $part => $key) { ed2_songRightsFactLog($survivor, $part, $key, $userId); }
         /* What the Deleted songs page reads back when the hidden copy is restored. */
         if (function_exists('logActivity')) {
             try {
@@ -595,6 +634,7 @@ function duplicateSongMergeExecute(\mysqli $db, string $survivor, string $duplic
             'tables'     => count(DUPLICATE_SONG_MERGE_FK_TABLES_SINGLE)
                           + count(DUPLICATE_SONG_MERGE_FK_TABLES_PAIR)
                           + count(DUPLICATE_SONG_MERGE_SOFT_REFS),
+            'details'    => duplicateMergeDetailsPublic($details['copy'], [], $left),
         ] + ($left !== [] ? ['leftOnRemoved' => $left] : [])
           + ($details['copy'] !== [] ? ['detailsCopied' => $details['copy']] : [])
           + ($unconfirmed ? ['wordsConfirmationRemoved' => true] : [])

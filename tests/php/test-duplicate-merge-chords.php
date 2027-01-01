@@ -108,8 +108,9 @@ $pair = static function (array $kept, array $going) use ($db, &$next): array {
 $lines = static fn(string $id): array => $db->query("SELECT l.Id, l.LineText, l.ChordsJson, l.Note, l.ComponentId FROM tblLyricLines l JOIN tblLyrics y ON y.Id = l.LyricsId
     WHERE y.SongId = '{$id}' AND y.Source = 'ihymns' ORDER BY l.SortOrder, l.Id")->fetch_all(MYSQLI_ASSOC);
 $chordsOf = static fn(string $id): array => array_map(static fn($r) => $r['ChordsJson'] === null ? null : json_decode($r['ChordsJson']), $lines($id));
+require_once __DIR__ . '/lib/duplicate_merge_answers.php';
 $merge = static fn(string $a, string $b, bool $chordsOk = false, bool $differ = false, bool $wordsOk = false, ?array $yes = null): array
-    => duplicateSongMergeExecute($db, $a, $b, true, 1, $differ, $wordsOk, $yes, $chordsOk);
+    => mergeAnswering($db, false, $a, $b, true, 1, $differ, $wordsOk, $yes, $chordsOk);
 
 /* Certain: the same lines in the same sections, and the kept copy has no chords. */
 [$a, $b] = $pair($two(), $two($chordsA, $chordsB));
@@ -200,7 +201,7 @@ chk('the page merges and returns the list', ($body['success'] ?? false) === true
 $api = (string)file_get_contents($web . '/api.php');
 $case = substr($api, (int)strpos($api, "case 'admin_song_merge':"), 6000);
 chk('admin_song_merge takes the acceptance and returns the list', str_contains($case, "\$body['confirmChordsLost']")
-    && str_contains($case, '$arrivingYes, $confirmChordsLost)') && str_contains($case, "'chordsLost' => 1") && str_contains($case, "'leftOnRemoved' => 1"));
+    && str_contains($case, '$arrivingYes, $confirmChordsLost,') && str_contains($case, "'chordsLost' => 1") && str_contains($case, "'leftOnRemoved' => 1"));
 
 $db->query('DROP DATABASE `' . DB_NAME . '`');
 echo "\n{$pass} passed, {$fail} failed\n";
