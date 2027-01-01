@@ -1,5 +1,8 @@
 ## [unreleased] — alpha
 
+- fix(service): a change to the order, round step or a clear made from an out-of-date leader screen is refused (409 `state_moved`) instead of overwriting another leader's change; `service_broadcast` takes an optional `expectedRevision` (#2436).
+- fix(api): saving a musician with a link that is not http or https answers 400 with a clear message.
+- fix(admin): the Musicians pages show song titles and link addresses as text; musician links must be http or https.
 - Apple apps: choose the iPhone's bottom buttons (up to seven) in Settings, Tab Bar (#2580).
 - Apple apps: new iPhone bottom bar (Home, Search, Number, Songbooks, My Library); Settings and Live & TV open from the top of Home (#2580).
 - Apple apps: Shake to Shuffle on iPhone and iPad, a Settings switch that is off to start with (#2580).
