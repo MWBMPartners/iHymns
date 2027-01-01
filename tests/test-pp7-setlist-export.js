@@ -87,6 +87,7 @@ function load() {
         document: { createElement: () => ({ click() {}, style: {} }), body: { appendChild() {}, removeChild() {} } },
     };
     vm.createContext(sb);
+    vm.runInContext(fs.readFileSync(path.join(ED, 'slide-lines.js'), 'utf8'), sb);
     vm.runInContext(fs.readFileSync(path.join(ED, 'propresenter-export.js'), 'utf8'), sb);
     return { ex: sb.window.iHymnsProPresenter, sb, captured };
 }

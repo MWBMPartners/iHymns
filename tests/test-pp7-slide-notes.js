@@ -28,6 +28,7 @@ globalThis.localStorage = { getItem: () => null, setItem: () => {} };
 const protobuf = require('protobufjs');
 const bundle = JSON.parse(fs.readFileSync(path.join(ED, 'protos/proto-bundle.json'), 'utf8'));
 require(path.join(ED, 'pp7-looks.js'));
+require(path.join(ED, 'slide-lines.js'));
 require(path.join(ED, 'propresenter-export.js'));
 const PP = globalThis.iHymnsProPresenter;
 await PP.init({ protobuf, bundle });

@@ -618,19 +618,30 @@
             albumChurches: options.albumChurches || [] };
     }
 
-    /* Split a lines array into N-line chunks, dropping trailing empty
-       chunks. Returns `[lines]` (a single-element array) when chunking
-       is disabled (linesPerSlide ≤ 0). Always returns at least one
-       chunk so a component with no text still produces one slide. */
-    function chunkLines(lines, linesPerSlide) {
-        if (!Array.isArray(lines) || lines.length === 0) return [['']];
-        if (!linesPerSlide || linesPerSlide <= 0) return [lines.slice()];
+    /* Where to cut is decided once for every slide format (slide-lines.js,
+       #2569), which every screen loads before this file. Asked to split
+       without it, fail rather than quietly write whole sections. */
+    function slideRanges(lines, carried, linesPerSlide) {
+        if (!global.iHymnsSlideLines && typeof require === 'function') require('./slide-lines.js');
+        if (!global.iHymnsSlideLines) throw new Error('Lines per slide is not loaded.');
+        return global.iHymnsSlideLines.slideRanges(lines, carried, linesPerSlide);
+    }
 
-        var chunks = [];
-        for (var i = 0; i < lines.length; i += linesPerSlide) {
-            chunks.push(lines.slice(i, i + linesPerSlide));
-        }
-        return chunks.length ? chunks : [['']];
+    /* The line numbers of each slide. With 0 or null every line is on one
+       slide; splitting follows slide-lines.js, where `carried` are the chords
+       and notes that keep an otherwise empty line. */
+    function slidesOf(lines, linesPerSlide, carried) {
+        if (!linesPerSlide || linesPerSlide <= 0) return [lines.map(function (l, i) { return i; })];
+        return slideRanges(lines, carried, linesPerSlide);
+    }
+
+    /* A lines array cut into slides. Always returns at least one chunk so a
+       component with no text still produces one slide. */
+    function chunkLines(lines, linesPerSlide, carried) {
+        if (!Array.isArray(lines) || lines.length === 0) return [['']];
+        return slidesOf(lines, linesPerSlide, carried).map(function (slide) {
+            return slide.length ? slide.map(function (i) { return lines[i]; }) : [''];
+        });
     }
 
     /* ==================================================================
@@ -937,26 +948,21 @@
        re-derivation of the offset maths below. */
     var NEWLINE_UNITS = 1;
 
-    /* Chunk `lines` EXACTLY like chunkLines() (SECTION 5b — reused, never
-       re-forked, so its own edge cases — an empty/non-array `lines`, a
-       disabled `linesPerSlide` — stay a single source of truth), while
-       slicing `cells` (the chords array, parallel to `lines`) with the
-       SAME per-chunk sizes chunkLines() actually produced, so a slide's
-       chunk of lyric lines and its chunk of chord cells always line up
-       1:1 (#1968 P6). `cellChunks[i]` is only ever as long as
-       `lineChunks[i]` needs — a short/absent `cells` array degrades to
-       `undefined` entries, which chordCellPositions() already treats as
-       "no chords on this line" via its `cell == null` check. */
-    function chunkParallel(lines, cells, linesPerSlide) {
-        var lineChunks = chunkLines(lines, linesPerSlide);
+    /* Cut `cells` (chords or notes, parallel to `lines`) with the SAME slides
+       chunkLines() makes, so each slide's lines and cells always line up 1:1
+       (#1968 P6). `alsoCarried` is the other parallel array, so both calls cut
+       in the same places. A short or absent `cells` gives a short chunk, which
+       chordCellPositions() treats as "no chords on this line". */
+    function chunkParallel(lines, cells, linesPerSlide, alsoCarried) {
         var safeCells = Array.isArray(cells) ? cells : [];
-        var cellChunks = [];
-        var cursor = 0;
-        for (var i = 0; i < lineChunks.length; i++) {
-            var size = lineChunks[i].length;
-            cellChunks.push(safeCells.slice(cursor, cursor + size));
-            cursor += size;
-        }
+        var carried = [safeCells].concat(alsoCarried || []);
+        var lineChunks = chunkLines(lines, linesPerSlide, carried);
+        var slides = Array.isArray(lines) && lines.length
+            ? slidesOf(lines, linesPerSlide, carried) : [[0]];
+        var cellChunks = slides.map(function (slide) {
+            return slide.filter(function (i) { return i < safeCells.length; })
+                .map(function (i) { return safeCells[i]; });
+        });
         return { lineChunks: lineChunks, cellChunks: cellChunks };
     }
 
@@ -1610,11 +1616,12 @@
             var sectionType = (comp.type || 'verse').toLowerCase();
             var style = slideStyle(options.look, sectionType);
             var compChords = Array.isArray(comp.chords) ? comp.chords : [];
-            var chunked = chunkParallel(getComponentLines(comp), compChords, options.linesPerSlide);
+            var compNotes = Array.isArray(comp.notes) ? comp.notes : [];
+            var chunked = chunkParallel(getComponentLines(comp), compChords, options.linesPerSlide, [compNotes]);
             var lineChunks = chunked.lineChunks;
             /* Operator notes (one per line) go on the slide that shows the line. */
-            var noteChunks = chunkParallel(getComponentLines(comp),
-                Array.isArray(comp.notes) ? comp.notes : [], options.linesPerSlide).cellChunks;
+            var noteChunks = chunkParallel(getComponentLines(comp), compNotes, options.linesPerSlide,
+                [compChords]).cellChunks;
 
             var memberCueIds = [];
             for (var c = 0; c < lineChunks.length; c++) {

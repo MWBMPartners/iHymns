@@ -78,6 +78,8 @@ const sandbox = {
     setTimeout: setTimeout
 };
 vm.createContext(sandbox);
+/* Where slides are cut (#2569), loaded before the exporter as every screen does. */
+vm.runInContext(fs.readFileSync(path.join(path.dirname(SCRIPT_PATH), 'slide-lines.js'), 'utf8'), sandbox);
 vm.runInContext(scriptSource, sandbox, { filename: SCRIPT_PATH });
 const exporter = sandbox.window.iHymnsProPresenter;
 if (!exporter) {
@@ -681,6 +683,30 @@ function listZipEntryNames(bytes) {
             components: [{ type: 'verse', number: 1, lines: ['a', 'b', 'c', 'd'] }]
         }, { linesPerSlide: 0 });
         assert.equal(payload.cues.length, 1);
+    });
+    await test('lines per slide 0, 1, 2 and 4: strict count, an empty line ends the slide, chords stay with their line (#2569)', () => {
+        const song = { title: 'x', components: [{
+            type: 'verse', number: 1,
+            lines: ['l1', 'l2', 'l3', '', 'l4', 'l5'],
+            chords: ['', '', '', '', 'G', ''],
+        }] };
+        const slides = (n) => {
+            const p = exporter._internal.buildPresentationPayload(song, { linesPerSlide: n });
+            return Array.from(p.cues, (c) => c.actions[0].slide.presentation.base_slide.elements[0].element.text);
+        };
+        const text = (t) => Buffer.from(t.rtf_data).toString().match(/l\d/g).join(' ');
+        assert.deepEqual(slides(0).map(text), ['l1 l2 l3 l4 l5']);
+        assert.deepEqual(slides(1).map(text), ['l1', 'l2', 'l3', 'l4', 'l5']);
+        assert.deepEqual(slides(2).map(text), ['l1 l2', 'l3', 'l4 l5']);
+        assert.deepEqual(slides(4).map(text), ['l1 l2 l3', 'l4 l5']);
+        const chorded = slides(2).map((t) => (t.attributes?.custom_attributes || []).map((a) => [a.chord, a.range.start]));
+        assert.deepEqual(JSON.parse(JSON.stringify(chorded)), [[], [], [['G', 0]]]);
+    });
+    await test('whole section: the slide text is exactly the section, empty lines and all', () => {
+        const chunks = exporter._internal.chunkLines(['a', '', 'b', ''], 0);
+        assert.deepEqual(JSON.parse(JSON.stringify(chunks)), [['a', '', 'b', '']]);
+        const both = exporter._internal.chunkParallel(['a', '', 'b'], ['1', '2', '3'], 0);
+        assert.deepEqual(JSON.parse(JSON.stringify(both.cellChunks)), [['1', '2', '3']]);
     });
     await test('preSlideOrder=title prepends a Title cue_group', () => {
         const payload = exporter._internal.buildPresentationPayload(SAMPLE_SONG, {

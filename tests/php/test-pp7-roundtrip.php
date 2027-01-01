@@ -354,6 +354,36 @@ if ($parsedChunked !== null && $parsed !== null) {
     ok('CHUNKED round-trip matches the unchunked one (skipped — one or both parses failed above)', false);
 }
 
+/* ============================================================================================
+ * (5) #2569 — a 5-line verse at 0 (whole section), 1, 2 and 4 lines per slide: every number gives
+ *     back the same whole sections, with each chord still on its own line.
+ * ============================================================================================ */
+
+$longSongPath = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'ihymns-pp7-long-' . bin2hex(random_bytes(6)) . '.json';
+file_put_contents($longSongPath, json_encode(['title' => 'Five Lines', 'songbook' => 'TF', 'number' => 2, 'components' => [
+    ['type' => 'verse', 'number' => 1, 'lines' => ['one', 'two', 'three', 'four', 'five'],
+     'chords' => ['C', null, null, null, 'G']],
+    ['type' => 'chorus', 'lines' => ['six', 'seven', 'eight']],
+]]));
+$whole = null;
+foreach ([0, 1, 2, 4] as $perSlide) {
+    $out = $longSongPath . '.' . $perSlide . '.pro';
+    $lines = [];
+    $code = 1;
+    exec(escapeshellarg('node') . ' ' . escapeshellarg($generatorScript) . ' ' . escapeshellarg($out) . ' ' . $perSlide . ' '
+        . escapeshellarg($longSongPath) . ' 2>&1', $lines, $code);
+    $song = ($code === 0 && is_file($out)) ? _bulkImport_parsePro7((string)file_get_contents($out))[0] : null;
+    @unlink($out);
+    if ($perSlide === 0) {
+        $whole = $song;
+        ok('the 5-line verse comes back whole at 0', ($song['components'][0]['lines'] ?? null) === ['one', 'two', 'three', 'four', 'five']
+            && ($song['components'][0]['chords'] ?? null) === ['C', '', '', '', 'G']);
+        continue;
+    }
+    ok("at {$perSlide} lines per slide the song comes back exactly as at 0", $song !== null && $song === $whole);
+}
+@unlink($longSongPath);
+
 /* ============================================================================================ */
 
 echo "\n{$passed} passed, {$failed} failed\n";

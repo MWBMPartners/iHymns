@@ -177,6 +177,9 @@ async function main() {
         setTimeout
     };
     vm.createContext(sandbox);
+    /* Where slides are cut (#2569), loaded before the exporter as every screen does. */
+    const slideLines = path.join(path.dirname(SCRIPT_PATH), 'slide-lines.js');
+    vm.runInContext(fs.readFileSync(slideLines, 'utf8'), sandbox, { filename: slideLines });
     vm.runInContext(scriptSource, sandbox, { filename: SCRIPT_PATH });
     const exporter = sandbox.window.iHymnsProPresenter;
     if (!exporter) {

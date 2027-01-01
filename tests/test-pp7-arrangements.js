@@ -40,6 +40,7 @@ function load() {
         Number, Boolean, JSON, isNaN, parseInt, Date, Promise, Buffer,
     };
     vm.createContext(sb);
+    vm.runInContext(fs.readFileSync(path.join(ED, 'slide-lines.js'), 'utf8'), sb);
     vm.runInContext(fs.readFileSync(path.join(ED, 'propresenter-export.js'), 'utf8'), sb);
     return { ex: sb.window.iHymnsProPresenter, sb };
 }
