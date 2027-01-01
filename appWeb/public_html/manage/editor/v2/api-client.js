@@ -300,6 +300,9 @@ export const editorApi = {
     searchTunes:       (q, limit, meter)         => getJson('tune_search', Object.assign({ q: q || '', limit: limit || 10 }, meter ? { meter: meter } : {})),
     setSongTune:       (songId, tuneName)        => postJson('song_tune_set', { songId: songId, tuneName: tuneName }),
 
+    /* Musician names for the Voices panel (#2597). */
+    searchMusicians:   (q, limit)                => getJson('musician_search', { q: q || '', limit: limit || 10 }),
+
     /* Publisher registry typeahead + the ONE copyright-holder write (#1862,
        activating the #1864 dormant CopyrightHolderId FK). searchPublishers
        mirrors searchTunes's shape (q/limit only — no meter-style extra leg).

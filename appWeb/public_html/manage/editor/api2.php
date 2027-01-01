@@ -695,7 +695,7 @@ if ($method === 'POST') {
 const ED2_GET_SAFE_ACTIONS = [
     'load_song', 'load_index',
     'song_copyright_holders', 'tag_list', 'tag_search', 'tune_search',
-    'publisher_search', 'work_search', 'song_links', 'song_link_suggestions',
+    'publisher_search', 'work_search', 'musician_search', 'song_links', 'song_link_suggestions',
     'song_external_ids', 'song_alt_titles', 'song_translations', 'song_search', 'media_list',
     'import_zip_status', 'import_zip_skipped_csv',
     'credit_search', 'user_search', 'org_search', 'easyworship_export',
@@ -3111,6 +3111,23 @@ try {
         $q->close();
         ed2_respond(['ok' => true, 'suggestions' => $suggestions]);
         break;
+    }
+
+    /* ---- musician_search (#2597) - names for the Voices panel's Musician
+       box. The same search the musician merge dialog uses: registry rows
+       first, then names that so far appear only in song credits (`id` null,
+       which the panel treats as a typed name). Read only. ---- */
+    case 'musician_search': {
+        $term  = trim((string)($_GET['q'] ?? ''));
+        $limit = max(1, min(20, (int)($_GET['limit'] ?? 10)));
+        if ($term === '') {
+            ed2_respond(['ok' => true, 'suggestions' => []]);
+        }
+        $suggestions = array_map(
+            static fn(array $r): array => ['id' => $r['id'], 'name' => $r['name']],
+            searchMusicianMergeTargets($db, $term, 0, '', $limit)
+        );
+        ed2_respond(['ok' => true, 'suggestions' => $suggestions]);
     }
 
     /* ---- tune_search (GET) — typeahead over the tblTunes registry (#1741

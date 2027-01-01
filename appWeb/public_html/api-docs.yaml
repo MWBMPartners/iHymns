@@ -27709,6 +27709,43 @@ paths:
           description: The alternative titles (#832) migration card has not been applied
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
+  /manage/editor/api2.php?action=musician_search:
+    get:
+      operationId: editorMusicianSearch
+      tags: [Editor API v2]
+      summary: Find a musician by name for a sung part (#2597)
+      description: |
+        GET, editor role only. Registry rows first, then names that so far
+        appear only in song credits (`id` is null for those). An empty `q`
+        returns an empty list.
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [musician_search] }
+        - name: q
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 10, minimum: 1, maximum: 20 }
+      responses:
+        "200":
+          description: Suggestions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  suggestions:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer, nullable: true }
+                        name: { type: string }
+
   /manage/editor/api2.php?action=tune_search:
     get:
       operationId: editorTuneSearch
