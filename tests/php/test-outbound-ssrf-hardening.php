@@ -21,6 +21,8 @@ declare(strict_types=1);
  * Exit status 0 = all pass, 1 = at least one failure.
  */
 
+require_once __DIR__ . '/lib/test_server.php';
+
 $repo = dirname(__DIR__, 2);
 $inc  = $repo . '/appWeb/public_html/includes';
 $failures = 0;
@@ -119,14 +121,14 @@ foreach ($guarded as $path) {
 function oshServer(string $dir, int $port): mixed
 {
     file_put_contents($dir . '/index.php', '<?php echo "HIT";');
-    $proc = proc_open([PHP_BINARY, '-S', "127.0.0.1:{$port}", '-t', $dir], [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
+    $proc = testServerStart([PHP_BINARY, '-S', "127.0.0.1:{$port}", '-t', $dir], [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']]);
     if (!is_resource($proc)) { return null; }
     for ($i = 0; $i < 50; $i++) {
         $s = @fsockopen('127.0.0.1', $port, $en, $es, 0.1);
         if ($s) { fclose($s); return $proc; }
         usleep(100000);
     }
-    proc_terminate($proc);
+    testServerStop($proc);
     return null;
 }
 function oshCurl(string $url, array $extra = []): array
@@ -166,8 +168,7 @@ if ($proc === null || !function_exists('curl_init')) {
     chk("(6b) end to end with the rebuilt URL: connected to the pinned address", $re['body'] === 'HIT' && $re['ip'] === '127.0.0.1');
     chk("(6c) ihymnsSameAddress notices a different address", ihymnsSameAddress('127.0.0.1', '10.0.0.1') === false);
     chk("(6c) ihymnsSameAddress equates an IPv6 spelling of one address", ihymnsSameAddress('::1', '0:0:0:0:0:0:0:1'));
-    proc_terminate($proc);
-    proc_close($proc);
+    testServerStop($proc);
 }
 @unlink($tmp . '/index.php');
 @rmdir($tmp);

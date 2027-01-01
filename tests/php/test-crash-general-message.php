@@ -15,6 +15,8 @@ declare(strict_types=1);
  * are. No database is needed.
  */
 
+require_once __DIR__ . '/lib/test_server.php';
+
 $root = dirname(__DIR__, 2);
 $web  = $root . '/appWeb/public_html';
 
@@ -73,11 +75,10 @@ file_put_contents($dir . '/router.php', $router);
 $probe = stream_socket_server('tcp://127.0.0.1:0');
 $port  = (int)substr((string)strrchr((string)stream_socket_get_name($probe, false), ':'), 1);
 fclose($probe);
-$server = proc_open(
+$server = testServerStart(
     [PHP_BINARY, '-d', 'display_errors=1', '-d', 'output_buffering=0', '-d', 'log_errors=1', '-d', 'error_log=' . $log,
      '-S', '127.0.0.1:' . $port, $dir . '/router.php'],
-    [1 => ['file', $dir . '/out', 'w'], 2 => ['file', $dir . '/err', 'w']],
-    $pipes
+    [1 => ['file', $dir . '/out', 'w'], 2 => ['file', $dir . '/err', 'w']]
 );
 for ($i = 0; $i < 100; $i++) {
     $c = @fsockopen('127.0.0.1', $port);
@@ -136,8 +137,7 @@ foreach ($requests as $name => [$query, $wantJson]) {
     ok("{$name}: has the request id, and the log has it too", $rid !== '' && str_contains((string)file_get_contents($log), $rid));
 }
 
-proc_terminate($server);
-proc_close($server);
+testServerStop($server);
 foreach ((array)glob($dir . '/*') as $f) { unlink((string)$f); }
 rmdir($dir);
 

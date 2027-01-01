@@ -24,6 +24,8 @@ declare(strict_types=1);
  *   IHYMNS_TEST_DSN="host=127.0.0.1;port=43857;user=root;pass=" php tests/php/test-apply-all-upgraded-db.php
  */
 
+require_once __DIR__ . '/lib/test_server.php';
+
 $repo = dirname(__DIR__, 2);
 $web  = $repo . '/appWeb/public_html';
 $dsn  = getenv('IHYMNS_TEST_DSN') ?: '';
@@ -134,16 +136,14 @@ $probe = stream_socket_server('tcp://127.0.0.1:0');
 $webPort = (int)substr((string)strrchr((string)stream_socket_get_name($probe, false), ':'), 1);
 fclose($probe);
 putenv('IHYMNS_TEST_SQL_DIR=' . $tmp . '/.sql');
-$server = proc_open(
+$server = testServerStart(
     [PHP_BINARY, '-d', 'mysqli.default_port=' . (int)DB_PORT, '-d', 'max_execution_time=3600', '-S', "127.0.0.1:{$webPort}", __FILE__],
-    [1 => ['file', $tmp . '/server.log', 'a'], 2 => ['file', $tmp . '/server.log', 'a']],
-    $pipes
+    [1 => ['file', $tmp . '/server.log', 'a'], 2 => ['file', $tmp . '/server.log', 'a']]
 );
 for ($i = 0; $i < 100 && !($c = @fsockopen('127.0.0.1', $webPort)); $i++) { usleep(100000); }
 if (!empty($c)) { fclose($c); }
 $out = (string)@file_get_contents("http://127.0.0.1:{$webPort}/", false, stream_context_create(['http' => ['timeout' => 3600, 'ignore_errors' => true]]));
-proc_terminate($server);
-proc_close($server);
+testServerStop($server);
 preg_match_all('/^RUN (\S+)$/m', $out, $ran);
 preg_match_all('/^BAD .*$/m', $out, $bad);
 $expected = count(array_filter($registry, static fn(array $e): bool => empty($e['manual'])));

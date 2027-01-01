@@ -21,6 +21,8 @@ declare(strict_types=1);
  * @see appWeb/.sql/restore.php
  */
 
+require_once __DIR__ . '/lib/test_server.php';
+
 $fail = 0; $pass = 0;
 function chk(string $label, bool $cond, string $detail = ''): void
 {
@@ -491,14 +493,13 @@ $marked = 'ihymns-backup-21000101-000008.sql';
 file_put_contents("{$backups}/{$marked}", preg_replace('/^-- Generated:.*$/m', '-- Generated: <b>then</b>', $oldSql, 1));
 file_put_contents("{$site}/page.php", "<?php define('IHYMNS_SETUP_DASHBOARD', true); require " . var_export("{$sqlDir}/restore.php", true) . ";\n");
 $port = 20000 + getmypid() % 20000;
-$server = proc_open([PHP_BINARY, '-S', "127.0.0.1:{$port}", "{$site}/page.php"], [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $unused);
+$server = testServerStart([PHP_BINARY, '-S', "127.0.0.1:{$port}", "{$site}/page.php"], [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']]);
 $page = false;
 for ($try = 0; $try < 50 && $page === false; $try++) {
     usleep(100000);
     $page = $post($port, ['preflight' => '1', 'file' => $marked]);
 }
-proc_terminate($server);
-proc_close($server);
+testServerStop($server);
 chk('the backup date and table names are shown as text', is_string($page)
     && str_contains($page, '&lt;b&gt;then') && str_contains($page, 'zz&lt;i&gt;name')
     && !str_contains($page, '<b>then') && !str_contains($page, '<i>name'), substr((string)$page, 0, 900));
@@ -538,14 +539,13 @@ file_put_contents("{$site}/cards.php", "<?php define('IHYMNS_SETUP_DASHBOARD', t
     . "\$migrationOrder = ['done-card', 'waiting-card', 'by-hand-card']; \$migrationManual = ['by-hand-card' => true];\n"
     . "\$migrationProbes = ['done-card' => static fn(\$db) => false, 'waiting-card' => static fn(\$db) => true, 'by-hand-card' => static fn(\$db) => true];\n"
     . "require " . var_export("{$sqlDir}/restore.php", true) . ";\n");
-$server = proc_open([PHP_BINARY, '-S', "127.0.0.1:{$port}", "{$site}/cards.php"], [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $unused);
+$server = testServerStart([PHP_BINARY, '-S', "127.0.0.1:{$port}", "{$site}/cards.php"], [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']]);
 $page = false;
 for ($try = 0; $try < 50 && $page === false; $try++) {
     usleep(100000);
     $page = $post($port, ['confirm' => '1', 'file' => $oldName, 'confirm_word' => 'RESTORE']);
 }
-proc_terminate($server);
-proc_close($server);
+testServerStop($server);
 chk('a restore on the page names only the cards still to run', is_string($page) && str_contains($page, 'still to run') && str_contains($page, 'waiting-card')
     && !str_contains($page, 'done-card') && !str_contains($page, 'by-hand-card'), substr((string)$page, -900));
 
@@ -933,7 +933,7 @@ chk('with the recovery key file it restores', $code === 0 && $fingerprint(true) 
 file_put_contents("{$site}/key.php", "<?php define('IHYMNS_SETUP_DASHBOARD', true);\n"
     . "try { require " . var_export("{$sqlDir}/restore.php", true) . "; } catch (\\Throwable \$e) { echo 'REFUSED ', \$e->getMessage(); }\n"
     . "echo isset(\$_POST['recovery_key']) ? ' KEY-STILL-POSTED' : '';\n");
-$server = proc_open([PHP_BINARY, '-S', "127.0.0.1:{$port}", "{$site}/key.php"], [1 => ['file', '/dev/null', 'w'], 2 => ['file', "{$site}/server.log", 'w']], $unused);
+$server = testServerStart([PHP_BINARY, '-S', "127.0.0.1:{$port}", "{$site}/key.php"], [1 => ['file', '/dev/null', 'w'], 2 => ['file', "{$site}/server.log", 'w']]);
 $page = false;
 for ($try = 0; $try < 50 && $page === false; $try++) {
     usleep(100000);
@@ -941,8 +941,7 @@ for ($try = 0; $try < 50 && $page === false; $try++) {
 }
 $wrongPage = $post($port, ['preflight' => '1', 'file' => $encName, 'recovery_key' => str_repeat('34', 32)]);
 $badPage = $post($port, ['preflight' => '1', 'file' => $encName, 'recovery_key' => 'MARKER-not-a-key']);
-proc_terminate($server);
-proc_close($server);
+testServerStop($server);
 chk('the page box opens the file for this one restore', is_string($page) && str_contains($page, 'PRE-FLIGHT ONLY') && !str_contains($page, 'KEY-STILL-POSTED'), substr((string)$page, -700));
 chk('a wrong or malformed key on the page is refused', is_string($wrongPage) && str_contains($wrongPage, 'REFUSED') && is_string($badPage) && str_contains($badPage, 'not a recovery key'), substr((string)$wrongPage, -300));
 $shown = $allOutput . $page . $wrongPage . $badPage . file_get_contents("{$site}/server.log");

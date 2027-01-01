@@ -17,6 +17,8 @@ declare(strict_types=1);
  *   IHYMNS_TEST_DSN="host=127.0.0.1;port=43811;user=root;pass=" php tests/php/test-import-api.php
  */
 
+require_once __DIR__ . '/lib/test_server.php';
+
 require_once __DIR__ . '/lib/live_http_harness.php';
 
 $pass = 0; $fail = 0;
@@ -77,16 +79,15 @@ STUB);
 $sock = stream_socket_server('tcp://127.0.0.1:0', $en, $es);
 $port = (int)explode(':', (string)stream_socket_get_name($sock, false))[1];
 fclose($sock);
-$stub = proc_open([PHP_BINARY, '-S', "127.0.0.1:{$port}", "$stubDir/router.php"],
-    [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes, $stubDir);
+$stub = testServerStart([PHP_BINARY, '-S', "127.0.0.1:{$port}", "$stubDir/router.php"],
+    [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $stubDir);
 for ($i = 0; $i < 50 && !($c = @fsockopen('127.0.0.1', $port)); $i++) { usleep(100000); }
 
 /* The server keeps its working files beside public_html; leave no new folder behind. */
 $made = array_values(array_filter(["$repo/appWeb/uploads/imports/reading", "$repo/appWeb/uploads/imports", "$repo/appWeb/uploads"],
     static fn(string $d): bool => !is_dir($d)));
 register_shutdown_function(static function () use ($ctx, $stub, $stubDir, $made): void {
-    @proc_terminate($stub);
-    @proc_close($stub);
+    testServerStop($stub);
     foreach (glob("$stubDir/*") ?: [] as $f) { @unlink($f); }
     @rmdir($stubDir);
     foreach ($made as $d) { @rmdir($d); } /* only empties are removed */

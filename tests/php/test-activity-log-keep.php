@@ -73,7 +73,7 @@ if ($lh === null) {
 }
 $db = $lh['db'];
 register_shutdown_function(static function () use ($lh): void {
-    foreach ($lh['procs'] as $p) { if (is_resource($p)) { proc_terminate($p); proc_close($p); } }
+    foreach ($lh['procs'] as $p) { testServerStop($p); }
 });
 $other = new mysqli($lh['dsn']['h'], $lh['dsn']['u'], $lh['dsn']['w'], $name, $lh['dsn']['p']);
 ini_set('error_log', '/dev/null');

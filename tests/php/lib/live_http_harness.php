@@ -11,6 +11,8 @@
  * none so the caller prints a loud SKIP.
  */
 
+require_once __DIR__ . '/test_server.php';
+
 function lh_boot(string $dbName): ?array
 {
     $repo = dirname(__DIR__, 3);
@@ -41,10 +43,10 @@ function lh_boot(string $dbName): ?array
             'LH_DB_HOST' => $h, 'LH_DB_PORT' => (string)$p, 'LH_DB_USER' => $u, 'LH_DB_PASS' => $w,
             'LH_DB_NAME' => $dbName, 'LH_CHANNEL' => $channel,
         ]);
-        $proc = proc_open(
+        $proc = testServerStart(
             [PHP_BINARY, '-d', 'auto_prepend_file=' . $repo . '/tests/php/lib/live_http_prepend.php', '-S', "127.0.0.1:{$port}", '-t', $repo . '/appWeb/public_html', $repo . '/tests/php/lib/live_http_router.php'],
             [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', getenv('LH_ERRLOG') ?: '/dev/null', 'a']],
-            $pipes, $repo, $env
+            $repo, $env
         );
         $ctx['procs'][$channel] = $proc;
         $ctx['servers'][$channel] = "http://127.0.0.1:{$port}";
@@ -61,7 +63,7 @@ function lh_boot(string $dbName): ?array
 
 function lh_stop(array $ctx): void
 {
-    foreach ($ctx['procs'] as $proc) { @proc_terminate($proc); @proc_close($proc); }
+    foreach ($ctx['procs'] as $proc) { testServerStop($proc); }
     $ctx['db']->query('DROP DATABASE IF EXISTS `' . $ctx['dbName'] . '`');
 }
 

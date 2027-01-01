@@ -54,6 +54,8 @@ declare(strict_types=1);
  * skipped in that case).
  */
 
+require_once __DIR__ . '/lib/test_server.php';
+
 $failures = 0;
 function check(string $label, bool $cond): void
 {
@@ -114,13 +116,13 @@ $env = array_filter($_ENV + $_SERVER, static fn($v): bool => is_scalar($v));
 $env['INTAPPS_STUB_LOG_FILE'] = $logFile;
 $env['INTAPPS_STUB_SCENARIO_FILE'] = $scenarioFile;
 
-$descriptors = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
-$proc = proc_open(
+$descriptors = [1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
+$proc = testServerStart(
     [PHP_BINARY, '-S', "127.0.0.1:{$port}", $stubScript],
     $descriptors,
-    $pipes,
     $repoRoot,
-    $env
+    $env,
+    $pipes
 );
 if (!is_resource($proc)) {
     fwrite(STDERR, "FATAL: could not spawn the stub gateway\n");
@@ -148,8 +150,7 @@ for ($i = 0; $i < 100; $i++) {
 check('the stub gateway came up and answered /v1/status', $ready);
 if (!$ready) {
     fwrite(STDERR, "FATAL: stub gateway never became ready — aborting rather than running a vacuous suite.\n");
-    proc_terminate($proc);
-    proc_close($proc);
+    testServerStop($proc);
     exit(1);
 }
 
@@ -204,10 +205,7 @@ foreach ($settingsRows as $k => $v) {
 /* Ensure a clean tblIntAppsSync test cycle. */
 register_shutdown_function(static function () use ($db, $currentChannel, $appSlug, $proc, $scratchDir): void {
     e2eCleanup($db, $currentChannel, $appSlug);
-    if (is_resource($proc)) {
-        proc_terminate($proc);
-        proc_close($proc);
-    }
+    testServerStop($proc);
     @array_map('unlink', glob($scratchDir . '/*') ?: []);
     @rmdir($scratchDir);
 });

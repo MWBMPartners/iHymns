@@ -9,6 +9,8 @@
  * Needs IHYMNS_TEST_DSN for the spacing check (a named database lock); otherwise that part prints NOT RUN.
  * Which breakages were tried (and which turned this red) are listed in the commit message.
  */
+
+require_once __DIR__ . '/lib/test_server.php';
 require_once dirname(__DIR__, 2) . '/appWeb/public_html/includes/places_client.php';
 
 $pass = 0; $fail = 0;
@@ -128,7 +130,7 @@ if ($q === "big") { header("Content-Type: application/json"); echo str_repeat("a
 if ($q === "denied") { http_response_code(403); echo "{}"; return; }
 header("Content-Type: application/json");
 echo json_encode(["features" => [["properties" => ["name" => "Real Hall", "city" => "Belfast"], "geometry" => ["coordinates" => [-5.9, 54.6]]]]]);');
-$srv = ($port > 0 && function_exists('curl_init')) ? proc_open([PHP_BINARY, '-S', '127.0.0.1:' . $port, $router], [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $sp) : false;
+$srv = ($port > 0 && function_exists('curl_init')) ? testServerStart([PHP_BINARY, '-S', '127.0.0.1:' . $port, $router], [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']]) : false;
 $up = false;
 if ($srv) { for ($i = 0; $i < 50 && !$up; $i++) { $c = @fsockopen('127.0.0.1', $port, $e1, $e2, 0.2); if ($c) { fclose($c); $up = true; } else { usleep(100000); } } }
 if (!$up) {
@@ -163,7 +165,7 @@ echo json_encode($out);');
     }
     @unlink($child);
 }
-if ($srv) { proc_terminate($srv); proc_close($srv); }
+testServerStop($srv);
 @unlink($router);
 
 /* 9. an error object from Nominatim is a failure, not "nothing found", and is not remembered */

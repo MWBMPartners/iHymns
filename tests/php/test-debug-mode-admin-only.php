@@ -19,6 +19,8 @@ declare(strict_types=1);
  * @see appWeb/public_html/includes/debug_mode.php
  */
 
+require_once __DIR__ . '/lib/test_server.php';
+
 $repo = dirname(__DIR__, 2);
 $pass = 0; $fail = 0;
 function chk(string $label, bool $cond, string $detail = ''): void
@@ -77,7 +79,7 @@ $admin = new mysqli($o['host'], $o['user'], $o['pass'], '', (int)$o['port']);
 $admin->query("CREATE DATABASE `{$name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
 $servers = [];
 register_shutdown_function(static function () use (&$servers, $o, $name, $root): void {
-    foreach ($servers as [$process]) { proc_terminate($process); }
+    foreach ($servers as [$process]) { testServerStop($process); }
     $c = new mysqli($o['host'], $o['user'], $o['pass'], '', (int)$o['port']);
     $c->query("DROP DATABASE IF EXISTS `{$name}`");
     $remove = static function (string $path) use (&$remove): void {
@@ -130,10 +132,10 @@ foreach ($channels as $channel => $folder) {
     $port = (int)substr((string)strrchr((string)stream_socket_get_name($socket, false), ':'), 1);
     fclose($socket);
     /* display_errors=1 is the worst server setting. */
-    $servers[$channel] = [proc_open(
+    $servers[$channel] = [testServerStart(
         [PHP_BINARY, '-d', 'display_errors=1', '-d', 'output_buffering=0', '-d', 'opcache.enable=0', '-d', "error_log=$root/server.log",
             '-S', '127.0.0.1:' . $port, '-t', "$site/$folder"],
-        [1 => ['file', "$root/server.out", 'a'], 2 => ['file', "$root/server.out", 'a']], $pipes), $port];
+        [1 => ['file', "$root/server.out", 'a'], 2 => ['file', "$root/server.out", 'a']]), $port];
     for ($i = 0; $i < 100 && !@fsockopen('127.0.0.1', $port); $i++) { usleep(50000); }
 }
 $get = static function (string $channel, string $path, array $cookies = []) use (&$servers): string {

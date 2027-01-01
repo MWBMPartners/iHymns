@@ -20,6 +20,8 @@ declare(strict_types=1);
  * @see appWeb/.sql/lib/restore-marker.php
  */
 
+require_once __DIR__ . '/lib/test_server.php';
+
 $repo = dirname(__DIR__, 2);
 $pass = 0; $fail = 0;
 function chk(string $label, bool $cond, string $detail = ''): void
@@ -75,12 +77,12 @@ $configure = static function (?array $with) use ($site, $o, $name): void {
 $socket = stream_socket_server('tcp://127.0.0.1:0');
 $port = (int)substr((string)strrchr((string)stream_socket_get_name($socket, false), ':'), 1);
 fclose($socket);
-$server = proc_open(
+$server = testServerStart(
     [PHP_BINARY, '-d', 'session.save_path=' . $root . '/sessions', '-d', 'opcache.enable=0', '-d', 'error_log=' . $root . '/server.log',
         '-S', '127.0.0.1:' . $port, '-t', "$site/public_html"],
-    [1 => ['file', $root . '/server.out', 'a'], 2 => ['file', $root . '/server.out', 'a']], $pipes);
+    [1 => ['file', $root . '/server.out', 'a'], 2 => ['file', $root . '/server.out', 'a']]);
 register_shutdown_function(static function () use ($server, $o, $name, $limited, $root): void {
-    proc_terminate($server);
+    testServerStop($server);
     $c = new mysqli($o['host'], $o['user'], $o['pass'], '', (int)$o['port']);
     $c->query("DROP DATABASE IF EXISTS `{$name}`");
     $c->query("DROP USER IF EXISTS '{$limited}'@'%'");

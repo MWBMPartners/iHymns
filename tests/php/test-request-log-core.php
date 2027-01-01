@@ -19,6 +19,8 @@ declare(strict_types=1);
  * @see appWeb/public_html/includes/request_log_start.php
  */
 
+require_once __DIR__ . '/lib/test_server.php';
+
 $repo = dirname(__DIR__, 2);
 $pass = 0; $fail = 0;
 function chk(string $label, bool $cond, string $detail = ''): void
@@ -109,7 +111,7 @@ $admin = new mysqli($o['host'], $o['user'], $o['pass'], '', (int)$o['port']);
 $admin->query("CREATE DATABASE `{$name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
 $server = null;
 register_shutdown_function(static function () use (&$server, $o, $name, $root): void {
-    if ($server !== null) { proc_terminate($server); }
+    if ($server !== null) { testServerStop($server); }
     $c = new mysqli($o['host'], $o['user'], $o['pass'], '', (int)$o['port']);
     $c->query("DROP DATABASE IF EXISTS `{$name}`");
     $remove = static function (string $path) use (&$remove): void {
@@ -129,10 +131,10 @@ do { if ($r = $db->store_result()) { $r->free(); } } while ($db->more_results() 
 $socket = stream_socket_server('tcp://127.0.0.1:0');
 $port = (int)substr((string)strrchr((string)stream_socket_get_name($socket, false), ':'), 1);
 fclose($socket);
-$server = proc_open(
+$server = testServerStart(
     [PHP_BINARY, '-d', 'display_errors=1', '-d', 'output_buffering=0', '-d', 'opcache.enable=0', '-d', "error_log=$root/server.log",
         '-S', '127.0.0.1:' . $port, '-t', $site],
-    [1 => ['file', "$root/server.out", 'a'], 2 => ['file', "$root/server.out", 'a']], $pipes);
+    [1 => ['file', "$root/server.out", 'a'], 2 => ['file', "$root/server.out", 'a']]);
 for ($i = 0; $i < 100 && !@fsockopen('127.0.0.1', $port); $i++) { usleep(50000); }
 
 /* The answer is read to the end of the connection, so the line is written by then. */
