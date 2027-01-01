@@ -1,29 +1,14 @@
 # Lines per slide: a church default, your usual, or just this time
 
-**Issue:** #2569. **Decision:** D-240 (extends #1065). **Pattern followed:** the ProPresenter Album box (D-197, #2486, `propresenter-album-text-2296.md`). **Written:** 1 January 2027, by reading the code and running the real exporters. Nothing here is built.
+**Issue:** #2569. **Decisions:** D-240 (extends #1065), D-241, D-242. **Pattern followed:** the ProPresenter Album box (D-197, #2486, `propresenter-album-text-2296.md`). **Written:** 1 January 2027, by reading the code and running the real exporters. Steps 1 to 4 are built; see section 4a for what D-241 adds.
 
 "Lines per slide" means: cut each verse or chorus into slides of at most that many lines. "Whole section" means one slide per verse or chorus, as now.
 
-## 1. Decisions for the owner
-Neither blocks the work. Until answered, the recommendation is built.
+## 1. Decided by the owner
+Both on 1 January 2027, after this plan was first written.
 
-**Q1. What happens to a leftover line?** A verse of 5 lines at 2 per slide cannot divide evenly.
-
-| Option | 5 lines at 2 | 5 lines at 4 | What a church sees |
-|---|---|---|---|
-| **A. Strict count (recommended)** | 2, 2, 1 | 4, 1 | Never more lines than asked. Sometimes one line alone. |
-| B. Share lines out evenly, never above the number | 2, 2, 1 | 3, 2 | Never more than asked, fewer lone lines. Slides are less predictable. |
-| C. Add the leftover to the last slide | 2, 3 | 5 | No lone lines, but a slide can be too tall for a lower third (the strip of words at the bottom of a live stream). |
-
-Why A: it is what #1065 and #2569 describe, and it keeps the promise a lower third depends on. B can be added later as a tick without undoing anything.
-
-**Q2. When do Collections get a presentation export?** D-240 names song, songbook, collection and set list. A Collection (a hand-picked group of songs, managed by staff) has **no presentation export at all** today, only a library-catalogue file, and there is no public Collection page.
-
-| Option | Effect |
-|---|---|
-| **A. A separate piece straight after this one, for staff on the Collections page (recommended)** | ProPresenter is not held up. Collections then get every format, with the same lines setting. |
-| B. Build it inside this work | One delivery, but later. |
-| C. Leave it out | Staff pick the songs by hand in the editor's "Export selected songs". |
+- **D-241, a leftover line:** what happens to it is a setting, and the strict count is the default. Section 3a says how; section 4a says what it changes in each step.
+- **D-242, Collections:** they get a presentation export straight after this work, as a separate piece for staff on the Collections page. It uses the same control, so it gets the number and the leftover setting with it.
 
 ## 2. What is true today
 Proved by running the exporters at 0 and 2 lines on one song with chords, notes, a blank line and marked singing groups.
@@ -76,6 +61,29 @@ The screens also disagree: the public Export menu and set list offer 0, 2, 4, 6 
 
 **API (rule #48).** `my_organisations` also sends `exportDefaults.linesPerSlide`. `org_admin_settings_update` accepts `linesPerSlide`, `pp7Album` or both (today it refuses anything but `pp7Album`), checks everything before saving anything, and sends back what was stored. `easyworship_export` refuses numbers outside 0 to 20. All in `api-docs.yaml`.
 
+## 3a. The leftover line (D-241)
+
+| Choice | Stored as | 5 lines at 2 | 5 at 4 | 7 at 4 |
+|---|---|---|---|---|
+| **On its own slide** (default, strict count) | `strict` | 2, 2, 1 | 4, 1 | 4, 3 |
+| **Share lines out evenly**, never above the number | `even` | 2, 2, 1 | 3, 2 | 4, 3 |
+| **Add it to the last slide** | `join` | 2, 3 | 5 | 4, 3 |
+
+- **`join` acts only when exactly one line is left alone**, so a slide is never more than one line over. Two or more leftover lines make their own slide.
+- **`even`** uses as few slides as the strict count and puts the longer slides first.
+- Where an empty line ends a slide (section 3), the lines before and after it are worked out separately.
+- At 1 line per slide or "Whole section" there is never a leftover, so the setting is ignored and not shown.
+
+**Same three levels, travelling with the number.** The code gives no reason to differ. Number and leftover are one choice: whichever level supplies the number supplies the leftover. So "2 lines, joined" from a church never mixes with a person's own 4. Picking another number in the export box keeps the leftover then in force.
+
+**Churches with the same number but different leftovers:** use the number with `strict`, and do not ask. That never goes above what they agree on. Someone following one church gets that church's choice.
+
+**Storage.** One optional key, `leftover`, beside `lines`; missing means `strict`, and `strict` is not written. Everything saved already stays valid, with no database change.
+- Church: `linesPerSlide: {"lines":2,"leftover":"join"}`.
+- Person: `{"mode":"own","lines":2,"leftover":"join"}`. `{"mode":"org"}` never carries it.
+
+**On screen.** In the export box: one closed line under the number, shown only at 2 lines or more: "Leftover line: on its own slide". Opening it (a plain `<details>`) gives the three choices, each with an example worked out for the number picked, such as "Add it to the last slide (5 lines: 2, 3)". Settings and My Organisations show the list open. "Make this my usual" saves both. The finishing message mentions the leftover only when it is not `strict`.
+
 ## 4. Build steps
 Sonnet, medium effort, one commit each, tests in the same commit, each new check proved able to fail (rule #34). Opus reviews after steps 5 and 9, then the usual review by another AI tool.
 
@@ -103,10 +111,23 @@ Sonnet, medium effort, one commit each, tests in the same commit, each new check
 
 **By hand, NOT RUN until done:** real ProPresenter, OpenLP, OpenSong, FreeShow, VideoPsalm, EasyWorship and Proclaim; VoiceOver, keyboard only and touch.
 
+## 4a. What D-241 changes in each step
+Additive. Steps 1 to 4 are already committed (`beb9d916`, `7e0982e9`, `b4b37c1b`, `4007cbca`), so their part is one new commit, **4a**, before step 5.
+
+| Step | Change |
+|---|---|
+| **1** (in 4a) | `slide-lines.js`: add `LEFTOVERS = ['strict','even','join']`. `normalise()` keeps a known `leftover` on `own` at 2 lines or more, and treats an unknown one as `strict`. `churchesFrom()` reads it. `resolve()` also returns `leftover`. `slideRanges(lines, carried, n, leftover)` already takes the argument (`75d9a5f8`); add `even` and `join` to its `slideSizes()`. Without the argument the result is exactly as now. *Test:* the table in 3a, empty lines, same number with different leftovers. |
+| **2** (in 4a) | `propresenter-export.js`: new option `slideLeftover`, passed to `slideRanges()` wherever `linesPerSlide` is. *Test:* each choice, with chords and notes on the right lines, and a round trip. |
+| **3** (in 4a) | `slide-lines-control.js`: the `<details>` line; `slideLinesFor()` also returns `leftover`; the "Make this my usual" comparison includes it. Every caller passes it on: `export-ui.js`, `setlist.js`, `editor2.php` (two boxes), `v2/export.js`, `v2/book-export.js`. *Test:* extend `test-slide-lines-screens.js` so a caller that passes the number without the leftover fails. |
+| **4** (in 4a) | Add `'leftover' => enum strict, even, join` to the shape of `export.linesPerSlide` in `profile_registry.php`, and to the Apple copy. **Stay on version 7:** it has not been released. The check refuses any key it does not know, so this must land before version 7 reaches `alpha`; after that it needs version 8. The `maxBytes` of 128 is enough. *Test:* `test-slide-lines-sync.js` and the lockstep test. |
+| **5** | `org_export_defaults.php` accepts the optional `leftover` and refuses an unknown word. A second list on My Organisations. `my_organisations`, `org_admin_settings_update` and `api-docs.yaml` carry it. |
+| **6** | `format-export.js` passes it on. `easyworship_export.php` has the same three rules, checked against the shared examples; `easyworship_export` takes `slideLeftover`, described in `api-docs.yaml`. |
+| **7, 8** | Pass it to `slideRanges()`. Nothing else. |
+| **9** | One sentence in each help page. What's New, added to the first bullet: "You can also choose what happens to a line left over." |
+
 ## 5. Formats not built yet: expected behaviour only
-MediaShout (#1061), G-Presenter (#1087) and any later slide format: use the shared control and the same order of settings, cut with `slideRanges()`, mark the cut in the way that program really obeys (proved in the program), and add a test that the number changes the slides.
+MediaShout (#1061), G-Presenter (#1087) and any later slide format: use the shared control and the same order of settings, cut with `slideRanges()` (number and leftover), mark the cut in the way that program really obeys (proved in the program), and add a test that the number changes the slides.
 
 ## 6. To file as issues, not part of this
-- Presentation export for Collections (Q2).
+- Presentation export for Collections (D-242), next after this work.
 - `admin_export` in `api.php` has its own older OpenSong and VideoPsalm writers that ignore this setting. No caller was found in this repository. Retire it or point it at the shared writers.
-- Splitting evenly (Q1, option B), if wanted.
