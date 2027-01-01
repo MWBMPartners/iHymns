@@ -181,6 +181,25 @@ window.sessionStorage.setItem(U.CONTINUE_KEY, JSON.stringify({ to: '/manage/othe
 let went = null; U.resumeContinue({ sessionStorage: window.sessionStorage, document: doc, location: { assign: (h) => { went = h; } } });
 ok('a page that came back showing an error is not left', went === null);
 
+/* ---- only an error box the person can SEE keeps them on the page ---- */
+const followed = (html) => {
+    setBody(html);
+    window.sessionStorage.setItem(U.CONTINUE_KEY, JSON.stringify({ to: '/manage/other', at: Date.now() }));
+    let to = null;
+    U.resumeContinue({ sessionStorage: window.sessionStorage, document: doc, location: { assign: (h) => { to = h; } } });
+    return to === '/manage/other';
+};
+ok('an error box marked hidden does not stop the navigation', followed('<div class="alert alert-danger" role="alert" hidden></div>'));
+ok('a box inside a pop-up that is not open does not stop it', followed('<div class="modal fade"><div class="alert alert-warning" role="alert">x</div></div>'));
+ok('a box with d-none does not stop it', followed('<div class="alert alert-danger d-none">x</div>'));
+ok('a hidden box before a visible error: the visible one still stops it', !followed('<div role="alert" hidden></div><div class="alert alert-danger">x</div>'));
+ok('an error in an OPEN pop-up stops it', !followed('<div class="modal show"><div class="alert alert-danger">x</div></div>'));
+ok('a field marked invalid stops it', !followed('<input class="is-invalid">'));
+/* A browser answers this itself (it also knows the style sheets). */
+window.Element.prototype.checkVisibility = function () { return !this.classList.contains('css-hidden'); };
+ok('the browser\'s own visibility answer is used when it has one', followed('<div class="alert alert-danger css-hidden">x</div>') && !followed('<div class="alert alert-danger">x</div>'));
+delete window.Element.prototype.checkVisibility;
+
 setBody('<form data-unsaved></form>');
 window.sessionStorage.setItem(U.CONTINUE_KEY, JSON.stringify({ to: '/manage/x', at: 1 }));
 U.armDocument(doc, window, { storage: null });

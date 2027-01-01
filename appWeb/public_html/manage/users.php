@@ -1138,7 +1138,13 @@ function canManage(array $target, array $actor): bool {
             document.getElementById('edit-user-id').value = userId;
             document.getElementById('edit-display-name').value = displayName;
             document.getElementById('edit-email').value = email;
-            new bootstrap.Modal(document.getElementById('editModal')).show();
+            /* Filled by script, so take this as the "nothing changed yet" state; closing gives up
+               anything typed (#2570, js/modules/unsaved-changes.js). */
+            const popUp = document.getElementById('editModal');
+            const accept = () => window.iHymnsUnsaved?.rebaseline(popUp.querySelector('form'));
+            accept();
+            popUp.addEventListener('hidden.bs.modal', accept, { once: true });
+            new bootstrap.Modal(popUp).show();
         }
 
         /* Open Cancel-deletion modal (#2300) */
@@ -1205,7 +1211,13 @@ function canManage(array $target, array $actor): bool {
             document.getElementById('rename-current-username').textContent = currentUsername;
             const input = document.getElementById('rename-new-username');
             input.value = currentUsername;
-            new bootstrap.Modal(document.getElementById('renameModal')).show();
+            /* Filled by script, so take this as the "nothing changed yet" state; closing gives up
+               anything typed (#2570, js/modules/unsaved-changes.js). */
+            const popUp = document.getElementById('renameModal');
+            const accept = () => window.iHymnsUnsaved?.rebaseline(popUp.querySelector('form'));
+            accept();
+            popUp.addEventListener('hidden.bs.modal', accept, { once: true });
+            new bootstrap.Modal(popUp).show();
             setTimeout(() => { input.focus(); input.select(); }, 200);
         }
     </script>

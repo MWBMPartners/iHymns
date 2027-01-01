@@ -247,9 +247,22 @@ function sameOriginLink(a, win) {
     } catch (_e) { return false; }
 }
 
+/** Can the person see this element? A box that is hidden, or sits in a closed pop-up, is not an error on screen. */
+function isShown(el) {
+    /* The browser's own answer where it has one: it also knows what the style sheets hide.
+       https://developer.mozilla.org/en-US/docs/Web/API/Element/checkVisibility */
+    if (typeof el.checkVisibility === 'function') return el.checkVisibility();
+    for (let n = el; n; n = n.parentElement) {
+        if (n.hidden || n.style.display === 'none' || n.classList.contains('d-none')) return false;
+        if (!n.classList.contains('show') && ['modal', 'offcanvas', 'collapse'].some((c) => n.classList.contains(c))) return false;
+    }
+    return true;
+}
+
 /**
  * After a Save-from-a-link-prompt reload, carry on to the link that was clicked. One-shot, same-origin path only,
  * expires after two minutes, and not when the page came back showing an error (the person must see it).
+ * Error boxes the person cannot see (an empty one waiting inside a pop-up, say) do not count.
  */
 export function resumeContinue(win = window) {
     let raw = null;
@@ -258,7 +271,8 @@ export function resumeContinue(win = window) {
     let note; try { note = JSON.parse(raw); } catch (_e) { return false; }
     if (!note || typeof note.to !== 'string' || !Number.isFinite(note.at) || Date.now() - note.at > CONTINUE_MAX_AGE_MS) return false;
     if (!/^\/(?!\/)/.test(note.to)) return false;   // a path on this site only
-    if (anyDirty() || win.document.querySelector('.alert-danger, .is-invalid, [role="alert"]')) return false;
+    const errors = Array.from(win.document.querySelectorAll('.alert-danger, .is-invalid, [role="alert"]'));
+    if (anyDirty() || errors.some(isShown)) return false;
     try { selfSubmitting = true; win.location.assign(note.to); } catch (_e) { return false; }
     return true;
 }

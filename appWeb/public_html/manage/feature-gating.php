@@ -1012,7 +1012,13 @@ $rulesActuallyLive   = $contentGatingOn && $featureRulesFlagOn;
             document.getElementById('edit-cap-default').checked   = Number(c.DefaultValue) === 1;
             document.getElementById('edit-cap-emit').checked      = Number(c.EmitInApi) === 1;
             document.getElementById('edit-cap-enabled').checked   = Number(c.Enabled) === 1;
-            new bootstrap.Modal(document.getElementById('editCapModal')).show();
+            /* Filled by script, so take this as the "nothing changed yet" state; closing gives up
+               anything typed (#2570, js/modules/unsaved-changes.js). */
+            const popUp = document.getElementById('editCapModal');
+            const accept = () => window.iHymnsUnsaved?.rebaseline(popUp.querySelector('form'));
+            accept();
+            popUp.addEventListener('hidden.bs.modal', accept, { once: true });
+            new bootstrap.Modal(popUp).show();
         }
     </script>
 
