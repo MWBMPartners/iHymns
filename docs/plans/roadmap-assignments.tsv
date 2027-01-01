@@ -611,3 +611,4 @@ issue	milestone	reason_if_unsure	status	priority	area	add_parent	proposed_close
 2560	1. Backend		Todo	High	Build, release and tests		
 2561	1. Backend		Todo	Normal	Import and export		
 2566	1. Backend		Todo	Low	Security		
+2567	1. Backend		Todo	Normal	Import and export		
