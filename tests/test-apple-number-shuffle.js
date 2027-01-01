@@ -60,11 +60,24 @@ function directSelections(files) {
         .map(([p]) => p);
 }
 
+/** The tab choice is kept under one name, and both the shell and the editor read it through TabPlan. */
+function tabFaults(files) {
+    const faults = [...files]
+        .filter(([p, s]) => !p.endsWith('/RootSection.swift') && /"ihTabChoice"/.test(s))
+        .map(([p]) => p);
+    for (const name of ['AdaptiveTabShell.swift', 'TabBarSettingsView.swift']) {
+        const text = [...files].find(([p]) => p.endsWith(`/IHFeatures/${name}`))?.[1] ?? '';
+        if (!/@AppStorage\(TabPlan\.storageKey\)/.test(text) || !/TabPlan\(saved:/.test(text)) faults.push(name);
+    }
+    return faults;
+}
+
 assert.ok(sources.size > 100, 'found the Swift sources');
 assert.deepStrictEqual(serverPicks(sources), []);
 assert.deepStrictEqual(shakeFaults(sources), []);
 assert.deepStrictEqual(buttonFaults(sources), []);
 assert.deepStrictEqual(directSelections(sources), []);
+assert.deepStrictEqual(tabFaults(sources), []);
 
 // Each rule must be able to fail.
 const broken = (suffix, change) =>
@@ -75,5 +88,7 @@ assert.ok(shakeFaults(broken('/HomeView.swift', (s) => `${s}\nfunc motionEnded()
 assert.deepStrictEqual(buttonFaults(broken('/HomeView.swift', (s) => s.replace('.shuffleToolbar(', '.x('))), ['HomeView.swift']);
 
 assert.strictEqual(directSelections(broken('/LiveStatusBanner.swift', (s) => `${s}\nnavigationState.selectedSection = .live`)).length, 1);
+
+assert.deepStrictEqual(tabFaults(broken('/AdaptiveTabShell.swift', (s) => s.replace('TabPlan(saved:', 'TabPlan(x:'))), ['AdaptiveTabShell.swift']);
 
 console.log('Apple number, shuffle and shake rules: passed.');

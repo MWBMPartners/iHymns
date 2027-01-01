@@ -44,7 +44,7 @@ public struct HelpView: View {
                 Text("Open any song to read its lyrics. Tap Aa to change the text size, letter style and line spacing or to show chords; you can also pinch the words to resize them. The ... menu holds Compare, Save for Offline and Share, and the song's recording and sheet music appear under About this song.")
             }
             Section("Favourites & Setlists") {
-                Text("Tap the heart icon on a song to favourite it. My Library holds your favourites, set lists, saved songs and history: choose which at the top. Build a set list there, add songs to it, then share it with your team.")
+                Text("Tap the heart icon on a song to favourite it. My Library holds your favourites, set lists, saved songs and history: choose which at the top. Build a set list there, add songs to it, then share it with your team. On iPhone you can choose the buttons along the bottom in Settings, Tab Bar.")
             }
             Section("Live Sessions") {
                 Text("Open Live & TV (the button at the top of Home on an iPhone) to follow along in real time. Tap \"Join with a Code…\" and enter the code from the venue screen or your worship leader — no sign-in needed. If you're signed in, tap \"Go Live\" to broadcast the songs you open, then share the code shown with your group.")

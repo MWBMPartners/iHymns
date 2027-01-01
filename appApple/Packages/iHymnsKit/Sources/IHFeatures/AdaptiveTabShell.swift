@@ -39,7 +39,9 @@ struct AdaptiveTabShell: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     @Environment(\.verticalSizeClass) private var verticalSizeClass
-    private let plan = TabPlan()
+    /// The person's own tabs (Settings, Tab Bar). Kept on the device, so every window follows it.
+    @AppStorage(TabPlan.storageKey) private var savedTabs = ""
+    private var plan: TabPlan { TabPlan(saved: savedTabs) }
 
     /// A phone's width, upright or sideways. An open iPhone Duo and an iPad have room for everything.
     private var isNarrow: Bool { horizontalSizeClass == .compact || verticalSizeClass == .compact }
@@ -79,6 +81,7 @@ struct AdaptiveTabShell: View {
                 .ihSheetScope()
         }
         .onChange(of: isNarrow) { _, _ in fitTabs() }
+        .onChange(of: savedTabs) { _, _ in fitTabs() }
         .onChange(of: horizontalSizeClass == .compact && navigationState.songPageShowing, initial: true) { _, hidden in
             navigationState.tabBarHiddenForSong = hidden
         }

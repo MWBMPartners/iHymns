@@ -179,6 +179,11 @@ public struct SettingsView: View {
 
             #if os(iOS)
             AppIconChoiceRow() // D-221, iPhone and iPad only
+            NavigationLink {
+                TabBarSettingsView()
+            } label: {
+                Label("Tab Bar", systemImage: "dock.rectangle")
+            }
             #endif
         }
     }

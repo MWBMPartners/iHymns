@@ -86,6 +86,17 @@ private struct HomeSectionButtons: ViewModifier {
                 }
                 .accessibilityIdentifier("home.settings")
             }
+            // A section the person took out of the bar stays reachable.
+            if let bar = navigationState?.phoneTabs, !TabPlan.withoutATab(bar: bar).isEmpty {
+                ToolbarItem(placement: .primaryAction) {
+                    Menu("More Places", systemImage: "square.grid.2x2") {
+                        ForEach(TabPlan.withoutATab(bar: bar)) { section in
+                            Button(section.title, systemImage: section.systemImage) { navigationState?.go(to: section) }
+                        }
+                    }
+                    .accessibilityIdentifier("home.morePlaces")
+                }
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button { navigationState?.go(to: .live) } label: {
                     Label(RootSection.live.title, systemImage: RootSection.live.systemImage)

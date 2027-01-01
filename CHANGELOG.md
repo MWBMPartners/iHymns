@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- Apple apps: choose the iPhone's bottom buttons (up to seven) in Settings, Tab Bar (#2580).
 - Apple apps: new iPhone bottom bar (Home, Search, Number, Songbooks, My Library); Settings and Live & TV open from the top of Home (#2580).
 - Apple apps: Shake to Shuffle on iPhone and iPad, a Settings switch that is off to start with (#2580).
 - Apple apps: a Shuffle button on Home, Search, Songbooks, Number, a song's menu, Apple TV Home and the Mac Go menu (#2580).

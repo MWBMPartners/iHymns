@@ -107,6 +107,8 @@ public struct TabPlan: Equatable, Sendable {
     /// D-246.
     public static let standard: [RootSection] = [.home, .search, .number, .songbooks, .library]
     public static let maximum = 7
+    /// Where the person's own choice is kept on this device; empty means the default.
+    public static let storageKey = "ihTabChoice"
 
     public let chosen: [RootSection]
 
@@ -117,6 +119,33 @@ public struct TabPlan: Equatable, Sendable {
         unique = Array(unique.prefix(TabPlan.maximum))
         if !unique.contains(.home) { unique = [.home] + unique.prefix(TabPlan.maximum - 1) }
         self.chosen = unique
+    }
+
+    /// Reads the kept choice. Nothing kept, or nothing this version knows, is the default.
+    public init(saved: String) {
+        let names = saved.split(separator: ",").compactMap { RootSection(savedName: String($0)) }
+        self.init(chosen: names.isEmpty ? TabPlan.standard : names)
+    }
+
+    /// What to keep. The default is kept as nothing, so it follows a later change of default.
+    public var saved: String { chosen == TabPlan.standard ? "" : chosen.map(\.rawValue).joined(separator: ",") }
+
+    /// The sections that could still be added.
+    public var available: [RootSection] { RootSection.allCases.filter { !chosen.contains($0) } }
+
+    public var canAdd: Bool { chosen.count < TabPlan.maximum }
+
+    public func adding(_ section: RootSection) -> TabPlan {
+        canAdd ? TabPlan(chosen: chosen + [section]) : self
+    }
+
+    public func removing(_ section: RootSection) -> TabPlan {
+        TabPlan(chosen: chosen.filter { $0 != section })
+    }
+
+    /// Sections an iPhone can only reach from Home's menu: not in the bar and with no button of their own.
+    public static func withoutATab(bar: [RootSection]) -> [RootSection] {
+        [RootSection.search, .number, .songbooks, .library].filter { !bar.contains($0) }
     }
 
     /// Every section, the chosen ones first, so each keeps its screen when the width changes.

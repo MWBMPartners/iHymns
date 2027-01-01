@@ -70,4 +70,30 @@ struct TabPlanTests {
         #expect(place.selectedSection == nil)
         #expect(place.selections["search"] != nil)
     }
+
+    @Test("the person's own choice is kept, and read back")
+    func keeping() {
+        #expect(TabPlan().saved.isEmpty)
+        let own = TabPlan().removing(.number).adding(.shuffle).adding(.live)
+        #expect(own.chosen == [.home, .search, .songbooks, .library, .shuffle, .live])
+        #expect(TabPlan(saved: own.saved) == own)
+        #expect(TabPlan(saved: "").chosen == TabPlan.standard)
+        #expect(TabPlan(saved: "future,nonsense").chosen == TabPlan.standard)
+        #expect(TabPlan(saved: "favorites,setlists").chosen == [.home, .library])
+    }
+
+    @Test("no more than seven, and Home stays")
+    func adding() {
+        let full = TabPlan().adding(.live).adding(.settings)
+        #expect(full.chosen.count == 7)
+        #expect(!full.canAdd)
+        #expect(full.adding(.shuffle) == full)
+        #expect(full.removing(.home) == full)
+    }
+
+    @Test("a section taken out of the bar is still offered on Home")
+    func stillReachable() {
+        #expect(TabPlan.withoutATab(bar: TabPlan.standard).isEmpty)
+        #expect(TabPlan.withoutATab(bar: [.home, .shuffle]) == [.search, .number, .songbooks, .library])
+    }
 }
