@@ -86,7 +86,7 @@ builders.easyWorship = async (leftover, lines) => [execFileSync('php', ['-r',
 
 /* Formats that cannot apply the setting. Their message must say so, and claim
    nothing. */
-const CANNOT = ['chordPro', 'proclaim'];
+const CANNOT = ['chordPro'];
 
 const ui = await import('../appWeb/public_html/js/modules/slide-lines-control.js');
 const claim = '4 lines per slide, lines shared out evenly, from Hope Church.';
@@ -100,6 +100,12 @@ await test('all the formats are found', () => {
         assert.ok(builders[known], known);
     }
     for (const key of CANNOT) { assert.ok(builders[key], key + ' is still a format'); }
+});
+
+await test('proclaim: its rule is not confirmed, so the message does not say the slides were split', () => {
+    const said = ui.slideLinesNote('proclaim', { lines: 4, leftover: 'even', note: claim });
+    assert.match(said, /could not confirm/);
+    assert.ok(!/per slide, |shared out|Hope/.test(said), said);
 });
 
 for (const [key, build] of Object.entries(builders)) {

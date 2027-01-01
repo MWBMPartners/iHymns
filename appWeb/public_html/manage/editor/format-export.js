@@ -838,29 +838,32 @@
      * A component with no `voices` at all walks voiceLineSegments()'s own
      * single "gap the whole component" segment, so this is
      * BYTE-IDENTICAL to the pre-#2073 output in that case. */
-    function buildProclaim(song) {
+    function buildProclaim(song, options) {
         if (!song) { throw new Error('buildProclaim: song required'); }
         var out = String(song.title || 'Untitled') + '\n';
         var groupOrdinalOf = makeGroupOrdinalResolver();
         (song.components || []).forEach(function (comp) {
             out += '\n' + pcLabel(comp) + '\n';
             var lines = comp.lines || [];
-            voiceLineSegments(comp).forEach(function (seg) {
-                var segLines = lines.slice(seg.from, seg.to + 1);
-                if (seg.part) {
-                    var marker = markerKeyword(seg.part, groupOrdinalOf);
+            /* #2569 — an empty line between slides. Proclaim's own rule has
+               not been confirmed, and this format stays Experimental. With no
+               number nothing is added. */
+            slidePieces(comp, options).forEach(function (pieces, s) {
+                if (s > 0) { out += '\n'; }
+                pieces.forEach(function (piece) {
+                    var marker = piece.part ? markerKeyword(piece.part, groupOrdinalOf) : null;
                     if (marker) { out += marker + '\n'; }
-                }
-                segLines.forEach(function (line) {
-                    out += String(line == null ? '' : line) + '\n';
+                    piece.indexes.forEach(function (i) {
+                        out += String(lines[i] == null ? '' : lines[i]) + '\n';
+                    });
                 });
             });
         });
         return out;
     }
 
-    function exportSongProclaim(song) {
-        var txt = buildProclaim(song);
+    function exportSongProclaim(song, options) {
+        var txt = buildProclaim(song, options);
         var filename = baseFilename(song) + '.txt';
         download(txt, filename, 'text/plain');
         return { filename: filename, size: txt.length };
@@ -877,7 +880,7 @@
             var name = baseFilename(song) + '.txt';
             if (seen[name]) { name = baseFilename(song) + ' (' + (seen[name]++) + ').txt'; }
             else { seen[name] = 1; }
-            return { name: name, bytes: enc.encode(buildProclaim(song)) };
+            return { name: name, bytes: enc.encode(buildProclaim(song, options)) };
         });
         var zip = buildZip(files);
         var stem = options.songbookName

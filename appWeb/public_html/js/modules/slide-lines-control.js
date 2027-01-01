@@ -45,10 +45,10 @@ const LEFTOVER = [
 let groups = 0;   /* each box needs its own radio group: tiles repeat it */
 const ASK = 'Your churches use different numbers, so each section is on one slide.';
 const UNREAD = 'Your church’s setting could not be read, so each section is on one slide.';
-/* Formats that cannot be promised to split. */
+/* Said instead of the number: nothing may claim the slides were split. */
 const NOT_SPLIT = {
     chordPro: 'ChordPro does not use slides.',
-    proclaim: 'Lines per slide is not available for Proclaim yet.',
+    proclaim: 'The file has an empty line between slides. We could not confirm that Proclaim splits there.',
 };
 /* Formats whose files are marked, where something is still to be said. */
 const ALSO_SAY = {

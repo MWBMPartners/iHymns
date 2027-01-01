@@ -82,4 +82,11 @@ test('OpenSong comes back with no marks in the words and no section cut in two',
     assert.equal(php('os', lyrics).flatMap((c) => c.lines).join(), 'l1,l2,l3,l4,l5,c1,c2,c3,c4');
 });
 
+test('Proclaim: an empty line between slides, the group named again, and nothing changed with no number', () => {
+    assert.equal(formats.proclaim.build(song, two),
+        'T\n\nVerse 1\nl1\nl2\n\nl3\n\nl4\nl5\n\nChorus 1\nc1\nWOMEN\nc2\n\nWOMEN\nc3\nc4\n');
+    assert.equal(formats.proclaim.build(song, {}),
+        'T\n\nVerse 1\nl1\nl2\nl3\n\nl4\nl5\n\nChorus 1\nc1\nWOMEN\nc2\nc3\nc4\n');
+});
+
 console.log('\n' + passed + ' checks passed.');
