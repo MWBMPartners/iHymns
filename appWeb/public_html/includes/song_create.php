@@ -304,12 +304,16 @@ function songCreateFromDraft(\mysqli $db, array $draft, ?int $userId, array $opt
 /**
  * What a new song needs once it is safely saved.
  *
- * ELI5: work out the "may be out of copyright from year N" hint from its writers.
- * It is only a hint: it confirms nothing (#2280). It never fails the save, and
- * it swallows its own errors, so it must run after the commit (#1862).
+ * ELI5: work out the "may be out of copyright from year N" hint from its writers
+ * (a hint only: it confirms nothing, #2280), and file the song in its Work by its
+ * CCLI number and ISWC (#2604; the browser's own later request is not relied on).
+ * It never fails the save: both swallow their own errors, so this must run after
+ * the commit (#1862).
  */
 function songCreateAfterCommit(\mysqli $db, string $songId): void
 {
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_editor_core.php';
+    ed2_songWorkAutolink($db, $songId);
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'pd_suggest.php';
     pdRecomputeForSong($db, $songId);
 }
