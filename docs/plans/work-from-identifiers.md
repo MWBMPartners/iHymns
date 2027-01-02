@@ -174,3 +174,6 @@ Today a wrong CCLI number leaves a stray Work behind, and a wrong ISWC stays on 
 - **C. Leave them.** No work, but songs keep showing an empty "parent work", and new songs using those ISWCs join the old pairs.
 
 Neither question holds up the main fix.
+
+**Status (2 January 2027):** built for #2604 on branch `chore/llm-rules-v3.8.0` (owner answers D-258 and D-259). Not released.
+The database card "Work address redirects" must be run before pairs can be joined. The wiki database page is not yet updated.
