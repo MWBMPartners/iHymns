@@ -248,10 +248,12 @@ class SongRelocateEnvironmentException extends \RuntimeException
  *
  * @param  \mysqli $db
  * @param  string  $songId Candidate id, e.g. `CP-0412`.
+ * @param  bool    $removedIsFree For imports only (D-268): the note left by a
+ *                 permanently removed song (it forwards nowhere) does not count.
  * @return bool TRUE = taken; pick another.
  * @throws \RuntimeException when the redirect-table probe itself fails.
  */
-function songRelocateIdTaken(\mysqli $db, string $songId): bool
+function songRelocateIdTaken(\mysqli $db, string $songId, bool $removedIsFree = false): bool
 {
     /* @deleted-visible: THE taken-probe (#1694) — a soft-deleted song's id IS
        taken: the row still exists and still holds the SongId UNIQUE key.
@@ -273,7 +275,8 @@ function songRelocateIdTaken(\mysqli $db, string $songId): bool
     /* Strict: "I could not check" must never read as "nothing claims it". */
     if (!songRedirectsTableReady($db, true)) { return false; }
 
-    $claim = $db->prepare('SELECT 1 FROM tblSongRedirects WHERE OldSongId = ? LIMIT 1');
+    $claim = $db->prepare('SELECT 1 FROM tblSongRedirects WHERE OldSongId = ?'
+        . ($removedIsFree ? ' AND NewSongId IS NOT NULL' : '') . ' LIMIT 1');
     $claim->bind_param('s', $songId);
     $claim->execute();
     $claimed = $claim->get_result()->fetch_row() !== null;
@@ -1003,7 +1006,7 @@ function songRelocateMintId(\mysqli $db, string $abbr): array
  *
  * @return array{0:string,1:int} [the free SongId, the number used]
  */
-function songRelocateFirstFreeId(\mysqli $db, string $abbr, int $n, int $width): array
+function songRelocateFirstFreeId(\mysqli $db, string $abbr, int $n, int $width, bool $removedIsFree = false): array
 {
     /* The claim check is the SHARED one (#1679 A9) — live corpus OR redirect.
        It replaced a private pair of prepared statements here whose redirect half
@@ -1013,7 +1016,7 @@ function songRelocateFirstFreeId(\mysqli $db, string $abbr, int $n, int $width):
        not even get the cascade pre-check first. The shared helper probes
        strictly, so an unanswerable probe now aborts the mint instead (A13b). */
     $candidate = sprintf('%s-%0*d', $abbr, $width, $n);
-    while (songRelocateIdTaken($db, $candidate)) {
+    while (songRelocateIdTaken($db, $candidate, $removedIsFree)) {
         $n++;
         $candidate = sprintf('%s-%0*d', $abbr, $width, $n);
     }

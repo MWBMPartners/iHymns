@@ -1039,11 +1039,11 @@ function _bulkImport_saveSong(\mysqli $db, array $song): array
         }
 
         /* #2612 — an ID an old link still forwards from is used too: handled as
-           a number taken by a song. The words are compared with the song the
+           a number taken by a song. A removed song's ID is free (D-268). The words are compared with the song the
            link goes to, so importing a moved song again stays quiet. The check
            is strict: if it cannot be made, this song fails. */
         require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_relocate.php';
-        if (songRelocateIdTaken($db, $songId)) {
+        if (songRelocateIdTaken($db, $songId, true)) {
             $target = (string)(songRedirectResolve($db, $songId)['target'] ?? '');
             /* @deleted-visible: the same identity check as above.
                @disabled-visible: importer / batch system path. */
@@ -1054,9 +1054,9 @@ function _bulkImport_saveSong(\mysqli $db, array $song): array
             $there = $stmt->get_result()->fetch_assoc();
             $stmt->close();
             if ($there === null) {
-                /* The song was removed and left nothing to compare with. */
+                /* The link cannot be followed to a song: still not free. */
                 [$why, $removed, $target] = ['number', false, $songId];
-                _bulkImport_skipNotes([$why, $title, $songbookAbbr, $songId, 'a removed song', $removed]);
+                _bulkImport_skipNotes(['moved', $title, $songbookAbbr, $songId, 'a song that cannot be found', $removed]);
             } else {
                 $removed = !(bool)$there['Visible'];
                 $why = _bulkImport_noteNumberTaken($db, $songId, $title, $song['components'] ?? [], $songbookAbbr,
@@ -1201,6 +1201,8 @@ function _bulkImport_saveSong(\mysqli $db, array $song): array
         $insert->bind_param($types, ...$vals);
         $insert->execute();
         $insert->close();
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_redirects.php';
+        songRedirectReleaseRemoved($db, $songId);   /* D-268 */
         /* #2280 — an import NEVER confirms public domain: a brand-new row keeps the
            confirmation columns NULL; the reconcile (canConfirm=false) also clears any stamp. */
         require_once __DIR__ . DIRECTORY_SEPARATOR . 'pd_confirm.php';
@@ -1629,8 +1631,13 @@ function _bulkImport_noteNumberTaken(\mysqli $db, string $songId, string $title,
     if ($why === 'different' || _bulkImport_normalizeTitle($title) !== _bulkImport_normalizeTitle($thereTitle)) {
         $why = 'number';
     }
-    /* "number" names the ID that was wanted; the rest name where the song is. */
-    _bulkImport_skipNotes([$why, $title, $book, $why === 'number' ? $songId : $thereId, $thereTitle, $removed]);
+    /* "number" names the ID that was wanted; the rest name where the song is.
+       A forwarding ID (`moved`) is not used by a song, so it is said differently. */
+    if ($why === 'number' && $thereId !== $songId) {
+        _bulkImport_skipNotes(['moved', $title, $book, $songId, "{$thereId}, {$thereTitle}", $removed]);
+    } else {
+        _bulkImport_skipNotes([$why, $title, $book, $why === 'number' ? $songId : $thereId, $thereTitle, $removed]);
+    }
     return $why;
 }
 
@@ -1752,6 +1759,7 @@ function _bulkImport_skipReport(): array
         'altered' => 'same title, and only some of the words match, so please check',
         'match'   => 'same title and matching words',
         'number'  => 'their song number is already used by another song, so please check',
+        'moved'   => 'an old link to their song number still leads to another song, so please check',
     ];
     $lines = [];
     foreach ($reasons as $why => $reason) {
@@ -1761,9 +1769,11 @@ function _bulkImport_skipReport(): array
                 continue;
             }
             $gone = $removed ? ', a removed song' : '';
-            $songs[] = $why === 'number'
-                ? "{$title} ({$songId} is already {$thereTitle}{$gone})"
-                : "{$title} (already there as {$songId}{$gone})";
+            $songs[] = match ($why) {
+                'number' => "{$title} ({$songId} is already {$thereTitle}{$gone})",
+                'moved'  => "{$title} ({$songId} leads to {$thereTitle}{$gone})",
+                default  => "{$title} (already there as {$songId}{$gone})",
+            };
         }
         if ($songs !== []) {
             $n = count($songs);
@@ -2815,14 +2825,12 @@ function _bulkImport_processZip(string $zipPath, ?\mysqli $jobDb = null, ?int $j
             if (!isset($songbookCounters[$abbr])) {
                 $songbookCounters[$abbr] = _bulkImport_nextSongNumberFor($db, $abbr);
             }
-            /* #1740 — _bulkImport_parseOpenSong() now takes a callable so a
-               single-file caller can defer the DB hit; the ZIP loop already
-               has $db connected for the whole archive and needs the counter
-               resolved up front regardless (so a second numberless entry in
-               the same songbook doesn't collide), so this just wraps the
-               already-resolved value — no behaviour change here. */
-            $zipAutoNumber = _bulkImport_freeNumber($db, $abbr, $songbookCounters[$abbr]);
-            [$song, $reason] = _bulkImport_parseOpenSong($body, $abbr, $bookName, $songNum, static fn (): int => $zipAutoNumber);
+            /* Asked only for a file with no number of its own, and the counter
+               moves to the answer, so a run of used numbers is walked once. */
+            $zipAutoNumber = static function () use ($db, $abbr, &$songbookCounters): int {
+                return $songbookCounters[$abbr] = _bulkImport_freeNumber($db, $abbr, $songbookCounters[$abbr]);
+            };
+            [$song, $reason] = _bulkImport_parseOpenSong($body, $abbr, $bookName, $songNum, $zipAutoNumber);
             if ($song !== null) {
                 /* Bump the auto-counter to whatever number landed so a
                    second OpenSong file in the same songbook doesn't
@@ -3250,7 +3258,7 @@ function _bulkImport_nextSongNumberFor(\mysqli $db, string $abbr): int
 
 /**
  * The first number from `$n` whose song ID nobody holds: no song, and no old
- * link forwarding from it (#2441, #2612). For numbers the importer picks; a
+ * link forwarding from it (#2441, #2612). A removed song's is free (D-268). For numbers the importer picks; a
  * number a file supplies is checked by _bulkImport_saveSong().
  *
  * If the check cannot be made, `$n` comes back and the save step, which checks
@@ -3260,7 +3268,7 @@ function _bulkImport_freeNumber(\mysqli $db, string $abbr, int $n): int
 {
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_relocate.php';
     try {
-        return songRelocateFirstFreeId($db, strtoupper($abbr), $n, 4)[1];
+        return songRelocateFirstFreeId($db, strtoupper($abbr), $n, 4, true)[1];
     } catch (\Throwable $e) {
         if (songRelocateIsTransactionFatal($e)) { throw $e; }
         error_log('[_bulkImport_freeNumber] ' . $e->getMessage());
@@ -7022,7 +7030,13 @@ function _bulkImport_pp7ChooseBook(\mysqli $db, ?string $filenameHint, string $t
     $taken = $stmt->get_result()->fetch_row() !== null;
     $stmt->close();
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_relocate.php';
-    if ($taken || songRelocateIdTaken($db, $songId)) {   /* #2612 — or an old link forwards from it */
+    /* #2612 — or an old link forwards from it (a removed song's number is free, D-268). */
+    if (!$taken && songRelocateIdTaken($db, $songId, true)) {
+        $default['warnings'][] = "{$abbr} number {$number} still leads to another song, so this file was put in "
+            . "'ProPresenter 7 Import' and {$abbr} was not changed.";
+        return $default;
+    }
+    if ($taken) {
         $default['warnings'][] = "{$abbr} already has a song with number {$number}, so this file was put in "
             . "'ProPresenter 7 Import' and {$abbr} was not changed.";
         return $default;
@@ -9865,10 +9879,13 @@ function _bulkImport_parseIHymnsJson(string $body, ?string $filenameHint = null)
             return $fail($tag . ' has an invalid song id "' . $songId
                 . '" — expected <SONGBOOK>-<NUMBER>, e.g. "MP-1008"');
         }
-        if ($m[1] !== $abbr) {
+        if (strcasecmp($m[1], $abbr) !== 0) {
             return $fail($tag . ' ("' . $songId . '") has id prefix "' . $m[1]
                 . '" but songbook "' . $abbr . '" — they must match');
         }
+        /* A song ID's letters are capitals on this site (Misc -> MISC-000005),
+           whatever the book's own spelling, so offline copies are found (#2612). */
+        $songId = strtoupper($m[1]) . '-' . $m[2];
         if (!isset($declaredIds[$abbr])) {
             return $fail($tag . ' ("' . $songId . '") references songbook "' . $abbr
                 . '", which is not declared in "songbooks"');

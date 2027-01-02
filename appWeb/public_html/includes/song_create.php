@@ -278,7 +278,7 @@ function songCreateFromDraft(\mysqli $db, array $draft, ?int $userId, array $opt
     $songId = null;
     if (!empty($opts['numberedId']) && $number !== null) {
         $usual = sprintf('%s-%04d', $abbr, $number);   // $abbr is upper case here, as every song ID prefix is
-        if (strlen($usual) <= 20 && !songRelocateIdTaken($db, $usual)) { $songId = $usual; }
+        if (strlen($usual) <= 20 && !songRelocateIdTaken($db, $usual, true)) { $songId = $usual; }   // an import: D-268
     }
     $songId ??= ed2_allocateSongId($db, $abbr);
 
@@ -292,6 +292,10 @@ function songCreateFromDraft(\mysqli $db, array $draft, ?int $userId, array $opt
     $draft['snapshot']['song']['TitleTyped'] = $save['typed'];
 
     songInsertNewRow($db, $songId, $title, ed2_normalizeTitle($title), $abbr);   // also mints the IL-id (#1860)
+    if (!empty($opts['numberedId'])) {
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_redirects.php';
+        songRedirectReleaseRemoved($db, $songId);
+    }
     ed2_applySongSnapshot($db, $songId, $draft['snapshot'], true);
     foreach ($draft['altTitles'] as $altTitle) {
         songAltTitleAdd($db, $songId, (string)$altTitle, null, null);

@@ -539,5 +539,23 @@ assertTrue(is_string($proc) && str_contains($proc, '_bulkImport_saveSong('),
 assertEq(is_string($proc) ? (int)preg_match('/tblSongComponents|tblLyricLines|LinesJson/', $proc) : 1, 0,
                                                         'process wrapper never writes lyric tables directly (rule #25)');
 
+/* #2612 - the site writes a song ID's letters in capitals (Misc -> MISC-000005),
+   so a file that carries the book's own spelling is stored that way. */
+$misc = baselineDoc();
+$misc['songbooks'][0]['id'] = 'Misc';
+$misc['songs'][0]['songbook'] = 'Misc';
+$misc['songs'][0]['id'] = 'Misc-000005';
+$misc['songs'][0]['number'] = 5;
+[, $ms, $me] = parseDoc($misc);
+assertEq($ms[0]['id'] ?? $me, 'MISC-000005',           'a Misc song ID is stored in capitals');
+assertEq($ms[0]['songbook'] ?? $me, 'Misc',            'and keeps the book\'s own spelling for the songbook');
+$misc['songs'][0]['id'] = 'MISC-000005';
+[, $ms, $me] = parseDoc($misc);
+assertEq($ms[0]['id'] ?? $me, 'MISC-000005',           'an ID already in capitals is accepted for the Misc book');
+$misc['songs'][] = $misc['songs'][0];
+$misc['songs'][1]['id'] = 'Misc-000005';
+[, , $me] = parseDoc($misc);
+assertErrorMentions($me, 'repeats song id',             'the same ID in two spellings is a repeat');
+
 echo "\n" . ($failed === 0 ? "ALL PASS" : "FAILURES") . ": {$passed} passed, {$failed} failed\n";
 exit($failed === 0 ? 0 : 1);

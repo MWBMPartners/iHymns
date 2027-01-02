@@ -254,6 +254,41 @@ function songRedirectWrite(\mysqli $db, string $oldId, ?string $newId, string $r
     return true;
 }
 
+/**
+ * An import has taken a permanently removed song's number (D-268): take away the
+ * note that said the number leads nowhere, and keep it in the activity log.
+ *
+ * ELI5: the number belongs to the new song now, so the old "removed" sign comes
+ * down. What the sign said is written in the log.
+ *
+ * Detail: left in place it would answer "gone" whenever the new song is hidden
+ * from somebody, and for anything later forwarded to the new song. Only a row
+ * that forwards nowhere is removed. The removed song's permanent-link row and
+ * its `song.purge` log line stay as they are. No such row: nothing happens.
+ */
+function songRedirectReleaseRemoved(\mysqli $db, string $songId): void
+{
+    if ($songId === '' || !songRedirectsTableReady($db)) { return; }
+    $st = $db->prepare("SELECT `Reason`, `Note`, `CreatedBy`, `CreatedAt` FROM `tblSongRedirects`
+        WHERE `OldSongId` = ? AND `NewSongId` IS NULL AND `Reason` <> 'merge-words' FOR UPDATE");
+    $st->bind_param('s', $songId);
+    $st->execute();
+    $row = $st->get_result()->fetch_assoc();
+    $st->close();
+    if ($row === null) { return; }
+    $st = $db->prepare('DELETE FROM `tblSongRedirects` WHERE `OldSongId` = ?');
+    $st->bind_param('s', $songId);
+    $st->execute();
+    $st->close();
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'activity_log.php';
+    logActivity('song.number_reused', 'song', $songId, [
+        'reason'     => (string)$row['Reason'],
+        'note'       => (string)$row['Note'],
+        'removed_by' => $row['CreatedBy'] === null ? null : (int)$row['CreatedBy'],
+        'removed_at' => (string)$row['CreatedAt'],
+    ]);
+}
+
 /*
  * #2508, D-243 — THE MERGE MARK: what a merge saw about the removed copy's words, kept
  * with the kept song. One extra tblSongRedirects row per merge:
