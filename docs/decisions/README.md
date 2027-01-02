@@ -311,3 +311,4 @@ machine-detectable:
 | [D-265](265-page-picture-download-is-built-now.md) | 2027-01-02 | The page-picture download is built now | Superseded by D-267 |
 | [D-266](266-the-website-follows-the-same-no-saving-rule.md) | 2027-01-02 | The website follows the same no-saving rule | In force |
 | [D-267](267-page-picture-download-waits-for-uploads.md) | 2027-01-02 | The page-picture download waits for uploads | In force |
+| [D-268](268-imports-may-reuse-a-removed-songs-number.md) | 2027-01-02 | Imports may reuse a removed song number | In force |
