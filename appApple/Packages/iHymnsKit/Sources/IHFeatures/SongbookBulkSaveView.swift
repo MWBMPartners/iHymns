@@ -124,6 +124,10 @@ struct SongbookBulkSaveView: View {
                 if viewModel.phase == .blocked {
                     Text(AppRootViewModel.notSavedInServiceMessage)
                         .foregroundStyle(.secondary)
+                    if viewModel.filesSkipped {
+                        Text(AppRootViewModel.filesNotSavedInServiceMessage)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 if viewModel.phase == .cancelled {
                     Text("Cancelled before every song was saved.")

@@ -21,6 +21,12 @@ extension AppRootViewModel {
     nonisolated static let notSavedInServiceMessage =
         "Songs can't be saved on this device while you follow a service. Songs you saved earlier are still here."
 
+    nonisolated static let filesNotSavedInServiceMessage =
+        "The song's words were saved, but not its files, because you are now following a service."
+
+    /// For a song asked for again after a service, which the person's own account is then refused.
+    nonisolated static let songNotOnAccountMessage = "This song isn't available on your account."
+
     /// Whether something may be written to the device. `fromRoom` is for a song fetched with the room
     /// key: it stays the room's after the service ends.
     func mayKeepSongs(fromRoom: Bool = false) async -> Bool {

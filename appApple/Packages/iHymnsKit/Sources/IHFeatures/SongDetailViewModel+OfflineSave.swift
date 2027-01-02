@@ -43,6 +43,10 @@ extension SongDetailViewModel {
                 isServingCachedCopy = false
             }
             try await rootViewModel.saveSongForOffline(detail, fromRoom: loadedFromRoom)
+        } catch APIError.server(status: 404, _) {
+            // The only request here is asking again as the person, after a service (#2607).
+            saveProblem = AppRootViewModel.songNotOnAccountMessage
+            return
         } catch let error as APIError {
             saveProblem = error.userFacingMessage
             return
@@ -60,6 +64,8 @@ extension SongDetailViewModel {
         // #1440 — best-effort, AFTER the song text itself is already safely
         // saved: a media download failure never undoes the save above. The
         // loop is shared with Save All (`AppRootViewModel+MediaCache.swift`).
-        await rootViewModel.cacheAllMedia(for: detail, fetcher: mediaFetcher)
+        if await !rootViewModel.cacheAllMedia(for: detail, fetcher: mediaFetcher) {
+            saveProblem = AppRootViewModel.filesNotSavedInServiceMessage
+        }
     }
 }

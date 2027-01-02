@@ -99,8 +99,8 @@ public struct TVRootView: View {
     ///   `@Sendable` closure type sound here).
     public init(viewModel: AppRootViewModel) {
         self.viewModel = viewModel
-        let projectionViewModel = ProjectionViewModel(fetchSongDetail: { id in
-            try await viewModel.songDetail(id: id)
+        let projectionViewModel = ProjectionViewModel(fetchSongAnswer: { id in
+            try await viewModel.songDetailAnswer(id: id)
         })
         _projectionViewModel = State(initialValue: projectionViewModel)
         _coordinator = State(initialValue: TVRemoteControlCoordinator(projectionViewModel: projectionViewModel))
@@ -190,7 +190,9 @@ public struct TVRootView: View {
         }
         .onChange(of: projectionViewModel.song?.songId) { _, newId in
             // Whatever driver put a song on this TV's screen, write it in the "recently projected" notebook.
-            if let newId { Task { await homeViewModel.recordProjected(newId) } }
+            // Whether it is the room's copy is read now: the service may end before it is written (#2607).
+            let fromRoom = projectionViewModel.songIsFromRoom
+            if let newId { Task { await homeViewModel.recordProjected(newId, fromRoom: fromRoom) } }
         }
         .onChange(of: scenePhase) { _, newPhase in
             followCoordinator.setScenePhaseActive(newPhase == .active)

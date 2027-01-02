@@ -187,7 +187,11 @@ public final class ProjectionViewModel {
     /// `AppRootViewModel.songDetail(id:)` (`TVRootView`'s own composition);
     /// tests inject a canned closure (the `SongDetailViewModel.mediaFetcher`
     /// precedent this spec calls out).
-    let fetchSongDetail: @Sendable (SongID) async throws -> SongDetail
+    let fetchSongAnswer: @Sendable (SongID) async throws -> (song: SongDetail, fromRoom: Bool)
+
+    /// Songs whose last fetch may have been a followed service's room copy (#2607).
+    @ObservationIgnored
+    var roomSongIDs: Set<SongID> = []
 
     /// Paired with `stateUpdates` at `init` — see that property's doc
     /// comment. `internal` so `+Intents.swift`'s `publish()` can yield into it.
@@ -248,9 +252,9 @@ public final class ProjectionViewModel {
     ///   tests give their own, so one test's reset never empties another test's song.
     public init(
         notificationCenter: NotificationCenter = .default,
-        fetchSongDetail: @escaping @Sendable (SongID) async throws -> SongDetail
+        fetchSongAnswer: @escaping @Sendable (SongID) async throws -> (song: SongDetail, fromRoom: Bool)
     ) {
-        self.fetchSongDetail = fetchSongDetail
+        self.fetchSongAnswer = fetchSongAnswer
         let (stream, continuation) = AsyncStream.makeStream(of: ProjectionState.self)
         self.stateUpdates = stream
         self.continuation = continuation
@@ -274,7 +278,7 @@ public final class ProjectionViewModel {
         if let song, song.songId == songId { return .shown }
         if preparedSongs[songId] != nil { return .shown }
         do {
-            let detail = try await fetchSongDetail(songId)
+            let detail = try await fetch(songId)
             cachePrepared(detail, songId: songId)
             return .shown
         } catch {
@@ -317,7 +321,7 @@ public final class ProjectionViewModel {
             if let cached = preparedSongs[songId] {
                 detail = cached
             } else {
-                detail = try await fetchSongDetail(songId)
+                detail = try await fetch(songId)
             }
             guard generation == fetchGeneration else { return .failed("superseded") }
             applyLoadedSong(detail, componentIndex: componentIndex, lineIndex: lineIndex)

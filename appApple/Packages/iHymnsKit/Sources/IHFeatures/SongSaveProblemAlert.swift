@@ -6,7 +6,8 @@ import SwiftUI
 
 extension View {
     func songSaveProblemAlert(_ viewModel: SongDetailViewModel) -> some View {
-        alert("Not Saved", isPresented: Binding(
+        let title = viewModel.saveProblem == AppRootViewModel.filesNotSavedInServiceMessage ? "Files Not Saved" : "Not Saved"
+        return alert(title, isPresented: Binding(
             get: { viewModel.saveProblem != nil },
             set: { if !$0 { viewModel.saveProblem = nil } }
         )) {

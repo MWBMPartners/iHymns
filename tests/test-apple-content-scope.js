@@ -165,7 +165,7 @@ const revalidateAsks = (files) => {
 t('a saved song\'s files are refreshed only after the question', revalidateAsks(swiftFiles));
 const projectedAsks = (files) => {
     const bodies = files.flatMap(([, code]) => [...code.matchAll(/func recordProjected\([^{]*\{\s*(.*)/g)].map((m) => m[1]));
-    return bodies.length === 1 && /^guard await rootViewModel\.mayKeepSongs\(\) else \{ return \}/.test(bodies[0]);
+    return bodies.length === 1 && /^guard await rootViewModel\.mayKeepSongs\(fromRoom: fromRoom\) else \{ return \}/.test(bodies[0]);
 };
 t('the TV\'s "recently shown" asks before it records', projectedAsks(swiftFiles));
 // The stores behind those two are written from nowhere else.
@@ -189,7 +189,7 @@ t('self-test: a second door, and a door that does not ask, are caught',
 t('self-test: a view recorded, refreshed or projected without the question is caught',
     !viewsAsk(edited('SongDetailViewModel.swift', 'if keeps { rootViewModel', 'if true { rootViewModel'))
     && !revalidateAsks(edited('SongDetailViewModel.swift', 'guard keeps else { return }', ''))
-    && !projectedAsks(edited('TVHomeViewModel.swift', 'guard await rootViewModel.mayKeepSongs() else { return }', '')));
+    && !projectedAsks(edited('TVHomeViewModel.swift', 'guard await rootViewModel.mayKeepSongs(fromRoom: fromRoom) else { return }', '')));
 t('self-test: a room session with a cache, or a sender that does not use it, is caught',
     !noRoomCache(room.replace('urlCache = nil', ''), net) && !noRoomCache(room, net.replace(': roomSession', ': session')));
 

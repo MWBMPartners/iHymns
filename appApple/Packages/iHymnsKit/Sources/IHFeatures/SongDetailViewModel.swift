@@ -189,6 +189,7 @@ public final class SongDetailViewModel {
         } catch let error as APIError {
             if Self.isOfflineLikeFailure(error), let cached = await rootViewModel.savedSongDetail(songId) {
                 loadState = .loaded(cached)
+                loadedFromRoom = false
                 isServingCachedCopy = true
                 return
             }

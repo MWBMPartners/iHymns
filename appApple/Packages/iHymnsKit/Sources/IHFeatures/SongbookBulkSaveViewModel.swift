@@ -95,6 +95,9 @@ public final class SongbookBulkSaveViewModel {
         case blocked
     }
 
+    /// A saved song's files were left out because a service was joined while they downloaded (#2607).
+    public private(set) var filesSkipped = false
+
     /// How many songs this run has saved.
     public var savedCount: Int { completedCount - failures.count }
 
@@ -161,6 +164,7 @@ public final class SongbookBulkSaveViewModel {
         completedCount = 0
         totalCount = songs.count
         failures = []
+        filesSkipped = false
         phase = .running
 
         guard !songs.isEmpty else {
@@ -204,7 +208,13 @@ public final class SongbookBulkSaveViewModel {
                 guard !stopped else { break }
                 try await rootViewModel.saveSongForOffline(answer.song, fromRoom: answer.fromRoom)
                 if includeMedia, !stopped {
-                    await rootViewModel.cacheAllMedia(for: answer.song, fetcher: mediaFetcher)
+                    if await !rootViewModel.cacheAllMedia(for: answer.song, fetcher: mediaFetcher), !stopped {
+                        // The words are saved, so this song counts; the run stops here.
+                        filesSkipped = true
+                        completedCount += 1
+                        phase = .blocked
+                        return
+                    }
                 }
             } catch is NotSavedInService {
                 guard !stopped else { break }
@@ -229,6 +239,9 @@ public final class SongbookBulkSaveViewModel {
     /// (`APIError+UserFacing.swift`) for the common case, same as every
     /// other error-surfacing call site in this package.
     private static func message(for error: Error) -> String {
+        if case APIError.server(status: 404, _) = error {
+            return AppRootViewModel.songNotOnAccountMessage
+        }
         if let apiError = error as? APIError {
             return apiError.userFacingMessage
         }

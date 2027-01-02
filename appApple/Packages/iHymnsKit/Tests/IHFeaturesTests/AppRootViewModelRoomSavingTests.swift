@@ -247,6 +247,33 @@ struct AppRootViewModelRoomSavingTests {
         #expect(app.projected.load().count == 1)
     }
 
+    @Test("A song that reached the TV from the room is not noted after the service ends")
+    @MainActor
+    func tvRoomSongIsNotRecordedLater() async throws {
+        let site = RoomSite()
+        let app = try app(site, word: .publicDomain)
+        let home = TVHomeViewModel(rootViewModel: app.model, store: app.projected)
+        let model = app.model
+        let projection = ProjectionViewModel(notificationCenter: NotificationCenter(), fetchSongAnswer: {
+            try await model.songDetailAnswer(id: $0)
+        })
+        await app.join()
+        site.hold(Self.songId.rawValue)
+        let select = Task { await projection.selectSong(songId: Self.songId) }
+        try await Self.wait { site.isHolding }
+        await app.leave()
+        site.release()
+        _ = await select.value
+        #expect(projection.songIsFromRoom)
+        await home.recordProjected(Self.songId, fromRoom: projection.songIsFromRoom)
+        #expect(app.projected.load().isEmpty)
+
+        _ = await projection.selectSong(songId: Self.oldSongId)
+        #expect(!projection.songIsFromRoom)
+        await home.recordProjected(Self.oldSongId, fromRoom: projection.songIsFromRoom)
+        #expect(app.projected.load().count == 1)
+    }
+
     @Test("After leaving, saving the song still on screen asks again without the key")
     @MainActor
     func saveAfterLeaving() async throws {
@@ -261,12 +288,37 @@ struct AppRootViewModelRoomSavingTests {
             await page.toggleOfflineSave()
             #expect(site.details.map(\.room) == [true, false])
             #expect(page.isSavedOffline == !refused)
-            #expect((page.saveProblem != nil) == refused)
+            #expect(page.saveProblem == (refused ? "This song isn't available on your account." : nil))
             #expect(try await app.savedIds() == (refused ? [] : [Self.songId.rawValue]))
             if !refused {
                 #expect(try await app.model.offlineStore.savedSongDetail(Self.songId)?.title == "Own copy")
             }
         }
+    }
+
+    @Test("Joining while a saved song's files download says the files were not saved")
+    @MainActor
+    func joiningSkipsFilesAndSaysSo() async throws {
+        let app = try app(RoomSite(), word: .publicDomain)
+        let client = app.client
+        let joining: @Sendable (URL) async throws -> Data = { _ in
+            await client.updateServicePresenceToken(Self.roomToken)
+            return Data(repeating: 1, count: 100)
+        }
+        let page = SongDetailViewModel(songId: Self.songId, rootViewModel: app.model, mediaFetcher: joining)
+        await page.load()
+        await page.toggleOfflineSave()
+        #expect(page.isSavedOffline)
+        #expect(page.saveProblem?.contains("not its files") == true)
+        #expect(try await app.fileBytes() == 0)
+
+        await app.leave()
+        let bulk = SongbookBulkSaveViewModel(rootViewModel: app.model, mediaFetcher: joining)
+        bulk.start(songs: Self.summaries([Self.oldSongId]), includeMedia: true)
+        try await Self.run(bulk)
+        #expect(bulk.phase == .blocked)
+        #expect(bulk.savedCount == 1)
+        #expect(try await app.fileBytes() == 0)
     }
 
     @Test("The service ends while a song is loading: it is not recorded")

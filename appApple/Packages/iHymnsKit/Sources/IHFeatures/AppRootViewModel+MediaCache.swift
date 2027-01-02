@@ -92,25 +92,33 @@ extension AppRootViewModel {
     /// EVERY caller — the real app AND every test — controls how bytes get
     /// fetched, mirroring `SongDetailViewModel`'s own `mediaFetcher`
     /// property one layer up.
+    ///
+    /// Returns `false` when files were left out because a service is now followed (#2607, D-264), so the
+    /// caller can say so. Any other miss is best-effort and stays quiet.
+    @discardableResult
     public func cacheAllMedia(
         for detail: SongDetail,
         fetcher: @Sendable (URL) async throws -> Data
-    ) async {
+    ) async -> Bool {
         // Nothing more is written once the person has signed out (#2603).
         let session = syncMonitor.sessionNumber
         for asset in detail.media {
             guard let url = mediaURL(forStreamPath: asset.streamUrl) else { continue }
             // Asked first, so nothing is downloaded only to be refused (#2607, D-264).
-            guard await mayKeepSongs() else { return }
+            guard await mayKeepSongs() else { return false }
             do {
                 let data = try await fetcher(url)
-                guard session == syncMonitor.sessionNumber else { return }
+                guard session == syncMonitor.sessionNumber else { return true }
                 guard !data.isEmpty else { continue }
                 try await cacheMediaForOffline(songId: detail.songId, asset: asset, data: data)
+            } catch is NotSavedInService {
+                // A service was joined while this file was downloading.
+                return false
             } catch {
                 continue
             }
         }
+        return true
     }
 
     /// The total on-disk size, in bytes, of every cached media file across

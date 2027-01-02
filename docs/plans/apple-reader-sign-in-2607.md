@@ -220,7 +220,9 @@ None. D-252, D-257 and D-261 settle every choice here.
 
 ## 8. Nothing is saved while an unlicensed person follows a service (D-264)
 
-**State:** built (steps A to C), not yet checked by Opus. Device checks under "Limits" are still to do.
+**State:** built (steps A to C) and checked by Opus: clean. Device checks under "Limits" are still to do.
+Small points tidied afterwards: a song the account may not have says so; the TV keeps a room song out of
+"recently shown" even if the service ends while it loads; files left out on joining a service are reported.
 
 ### The rule
 
