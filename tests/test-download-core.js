@@ -214,5 +214,32 @@ console.log('songs that change or disappear');
     ok('an empty songbook finishes quietly without removing anything', (await jobOf(w)).state === 'finished' && w.calls.batch.length === 0);
 }
 
+console.log('following a service: nothing is kept, nothing is lost (#2613)');
+{
+    const room = { status: 200, scope: 'public-domain', keep: false, body: { songs: [], results: [] } };
+    for (const [name, opts] of [
+        ['the list', { onManifest: async () => room }],
+        ['a batch', { onBatch: async () => ({ ...room, body: { results: [{ id: 'MP-0001', status: 'gone' }] } }) }],
+        ['a refusal with a service answer', { onBatch: async () => ({ status: 403, scope: 'public-domain', keep: false, body: null }) }],
+    ]) {
+        const w = world(opts);
+        w.cache.set('MP-0001', 'earlier copy');
+        await w.mgr.start({ songbook: 'MP', name: 'x' });
+        await settle(w);
+        const j = await jobOf(w);
+        ok(`${name}: the download pauses, says why, writes and removes nothing`,
+            j.state === 'paused' && j.problem === 'following-service' && w.cache.size === 1 && w.cache.get('MP-0001') === 'earlier copy' && w.sleeps.length === 0,
+            JSON.stringify([j.state, j.problem, w.cache.size]));
+        w.onManifest = null; w.onBatch = null;
+        await w.mgr.resume(j.id);
+        await settle(w);
+        ok(`${name}: resumed after the service it finishes`, (await jobOf(w)).state === 'finished' && w.cache.size === 120);
+    }
+    const w = world({ onManifest: async (n) => (n > 1 ? room : null) });
+    await w.mgr.start({ songbook: 'MP', name: 'x' });
+    await settle(w);
+    ok('the last check answered while following counts as no answer', (await jobOf(w)).state === 'finished' && w.cache.size === 120);
+}
+
 console.log(failed === 0 ? '\nAll download-core assertions passed.' : '\n' + failed + ' FAILED');
 process.exit(failed === 0 ? 0 : 1);

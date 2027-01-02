@@ -387,6 +387,31 @@ function swResponseCacheable(response) {
 }
 
 /**
+ * May this answer be kept on the device at all? (#2613, D-266)
+ *
+ * ELI5: when a church's service is what lets this person see a song, the
+ * server says "do not keep this", and then nothing from that answer is written.
+ *
+ * Detail: separate from swResponseCacheable() on purpose. A licensed person
+ * may deliberately save a `no-store` page; nobody may save an answer marked
+ * `X-iHymns-Keep: no`. A refused answer stores nothing, overwrites nothing,
+ * deletes nothing and sends no "update available" message, so ask this BEFORE
+ * any of those, not only before the `put`. Missing header (older server, other
+ * sites' libraries) means "keep", as before.
+ *
+ * @param {Response} response
+ * @returns {boolean} false only when `X-iHymns-Keep` is `no`.
+ */
+function swMayKeep(response) {
+    try {
+        const keep = (response && response.headers && response.headers.get('X-iHymns-Keep')) || '';
+        return keep.trim().toLowerCase() !== 'no';
+    } catch (e) {
+        return true; /* header unreadable (opaque response): as before */
+    }
+}
+
+/**
  * The oldest keys to delete so a bucket fits its cap.
  *
  * ELI5: when the box is too full, take the things that went in first back out.
@@ -818,7 +843,7 @@ async function swRevalidateMediaEntry(cache, url, cached) {
         if (v.etag) h.set('If-None-Match', v.etag);
         else h.set('If-Modified-Since', v.lastModified);
         const res = await fetch(new Request(url, { headers: h, credentials: 'same-origin' }), { cache: 'no-store' });
-        if (res.status === 200 && swResponseCacheable(res)) {
+        if (res.status === 200 && swResponseCacheable(res) && swMayKeep(res)) {
             await cache.put(url, res);           // backend changed → replace IN PLACE, same key
         }
         // 304 → unchanged, keep entry (never cache.put a 304 — bodiless). 403/404/5xx/network → keep cached copy.
@@ -1052,15 +1077,16 @@ function swDownloads() {
         },
         fetchManifest: async (songbook, signal) => {
             const resp = await fetch(`/api?action=offline_manifest&songbook=${encodeURIComponent(songbook)}`, { cache: 'no-store', signal });
-            return { status: resp.status, scope: hdrScope(resp), retryAfter: retryAfter(resp), body: resp.status === 200 ? await readJson(resp) : null };
+            return { status: resp.status, scope: hdrScope(resp), keep: swMayKeep(resp), retryAfter: retryAfter(resp), body: resp.status === 200 ? await readJson(resp) : null };
         },
         fetchBatch: async (songbook, ids, signal) => {
             const resp = await fetch(`/api?action=offline_songs&songbook=${encodeURIComponent(songbook)}&ids=${encodeURIComponent(ids.join(','))}&as=html`, { cache: 'no-store', signal });
-            return { status: resp.status, scope: hdrScope(resp), retryAfter: retryAfter(resp), body: resp.status === 200 ? await readJson(resp) : null };
+            return { status: resp.status, scope: hdrScope(resp), keep: swMayKeep(resp), retryAfter: retryAfter(resp), body: resp.status === 200 ? await readJson(resp) : null };
         },
         saveSong: async (id, html) => {
             /* A deliberate save goes in the untrimmed bucket (#1597 RC1). */
             const cache = await caches.open(SAVED_CACHE);
+            /* room-keep-exempt: download-core.js drops a batch marked `keep: false` before anything in it is saved. */
             await cache.put(songUrl(id), new Response(html, {
                 status: 200,
                 headers: { 'Content-Type': 'text/html; charset=UTF-8', 'X-Bulk-Cached': 'true' },
@@ -1091,7 +1117,7 @@ function swDownloads() {
             try {
                 const pageUrl = `/api?page=songbook&id=${encodeURIComponent(job.songbook)}`;
                 const pageResp = await fetch(pageUrl, { cache: 'no-store' });
-                if (pageResp.ok && swResponseCacheable(pageResp)) await (await caches.open(PAGES_CACHE)).put(pageUrl, pageResp);
+                if (pageResp.ok && swResponseCacheable(pageResp) && swMayKeep(pageResp)) await (await caches.open(PAGES_CACHE)).put(pageUrl, pageResp);
             } catch (e) { /* the songs themselves are what was asked for */ }
         },
     });
@@ -1195,7 +1221,7 @@ self.addEventListener('install', (event) => {
                     PRECACHE_CDN_ASSETS.map(url =>
                         fetch(url, { mode: 'cors' })
                             .then(resp => {
-                                if (resp.ok) return cache.put(url, resp);
+                                if (resp.ok && swMayKeep(resp)) return cache.put(url, resp);
                             })
                             .catch(() => console.warn('[SW] CDN precache skipped:', url))
                     )
@@ -1209,7 +1235,7 @@ self.addEventListener('install', (event) => {
                     PRECACHE_VENDOR_ASSETS.map(path =>
                         fetch(path)
                             .then(resp => {
-                                if (resp.ok) return cache.put(path, resp);
+                                if (resp.ok && swMayKeep(resp)) return cache.put(path, resp);
                             })
                             .catch(() => {})
                     )
@@ -1235,7 +1261,7 @@ self.addEventListener('install', (event) => {
                         PRECACHE_BEST_EFFORT_ASSETS.map(path =>
                             fetch(path)
                                 .then(resp => {
-                                    if (resp.ok) return indexCache.put(path, resp);
+                                    if (resp.ok && swMayKeep(resp)) return indexCache.put(path, resp);
                                 })
                                 .catch(() => console.warn('[SW] Best-effort precache skipped:', path))
                         )
@@ -1261,7 +1287,7 @@ self.addEventListener('install', (event) => {
                         ['/api?page=home', '/api?page=songbooks'].map(path =>
                             fetch(path)
                                 .then(resp => {
-                                    if (resp.ok) return pagesCache.put(path, resp);
+                                    if (resp.ok && swMayKeep(resp)) return pagesCache.put(path, resp);
                                 })
                                 .catch(() => console.warn('[SW] Page precache skipped:', path))
                         )
@@ -1339,11 +1365,13 @@ async function swMigrateLegacyBulkDownloads() {
         for (const req of await recent.keys()) {
             const resp = await recent.match(req);
             if (!resp || resp.headers.get('X-Bulk-Cached') !== 'true') continue;
+            /* room-keep-exempt: moving a copy already on this device. */
             await saved.put(req, resp.clone());
             await recent.delete(req);
             moved++;
         }
 
+        /* room-keep-exempt: an empty marker made here, not something fetched. */
         await saved.put(SAVED_SPLIT_SENTINEL, new Response('', {
             status: 200,
             headers: { 'Content-Type': 'text/plain' },
@@ -1401,7 +1429,7 @@ async function swRewarmSavedSongbookPages() {
                 /* `cache: 'no-store'` — same layered-cache-bypass reasoning
                    as every other network-first fetch in this file. */
                 const resp = await fetch(url, { cache: 'no-store' });
-                if (resp.ok && swResponseCacheable(resp)) {
+                if (resp.ok && swResponseCacheable(resp) && swMayKeep(resp)) {
                     await pages.put(url, resp);
                 }
             } catch { /* best-effort — one songbook's failure is not fatal */ }
@@ -1549,7 +1577,7 @@ self.addEventListener('fetch', (event) => {
                        fragment bucket on every online fetch, then keep it
                        under its cap. Nothing here can reach the app shell in
                        CACHE_VERSION or the user's songs in SAVED_CACHE. */
-                    if (offlinePage && response.ok && swResponseCacheable(response)) {
+                    if (offlinePage && response.ok && swResponseCacheable(response) && swMayKeep(response)) {
                         try {
                             const pages = await caches.open(PAGES_CACHE);
                             await pages.put(event.request, response.clone());
@@ -1568,7 +1596,7 @@ self.addEventListener('fetch', (event) => {
                        there first; otherwise a saved song would silently stop
                        receiving updates and would also get a duplicate copy
                        written into the recency bucket. */
-                    if (isSongPage && response.ok && swResponseCacheable(response)) {
+                    if (isSongPage && response.ok && swResponseCacheable(response) && swMayKeep(response)) {
                         const saved = await caches.open(SAVED_CACHE);
                         const inSaved = await saved.match(event.request);
                         const cache = inSaved ? saved : await caches.open(RECENT_CACHE);
@@ -1709,7 +1737,7 @@ self.addEventListener('fetch', (event) => {
                        next read (offline or not) would silently serve a
                        truncated file. Only a genuine full 200 is safe to
                        treat as "this is the whole resource". */
-                    if (res.status === 200 && swResponseCacheable(res)) {
+                    if (res.status === 200 && swResponseCacheable(res) && swMayKeep(res)) {
                         await cache.put(event.request, res.clone());
                         /* #1358/#1962 rendition churn — a re-signed URL
                            re-mints on every navigation and a /song-media/
@@ -1763,7 +1791,7 @@ self.addEventListener('fetch', (event) => {
                 /* Only cache successful (2xx) responses — never cache
                  * redirects (301/302) as that causes infinite redirect
                  * loops when served from cache (#140) */
-                if (response.ok) {
+                if (response.ok && swMayKeep(response)) {
                     const clone = response.clone();
                     caches.open(CACHE_VERSION).then(cache => {
                         cache.put(navCacheKey, clone);
@@ -1946,7 +1974,7 @@ async function networkFirstWithCache(request) {
         const networkResponse = await fetch(request, { cache: 'no-store' });
 
         /* Cache the successful response */
-        if (networkResponse.ok && swMayStoreReply(new URL(request.url).pathname, networkResponse.headers.get('Content-Type'))) {
+        if (networkResponse.ok && swMayKeep(networkResponse) && swMayStoreReply(new URL(request.url).pathname, networkResponse.headers.get('Content-Type'))) {
             const cache = await caches.open(CACHE_VERSION);
             cache.put(request, networkResponse.clone());
         }
@@ -2056,7 +2084,7 @@ async function networkFirstRevalidated(request, cacheName) {
                the answer. Never cache.put() a 304 (see doc-block point 4). */
             return cached;
         }
-        if (response.ok && swMayStoreReply(new URL(request.url).pathname, response.headers.get('Content-Type'))) {
+        if (response.ok && swMayKeep(response) && swMayStoreReply(new URL(request.url).pathname, response.headers.get('Content-Type'))) {
             /* Keyed on the ORIGINAL request (not `req`, which carries the
                throwaway If-None-Match header) so future lookups by the
                plain request URL still find this entry. */
@@ -2421,6 +2449,17 @@ self.addEventListener('message', (event) => {
                             continue;
                         }
 
+                        /* #2613 — following a service: nothing is written, and nothing already here is touched. */
+                        if (!swMayKeep(resp)) {
+                            failed++;
+                            notifyClients({
+                                type: 'CACHE_ALL_SONGS_PROGRESS',
+                                completed, failed, total,
+                                warning: `Skipped ${songbook}: songs can't be saved while you follow a service`,
+                            });
+                            continue;
+                        }
+
                         const data = await resp.json();
                         const songs = data.songs || {};
                         const ids = Object.keys(songs);
@@ -2479,7 +2518,7 @@ self.addEventListener('message', (event) => {
                         try {
                             const pageUrl = `/api?page=songbook&id=${encodeURIComponent(songbook)}`;
                             const pageResp = await fetch(pageUrl, { cache: 'no-store' });
-                            if (pageResp.ok && swResponseCacheable(pageResp)) {
+                            if (pageResp.ok && swResponseCacheable(pageResp) && swMayKeep(pageResp)) {
                                 const pages = await caches.open(PAGES_CACHE);
                                 await pages.put(pageUrl, pageResp);
                             }
@@ -2552,7 +2591,7 @@ self.addEventListener('message', (event) => {
                 try {
                     const url = `/api?page=song&id=${encodeURIComponent(id)}`;
                     const r = await fetch(url);
-                    if (r.ok) { await cache.put(url, r); completed++; } else { failed++; }
+                    if (r.ok && swMayKeep(r)) { await cache.put(url, r); completed++; } else { failed++; }
                 } catch { failed++; }
             }));
             notifyClients({ type: 'CACHE_ALL_SONGS_PROGRESS', completed, failed, total });
@@ -2586,7 +2625,7 @@ self.addEventListener('message', (event) => {
                     ? saved
                     : await caches.open(RECENT_CACHE);
                 const response = await fetch(event.data.url);
-                if (response.ok) {
+                if (response.ok && swMayKeep(response)) {
                     await cache.put(event.data.url, response);
                     notifyClients({
                         type: 'SONG_UPDATED',
@@ -2633,6 +2672,7 @@ self.addEventListener('message', (event) => {
                conditional-200, AND the conditional-304-with-a-sibling
                "move the bytes to the new key" case). */
             const putAndSweep = async (u, res) => {
+                if (!swMayKeep(res)) return;
                 await cache.put(u, res);
                 const doomed = swMediaSupersededKeys(await cache.keys(), u);
                 await Promise.all(doomed.map(k => cache.delete(k)));
@@ -2674,11 +2714,12 @@ self.addEventListener('message', (event) => {
                                    the content is PROVEN unchanged by the
                                    304, so this re-keys without ever
                                    re-fetching the body. */
+                                if (!swMayKeep(r)) { failed++; return; }
                                 if (sibling) await putAndSweep(u, sibling.clone());
                                 completed++;
                                 return;
                             }
-                            if (r.status === 200 && swResponseCacheable(r)) {
+                            if (r.status === 200 && swResponseCacheable(r) && swMayKeep(r)) {
                                 await putAndSweep(u, r.clone());
                                 completed++;
                                 return;
@@ -2692,7 +2733,7 @@ self.addEventListener('message', (event) => {
                         const r = await fetch(u);
                         /* status === 200, not bare `.ok` — same 206-poison
                            guard as the fetch handler's media branch above. */
-                        if (r.status === 200 && swResponseCacheable(r)) {
+                        if (r.status === 200 && swResponseCacheable(r) && swMayKeep(r)) {
                             await putAndSweep(u, r.clone());
                             completed++;
                         } else {
@@ -2833,7 +2874,7 @@ self.addEventListener('message', (event) => {
         caches.open(targetName).then(async (cache) => {
             try {
                 const response = await fetch(event.data.url);
-                if (!response.ok) return;
+                if (!response.ok || !swMayKeep(response)) return;
                 await cache.put(event.data.url, response);
 
                 if (isDeliberate) {

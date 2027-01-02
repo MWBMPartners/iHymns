@@ -597,6 +597,13 @@
                 if (ctl.signal && ctl.signal.aborted) return { stop: true };
                 var fresh = await deps.store.getJob(job.id);
                 if (!fresh || fresh.state !== STATE.DOWNLOADING) return { stop: true };
+                /* #2613: this answer came while a church's service is what opens songs, so nothing from it may be kept.
+                   Checked BEFORE the status and reading-rights checks, which would otherwise cancel the job for joining
+                   a service. Pause: saved songs stay, and the person resumes afterwards. */
+                if (res && res.keep === false) {
+                    await lock(function () { return setState(job.id, STATE.PAUSED, 'following-service'); });
+                    return { stop: true };
+                }
                 if (res && res.status === 200) return { res: res };
                 if (res && (res.status === 404 || res.status === 400)) return { res: res };
                 /* Anything else (network error, 429, 5xx, 401/403): wait and retry, at most MAX_ATTEMPTS. */
@@ -691,6 +698,7 @@
         async function finishOrRecheck(job, ctl) {
             var m;
             try { m = await deps.fetchManifest(job.songbook, ctl.signal); } catch (e) { m = null; }
+            if (m && m.keep === false) m = null;   /* #2613: answered while following a service, so no answer */
             var saved = await reconcileSaved(job.songbook, await deps.store.getSaved(job.songbook));
             var songs = (m && m.status === 200 && m.body && m.body.songs) || null;
             var finished = null;

@@ -66,7 +66,9 @@ export function describeJob(job) {
         canCancel: false, canRemove: false, canRetry: false, tone: 'info' };
     switch (job.state) {
         case 'paused':
-            return { ...base, text: `${job.name} paused · ${n(job.done)} of ${n(job.total)}`, canResume: true, canCancel: true };
+            return { ...base, text: job.problem === 'following-service'
+                ? `${job.name}: Paused while you follow a service · ${n(job.done)} of ${n(job.total)}`
+                : `${job.name} paused · ${n(job.done)} of ${n(job.total)}`, canResume: true, canCancel: true };
         case 'waiting-space':
             return { ...base, text: `${job.name} is waiting for space on this device. Free some space, then tap Resume.`, canResume: true, canCancel: true, tone: 'warn' };
         case 'waiting-connection':
