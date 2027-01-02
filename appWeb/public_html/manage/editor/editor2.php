@@ -59,7 +59,9 @@ $duplicateSource = preg_replace('/[^A-Za-z0-9\-]/', '', (string)($_GET['duplicat
  * reaches the JS. Abbreviation charset is the SongId-prefix charset (rule #27):
  * alphanumeric, <= 10.
  */
-$prefillBook = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string)($_GET['songbook'] ?? '')));
+/* #2605 — keep the link's spelling: a book may be written "Misc", and upper-casing
+   it here made the "already exists" check below miss. */
+$prefillBook = preg_replace('/[^A-Za-z0-9]/', '', (string)($_GET['songbook'] ?? ''));
 if (strlen($prefillBook) > 10) { $prefillBook = ''; }
 $prefillNum  = (string)($_GET['number'] ?? '');
 $prefillNum  = ctype_digit($prefillNum) ? $prefillNum : '';

@@ -171,6 +171,17 @@ check('findByBookAndNumber compares numbers NUMERICALLY (slim-index numbers are 
 check('the prefill awaits the index rather than racing it (whenLoaded)',
     /whenLoaded\s*\(\s*\)/.test(sidebar) && /whenLoaded\(\)/.test(shell));
 
+/* #2605 — the book is written "Misc"; a link may say "Misc" or "MISC". The real
+   function is cut out of sidebar.js and run. */
+const finder = /findByBookAndNumber\(abbr, number\) \{[\s\S]*?\n {8}\},/.exec(sidebar);
+const find = finder
+    ? new Function('songs', `return ({ ${finder[0]} }).findByBookAndNumber;`)([{ id: 'Misc-0005', songbook: 'Misc', number: '5' }])
+    : () => null;
+check('an existing song is found however the link spells its book',
+    find('Misc', 5) === 'Misc-0005' && find('MISC', 5) === 'Misc-0005' && find('CP', 5) === null);
+check('the editor does not upper-case the songbook in a link',
+    !/strtoupper\([^;]*\$_GET\[['"]songbook['"]\]/.test(shell));
+
 /* ---- 5. the old address (#1601, D-173) ---------------------------------- */
 
 check('/manage/editor/ redirects to the v2 editor',

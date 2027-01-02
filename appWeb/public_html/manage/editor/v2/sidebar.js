@@ -457,7 +457,9 @@ export function mountSidebar(container, opts) {
         findByBookAndNumber(abbr, number) {
             const n = Number(number);
             if (!abbr || !Number.isFinite(n)) { return null; }
-            const hit = songs.find((s) => s.songbook === abbr && Number(s.number) === n);
+            /* Capitals do not matter: a link may say "MISC" for the book "Misc" (#2605). */
+            const book = String(abbr).toUpperCase();
+            const hit = songs.find((s) => String(s.songbook).toUpperCase() === book && Number(s.number) === n);
             return hit ? hit.id : null;
         },
         getSelectedIds() { return Array.from(selected); },

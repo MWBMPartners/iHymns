@@ -1582,9 +1582,13 @@ function lyricsIngest_createSong(\mysqli $db, array $payload, string $lyricsText
                a song's id stays reserved regardless of whether its songbook
                has been disabled; this is a number-slot-occupancy question,
                not a visibility one. */
-            $st = $db->prepare("SELECT SongId FROM tblSongs WHERE SongId LIKE ? ORDER BY LENGTH(SongId) DESC, SongId DESC LIMIT 1");
-            $like = $abbr . '-%';
-            $st->bind_param('s', $like);
+            /* #2600 — order by the NUMBER part, as ed2_allocateSongId() does.
+               Ids come in two widths (Misc-0001, MISC-000001), so "longest
+               first" always picked a six-digit one and never moved on. */
+            $st = $db->prepare('SELECT SongId FROM tblSongs WHERE SongId REGEXP ? ORDER BY CAST(SUBSTRING(SongId, ?) AS UNSIGNED) DESC LIMIT 1');
+            $regex     = '^' . $abbr . '-[0-9]+$';
+            $tailStart = strlen($abbr) + 2;   // 1-based, just after the hyphen
+            $st->bind_param('si', $regex, $tailStart);
             $st->execute();
             $row = $st->get_result()->fetch_assoc();
             $st->close();

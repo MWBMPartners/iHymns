@@ -1004,6 +1004,23 @@ function songRelocateMintId(\mysqli $db, string $abbr): array
 }
 
 /**
+ * Write a song's book with the book's own spelling (#2605).
+ *
+ * ELI5: "MISC" and "Misc" are the same book, so only the capitals are fixed.
+ *
+ * Detail: the SongId does not change, so no child row has to cascade and the
+ * re-key's pre-check (songRelocateAssertCascades()) does not apply. Never use
+ * this to change which book a song is in.
+ */
+function songRelocateRespell(\mysqli $db, string $songId, string $abbr): void
+{
+    $stmt = $db->prepare('UPDATE tblSongs SET SongbookAbbr = ? WHERE SongId = ?');
+    $stmt->bind_param('ss', $abbr, $songId);
+    $stmt->execute();
+    $stmt->close();
+}
+
+/**
  * Step 5 of a move — carry the song's CONTENT RESTRICTIONS to its new id
  * (#1679 M3, extracted #1691 D3/D5).
  *
@@ -1243,7 +1260,16 @@ function songRelocate(\mysqli $db, string $oldSongId, string $targetAbbr, ?int $
 
     $currentAbbr = (string)($curRow['SongbookAbbr'] ?? '');
     $noop['previousSongbookAbbr'] = $currentAbbr;
+    /* #2605 — the caller may send "MISC" for the book written "Misc": use the
+       book's own spelling from here on. A difference in capitals alone is not a
+       move: put the spelling right and keep the id and the number. */
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_create.php';
+    $targetAbbr = songbookAbbrAsStored($db, $targetAbbr);
     if ($currentAbbr === $targetAbbr) { return $noop; }
+    if (strcasecmp($currentAbbr, $targetAbbr) === 0) {
+        songRelocateRespell($db, $oldSongId, $targetAbbr);
+        return $noop;
+    }
 
     /* 2 — the destination must be a real songbook. Checked explicitly rather
        than left to fk_Songs_Songbook so the failure names the actual problem

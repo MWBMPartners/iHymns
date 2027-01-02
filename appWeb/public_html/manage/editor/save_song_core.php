@@ -177,6 +177,9 @@ function editorSaveSongCore(): array
         if ($songbookAbbr === '') {
             $songbookAbbr = 'Misc';
         }
+        /* #2605 — store the book's own spelling ("Misc"), however it was sent. */
+        require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_create.php';
+        $songbookAbbr = songbookAbbrAsStored(getDbMysqli(), $songbookAbbr);
 
         /* Probe tblSongbooks for IsOfficial so songs in unofficial
            songbooks (Misc, custom collections) can persist Number as
@@ -483,7 +486,7 @@ function editorSaveSongCore(): array
              * unofficial one stores NULL). The re-probe only runs in the rare
              * case where the two snapshots actually disagreed. */
             if (!$songbookSent && $prevRow !== null) {
-                $txnBook = trim((string)($prevRow['SongbookAbbr'] ?? ''));
+                $txnBook = songbookAbbrAsStored($db, trim((string)($prevRow['SongbookAbbr'] ?? '')));
                 if ($txnBook !== '' && $txnBook !== $songbookAbbr) {
                     $songbookAbbr = $txnBook;
                     $reProbe = $db->prepare(
