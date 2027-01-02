@@ -68,8 +68,9 @@ const P = 'appWeb/public_html/';
 $expected = [
     P . 'api.php'                        => [2, ['songWorkTitleForSave' => 2], 'works added and edited by the API'],
     P . 'manage/works.php'               => [2, ['songWorkTitleForSave' => 2], 'works added and edited on the admin page'],
-    P . 'includes/work_admin.php'        => [5, ['songTitleToSave' => 1],
-        'find-or-create converts; _workAdminCreateWork copies a stored song title; workPersistExtraFields never sets Title'],
+    P . 'includes/work_admin.php'        => [6, ['songTitleToSave' => 1],
+        'find-or-create converts; _workAdminCreateWork copies a stored song title; workPersistExtraFields and the number fill (#2604) never set Title'],
+    P . 'includes/work_pairs.php'        => [1, [], 'undoing a join puts the retired work back exactly as it was stored (#2604)'],
     P . 'includes/song_importers.php'    => [1, ['songTitleToSave' => 1], 'every import format'],
     P . 'includes/lyrics_ingest.php'     => [2, ['songTitleToSave' => 1], 'lyrics ingest, on create only'],
     P . 'includes/song_alt_titles.php'   => [1, ['songTitleToSave' => 1], 'alternative titles'],

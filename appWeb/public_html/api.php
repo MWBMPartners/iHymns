@@ -23760,6 +23760,7 @@ if ($action !== null) {
                 sendJson(['error' => 'Admin access required.'], 403);
                 break;
             }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'manage' . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'auth.php';
             if (!$isRead && apiTokenBearerHeaderValue() === null && !validateCsrfRequest(null)) {
                 sendJson(['error' => 'Request check failed. Reload the page and try again.'], 403);
                 break;

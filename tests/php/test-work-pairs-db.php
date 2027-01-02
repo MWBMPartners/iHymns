@@ -83,6 +83,9 @@ $list = apiPairs($ctx, $token, 'admin_work_pairs');
 chk('listed as exact', ($list['data']['ready'] ?? null) === true && count($list['data']['exact'] ?? []) === 1 && ($list['data']['other'] ?? null) === [], $list['raw']);
 chk('an ordinary account is refused', apiPairs($ctx, $seed['token2'], 'admin_work_pairs')['status'] === 403);
 chk('counting changed nothing', snapshot($db) === $before);
+/* A browser signed in by cookie (no bearer header) reaches the action too. */
+$cookie = lh_page($ctx, 'alpha', '/api.php', ['query' => '?action=admin_work_pair_join', 'cookie' => $token, 'post' => ['parentId' => 0]]);
+chk('a cookie sign-in is checked and answered, not broken', $cookie['status'] === 404, $cookie['status'] . ' ' . $cookie['raw']);
 $r = apiPairs($ctx, $token, 'admin_work_pair_join', ['parentId' => $p, 'childId' => $c]);
 $now = rows($db, 'SELECT * FROM `tblWorks`');
 chk('joined: one Work, the song\'s, with both numbers', $r['status'] === 200 && count($now) === 1 && (int)$now[0]['Id'] === $c
