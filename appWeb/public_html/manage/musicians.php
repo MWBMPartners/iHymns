@@ -4998,7 +4998,7 @@ try {
                             wrap.className = 'form-check small';
                             wrap.innerHTML = '<input class="form-check-input" type="checkbox" name="keep_link_ids[]" value="' + l.id + '" id="mus-merge-link-' + l.id + '" checked>'
                                            + '<label class="form-check-label" for="mus-merge-link-' + l.id + '">'
-                                           + '<code class="me-1">' + musEsc(l.type || 'other') + '</code>'
+                                           + '<code class="me-1">' + musEsc(l.type_name || 'other') + '</code>'
                                            + (l.label ? musEsc(l.label) + ' — ' : '')
                                            + '<a href="#" class="text-info text-decoration-none mus-merge-link-href"></a>'
                                            + '</label>';

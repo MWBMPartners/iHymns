@@ -15614,12 +15614,13 @@ paths:
       deprecated: true
       summary: (DEPRECATED — use admin_musician_merge) Collapse two registry entries into one
       description: |
-        Re-points every song-credit row from the source name to the
-        target name across all five song-credit tables, migrates the
-        chosen child rows from source → target, then deletes the
-        source registry row. The FK ON DELETE CASCADE on
-        `tblMusicianLinks` / `tblMusicianIPI` drops any
-        child rows the caller chose not to migrate.
+        Same operation as `admin_musician_merge`. Re-points song credits
+        from the source name to the target name, moves the source's
+        external links and identifiers to the target, then deletes the
+        source registry row. Leaving `keep_link_ids` or `keep_ipi_ids`
+        out (or null) moves all of that kind; `[]` moves none. Rows not
+        moved are removed with the source, and a copy is kept in the
+        activity log.
       security:
         - bearerAuth: []
       parameters:
