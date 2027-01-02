@@ -39,7 +39,7 @@ extension APIClient {
         let (data, response) = try await session.data(for: request, delegate: Self.redirectCookieGuard)
         guard asker == currentSignIn() else { throw APIError.notSignedIn }
         guard let http = response as? HTTPURLResponse else { throw APIError.server(status: 0, message: nil) }
-        noteContentScopeHeader(http, sentAs: sent)
+        noteContentScopeHeader(http, to: request, sentAs: sent)
         if http.statusCode == 304, ifNoneMatch != nil { return .notModified }
         guard (200..<300).contains(http.statusCode) else {
             throw APIError.server(status: http.statusCode, message: nil)

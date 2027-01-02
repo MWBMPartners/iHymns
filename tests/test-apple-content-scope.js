@@ -52,7 +52,7 @@ t('the two words in Swift are the two words in the PWA module',
     scope.includes('case publicDomain = "public-domain"') && scope.includes('case licensed = "licensed"')
     && jsWords.includes("'public-domain'") && jsWords.includes("'licensed'"));
 t('app_status decodes contentScope', /contentScope = .*decodeIfPresent\(String\.self, forKey: \.contentScope\)/.test(strip('IHModels/AppStatus.swift')));
-t('app_status carries the sign-in when there is one (the answer depends on who asks)', /appStatus = Endpoint\(action: "app_status", optionalAuth: true, waitsForSignIn: false\)/.test(strip('IHAPI/AppStatusEndpoint.swift')));
+t('app_status carries the sign-in when there is one and never the room token (the word is about the person)', /appStatus = Endpoint\(action: "app_status", optionalAuth: true, waitsForSignIn: false, sendsRoomToken: false\)/.test(strip('IHAPI/AppStatusEndpoint.swift')));
 const vm = strip('IHFeatures/AppRootViewModel+ContentScope.swift');
 for (const [what, re] of [
     ['saved songs are emptied', /removeAllSavedSongs\(\)/], ['downloaded files are emptied', /removeAllCachedMedia\(\)/],

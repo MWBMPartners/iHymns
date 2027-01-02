@@ -193,7 +193,7 @@ extension APIClient {
             guard let http = response as? HTTPURLResponse else {
                 throw APIError.server(status: -1, message: "Non-HTTP response")
             }
-            noteContentScopeHeader(http, sentAs: tokenToSend)
+            noteContentScopeHeader(http, to: request, sentAs: tokenToSend)
 
             // #947/#340 native scaffold (`.claude/captcha-native-and-outage-plan.md`
             // §2.3-3): try the body-aware CAPTCHA classifier FIRST — it

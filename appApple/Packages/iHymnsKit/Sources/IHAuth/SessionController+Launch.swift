@@ -34,6 +34,10 @@ import IHLog
 import IHModels
 
 extension SessionController {
+    /// The launch lookup could not tell who is signed in: a Keychain read failed, or the automatic
+    /// key could not be checked just now. Not the same as signed out, so nothing is cleared (#2607).
+    struct SignInNotKnown: Error {}
+
     /// Re-hydrates `state` from whatever sign-in this device has — called once
     /// at app launch, before the first screen renders, so a returning signed-in
     /// user never sees a sign-in prompt flash.
@@ -67,9 +71,10 @@ extension SessionController {
 
     /// The same, asking for the site's switch only if it is needed: when there is no own sign-in but
     /// there is a key or a shared sign-in. The app's song reads are released as soon as the sign-in
-    /// is in place, and in every case when this ends (#2607, D-261).
+    /// is in place, and in every case when this ends (#2607, D-261). The question answers `nil` when
+    /// the site could not be asked. Throws when it cannot tell who is signed in.
     @discardableResult
-    public func restoreFromStorage(askingDeviceSignIn: @escaping @Sendable () async -> Bool) async throws -> Bool {
+    public func restoreFromStorage(askingDeviceSignIn: @escaping @Sendable () async -> Bool?) async throws -> Bool {
         // One swap at a time: a second launch-time call while one is running does nothing.
         guard !isRestoring else { return false }
         isRestoring = true
@@ -88,7 +93,7 @@ extension SessionController {
         deviceSignInEnabled = enabled
     }
 
-    private func lookForSignIn(_ askingDeviceSignIn: @Sendable () async -> Bool) async throws -> Bool {
+    private func lookForSignIn(_ askingDeviceSignIn: @Sendable () async -> Bool?) async throws -> Bool {
         // An interrupted sign-out can leave the token behind. Honor the
         // signed-out mark before offering any saved credential to the API.
         let signedOutHere: Bool
@@ -118,7 +123,7 @@ extension SessionController {
             setState(.signedOut)
             return false
         }
-        return await restoreWithoutOwnToken(support, askingDeviceSignIn)
+        return try await restoreWithoutOwnToken(support, askingDeviceSignIn)
     }
 
     // MARK: - Launch: own token
@@ -156,53 +161,62 @@ extension SessionController {
 
     /// Steps 2 and 3: no own token on this device.
     private func restoreWithoutOwnToken(
-        _ support: DeviceSignInSupport, _ askingDeviceSignIn: @Sendable () async -> Bool
-    ) async -> Bool {
+        _ support: DeviceSignInSupport, _ askingDeviceSignIn: @Sendable () async -> Bool?
+    ) async throws -> Bool {
         let record = await support.signInState.record()
         if record.signedOutHere {
             setState(.signedOut)
             return false
         }
 
-        let key = await usableKey(support, record: record)
-        var legacy = try? await support.legacyReader.load()
+        // A read that fails is not the same as nothing saved: remember it (`unsure`).
+        var unsure = false
+        var key: String?
+        do { key = try await readUsableKey(support, record: record) } catch { unsure = true }
+        var legacy: String?
+        do { legacy = try await support.legacyReader.load() } catch { unsure = true }
         // Already swapped (or dead) and yet no own token: do not quietly use it again.
         if let found = legacy, found.isEmpty || record.swappedLegacyHashes.contains(TokenFingerprint.sha256Hex(found)) {
             legacy = nil
         }
-        guard key != nil || legacy != nil else {
-            setState(.signedOut)
-            return false
-        }
+        var rejected = false
+        if key != nil || legacy != nil {
+            let answer = await askingDeviceSignIn()
+            deviceSignInEnabled = answer ?? false
+            // Somebody may have signed in by hand while the site was being asked.
+            guard !state.isSignedIn else { return false }
+            // The switch could not be read, so the key could not be tried.
+            if key != nil, answer == nil { unsure = true }
 
-        deviceSignInEnabled = await askingDeviceSignIn()
-        // Somebody may have signed in by hand while the site was being asked.
-        guard !state.isSignedIn else { return false }
+            if deviceSignInEnabled, let key {
+                switch await redeemKey(key, support: support) {
+                case .signedIn:
+                    return false
+                case .notKnown:
+                    unsure = true
+                case .tryNext:
+                    break
+                }
+            }
 
-        if deviceSignInEnabled, let key {
-            switch await redeemKey(key, support: support) {
-            case .signedIn:
-                return false
-            case .tryNext:
-                break
+            if let legacy {
+                rejected = deviceSignInEnabled
+                    ? await enrolWithLegacy(legacy, support: support)
+                    : await enterLegacyMode(legacy, support: support)
             }
         }
-
-        guard let legacy else {
+        if !state.isSignedIn {
             setState(.signedOut)
-            return false
+            if unsure { throw SignInNotKnown() }
         }
-        if deviceSignInEnabled {
-            return await enrolWithLegacy(legacy, support: support)
-        }
-        return await enterLegacyMode(legacy, support: support)
+        return rejected
     }
 
-    private enum StepOutcome { case signedIn, tryNext }
+    private enum StepOutcome { case signedIn, tryNext, notKnown }
 
     /// Step 3a: swap an automatic sign-in key for this device's own sign-in.
     private func redeemKey(_ key: String, support: DeviceSignInSupport) async -> StepOutcome {
-        guard let device = await currentDeviceDetails() else { return .tryNext }
+        guard let device = await currentDeviceDetails() else { return .notKnown }
         do {
             let result = try await apiClient.authEnrolKeyRedeem(enrolKey: key, device: device)
             try await tokenStore.save(result.session.token)
@@ -215,8 +229,10 @@ extension SessionController {
             // then carry on: a shared sign-in may still be swappable, and a dead key must not strand the device.
             await support.signInState.markKeyDead(hash: TokenFingerprint.sha256Hex(key))
             return .tryNext
+        } catch APIError.server(let status, _) where (400..<500).contains(status) {
+            return .tryNext // refused, for example switched off
         } catch {
-            return .tryNext
+            return .notKnown // 503, 429, timeout, offline: it may work next time
         }
     }
 
@@ -284,7 +300,12 @@ extension SessionController {
 
     /// A key in iCloud Keychain that is not known to be dead, or `nil`.
     func usableKey(_ support: DeviceSignInSupport, record: DeviceSignInRecord) async -> String? {
-        guard let store = support.enrolKeyStore, let key = try? await store.load(), !key.isEmpty else { return nil }
+        try? await readUsableKey(support, record: record)
+    }
+
+    /// The same, saying so when the Keychain could not be read.
+    private func readUsableKey(_ support: DeviceSignInSupport, record: DeviceSignInRecord) async throws -> String? {
+        guard let store = support.enrolKeyStore, let key = try await store.load(), !key.isEmpty else { return nil }
         return record.deadKeyHashes.contains(TokenFingerprint.sha256Hex(key)) ? nil : key
     }
 

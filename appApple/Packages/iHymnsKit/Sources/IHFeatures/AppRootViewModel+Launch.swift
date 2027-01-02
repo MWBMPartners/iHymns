@@ -56,7 +56,8 @@ extension AppRootViewModel {
         do {
             // The site's device sign-in switch is asked for only when it is needed.
             rejected = try await sessionController.restoreFromStorage(askingDeviceSignIn: { [weak self] in
-                await self?.askWhetherDeviceSignInIsOn() ?? false
+                guard let self else { return nil }
+                return await self.askWhetherDeviceSignInIsOn()
             })
         } catch {
             restoreWorked = false
@@ -80,8 +81,8 @@ extension AppRootViewModel {
         if !sessionState.isSignedIn { await refreshAccountState() }
     }
 
-    private func askWhetherDeviceSignInIsOn() async -> Bool {
-        await loadAppStatus()
-        return appStatus?.deviceSignin ?? false
+    /// `nil` when the site could not be asked.
+    private func askWhetherDeviceSignInIsOn() async -> Bool? {
+        await loadAppStatus()?.deviceSignin
     }
 }

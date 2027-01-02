@@ -249,15 +249,15 @@ public actor APIClient {
             request.setValue("Bearer \(bearerToken)", forHTTPHeaderField: "Authorization")
         }
 
-        // PR-10 (#1427) D-6: attach the presence Cookie on EVERY request
-        // while a Service Mode presence is active — mirroring a browser,
+        // PR-10 (#1427) D-6: attach the presence Cookie on every request
+        // (except `app_status`, #2607) while a Service Mode presence is active — mirroring a browser,
         // which sends its cookie jar on every same-origin request; the
         // server ignores it everywhere except the two gating reads
         // (`song_detail`/`random`), so this is zero-drift for every other
         // endpoint. Cookie handling is off on every request (set above), so
         // `URLSession`'s shared `HTTPCookieStorage` never merges or keeps this
         // explicit header.
-        if let presenceToken, Self.isValidPresenceTokenShape(presenceToken) {
+        if endpoint.sendsRoomToken, let presenceToken, Self.isValidPresenceTokenShape(presenceToken) {
             request.setValue("ihymns_sf_presence_token=\(presenceToken)", forHTTPHeaderField: "Cookie")
         }
 

@@ -117,7 +117,7 @@ function splitTopLevel(text) {
  */
 function sharedTokenNames(code) {
     const tainted = new Set();
-    for (const m of code.matchAll(/\b(?:let|var)\s+([A-Za-z_]\w*)\s*=\s*(?:try\??\s+)?(?:await\s+)?[\w.]*legacyReader\s*\.\s*load\s*\(/g)) tainted.add(m[1]);
+    for (const m of code.matchAll(/\b([A-Za-z_]\w*)\s*=\s*(?:try\??\s+)?(?:await\s+)?[\w.]*legacyReader\s*\.\s*load\s*\(/g)) tainted.add(m[1]);
     if (tainted.size === 0) return tainted;
     const decls = [];
     for (const m of code.matchAll(/\bfunc\s+([A-Za-z_]\w*)\s*(?:<[^>]*>)?\s*\(/g)) {

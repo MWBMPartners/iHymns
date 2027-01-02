@@ -29,9 +29,10 @@ extension APIClient {
 
     /// Notes `licensed` from the `X-iHymns-Content-Scope` answer header. Only `licensed` is believed:
     /// the header says `public-domain` after a failed check too (D-177). Only for a request that
-    /// carried a sign-in that is still the one in place.
-    func noteContentScopeHeader(_ response: HTTPURLResponse, sentAs token: String?) {
-        guard let token, token == bearerToken else { return }
+    /// carried a sign-in that is still the one in place, and no Service Mode room token (the only
+    /// cookie the app sends): with that, the answer is about the room, not the person.
+    func noteContentScopeHeader(_ response: HTTPURLResponse, to request: URLRequest, sentAs token: String?) {
+        guard let token, token == bearerToken, request.value(forHTTPHeaderField: "Cookie") == nil else { return }
         if response.value(forHTTPHeaderField: "X-iHymns-Content-Scope") == "licensed" { heardLicensed = true }
     }
 

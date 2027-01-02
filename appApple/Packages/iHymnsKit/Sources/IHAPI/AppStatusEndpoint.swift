@@ -24,5 +24,5 @@ extension Endpoint {
     ///
     /// #2280: the answer also says which kind of reader this is (`contentScope`), and that depends on
     /// who is asking. So the sign-in is attached when there is one (`optionalAuth`), never required.
-    public static let appStatus = Endpoint(action: "app_status", optionalAuth: true, waitsForSignIn: false)
+    public static let appStatus = Endpoint(action: "app_status", optionalAuth: true, waitsForSignIn: false, sendsRoomToken: false)
 }

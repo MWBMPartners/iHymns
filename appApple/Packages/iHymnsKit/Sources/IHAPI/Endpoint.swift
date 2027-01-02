@@ -103,6 +103,10 @@ public struct Endpoint: Sendable, Equatable {
     /// accepts a sign-in waits until the app knows who is signed in (#2607).
     public let waitsForSignIn: Bool
 
+    /// False only for `app_status`: its reader word must describe the person, and the Service Mode
+    /// room token would make the server answer for the room instead (#2607).
+    public let sendsRoomToken: Bool
+
     public init(
         action: String,
         queryItems: [(name: String, value: String)] = [],
@@ -113,7 +117,8 @@ public struct Endpoint: Sendable, Equatable {
         optionalAuth: Bool = true,
         capturesAuthReasons: Bool = false,
         contentType: String? = nil,
-        waitsForSignIn: Bool = true
+        waitsForSignIn: Bool = true,
+        sendsRoomToken: Bool = true
     ) {
         self.action = action
         self.queryItems = queryItems
@@ -125,6 +130,7 @@ public struct Endpoint: Sendable, Equatable {
         self.capturesAuthReasons = capturesAuthReasons
         self.contentType = contentType
         self.waitsForSignIn = waitsForSignIn
+        self.sendsRoomToken = sendsRoomToken
     }
 
     /// `Equatable` is hand-written (rather than synthesized) only because
@@ -140,6 +146,7 @@ public struct Endpoint: Sendable, Equatable {
             && lhs.capturesAuthReasons == rhs.capturesAuthReasons
             && lhs.contentType == rhs.contentType
             && lhs.waitsForSignIn == rhs.waitsForSignIn
+            && lhs.sendsRoomToken == rhs.sendsRoomToken
             && lhs.queryItems.elementsEqual(rhs.queryItems, by: { $0.name == $1.name && $0.value == $1.value })
     }
 }

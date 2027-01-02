@@ -47,6 +47,8 @@ extension AppRootViewModel {
     /// "public-domain" empties too (#2580): what is on the device may have been fetched while the rule
     /// was off, with every song in it, and there is no record to say otherwise.
     func applyContentScope(_ scope: ContentScope?, memory: ContentScopeMemory? = nil) async {
+        // The site now says public-domain, so a `licensed` heard earlier is out of date (#2607).
+        if scope == .publicDomain { _ = await apiClient.takeHeardLicensed() }
         let memory = memory ?? contentScopeMemory
         let decision = ContentScopeChange.decide(previous: memory.load(), next: scope)
         let empties = decision == .clear || (decision == .remember && scope == .publicDomain)

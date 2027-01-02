@@ -2,7 +2,7 @@
 
 **Date:** 2 January 2027. **Decision:** D-261 (also D-252, D-257). **Also closes:** #2603 points 1 to 4.
 **Who does what:** plan and check by Opus; build by Sonnet, medium effort; one check at the end.
-**State:** not built. Everything below comes from reading the code. Nothing was run.
+**State:** built (steps 1 to 6), then the room-token and unread sign-in faults fixed. Section 3 describes the code before the work.
 
 ## 1. The rule
 
@@ -61,7 +61,9 @@ In practice:
 | Launch, older shared sign-in or automatic key | songs wait until the swap or key step ends | first status answer not acted on; the second is | as above | loaded once |
 | Launch, nothing saved | nobody | acted on | emptied if the word was `licensed` or unknown and is now `public-domain` | loaded once |
 | Launch, saved sign-in no longer accepted | that person, then nobody | sign-out rule | emptied if licensed | dropped, fetched again |
-| Launch, saved sign-in cannot be read | nobody | **not acted on** | kept | signed-out list; replaced after a sign-in |
+| Launch, saved sign-in cannot be read (own, older shared or automatic key) | nobody | **not acted on** | kept | signed-out list; replaced after a sign-in |
+| Launch, automatic key not checked just now (503, 429, timeout, offline, switch not read) | nobody | **not acted on** | kept | signed-out list |
+| Following a church's live service | current person; `app_status` carries no room token | about the person only; `licensed` on an answer to a request with the room token is ignored | kept, on coming to the front and at sign-out | unchanged |
 | Launch offline, signed in or out | no answer | unchanged | kept and readable | stored copy |
 | Connection returns, status never read | current person | acted on | by the word | fetched when asked for |
 | Sign-in by hand | new person | acted on | by the word | dropped, fetched again |
