@@ -332,8 +332,8 @@ const SIGNIN_NUMBER_ALLOWED = {
     'AppRootViewModel+Auth.swift:deleteAccount': 'the request ends the account and its sign-in; clearing the device afterwards is the point',
     'AppRootViewModel+AccountDeletion.swift:deleteAccount': 'the request ends the account and its sign-in; clearing the device afterwards is the point',
     'AppRootViewModel+DeviceSignIn.swift:signOutEverywhere': 'the request ends this sign-in too; clearing the device afterwards is the point',
-    'AppRootViewModel+Auth.swift:restoreSessionIfNeeded': 'runs once at launch and makes the sign-in itself; nothing is sent or replaced until the worker has opened the account',
-    'AppRootViewModel+SyncStatus.swift:pollSavingStatus': 'reads a setting of the whole site, the same for every person; it writes no personal data',
+    'AppRootViewModel+Launch.swift:performLaunchRestore': 'runs once at launch and makes the sign-in itself; nothing is sent or replaced until the worker has opened the account',
+    'AppRootViewModel+ContentScope.swift:clearContentScopeAtSignOut': 'it is the clearing that follows a sign-out; it writes nothing belonging to a person, and the status read at its end checks who is asking itself',
 };
 function requestSites(sources) {
     const sites = [];
@@ -365,14 +365,15 @@ const mutateSource = (file, from, to) => featureSources.map(([n, c]) => (n === f
 check('self-test: a refresh of the current person without the check is caught', judgeSignInNumber(mutateSource('AppRootViewModel+Auth.swift', /guard session == syncMonitor\.sessionNumber else \{ return \}\n(\s*if rejected)/, '$1'), SIGNIN_NUMBER_ALLOWED).length > 0);
 check('self-test: a new function that writes after a request with no check is caught', judgeSignInNumber(featureSources.concat([['AppRootViewModel+New.swift', 'extension AppRootViewModel { func pull() async { let r = try? await apiClient.favorites()\n favorites = r ?? [] } }']]), SIGNIN_NUMBER_ALLOWED).length > 0);
 check('self-test: an allow-list entry for a function that is checked is caught', judgeSignInNumber(featureSources, { ...SIGNIN_NUMBER_ALLOWED, 'AppRootViewModel+Favorites.swift:flushPendingFavoriteOps': 'x' }).length > 0);
-check('self-test: removing a listed reason makes its site fail', judgeSignInNumber(featureSources, Object.fromEntries(Object.entries(SIGNIN_NUMBER_ALLOWED).filter(([k]) => !k.endsWith('pollSavingStatus')))).length > 0);
+check('self-test: removing a listed reason makes its site fail', judgeSignInNumber(featureSources, Object.fromEntries(Object.entries(SIGNIN_NUMBER_ALLOWED).filter(([k]) => !k.endsWith('performLaunchRestore')))).length > 0);
 
 /* ---------- 9: a function that makes more than one request to the account checks the sign-in number between them ---------- */
 // Found from the source. The requests are the ones that go to the account (apiClient, sessionController, the
 // shared-settings run) plus the two helpers that are requests themselves (reading who is signed in). Two rules for any
 // function with two or more of them: (1) the sign-in number is noted BEFORE the first one, and (2) it is checked in the
-// text between each pair. Requests that are alternatives (separate `case` branches) are one request at a time.
-const ANY_REQUEST = /await\s+(?:[A-Za-z_.]*\.)?(?:apiClient|sessionController)\.(?!installIdIfAvailable)\w+\(|await\s+profileSync\.sync\(|await\s+(?:self\.)?(?:resolveUnknownOwner|refreshCurrentUser|sendFavoriteAdds)\(/g;
+// text between each pair. Reading or setting something the client holds itself (the install id, which sign-in it has,
+// what an answer said) sends nothing, so it is not counted. Requests that are alternatives (separate `case` branches) are one request at a time.
+const ANY_REQUEST = /await\s+(?:[A-Za-z_.]*\.)?(?:apiClient|sessionController)\.(?!installIdIfAvailable|currentSignIn|takeHeardLicensed|setDeviceSignInEnabled)\w+\(|await\s+profileSync\.sync\(|await\s+(?:self\.)?(?:resolveUnknownOwner|refreshCurrentUser|sendFavoriteAdds)\(/g;
 const MULTI_REQUEST_ALLOWED = {
     'AppRootViewModel+Profile.swift:chooseAvatarService': 'the second call re-reads the current person for whoever is signed in then, and writes only for the sign-in it started under',
     'AppRootViewModel+Profile.swift:uploadAvatarPhoto': 'the second call re-reads the current person for whoever is signed in then, and writes only for the sign-in it started under',
@@ -427,7 +428,8 @@ function judgeTied(api, net, engine, coord, endpoints) {
     const once = funcBody(net, 'performOnce');
     if (!/throw APIError\.notSignedIn/.test(once) || !/expected\.token != bearerToken/.test(once)) p.push('performOnce does not refuse a missing or changed sign-in');
     const get = funcBody(net, 'performIdempotentGET');
-    if (!/signedInAs:\s*startedWith/.test(get) || !/let startedWith = started \?\? currentSignIn\(\)/.test(get)) p.push('a retried read does not keep the sign-in it started with');
+    // #2607: a read that follows the reader asks as whoever is signed in at each try; every other read keeps the sign-in it started with.
+    if (!/signedInAs:\s*asker\b/.test(get) || !/let asker = followsReader \? currentSignIn\(\) : startedWith/.test(get) || !/let startedWith = started \?\? currentSignIn\(\)/.test(get)) p.push('a retried read does not keep the sign-in it started with');
     if (!/signedInAs:\s*signedInAs/.test(endpoints)) p.push('the settings endpoints do not pass the sign-in on');
     // (`funcBody` stops at the first `)`, which here is inside the closure parameter, so slice from the declaration instead.)
     const sync = coord.slice(coord.indexOf('func sync('), coord.indexOf('func schedule('));
@@ -444,7 +446,8 @@ function judgeTied(api, net, engine, coord, endpoints) {
 }
 check('Requests are tied to the sign-in they started with', judgeTied(apiClientSrc, netSrc, engineSrc, coordSrc, endpointSrc).length === 0, judgeTied(apiClientSrc, netSrc, engineSrc, coordSrc, endpointSrc).join('\n        '));
 check('self-test: a precondition in the client is caught', judgeTied(apiClientSrc + '\nfunc x() { precondition(true, "x") }', netSrc, engineSrc, coordSrc, endpointSrc).length > 0);
-check('self-test: a retry that uses the current sign-in is caught', judgeTied(apiClientSrc, mutate(netSrc, /signedInAs:\s*startedWith/, 'signedInAs: nil'), engineSrc, coordSrc, endpointSrc).length > 0);
+check('self-test: a retry that uses the current sign-in is caught', judgeTied(apiClientSrc, mutate(netSrc, /signedInAs:\s*asker\b/, 'signedInAs: nil'), engineSrc, coordSrc, endpointSrc).length > 0);
+check('self-test: every read asking as whoever is signed in now is caught', judgeTied(apiClientSrc, mutate(netSrc, /followsReader \? currentSignIn\(\) : startedWith/, 'currentSignIn()'), engineSrc, coordSrc, endpointSrc).length > 0);
 check('self-test: a request that does not refuse a changed sign-in is caught', judgeTied(apiClientSrc, mutate(netSrc, /expected\.token != bearerToken/, 'false'), engineSrc, coordSrc, endpointSrc).length > 0);
 check('self-test: a settings send without the sign-in is caught', judgeTied(apiClientSrc, netSrc, engineSrc, mutate(coordSrc, /profileSyncSend\(request, signedInAs: signIn\)/, 'profileSyncSend(request)'), endpointSrc).length > 0);
 check('self-test: no check around a send is caught', judgeTied(apiClientSrc, netSrc, mutate(engineSrc, /(reply = try await transport\.send\(request\)\n)\s*try await ensureCurrent\(transport\)\n/, '$1'), coordSrc, endpointSrc).length > 0);

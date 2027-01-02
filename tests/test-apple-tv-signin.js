@@ -141,7 +141,9 @@ function noSentenceMatching(list) {
 // ---- 5. every clearing step is reached on scope change -----------------------------------------------------
 function resetPosted(scopeCode) {
     const bad = [];
-    for (const fn of ['refreshContentScope', 'clearContentScopeAtSignOut', 'clearContentScopedLocalData']) {
+    // #2607: a changed answer is handled by `applyContentScope`, which must reach the clearing that posts.
+    if (!/func applyContentScope\b[\s\S]*?await clearContentScopedLocalData\(\)/.test(scopeCode)) bad.push('applyContentScope does not reach the clearing that posts the reset');
+    for (const fn of ['clearContentScopeAtSignOut', 'clearContentScopedLocalData']) {
         const at = scopeCode.search(new RegExp('func\\s+' + fn + '\\b'));
         const open = at < 0 ? -1 : scopeCode.indexOf('{', scopeCode.indexOf(')', at));
         const body = open < 0 ? null : braceBlock(scopeCode, open);
