@@ -217,3 +217,113 @@ Build: `HomeView` and `SongbooksView` reset and reload on `readerChange`. `Songb
 ## 7. Questions for the owner
 
 None. D-252, D-257 and D-261 settle every choice here.
+
+## 8. Nothing is saved while an unlicensed person follows a service (D-264)
+
+**State:** planned, not built. Plan and check by Opus; build by Sonnet, medium effort; one check at the end.
+
+### The rule
+
+> **While the app holds a service's room key (the presence token), and for any song fetched with it, nothing
+> is written to the device unless the person's own reader type is `licensed`. Nothing is deleted either.**
+
+- "Own reader type" is `appStatus?.contentScope`, or else the remembered word. `app_status` never carries the
+  room key, so it describes the person. No word counts as not licensed. A store build always has a word once
+  the status has been read; only a Debug build on a site with the rule off is stricter than it needs to be.
+- Ask the API client whether it holds the key, not `liveState`: the TV's follower engine does not change
+  `liveState`.
+- It also covers a song still on screen after the service ends. Saving then fetches it again as the person.
+- It covers public-domain songs during the service too. That is what D-264 says, and it is one rule to explain.
+
+### Every place that keeps something
+
+| Place | Today, while following | After |
+|---|---|---|
+| Save for Offline, Save All | saves the room's copy | refused, with a message |
+| Files of saved songs, and their refresh | `fetchMedia` sends no room key, so only files the person may have | not written, not refreshed |
+| Recently viewed, Your Activity, the account's view history | title added | not added |
+| Stored song list and Spotlight | `songs_index` carries the room key, so a list loaded in a service is the room's | asked for without the key: always the person's own list |
+| The system's web cache (`URLCache.shared`) | can keep `song_detail` answers, words included, on disk | room answers use a session with no cache |
+| TV "recently shown" (song ids only) | added | not added |
+| Top Shelf, Siri song names | built from the song list | safe once the list is the person's own |
+| Favourites and set lists from the account | asked for with the room key, so hidden titles could come back and be kept | asked for without it |
+| Watch, widgets, Live Activity, Handoff | no words from a followed service; Handoff is a web address only | no change |
+| "Share" copy of a file (temporary folder) | only files the person may have | no change |
+
+Tapping the heart or adding to a set list still works: it keeps a title and number the person chose, not words
+or files, and D-264 does not name it.
+
+### Build steps
+
+Failing tests first, one commit per step. Swift tests run only when the coordinator says so, and only with
+`bash appApple/Scripts/swift-test-isolated.sh` (rule 60). Files near 400 lines (`AppRootViewModel`,
+`SongDetailView`, `SongDetailViewModel`, `APIClient`): put new code in new files.
+
+**Step A. The room key goes only on reads that are shown and not kept (`IHAPI`).**
+
+Tests: with a room key held, `song_detail`, `search`, `search_num`, `song_links`, `related_songs`, `work`,
+`musician`, `service_poll` and `live_follow_poll` carry it; `songs_index`, `song_of_the_day`, `songbooks`,
+`favorites`, `user_setlists`, `setlist_get` and `app_status` do not. A `song_detail` answer fetched with the key
+is not in the session's `URLCache`; one fetched without it is treated as today. `songDetailAnswer` says
+`fromRoom` when the key was held at the start, and when it was set or cleared while the request ran.
+
+Build:
+- `Endpoint.sendsRoomToken` defaults to `false`; set `true` on the nine actions above only. Correct the
+  comments in `Endpoint` and `makeURLRequest`. Update tests that expect the cookie elsewhere; read each first.
+- `performOnce`: a request with the `Cookie` header uses `roomSession`, made once from `session.configuration`
+  with `urlCache = nil` (this keeps the tests' pretend site). Everything else keeps `session`.
+- `APIClient+Room.swift`: `isInRoom`; a counter raised by `updateServicePresenceToken`; and
+  `songDetailAnswer(id:)` returning the song and `fromRoom`. `songDetail(id:)` calls it.
+
+**Step B. One question, asked before every write (`IHFeatures`).**
+
+Tests (new `AppRootViewModelRoomSavingTests`, pretend site as in `AppRootViewModelRoomAndUnknownTests`).
+Following, word `public-domain` or none:
+1. opening a song adds nothing to recently viewed or Your Activity and sends no `song_view`;
+2. Save for Offline writes no song and no file, the button stays "Save for Offline", a message is set;
+3. Save All writes nothing and says why; joining halfway through stops it, and songs saved before that stay;
+4. a saved song's file is not refreshed;
+5. a list loaded during the service is the person's own, in memory, in the store and in Spotlight;
+6. songs, files and recently viewed from before are unchanged after joining, during, and after leaving;
+7. a saved song can still be opened and can still be removed;
+8. TV "recently shown" gets nothing;
+9. leave, then save the song still on screen: the site is asked again without the key; a refusal saves nothing
+   and sets a message, an answer saves that answer and not the room's;
+10. the service ends while a song is loading: it is not recorded.
+
+Following, word `licensed`: 1 to 4 and 8 work as they do today. Not following: every existing test passes unchanged.
+
+Build:
+- `AppRootViewModel+RoomSaving.swift`: `mayKeepSongs(fromRoom: Bool = false) async -> Bool`, the rule above, and
+  the one message: "Songs can't be saved on this device while you follow a service. Songs you saved earlier
+  are still here."
+- `saveSongForOffline(_:fromRoom:)` and `cacheMediaForOffline` throw when it says no. These are the only doors
+  to the store for songs and files.
+- `SongDetailViewModel`: keep `fromRoom` with the loaded song. Ask before both `recordRecentlyViewed` calls and
+  before `MediaCacheRevalidator.revalidate`. Move `toggleOfflineSave` to `SongDetailViewModel+OfflineSave.swift`:
+  removing always works; set `isSavedOffline = true` only after the save succeeded (today a failed save also
+  shows as saved); if the song is from the room and the room is left, fetch again first; otherwise set
+  `saveProblem`. Show it with one alert modifier in a new file.
+- `SongbookBulkSaveViewModel`: ask before the first song and before each write; new phase `.blocked`, shown with
+  the message and how many were saved.
+- `cacheAllMedia`: ask before each download, so nothing is fetched for nothing.
+- `TVHomeViewModel.recordProjected`: ask first (its caller starts a task).
+
+**Step C. Guards and records.**
+
+- `tests/test-apple-content-scope.js`, from the tree: `sendsRoomToken: true` only on the nine actions;
+  `offlineStore.saveSongForOffline(` and `offlineStore.cacheMedia(` each called in one place, after the
+  question; every `recordRecentlyViewed(` and `recordProjected(` call follows it; `roomSession` has no cache.
+  Break each and see it fail. Run every `tests/test-apple-*.js` and `Scripts/loc-budget.sh`.
+- Rule 57 in `.claude/CLAUDE.md` (one sentence), `CHANGELOG.md`, `appApple/WHATS-NEW.md`, and #2607.
+
+### Limits
+
+- On a device, before TestFlight: follow a licensed service on alpha with an unlicensed account, try every
+  save, leave, switch to flight mode, and check that no song from the service opens.
+- While following, browsing shows the person's own song list. Songs the service puts on screen, and search
+  results, still come from the room.
+
+### Questions for the owner
+
+None. D-264 settles the behaviour; favourites and set lists are this plan's reading of it.
