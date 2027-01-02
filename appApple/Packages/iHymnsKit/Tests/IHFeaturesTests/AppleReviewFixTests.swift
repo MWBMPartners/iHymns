@@ -151,7 +151,8 @@ struct AppleReviewFixTests {
             let viewModel = try makeViewModel(spy: spy, status: 503, body: Data())
             try await viewModel.offlineStore.replaceAllSongSummaries(try Self.summaries())
 
-            await viewModel.clearContentScopeAtSignOut(memory: Self.memory(scope))
+            await MainActor.run { viewModel.contentScopeMemory = Self.memory(scope) }
+            await viewModel.clearContentScopeAtSignOut()
 
             #expect(try await viewModel.offlineStore.allSongSummaries().isEmpty)
             #expect(await spy.deletes >= 1)

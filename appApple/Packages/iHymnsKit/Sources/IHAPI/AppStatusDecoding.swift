@@ -23,8 +23,9 @@ extension APIClient {
     /// only `captcha`, `.claude/captcha-native-and-outage-plan.md` §2.3-1).
     ///
     /// ELI5: "Anything I should know about before I try to do anything?"
-    public func appStatus() async throws -> AppStatus {
-        let data = try await performIdempotentGET(.appStatus)
+    /// `singleAttempt` is for a caller that must not be kept waiting by retries (sign-out).
+    public func appStatus(singleAttempt: Bool = false) async throws -> AppStatus {
+        let data = singleAttempt ? try await performOnce(.appStatus) : try await performIdempotentGET(.appStatus)
         return try Self.decodeAppStatus(from: data)
     }
 

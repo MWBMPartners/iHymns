@@ -107,7 +107,8 @@ struct AppRootViewModelSongPoolTests {
         let summaries = try APIClient.decodeSongsIndex(from: ContractFixtures.songsIndex())
         try await viewModel.offlineStore.replaceAllSongSummaries(summaries)
 
-        await viewModel.clearContentScopeAtSignOut(memory: memory)
+        await MainActor.run { viewModel.contentScopeMemory = memory }
+        await viewModel.clearContentScopeAtSignOut()
         await viewModel.settleCatalogueWork()
 
         #expect(await viewModel.songPool().songs.isEmpty)

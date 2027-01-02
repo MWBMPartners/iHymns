@@ -80,7 +80,8 @@ struct AppRootViewModelContentScopeTests {
             let early = Task { await viewModel.loadCatalogue() }
             for _ in 0..<300 where calls.current == 0 { try await Task.sleep(for: .milliseconds(10)) }
             #expect(calls.current == 1)
-            await viewModel.clearContentScopeAtSignOut(memory: memory)
+            await MainActor.run { viewModel.contentScopeMemory = memory }
+            await viewModel.clearContentScopeAtSignOut()
             #expect(await viewModel.loadedCatalogue.isEmpty)
             release.signal()
             await early.value
@@ -127,13 +128,15 @@ struct AppRootViewModelContentScopeTests {
 
         let spyA = SpySpotlightIndex()
         let a = try await makeViewModel(spy: spyA)
-        await a.clearContentScopeAtSignOut(memory: licensedMemory)
+        await MainActor.run { a.contentScopeMemory = licensedMemory }
+        await a.clearContentScopeAtSignOut()
         #expect(await spyA.deletedDomains.count == 1)
         #expect(licensedMemory.load() == nil)
 
         let spyB = SpySpotlightIndex()
         let b = try await makeViewModel(spy: spyB)
-        await b.clearContentScopeAtSignOut(memory: publicMemory)
+        await MainActor.run { b.contentScopeMemory = publicMemory }
+        await b.clearContentScopeAtSignOut()
         #expect(await spyB.deletedDomains.count == 1)
         #expect(publicMemory.load() == .publicDomain)
     }
@@ -153,7 +156,8 @@ struct AppRootViewModelContentScopeTests {
 
         let viewModel = try await makeViewModel(spy: SpySpotlightIndex())
         viewModel.contentScopeCenter = center
-        await viewModel.clearContentScopeAtSignOut(memory: publicMemory)
+        await MainActor.run { viewModel.contentScopeMemory = publicMemory }
+        await viewModel.clearContentScopeAtSignOut()
         #expect(seen.all == ["signedOut"])
 
         await viewModel.clearContentScopedLocalData()

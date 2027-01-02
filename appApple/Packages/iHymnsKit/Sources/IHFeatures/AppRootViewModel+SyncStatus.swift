@@ -84,7 +84,10 @@ extension AppRootViewModel {
     public func startWatchingConnection() {
         connectivityMonitor?.start { [weak self] in
             Task { @MainActor in
-                guard let self, self.sessionState.isSignedIn else { return }
+                guard let self else { return }
+                // A launch with no network never read the status: read it now that there is one.
+                if self.hasFinishedSessionRestore, self.appStatus == nil { await self.loadAppStatus() }
+                guard self.sessionState.isSignedIn else { return }
                 await self.syncAccount()
                 await self.syncProfileSettings()
             }
@@ -95,8 +98,7 @@ extension AppRootViewModel {
     public func pollSavingStatus() async {
         let seq = syncMonitor.refusalSeq
         syncMonitor.lastStatusReadAt = Date()
-        guard let status = try? await apiClient.appStatus() else { return }
-        appStatus = status
+        guard let status = await loadAppStatus() else { return }
         syncMonitor.noteSavingAllowed(status.accountWrites, seqAtStart: seq)
         await refreshSyncStatus()
     }

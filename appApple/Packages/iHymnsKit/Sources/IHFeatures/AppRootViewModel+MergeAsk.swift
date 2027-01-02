@@ -18,10 +18,13 @@ import IHPersistence
 extension AppRootViewModel {
     /// What a sign-in does after the person is known: opens the account on this device, then sends and reads.
     func syncAfterSignIn(interactive: Bool = false) async {
+        launch.knowsWhoIsSignedIn = true
         await refreshCurrentUser()
         takeOverDeviceSettingsIfPersonChanged()
+        await noteReader()
         // #2280 — the kind of reader depends on who is signed in (a licence), so ask again now.
-        await refreshContentScope()
+        // S1 (#2333): the TV may be showing a "sign in" notice for a song; tell it to try again.
+        if await loadAppStatus() != nil { ContentScopeReset.post(.signedIn, on: contentScopeCenter) }
         await refreshAccountState()
         await askAboutDeviceItems(interactive: interactive)
         await syncAccount()

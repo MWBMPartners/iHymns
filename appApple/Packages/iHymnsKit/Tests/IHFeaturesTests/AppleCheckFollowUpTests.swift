@@ -148,7 +148,8 @@ struct AppleCheckFollowUpTests {
             let viewModel = try await makeViewModel(index: index)
             await index.setDuring { _ = await viewModel.startCatalogueLoad() }
 
-            await viewModel.clearContentScopeAtSignOut(memory: memory)
+            await MainActor.run { viewModel.contentScopeMemory = memory }
+            await viewModel.clearContentScopeAtSignOut()
             await viewModel.settleCatalogueWork()
 
             let state = await viewModel.catalogueLoadState
@@ -185,7 +186,8 @@ struct AppleCheckFollowUpTests {
         try await viewModel.offlineStore.saveSongForOffline(detail)
         viewModel.recordRecentlyViewed(detail)
 
-        await viewModel.clearContentScopeAtSignOut(memory: memory)
+        await MainActor.run { viewModel.contentScopeMemory = memory }
+        await viewModel.clearContentScopeAtSignOut()
         let atOnce = try await viewModel.offlineStore.allSavedSongs().count
         let recentAtOnce = viewModel.recentlyViewedSongs.count
         // Saved by the person now using the device.

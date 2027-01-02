@@ -378,19 +378,19 @@ struct AppRootViewModelSyncStatusTests {
     func signOutDuringFavouriteSend() async throws {
         try await MockTransportLock.shared.withLock { @MainActor () async throws in
             defer { MockURLProtocol.requestHandler = nil }
-            let log = ActionLog()
+            let log = ActionLog(), inFlight = LockedCounter()
             let viewModel = try await makeViewModel(log: log, handler: Self.okEmpty)
             let online = try #require(MockURLProtocol.requestHandler)
             MockURLProtocol.requestHandler = { request in
                 if Self.action(of: request) == "favorites_sync" {
-                    Thread.sleep(forTimeInterval: 0.6)
+                    inFlight.increment(); Thread.sleep(forTimeInterval: 0.6)
                     return (Self.response(status: 500), Data(#"{"error":"x"}"#.utf8))
                 }
                 return try online(request)
             }
             let song = try #require(SongID(rawValue: "MP-0003"))
             async let toggle: Void = viewModel.toggleFavorite(songId: song, title: "T", songbookAbbreviation: "MP", number: 3)
-            try await Task.sleep(for: .milliseconds(150))
+            for _ in 0..<500 where inFlight.current == 0 { try await Task.sleep(for: .milliseconds(10)) }   // until it is on its way
             try await viewModel.signOut(discardUnsent: true)
             await toggle
             #expect(try await viewModel.offlineStore.savedFavoriteRows(owner: .account(7)).isEmpty)
@@ -432,18 +432,18 @@ struct AppRootViewModelSyncStatusTests {
     func lateSetlistsReplyNotWritten() async throws {
         try await MockTransportLock.shared.withLock { @MainActor () async throws in
             defer { MockURLProtocol.requestHandler = nil }
-            let log = ActionLog()
+            let log = ActionLog(), inFlight = LockedCounter()
             let viewModel = try await makeViewModel(log: log, handler: Self.okEmpty)
             let online = try #require(MockURLProtocol.requestHandler)
             MockURLProtocol.requestHandler = { request in
                 if Self.action(of: request) == "user_setlists" {
-                    Thread.sleep(forTimeInterval: 0.8)
+                    inFlight.increment(); Thread.sleep(forTimeInterval: 0.8)
                     return (Self.response(status: 200), Data(#"{"setlists":[{"id":"acct-1","name":"Account","songs":[]}],"syncedAt":"2026-12-26 10:00:00"}"#.utf8))
                 }
                 return try online(request)
             }
             async let refresh: Void = viewModel.refreshSetlistsFromServer()
-            try await Task.sleep(for: .milliseconds(200))
+            for _ in 0..<500 where inFlight.current == 0 { try await Task.sleep(for: .milliseconds(10)) }   // until it is on its way
             try await viewModel.signOut(discardUnsent: true)
             await refresh
             #expect(try await viewModel.offlineStore.savedSetlistRows(owner: .account(7)).isEmpty)
@@ -455,18 +455,18 @@ struct AppRootViewModelSyncStatusTests {
     func lateSetlistSendReply() async throws {
         try await MockTransportLock.shared.withLock { @MainActor () async throws in
             defer { MockURLProtocol.requestHandler = nil }
-            let log = ActionLog()
+            let log = ActionLog(), inFlight = LockedCounter()
             let vm = try await makeViewModel(log: log, handler: Self.okEmpty)
             let online = try #require(MockURLProtocol.requestHandler)
             MockURLProtocol.requestHandler = { request in
                 if Self.action(of: request) == "user_setlists_sync" {
-                    Thread.sleep(forTimeInterval: 0.8)
+                    inFlight.increment(); Thread.sleep(forTimeInterval: 0.8)
                     return (Self.response(status: 200), Data(#"{"setlists":[{"id":"acct-1","name":"Private","songs":[]}],"syncedAt":"2026-12-26 10:00:00"}"#.utf8))
                 }
                 return try online(request)
             }
             async let made = vm.createSetlist(name: "New")
-            try await Task.sleep(for: .milliseconds(200))
+            for _ in 0..<500 where inFlight.current == 0 { try await Task.sleep(for: .milliseconds(10)) }   // until it is on its way
             try await vm.signOut(discardUnsent: true)   // sign-out always asks about unsent changes (D-061); this test is about the late reply
             #expect(vm.setlists.isEmpty)
             _ = await made
