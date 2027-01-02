@@ -2956,6 +2956,8 @@ function musicianAliasesTableExists(\mysqli $db): bool
         $cached = $stmt->get_result()->fetch_row() !== null;
         $stmt->close();
     } catch (\Throwable $_e) {
+        /* Never swallow an error that has ended the caller's transaction. */
+        if (songRelocateIsTransactionFatal($_e)) { throw $_e; }
         $cached = false;
     }
     return $cached;
