@@ -307,3 +307,4 @@ machine-detectable:
 | [D-261](261-the-apple-song-requests-fault-is-fixed-now-with-one-design.md) | 2027-01-02 | The Apple song-requests fault is fixed now, with one design | In force |
 | [D-262](262-differing-ccli-warns-only.md) | 2027-01-02 | A differing CCLI number warns only | In force |
 | [D-263](263-remember-which-work-numbers-came-from-a-song.md) | 2027-01-02 | Record which Work numbers came from a song | In force |
+| [D-264](264-nothing-is-saved-while-an-unlicensed-person-follows-a-service.md) | 2027-01-02 | Nothing is saved while an unlicensed person follows a service | In force |
