@@ -305,3 +305,4 @@ machine-detectable:
 | [D-259](259-old-work-pairs-are-tidied-from-a-list.md) | 2027-01-01 | Old Work pairs are tidied from a list | In force |
 | [D-260](260-a-database-card-tidies-songbook-code-capitals.md) | 2027-01-02 | A database card tidies songbook code capitals | In force |
 | [D-261](261-the-apple-song-requests-fault-is-fixed-now-with-one-design.md) | 2027-01-02 | The Apple song-requests fault is fixed now, with one design | In force |
+| [D-262](262-differing-ccli-warns-only.md) | 2027-01-02 | A differing CCLI number warns only | In force |
