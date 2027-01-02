@@ -77,6 +77,10 @@ public actor APIClient {
     /// congregant with zero backend change.
     private(set) var servicePresenceToken: String?
 
+    /// An answer to a request that carried a sign-in said `licensed` since `takeHeardLicensed()` was
+    /// last asked. See `APIClient+SignIn.swift`.
+    var heardLicensed = false
+
     /// Base delay (seconds) for the exponential-backoff retry policy in
     /// `APIClient+Networking.swift`. A real Double, not a fixed constant,
     /// purely so the test suite can shrink it to a few milliseconds —
@@ -199,6 +203,11 @@ public actor APIClient {
         // swiftlint:disable:next force_unwrapping
         var request = URLRequest(url: components!.url!)
         request.httpMethod = endpoint.httpMethod
+        // #2607 (D-261): the `Authorization` header is the only way the app says who is asking.
+        // A website cookie would be a second identity the app does not control, so no request
+        // sends or keeps one.
+        // https://developer.apple.com/documentation/foundation/urlrequest/2011591-httpshouldhandlecookies
+        request.httpShouldHandleCookies = false
 
         // #1398: attach a pre-encoded JSON body when the endpoint has one
         // (e.g. `auth_login`'s username/password) — every #1397 catalogue
@@ -239,13 +248,11 @@ public actor APIClient {
         // which sends its cookie jar on every same-origin request; the
         // server ignores it everywhere except the two gating reads
         // (`song_detail`/`random`), so this is zero-drift for every other
-        // endpoint. `httpShouldHandleCookies = false` ONLY on these requests
-        // (Apple docs: https://developer.apple.com/documentation/foundation/urlrequest/2011591-httpshouldhandlecookies)
-        // — determinism: `URLSession`'s shared `HTTPCookieStorage` must
-        // never merge/override/persist this explicit header.
+        // endpoint. Cookie handling is off on every request (set above), so
+        // `URLSession`'s shared `HTTPCookieStorage` never merges or keeps this
+        // explicit header.
         if let presenceToken, Self.isValidPresenceTokenShape(presenceToken) {
             request.setValue("ihymns_sf_presence_token=\(presenceToken)", forHTTPHeaderField: "Cookie")
-            request.httpShouldHandleCookies = false
         }
 
         return request

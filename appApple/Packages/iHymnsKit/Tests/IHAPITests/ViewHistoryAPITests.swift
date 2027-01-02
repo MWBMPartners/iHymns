@@ -54,7 +54,8 @@ struct ViewHistoryEndpointTests {
         let anonymous = APIClient.makeURLRequest(for: endpoint, in: .dev)
         #expect(anonymous.value(forHTTPHeaderField: "Authorization") == nil)
         #expect(anonymous.httpMethod == "POST")
-        let plain = Endpoint(action: "songs_index")
+        // #2607: optional is the default; only a request that says `false` leaves the sign-in out.
+        let plain = Endpoint(action: "analytics_ingest", optionalAuth: false)
         #expect(plain.optionalAuth == false)
         #expect(APIClient.makeURLRequest(for: plain, in: .dev, bearerToken: "t").value(forHTTPHeaderField: "Authorization") == nil)
     }

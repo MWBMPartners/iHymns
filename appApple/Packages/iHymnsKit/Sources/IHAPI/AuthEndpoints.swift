@@ -73,7 +73,7 @@ extension Endpoint {
         let body = try JSONEncoder().encode(
             AuthLoginRequestBody(username: username, password: password, captchaToken: captchaToken, device: device)
         )
-        return Endpoint(action: "auth_login", httpMethod: "POST", httpBody: body)
+        return Endpoint(action: "auth_login", httpMethod: "POST", httpBody: body, optionalAuth: false)
     }
 
     /// `?action=auth_logout` — revokes the CURRENTLY-ATTACHED bearer token
@@ -104,7 +104,7 @@ extension Endpoint {
     /// - Throws: Only if `JSONEncoder` fails (see `authLogin` above).
     static func authEmailLoginRequest(email: String, captchaToken: String? = nil) throws -> Endpoint {
         let body = try JSONEncoder().encode(AuthEmailLoginRequestBody(email: email, captchaToken: captchaToken))
-        return Endpoint(action: "auth_email_login_request", httpMethod: "POST", httpBody: body)
+        return Endpoint(action: "auth_email_login_request", httpMethod: "POST", httpBody: body, optionalAuth: false)
     }
 
     /// `?action=auth_email_login_verify` (email + 6-digit code mode) —
@@ -115,7 +115,7 @@ extension Endpoint {
     /// - Throws: Only if `JSONEncoder` fails (see `authLogin` above).
     static func authEmailLoginVerify(email: String, code: String, device: DeviceSignInDetails? = nil) throws -> Endpoint {
         let body = try JSONEncoder().encode(AuthEmailLoginVerifyRequestBody(email: email, code: code, token: nil, device: device))
-        return Endpoint(action: "auth_email_login_verify", httpMethod: "POST", httpBody: body)
+        return Endpoint(action: "auth_email_login_verify", httpMethod: "POST", httpBody: body, optionalAuth: false)
     }
 
     /// `?action=auth_email_login_verify` (magic-link token mode) — modelled
@@ -133,7 +133,7 @@ extension Endpoint {
     /// - Throws: Only if `JSONEncoder` fails (see `authLogin` above).
     static func authEmailLoginVerify(token: String) throws -> Endpoint {
         let body = try JSONEncoder().encode(AuthEmailLoginVerifyRequestBody(email: nil, code: nil, token: token, device: nil))
-        return Endpoint(action: "auth_email_login_verify", httpMethod: "POST", httpBody: body)
+        return Endpoint(action: "auth_email_login_verify", httpMethod: "POST", httpBody: body, optionalAuth: false)
     }
 
     /// `?action=account_delete` — POSTs one re-authentication credential

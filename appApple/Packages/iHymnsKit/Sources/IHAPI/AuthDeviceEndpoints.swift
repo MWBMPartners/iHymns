@@ -56,7 +56,7 @@ extension Endpoint {
     /// device has no sign-in yet.
     static func authEnrolKeyRedeem(enrolKey: String, device: DeviceSignInDetails) throws -> Endpoint {
         let body = try JSONEncoder().encode(EnrolKeyRedeemRequestBody(enrolKey: enrolKey, device: device))
-        return Endpoint(action: "auth_enrol_key_redeem", httpMethod: "POST", httpBody: body, capturesRefusalReason: true)
+        return Endpoint(action: "auth_enrol_key_redeem", httpMethod: "POST", httpBody: body, capturesRefusalReason: true, optionalAuth: false)
     }
 
     /// `?action=auth_enrol_keys_revoke`: turn automatic sign-in off by

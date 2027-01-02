@@ -35,14 +35,14 @@ extension Endpoint {
                 captchaToken: captchaToken, device: device
             )
         )
-        return Endpoint(action: "auth_register", httpMethod: "POST", httpBody: body, capturesAuthReasons: true)
+        return Endpoint(action: "auth_register", httpMethod: "POST", httpBody: body, optionalAuth: false, capturesAuthReasons: true)
     }
 
     /// `auth_forgot_password`: email a reset link. Always answers 200 with the same words so nobody can
     /// find out whether an account exists.
     static func authForgotPassword(usernameOrEmail: String, captchaToken: String? = nil) throws -> Endpoint {
         let body = try JSONEncoder().encode(ForgotPasswordBody(username: usernameOrEmail, captchaToken: captchaToken))
-        return Endpoint(action: "auth_forgot_password", httpMethod: "POST", httpBody: body, capturesAuthReasons: true)
+        return Endpoint(action: "auth_forgot_password", httpMethod: "POST", httpBody: body, optionalAuth: false, capturesAuthReasons: true)
     }
 
     /// `auth_change_password`. The server ends every OTHER sign-in and keeps this one.

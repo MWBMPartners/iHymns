@@ -101,6 +101,6 @@ extension Endpoint {
             )
         }
         let body = try JSONEncoder().encode(AnalyticsIngestBody(platform: platform, events: wireEvents))
-        return Endpoint(action: "analytics_ingest", httpMethod: "POST", httpBody: body)
+        return Endpoint(action: "analytics_ingest", httpMethod: "POST", httpBody: body, optionalAuth: false)
     }
 }

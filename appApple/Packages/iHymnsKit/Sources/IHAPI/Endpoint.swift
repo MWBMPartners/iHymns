@@ -81,13 +81,11 @@ public struct Endpoint: Sendable, Equatable {
     /// word, never the server's sentence (rule #35).
     public let capturesRefusalReason: Bool
 
-    /// "Send the sign-in if there is one, and carry on without it if there is not"
-    /// (the song-view report, 2026-11-24 owner decision). Defaults to `false`, so
-    /// every existing endpoint is byte-identical. It differs from `requiresAuth`
-    /// in one way only: `requiresAuth` refuses to build the request without a
-    /// token, this attaches the `Authorization` header when a token is held and
-    /// sends the request anonymously when it is not. An endpoint that needs a
-    /// person keeps using `requiresAuth`; the two are never both set.
+    /// "Send the sign-in if there is one, and carry on without it if there is not". Defaults to
+    /// `true` (#2607, D-261): every request says who is asking. Only the requests that sign somebody
+    /// in, and usage statistics, set it to `false`. It differs from `requiresAuth` in one way only:
+    /// `requiresAuth` refuses to send without a token, this sends the request anonymously. An
+    /// endpoint that needs a person also sets `requiresAuth`.
     public let optionalAuth: Bool
 
     /// A5 / #2300 A1: also keep the machine `reason` word on a 401, 429 or 503, which
@@ -108,7 +106,7 @@ public struct Endpoint: Sendable, Equatable {
         httpMethod: String = "GET",
         httpBody: Data? = nil,
         capturesRefusalReason: Bool = false,
-        optionalAuth: Bool = false,
+        optionalAuth: Bool = true,
         capturesAuthReasons: Bool = false,
         contentType: String? = nil
     ) {

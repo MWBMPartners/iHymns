@@ -179,14 +179,14 @@ struct LiveSyncPresenceCookieTests {
     func nilTokenIsANoOp() {
         let request = APIClient.makeURLRequest(for: .songsIndex, in: .dev)
         #expect(request.value(forHTTPHeaderField: "Cookie") == nil)
-        #expect(request.httpShouldHandleCookies == true)
+        #expect(request.httpShouldHandleCookies == false) // #2607: never
     }
 
     @Test("A malformed token (wrong length) is dropped silently — never reaches the wire")
     func malformedLengthTokenIsDropped() {
         let request = APIClient.makeURLRequest(for: .songsIndex, in: .dev, presenceToken: "too-short")
         #expect(request.value(forHTTPHeaderField: "Cookie") == nil)
-        #expect(request.httpShouldHandleCookies == true)
+        #expect(request.httpShouldHandleCookies == false) // #2607: never
     }
 
     @Test("A malformed token (bad alphabet) is dropped silently")

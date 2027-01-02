@@ -17,7 +17,7 @@ import Foundation
 extension Endpoint {
     /// `?action=auth_device_code_request`: ask the server for a pairing code. No body, no sign-in.
     static let authDeviceCodeRequest = Endpoint(
-        action: "auth_device_code_request", httpMethod: "POST", capturesRefusalReason: true
+        action: "auth_device_code_request", httpMethod: "POST", capturesRefusalReason: true, optionalAuth: false
     )
 
     /// `?action=auth_device_code_poll`: ask whether the person has approved. `device` adds this
@@ -25,7 +25,7 @@ extension Endpoint {
     /// same TV replaces its earlier sign-in and the devices list says "Apple TV".
     static func authDeviceCodePoll(deviceCode: String, device: DeviceSignInDetails?) throws -> Endpoint {
         let body = try JSONEncoder().encode(DeviceCodePollRequestBody(deviceCode: deviceCode, device: device))
-        return Endpoint(action: "auth_device_code_poll", httpMethod: "POST", httpBody: body, capturesRefusalReason: true)
+        return Endpoint(action: "auth_device_code_poll", httpMethod: "POST", httpBody: body, capturesRefusalReason: true, optionalAuth: false)
     }
 }
 
