@@ -1,5 +1,7 @@
 # Book import safety: page pictures and the three-site check (#2457, #2459)
 
+> **Status, 2 January 2027:** part 1 and part 2a are built (f4a351c4, 76f1a191). Part 2b is designed but **waits for the upload feature (D-267, which replaces D-265)**.
+
 **Date:** 2 January 2027. Expands item 9 of `docs/plans/queue-2027-01.md` and changes it where the code says otherwise.
 **Builder:** Sonnet, medium effort. **Review:** Opus, then Codex.
 **Status:** not built. None of `includes/site_ready.php`, a pictures copy or a three-site check exists yet.
@@ -8,7 +10,7 @@
 
 - **Every stored page picture comes from the Internet Archive.** `importFileStore()` has one caller,
   `importPagePicture`'s Archive code in `includes/import_inbox_archive.php`. No page or API action lets a person upload a
-  page picture, PDF or sheet music. So there is nothing yet that only we hold.
+  page picture, PDF or sheet music. So there is nothing yet that only we hold. (The owner still wants copies now: D-265, part 2b.)
 - **A missing Archive picture mends itself.** The same code fetches it again when somebody opens that page, if the file is gone,
   the book is still checked and the Archive still offers it openly. The words, edits and decisions are in the database, so they
   are in its backup.
@@ -94,50 +96,119 @@ Finding, adding, checking and linking a book still work. No words are stored by 
 3. One sentence in `manage/help.php`, both under "Import a book" and beside the backup card on `/manage/setup-database`:
    "Pictures of book pages are not in the database backup. They are fetched again from the Internet Archive when needed."
 
-### 2b. Build with the first upload route (PDF, photos or the helper), not before
+### 2b. Download and put back page pictures: build now (D-265)
 
-Recommended; see the question below. The design, so it need not be worked out again:
+**What it holds.** The pictures this site has for a book, from the Archive or (later) uploaded. The site fetches an Archive
+picture only when somebody opens that page, so the card says "We hold pictures of 212 of 480 pages." It does not fetch the rest.
 
-- **New `includes/import_inbox_copies.php`** (that name puts it under the inbox guard; add it to the guard's lists) and a card on
-  `manage/book-import.php`. Actions go through POST with `validateCsrfRequest()`. Map them in
-  `test-manage-action-api-coverage.php` as `web_only`, with the same reason as the database backup.
-- **Who:** `import_scanned_books` **and** `run_db_backup` to download; `import_scanned_books` **and** `run_db_restore` to put
-  back. Both are written to the activity log.
-- **Download, one book at a time,** in parts of at most 200 MB so a part fits the 256 MB upload limit. Each zip holds the files
-  the database lists for that book which cannot be fetched again (source kind is not `ia`, or the page has no `RemoteRef`), plus
-  `list.json`: path, size, fingerprint, page number, and the Archive pages left out. Never include `uploads/imports/reading/`.
-  A listed file that is missing on disk is named on the page and in `list.json`; it is not skipped in silence.
-- **Encryption follows the backup switch:** `ihymnsBackupEncryptionNow()`, then `ihymnsBackupEncryptFile()`. If it is on
-  but cannot be done, make nothing. If it is off, the page says the zip is not encrypted. Name:
-  `ihymns-page-pictures-<book>-<date>-part<N>.zip`, plus `.enc`. It must not match `ihymnsBackupNameValid()`, so a zip can
-  never be offered as a database to restore. Build it in a private temporary file, and delete it in `finally`.
-- **Put back:** prove an encrypted file in full first. For each entry, use it only when the database has a `tblImportFiles` row with
-  exactly that `StoragePath`, the contents match that row's `Sha256` and size, and the file is missing. Write with
-  `_importWriteFile()`. Never replace a file, never trust a path from the zip, and check sizes before unpacking. Because a row is
-  required, pictures removed on purpose with "Remove its words and pictures" cannot come back.
-- **Tests:** round trip, plain and encrypted; one changed byte, a `../` path, an unknown path, an oversized entry and a file that is
-  already there are each refused or left alone; a removed book's files do not return; temporary files are gone after success
-  and failure; each permission is refused when missing.
+**What it cannot do.** The Archive rule (D-166) stays. If the Archive later locks or removes a book, its pictures are not
+shown, downloaded or put back here, even from a copy made earlier. Say so on the card.
 
-**#2457:** after 2a, record the finding on the issue and keep it open, tied to the first upload route.
+#### New files
+
+- `includes/import_inbox_copies.php`: everything below except the page. This name puts it under the inbox guard.
+- `manage/import-pictures.php`: POST only, two actions, `download` and `put_back`. Same checks as other admin pages, then
+  `validateCsrfRequest()`. Close the PHP session before the long work, so other tabs are not held up.
+- `js/modules/book-pictures.js`: sends the chosen files one at a time and shows a line for each.
+- A card, "5. Copies of the page pictures", on one book's page in `manage/book-import.php`.
+
+**Who:** `import_scanned_books` and `run_db_backup` to download; `import_scanned_books` and `run_db_restore` to put back. The
+card shows only what the person may do. Map both actions in `test-manage-action-api-coverage.php` as `web_only`, with the
+database backup's reason. Both are written to the activity log: book, part, counts, never file contents.
+
+#### May this book be copied? One function, `importCopiesRefusal()`
+
+Asked at the start of every download and every put-back, never remembered from drawing the page:
+1. For an Archive book, `iaMayShowSaved($db, $key, 0)` must be null. That asks the Archive **now**. Borrow-only, locked, removed
+   and "could not be asked" all refuse, with its sentence (409 `source_closed`). Ask before opening a transaction.
+2. `importSourceIsOpen()` inside a transaction. A book whose check was taken back refuses (409 `not_checked`).
+
+#### Download, in parts
+
+- **The list:** `tblImportFiles` rows for the book, kind `page_picture`, ordered by lowest page number then Id. Rows are the only
+  source; never list the folder. So `reading/` and left-over files cannot get in.
+- **Part size:** 40 MB, or 80% of `phpUploadLimitBytes()` if that is smaller, so a part can be sent back to the same
+  server. This also keeps each request short and under the 100 MB limit of common web proxies. Add up `SizeBytes`; a picture
+  bigger than a part goes alone.
+- **Nothing shifts between clicks:** the card carries a fingerprint of the whole list and the part size. If either has changed:
+  409 `changed_elsewhere`, "This book has changed since you looked. Reload the page."
+- **Making a part:** refuse with 507 unless the temporary folder has three times the part's size free. Build the zip without
+  compression (`ZipArchive::CM_STORE`; pictures are already compressed) in a new private temporary folder (0700), from paths
+  checked with `realpath()` as `importFileServeRow()` does. Check each file's fingerprint; a missing or damaged one is left
+  out and listed.
+- **`list.json` in each part:** format 1, source kind, key and part label, part number of how many, and for each file its path,
+  size, fingerprint and page numbers, plus the files left out and why. No names of people.
+- **Encryption follows the backup switch:** `ihymnsBackupEncryptionNow()` then `ihymnsBackupEncryptFile()`. If it is on but cannot
+  be done, send nothing. If it is off, the card says "These files are not encrypted."
+- **Name:** `ihymns-page-pictures-<source id>-<date>-part-01-of-08.zip`, plus `.enc`. It must fail `ihymnsBackupNameValid()`, so it
+  can never be offered as a database to restore.
+- Send with `Content-Length`, `no-store` and `nosniff`. Remove the temporary folder in `finally` **and** in a shutdown function,
+  because a closed browser ends the script early.
+
+The card lists one button a part. No "download all": browsers block many downloads at once, and one long request is what
+shared hosting stops.
+
+#### Put back
+
+1. Say "too large" plainly when PHP threw the upload away (`phpDiscardedOversizedPost()`). Accept one file a request.
+2. Turn the upload into a plain zip in a private temporary folder through `ihymnsDumpChunks()` with `IhymnsBackupKeys`. It
+   proves the whole encrypted file. Stop if the unpacked size passes the upload limit plus 5%. An optional "recovery key for this
+   file" box is used once, never stored or logged; it is needed if the server and its key were lost.
+3. Read `list.json` (at most 2 MB). Another book's kind, key or part label: 422 `wrong_book`, nothing written.
+4. Match zip entries to **rows**, not to names. For each row of this book with no good file on disk, look up the entry with exactly
+   its `StoragePath`. Skip it unless the entry's declared size equals the row's `SizeBytes`; read at most that many bytes; the
+   fingerprint must equal the row's `Sha256`. Never unpack the zip to a folder.
+5. For each file, one transaction: `importSourceIsOpen()` again, read the row again, then `_importWriteFile()`. This holds the
+   same lock as "Remove its words and pictures", so the two cannot cross.
+6. Never replace a good file. A file on disk whose contents do **not** match its row may be replaced: it is damaged.
+7. Answer with counts: put back, already here, not in this site's list, damaged in the copy. Sending the same part twice is safe.
+   Stop after 20 seconds of writing with `more: true`; the script sends the same file again and it carries on.
+
+**Removed pictures stay removed:** removing deletes the row, and without a row nothing is written. If the **database** is restored
+to a day before the removal, the rows come back too. Then the removal must be done again; say this in the help.
+
+If the database backup is older than the picture copy, some pictures have no row. They are counted as "not in this site's list",
+and the site fetches Archive ones again.
+
+#### Steps, failing tests first (Sonnet, three commits)
+
+1. **The core.** `tests/php/test-import-copies-db.php`, on MySQL and MariaDB, with a small part size passed as an option:
+   - parts cover every row once, in page order; an oversized picture goes alone; a changed list is refused;
+   - round trip, plain and encrypted: delete the files, put back, contents identical; a second run changes nothing;
+   - Archive answers of borrow-only, locked, missing and unreachable each refuse **both** ways and write nothing, including when an
+     allowed answer from a minute ago is saved;
+   - a book whose check was taken back refuses both ways;
+   - after "Remove its words and pictures", put-back writes nothing. When another book holds the same picture, that book's file stays;
+   - a `../` name, an unknown name, a wrong size, one changed byte, a very large declared size, another book's part, a zip with no
+     list, a cut-short encrypted file and a wrong key: nothing wrong is written;
+   - a good file is not touched; a damaged one is mended;
+   - encryption on with no key: no file is made; temporary folders are gone after success and after failure.
+2. **The page and card.** Tests: each permission refused alone; GET and a missing token refused; names fail
+   `ihymnsBackupNameValid()`; `importCopiesRefusal()` is called, and its answer used, in both actions. Add the new files to
+   `test-import-inbox-guard.php`'s lists, and the coverage map. A JavaScript test of `book-pictures.js`: one file at a time,
+   `more` repeats, a refusal stops with the server's sentence, and an attempt limit.
+3. **Words.** Replace the 2a help sentence with: "Pictures of book pages are not in the database backup. Download them from the
+   book's own page." Add put-back steps (database first, then pictures) and the two limits above to the help and the backup
+   card. CHANGELOG. No What's New entry: administrators only.
+
+Break each guard once, see it fail, put it back. Do not start until the builder of parts 1 and 2a has committed: both change
+`manage/book-import.php`, `manage/help.php` and the guard test.
+
+**NOT RUN until release:** the live server's real upload limit, time limit and free temporary space. Try one part of a real book there.
+
+**#2457** closes when 2b is released and one part has been downloaded and put back on a test copy.
 
 ## Files
 
-`includes/site_ready.php` (new), `includes/import_inbox_store.php`, `manage/includes/admin-nav.php`, `manage/book-import.php`,
-`manage/setup-database.php` (one sentence), `manage/help.php`, `api-docs.yaml`, CHANGELOG, the tests above.
+Parts 1 and 2a: `includes/site_ready.php` (new), `includes/import_inbox_store.php`, `manage/includes/admin-nav.php`,
+`manage/book-import.php`, `manage/setup-database.php` (one sentence), `manage/help.php`, `api-docs.yaml`, CHANGELOG, their tests.
+Part 2b: the three new files above, the same page, help and setup files, and its tests.
 
-Two commits: part 1, then part 2a. Run the import, songbook and guard tests before each, then the full PHP and JavaScript runs.
+Commits: part 1, part 2a, then 2b's three. Run the import, songbook, backup and guard tests before each, then the full PHP and
+JavaScript runs. Opus then Codex review 2b: it takes files from outside.
 
-## Question for the owner (does not hold up parts 1 and 2a)
+## Owner's answer, and one correction
 
-**Should the "download the page pictures" button be built now, or with the first upload feature?** Today the only page pictures on
-the site are ones it fetched from the Internet Archive, and it fetches them again if they are lost. The database backup already
-holds the words and everyone's decisions.
-
-| Option | What it means |
-|---|---|
-| **A. With the first upload feature (recommended)** | Nothing to press now. A test stops uploads being added without it. If the Archive withdraws a book and our copy is also lost, its pictures are gone, but the words stay |
-| B. Now, for uploaded pictures only | A button that has nothing to download until uploads exist |
-| C. Now, including Archive pictures | Protects against the Archive withdrawing a book. The downloads are large, and somebody must remember to make them |
-
-**Recommendation: A,** because there is nothing of ours to lose yet. Until you answer, A is followed.
+D-265: build the download now, Archive pictures included. The question put to the owner said this "protects against the Archive
+withdrawing a book". **That was wrong:** for a withdrawn book the site refuses to show or put back its pictures (D-166). For
+Archive books the copy saves fetching them again, and covers the Archive changing its scans. Its full value comes with uploads.
