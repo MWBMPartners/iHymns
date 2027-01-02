@@ -66,6 +66,7 @@ extension APIClient {
         // changed, the next attempt stops with `.notSignedIn`. A read that only accepts a sign-in
         // belongs to whoever is signed in at each attempt, and an answer for somebody else is
         // thrown away and asked again (#2607, D-261).
+        await holdIfSignInUnknown(endpoint)
         let followsReader = started == nil && endpoint.optionalAuth && !endpoint.requiresAuth
         let startedWith = started ?? currentSignIn()
         var attempt = 1
@@ -132,6 +133,7 @@ extension APIClient {
     /// comment for why), the HTTP status, and the duration. `request.url`
     /// (which DOES include the query string) is never logged.
     func performOnce(_ endpoint: Endpoint, signedInAs expected: SignIn? = nil) async throws -> Data {
+        await holdIfSignInUnknown(endpoint)
         // An endpoint that needs (or accepts) a sign-in is only sent for the sign-in in place when the
         // request started. No sign-in, or a different one: nothing is sent.
         let tokenToSend = endpoint.requiresAuth || endpoint.optionalAuth ? bearerToken : nil

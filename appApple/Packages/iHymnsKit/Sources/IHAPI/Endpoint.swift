@@ -99,6 +99,10 @@ public struct Endpoint: Sendable, Equatable {
     /// type that carries its boundary.
     public let contentType: String?
 
+    /// False only for the read the sign-in lookup itself needs (`app_status`): everything else that
+    /// accepts a sign-in waits until the app knows who is signed in (#2607).
+    public let waitsForSignIn: Bool
+
     public init(
         action: String,
         queryItems: [(name: String, value: String)] = [],
@@ -108,7 +112,8 @@ public struct Endpoint: Sendable, Equatable {
         capturesRefusalReason: Bool = false,
         optionalAuth: Bool = true,
         capturesAuthReasons: Bool = false,
-        contentType: String? = nil
+        contentType: String? = nil,
+        waitsForSignIn: Bool = true
     ) {
         self.action = action
         self.queryItems = queryItems
@@ -119,6 +124,7 @@ public struct Endpoint: Sendable, Equatable {
         self.optionalAuth = optionalAuth
         self.capturesAuthReasons = capturesAuthReasons
         self.contentType = contentType
+        self.waitsForSignIn = waitsForSignIn
     }
 
     /// `Equatable` is hand-written (rather than synthesized) only because
@@ -133,6 +139,7 @@ public struct Endpoint: Sendable, Equatable {
             && lhs.optionalAuth == rhs.optionalAuth
             && lhs.capturesAuthReasons == rhs.capturesAuthReasons
             && lhs.contentType == rhs.contentType
+            && lhs.waitsForSignIn == rhs.waitsForSignIn
             && lhs.queryItems.elementsEqual(rhs.queryItems, by: { $0.name == $1.name && $0.value == $1.value })
     }
 }

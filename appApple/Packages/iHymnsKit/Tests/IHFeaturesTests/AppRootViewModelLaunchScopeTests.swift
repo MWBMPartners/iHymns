@@ -115,15 +115,15 @@ struct AppRootViewModelLaunchScopeTests {
         }
     }
 
-    @Test("A saved sign-in whose second status read fails changes nothing")
-    func savedSignInSecondReadFails() async throws {
+    @Test("A saved sign-in whose status read fails changes nothing")
+    func savedSignInStatusReadFails() async throws {
         try await locked {
             Self.serve(signedInStatus: 503)
             let result = try await launch(tokenStore: MemoryStore("own-device-token"))
             #expect(result.savedSongs == 1)
             #expect(result.remembered == .licensed)
-            #expect(await result.viewModel.appStatus != nil)
-            #expect(await result.viewModel.appStatus?.contentScope == nil)
+            // With its own sign-in there is one status read, so a failed one leaves no status (#2607).
+            #expect(await result.viewModel.appStatus == nil)
         }
     }
 

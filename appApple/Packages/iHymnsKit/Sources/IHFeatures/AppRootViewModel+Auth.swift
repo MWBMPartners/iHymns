@@ -290,61 +290,6 @@ extension AppRootViewModel {
     // `syncAfterSignIn(interactive:)` (what every sign-in runs, including the "ask before merging" question
     // for items already on this device) lives in `AppRootViewModel+MergeAsk.swift` (#2300 phase A6).
 
-    /// Re-hydrates sign-in state from the Keychain, but only once per app
-    /// launch — safe to call from `RootContainerView`'s top-level `.task {}`
-    /// on every re-appearance (completing #1398's noted gap: nothing
-    /// previously called `SessionController.restoreFromStorage()` at all, so
-    /// a returning signed-in user always saw a signed-out app until they
-    /// signed in again).
-    ///
-    /// ELI5: "Were we already signed in? Check once, right at launch — and
-    /// if so, sync."
-    ///
-    /// DETAILED: Deliberately swallows any thrown error from
-    /// `restoreFromStorage()` itself — its own doc comment guarantees it
-    /// already fails OPEN internally (a transient network problem at launch
-    /// still publishes `.signedIn`), so the only way this call throws is a
-    /// genuine Keychain read failure, treated the same as "no stored token":
-    /// `sessionState` stays `.signedOut`, a normal sign-in prompt shows.
-    /// Reads the AUTHORITATIVE actor state directly afterwards
-    /// (`await sessionController.state`, via `isSignedInNow()` below) rather
-    /// than the `sessionState` MainActor mirror — that mirror is updated by
-    /// a SEPARATE, concurrently-running `Task`
-    /// (`AppRootViewModel.observeSessionState()`), with no ordering
-    /// guarantee it has caught up the instant `restoreFromStorage()` above
-    /// returns; querying the actor property directly sidesteps that race.
-    public func restoreSessionIfNeeded() async {
-        guard !hasAttemptedSessionRestore else { return }
-        hasAttemptedSessionRestore = true
-        // #947/#340 native scaffold — the app's first `app_status` read,
-        // piggy-backed on this method's own one-shot guard rather than a
-        // second guard property (`AppRootViewModel+Captcha.swift`'s own
-        // header explains why); failure is swallowed there, so this can
-        // never itself fail or block the sign-in restore below.
-        await loadAppStatus()
-        startWatchingConnection()
-        // PR 3b: tell the controller whether the site has "one sign-in per device"
-        // switched on (`false` when the read failed, which keeps every swap off).
-        var restoreWorked = true
-        do {
-            try await sessionController.restoreFromStorage(deviceSignInEnabled: appStatus?.deviceSignin ?? false)
-        } catch {
-            restoreWorked = false
-        }
-        let signedIn = await isSignedInNow()
-        await settleLaunchContentScope(signedOut: restoreWorked && !signedIn)
-        if signedIn {
-            await syncAfterSignIn(interactive: false)
-        }
-        // The mirror may lag the actor by a hop; bring it level BEFORE saying the restore is finished, so a
-        // signed-in launch is never mistaken for a signed-out one by anything that waits for this flag.
-        sessionState = await sessionController.state
-        hasFinishedSessionRestore = true
-        // A saved sign-in that was not accepted: the account's favourites already read from the device are no longer
-        // shown (they stay saved on the device and are read again when that person signs in).
-        if !sessionState.isSignedIn { await refreshAccountState() }
-    }
-
     /// Queries the AUTHORITATIVE sign-in state directly from
     /// `sessionController` — NOT the `sessionState` MainActor mirror, which
     /// can lag behind by one scheduling hop (see `restoreSessionIfNeeded()`

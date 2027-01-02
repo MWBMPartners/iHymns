@@ -223,7 +223,7 @@ public final class AppRootViewModel {
     /// from `.task {}` on every `RootContainerView` re-appearance" reason.
     /// `internal` (not `private`) — that method lives in the extension file.
     @ObservationIgnored
-    var hasAttemptedSessionRestore = false
+    var launchRestore: Task<Void, Never>?  // see `+Launch.swift`
     /// Tells the view model when the connection comes back (`nil` in tests that do not need it). See `+SyncStatus`.
     var connectivityMonitor: (any ConnectivityMonitoring)?
     /// True once the saved sign-in has been looked at and `sessionState` agrees with it (#2283: set lists are only pruned after this).

@@ -9,10 +9,8 @@
 // DETAILED: #947/#340 native scaffold
 // (`.claude/captcha-native-and-outage-plan.md` §2.4). `loadAppStatus()` is
 // the app's FIRST `?action=app_status` call ever (§0-7: 0 hits pre-scaffold)
-// — invoked from `restoreSessionIfNeeded()` (`AppRootViewModel+Auth.swift`),
-// which already runs exactly once per launch behind its own
-// `hasAttemptedSessionRestore` guard, so this file needs no SECOND one-shot
-// guard of its own. Failure is swallowed to `nil` (`try?`): a dead/offline
+// — invoked from the launch restore (`AppRootViewModel+Launch.swift`), which
+// runs once per launch, so this file needs no one-shot guard of its own. Failure is swallowed to `nil` (`try?`): a dead/offline
 // `app_status` call must never block launch or the sign-in flow — the app
 // simply behaves exactly like a dormant install (P1 no-op, plan §3.6),
 // identical to today's behaviour before this scaffold existed.
@@ -48,6 +46,7 @@ extension AppRootViewModel {
         guard session == syncMonitor.sessionNumber else { return }
         appStatus = status
         captchaConfig = status?.captcha
+        if let status { await sessionController.setDeviceSignInEnabled(status.deviceSignin ?? false) }
         // #2280 — the public-domain rule's kind of reader: empty what was saved for the other kind.
         // Not at launch, before the saved sign-in is back: see `settleLaunchContentScope` (#2602).
         if hasFinishedSessionRestore { await applyContentScope(status?.contentScope) }

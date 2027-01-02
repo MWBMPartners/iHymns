@@ -81,6 +81,10 @@ public actor APIClient {
     /// last asked. See `APIClient+SignIn.swift`.
     var heardLicensed = false
 
+    /// Closed only for a client built with `holdsSongsUntilSignInIsKnown` (see `+SignIn.swift`).
+    var signInKnown: Bool
+    var signInWaiters: [CheckedContinuation<Void, Never>] = []
+
     /// Base delay (seconds) for the exponential-backoff retry policy in
     /// `APIClient+Networking.swift`. A real Double, not a fixed constant,
     /// purely so the test suite can shrink it to a few milliseconds —
@@ -108,8 +112,10 @@ public actor APIClient {
         environment: APIEnvironment,
         session: URLSession = .shared,
         bearerToken: String? = nil,
-        retryBaseDelaySeconds: Double = 0.5
+        retryBaseDelaySeconds: Double = 0.5,
+        holdsSongsUntilSignInIsKnown: Bool = false
     ) {
+        self.signInKnown = !holdsSongsUntilSignInIsKnown
         self.environment = environment
         self.session = session
         self.bearerToken = bearerToken

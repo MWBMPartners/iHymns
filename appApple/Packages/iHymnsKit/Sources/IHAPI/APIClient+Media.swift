@@ -20,6 +20,7 @@ extension APIClient {
         if url.isFileURL {
             return .fetched(data: try Data(contentsOf: url), etag: nil, lastModified: nil)
         }
+        if isOurSite(url) { await waitUntilSignInKnown() }
         let asker = currentSignIn()
         var request = URLRequest(url: url)
         request.httpShouldHandleCookies = false

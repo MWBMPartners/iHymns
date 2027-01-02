@@ -55,7 +55,8 @@ extension AppRootViewModel {
         // would answer for whoever was signed in then (#2607).
         HTTPCookieStorage.shared.cookies?.filter { $0.name == "ihymns_auth" }
             .forEach { HTTPCookieStorage.shared.deleteCookie($0) }
-        let apiClient = APIClient(environment: environment)
+        // Song reads wait until the saved sign-in is in place (#2607).
+        let apiClient = APIClient(environment: environment, holdsSongsUntilSignInIsKnown: true)
         // PR 3b (I2a, #2180): the device's OWN sign-in lives in a this-device-only
         // Keychain item built by `AuthStorage.live()`, which is the one place the
         // Keychain items and their per-platform settings are decided. The older
@@ -79,7 +80,7 @@ extension AppRootViewModel {
         // engine this view model owns visibly constructed in one place.
         let serviceModeEngine = ServiceModeEngine(apiClient: apiClient)
 
-        return AppRootViewModel(
+        let viewModel = AppRootViewModel(
             sessionController: sessionController,
             apiClient: apiClient,
             offlineStore: offlineStore,
@@ -88,6 +89,9 @@ extension AppRootViewModel {
             nowSingingActivity: makeNowSingingActivityController(),
             connectivityMonitor: NetworkPathConnectivityMonitor()
         )
+        // Started here, not by a screen, so the held reads are never left waiting for one to appear.
+        Task { await viewModel.restoreSessionIfNeeded() }
+        return viewModel
     }
 
     /// PR-16 (#1429) — the ONE place the REAL `NowSingingActivityController`

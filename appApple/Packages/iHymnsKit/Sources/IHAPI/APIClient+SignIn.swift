@@ -8,6 +8,25 @@ extension APIClient {
     /// How many times one read is asked again because the sign-in changed while it was in flight.
     static let maxReaderChanges = 3
 
+    /// The sign-in saved on the device is in place (or there is none), so reads that say who is
+    /// asking may go. Reads made before this would have asked as nobody (#2607).
+    public func markSignInKnown() {
+        signInKnown = true
+        let waiting = signInWaiters
+        signInWaiters = []
+        waiting.forEach { $0.resume() }
+    }
+
+    func waitUntilSignInKnown() async {
+        guard !signInKnown else { return }
+        await withCheckedContinuation { signInWaiters.append($0) }
+    }
+
+    /// Holds a read that only accepts a sign-in. One that needs a sign-in is never held.
+    func holdIfSignInUnknown(_ endpoint: Endpoint) async {
+        if endpoint.optionalAuth, !endpoint.requiresAuth, endpoint.waitsForSignIn { await waitUntilSignInKnown() }
+    }
+
     /// Notes `licensed` from the `X-iHymns-Content-Scope` answer header. Only `licensed` is believed:
     /// the header says `public-domain` after a failed check too (D-177). Only for a request that
     /// carried a sign-in that is still the one in place.

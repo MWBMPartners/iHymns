@@ -57,15 +57,38 @@ extension SessionController {
     /// With no stored token this is the decision tree in this file's header.
     ///
     /// - Parameter deviceSignInEnabled: the site's switch (`app_status.deviceSignin`).
-    ///   `false` by default, which keeps swaps and keys off (and every older
-    ///   call site and test exactly as it was).
-    public func restoreFromStorage(deviceSignInEnabled: Bool = false) async throws {
+    ///   `false` by default, which keeps swaps and keys off.
+    /// - Returns: whether a saved sign-in was found and is no longer accepted.
+    @discardableResult
+    public func restoreFromStorage(deviceSignInEnabled: Bool = false) async throws -> Bool {
+        self.deviceSignInEnabled = deviceSignInEnabled
+        return try await restoreFromStorage(askingDeviceSignIn: { deviceSignInEnabled })
+    }
+
+    /// The same, asking for the site's switch only if it is needed: when there is no own sign-in but
+    /// there is a key or a shared sign-in. The app's song reads are released as soon as the sign-in
+    /// is in place, and in every case when this ends (#2607, D-261).
+    @discardableResult
+    public func restoreFromStorage(askingDeviceSignIn: @escaping @Sendable () async -> Bool) async throws -> Bool {
         // One swap at a time: a second launch-time call while one is running does nothing.
-        guard !isRestoring else { return }
+        guard !isRestoring else { return false }
         isRestoring = true
         defer { isRestoring = false }
-        self.deviceSignInEnabled = deviceSignInEnabled
+        do {
+            let rejected = try await lookForSignIn(askingDeviceSignIn)
+            await apiClient.markSignInKnown()
+            return rejected
+        } catch {
+            await apiClient.markSignInKnown()
+            throw error
+        }
+    }
 
+    public func setDeviceSignInEnabled(_ enabled: Bool) {
+        deviceSignInEnabled = enabled
+    }
+
+    private func lookForSignIn(_ askingDeviceSignIn: @Sendable () async -> Bool) async throws -> Bool {
         // An interrupted sign-out can leave the token behind. Honor the
         // signed-out mark before offering any saved credential to the API.
         let signedOutHere: Bool
@@ -85,26 +108,26 @@ extension SessionController {
                     IHLog.auth.error("session: could not remove the saved sign-in on launch")
                 }
             }
-            return
+            return false
         }
 
         if let token = try await tokenStore.load() {
-            await restoreOwnToken(token)
-            return
+            return await restoreOwnToken(token)
         }
         guard let support = deviceSignIn else {
             setState(.signedOut)
-            return
+            return false
         }
-        await restoreWithoutOwnToken(support)
+        return await restoreWithoutOwnToken(support, askingDeviceSignIn)
     }
 
     // MARK: - Launch: own token
 
     /// Step 1: this device has its own token; check it.
-    private func restoreOwnToken(_ token: String) async {
+    private func restoreOwnToken(_ token: String) async -> Bool {
         usingLegacyToken = false
         await apiClient.updateBearerToken(token)
+        await apiClient.markSignInKnown()
         do {
             // Captured so the `.notice` transition log can carry the user id (#1505).
             let user = try await apiClient.authMe()
@@ -122,44 +145,57 @@ extension SessionController {
             await apiClient.updateBearerToken(nil)
             IHLog.auth.error("session: stored token rejected (401) on restore — forcing sign-out")
             setState(.signedOut)
+            return true
         } catch {
             setState(.signedIn(token: token))
         }
+        return false
     }
 
     // MARK: - Launch: no own token
 
     /// Steps 2 and 3: no own token on this device.
-    private func restoreWithoutOwnToken(_ support: DeviceSignInSupport) async {
+    private func restoreWithoutOwnToken(
+        _ support: DeviceSignInSupport, _ askingDeviceSignIn: @Sendable () async -> Bool
+    ) async -> Bool {
         let record = await support.signInState.record()
         if record.signedOutHere {
             setState(.signedOut)
-            return
+            return false
         }
 
-        if deviceSignInEnabled, let key = await usableKey(support, record: record) {
+        let key = await usableKey(support, record: record)
+        var legacy = try? await support.legacyReader.load()
+        // Already swapped (or dead) and yet no own token: do not quietly use it again.
+        if let found = legacy, found.isEmpty || record.swappedLegacyHashes.contains(TokenFingerprint.sha256Hex(found)) {
+            legacy = nil
+        }
+        guard key != nil || legacy != nil else {
+            setState(.signedOut)
+            return false
+        }
+
+        deviceSignInEnabled = await askingDeviceSignIn()
+        // Somebody may have signed in by hand while the site was being asked.
+        guard !state.isSignedIn else { return false }
+
+        if deviceSignInEnabled, let key {
             switch await redeemKey(key, support: support) {
             case .signedIn:
-                return
+                return false
             case .tryNext:
                 break
             }
         }
 
-        guard let legacy = try? await support.legacyReader.load(), !legacy.isEmpty else {
+        guard let legacy else {
             setState(.signedOut)
-            return
-        }
-        if record.swappedLegacyHashes.contains(TokenFingerprint.sha256Hex(legacy)) {
-            // Already swapped (or dead) and yet no own token: do not quietly use it again.
-            setState(.signedOut)
-            return
+            return false
         }
         if deviceSignInEnabled {
-            await enrolWithLegacy(legacy, support: support)
-        } else {
-            await enterLegacyMode(legacy, support: support)
+            return await enrolWithLegacy(legacy, support: support)
         }
+        return await enterLegacyMode(legacy, support: support)
     }
 
     private enum StepOutcome { case signedIn, tryNext }
@@ -185,10 +221,9 @@ extension SessionController {
     }
 
     /// Step 3b: swap the older apps' shared sign-in for this device's own.
-    private func enrolWithLegacy(_ legacy: String, support: DeviceSignInSupport) async {
+    private func enrolWithLegacy(_ legacy: String, support: DeviceSignInSupport) async -> Bool {
         guard let device = await currentDeviceDetails() else {
-            await enterLegacyMode(legacy, support: support)
-            return
+            return await enterLegacyMode(legacy, support: support)
         }
         let record = await support.signInState.record()
         let wantKey = await keyIsNeeded(support, record: record)
@@ -210,22 +245,26 @@ extension SessionController {
             await support.signInState.markLegacySwapped(hash: TokenFingerprint.sha256Hex(legacy))
             await apiClient.updateBearerToken(nil)
             setState(.signedOut)
+            return true
         } catch APIError.server(let status, let message)
             where status == 403 && message == DeviceSignInReason.installSignedOut.rawValue {
             // This install's sign-in ended earlier: it must be signed in by hand.
             try? await support.signInState.setSignedOutHere(true)
             await apiClient.updateBearerToken(nil)
             setState(.signedOut)
+            return true
         } catch {
             // 409 (switched off / not ready), 400, any other 403, offline...: keep the shared sign-in in memory and try next launch.
-            await enterLegacyMode(legacy, support: support)
+            return await enterLegacyMode(legacy, support: support)
         }
+        return false
     }
 
     /// Legacy mode: use the shared token from memory only. Never saved anywhere.
-    private func enterLegacyMode(_ legacy: String, support: DeviceSignInSupport) async {
+    private func enterLegacyMode(_ legacy: String, support: DeviceSignInSupport) async -> Bool {
         usingLegacyToken = true
         await apiClient.updateBearerToken(legacy)
+        await apiClient.markSignInKnown()
         do {
             let user = try await apiClient.authMe()
             setState(.signedIn(token: legacy), userId: user.id)
@@ -234,9 +273,11 @@ extension SessionController {
             await support.signInState.markLegacySwapped(hash: TokenFingerprint.sha256Hex(legacy))
             await apiClient.updateBearerToken(nil)
             setState(.signedOut)
+            return true
         } catch {
             setState(.signedIn(token: legacy)) // fail open, as for an own token
         }
+        return false
     }
 
     // MARK: - Keys
