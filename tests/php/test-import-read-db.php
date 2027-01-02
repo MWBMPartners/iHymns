@@ -123,6 +123,14 @@ $fileId = (int)($got['body']['fileId'] ?? 0);
 chk('a picture is fetched and kept', $got['status'] === 200 && $fileId > 0 && count($pictureAsks()) === 1, json_encode($got['body']));
 chk('...asking for that page, at half size', str_contains($pictureAsks()[0] ?? '', 'zip=/1/items/mybook/mybook_jp2.zip&file=mybook_jp2/mybook_0001.jp2&id=mybook&scale=2&rotate=0'));
 chk('a second time it is not fetched again', importPagePicture($db, $src, 1, $uid, ['root' => $root])['body']['fileId'] === $fileId && count($pictureAsks()) === 1);
+/* #2457: pictures are not in the database backup, so a lost one must mend itself. */
+$row = static fn(): string => json_encode($db->query("SELECT f.Id, f.StoragePath, f.Sha256, p.FileId FROM tblImportFiles f JOIN tblImportPages p ON p.FileId = f.Id")->fetch_all(MYSQLI_ASSOC));
+$before = $row();
+$kept = $root . '/' . $db->query("SELECT StoragePath FROM tblImportFiles WHERE Id = {$fileId}")->fetch_row()[0];
+chk('the picture is on disk, and can be lost', is_file($kept) && unlink($kept));
+$again = importPagePicture($db, $src, 1, $uid, ['root' => $root]);
+chk('a lost picture is fetched again', $again['status'] === 200 && is_file($kept) && count($pictureAsks()) === 2, json_encode($again['body']));
+chk('...into the same row, and no other is made', ($again['body']['fileId'] ?? 0) === $fileId && $row() === $before, $row());
 chk('a page with no picture', importPagePicture($db, $src, 2, $uid, ['root' => $root])['body']['reason'] === 'no_picture');
 chk('a page that is not there', importPagePicture($db, $src, 50, $uid, ['root' => $root])['body']['reason'] === 'no_picture');
 $served = importFileServeRow($db, $fileId, $root);

@@ -3251,7 +3251,8 @@ if ($hasCredentials && defined('DB_HOST')) {
                             (encrypted when "Backup encryption" below is on).
                             Keeps the 7 newest backups and the last one of each of the last 7 days that
                             had one. Only the database is saved: uploaded files and the site's settings
-                            files are not included.
+                            files are not included. Pictures of book pages are not in the database backup.
+                            They are fetched again from the Internet Archive when needed.
                         </p>
                         <a href="?action=backup&amp;csrf_token=<?= urlencode(csrfToken()) ?>" class="btn btn-outline-info btn-action <?= $hasCredentials ? '' : 'disabled' ?>">
                             Run Backup

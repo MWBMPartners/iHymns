@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /**
- * test-import-inbox-guard.php: the book import inbox keeps its five promises
+ * test-import-inbox-guard.php: the book import inbox keeps its promises
  * (#1766 step 3i, plan docs/plans/book-import-inbox-1766.md section 5).
  *
  * Copyright (c) 2026 iHymns. All rights reserved.
@@ -19,7 +19,8 @@ declare(strict_types=1);
  *      tables included) does not ask importSourceIsOpen(), or a call of it
  *      does not stop or count on a "no";
  *   5. code that is not staff code reads an inbox table or calls the inbox;
- *   6. anything new calls songCreateFromDraft().
+ *   6. anything new calls songCreateFromDraft();
+ *   7. anything new stores a page file, which would have no copy (#2457).
  *
  * The files, tables, columns and song-writing functions are worked out from the
  * tree. What is allowed is listed below, exactly: a new use fails until somebody
@@ -333,6 +334,22 @@ check('exactly the listed callers', $callers === [
     'public_html/includes/import_inbox_decide.php importItemAccept',   /* accepting a song in the inbox */
     'public_html/manage/editor/api2.php (file scope)',                 /* the editor's first save of a new song */
 ], 'found: ' . implode(', ', $callers));
+
+/* ---- 7. page files (#2457) -------------------------------------------- */
+echo "\n7. Page files are stored only by the Archive's picture fetch\n";
+$newStore = 'A new way to store page files needs the copy in docs/plans/book-import-safety-2457-2459.md part 2b first.';
+$fileCallers = [];
+$fileInserts = [];
+foreach ($stripped as $rel => $code) {
+    if (in_array('importFileStore', guardCalls($code), true)) { $fileCallers[] = $rel; }
+    $n = preg_match_all('/\b(?:INSERT(?:\s+IGNORE)?|REPLACE)\s+INTO\s+`?tblImportFiles\b/i', $code);
+    if ($n > 0) { $fileInserts[$rel] = $n; }
+}
+sort($fileCallers);
+check('importFileStore() is called only by the Archive code', $fileCallers === ['public_html/includes/import_inbox_archive.php'],
+    $newStore . "\ncalled from: " . implode(', ', $fileCallers));
+check('only importFileStore() adds a page file', $fileInserts === ['public_html/includes/import_inbox_files.php' => 1],
+    $newStore . "\nadded by: " . json_encode($fileInserts));
 
 echo "\n" . ($failures === 0 ? 'All import inbox guard checks passed.' : "$failures check(s) FAILED.") . "\n";
 exit($failures === 0 ? 0 : 1);

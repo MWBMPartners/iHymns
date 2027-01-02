@@ -1212,6 +1212,9 @@ foreach ($sections as $s) {
                     <p>
                         Writers and tune names read from the page are saved only if you tick <strong>This name is right</strong>. Lines that have chords or notes are changed in the song editor after accepting. If someone switches the songbook on before the import is finished, songs cannot be accepted until it is switched off again.
                     </p>
+                    <p>
+                        Pictures of book pages are not in the database backup. They are fetched again from the Internet Archive when needed.
+                    </p>
                 </section>
 
                 <section id="lyrics-review" class="help-section card-admin mb-4">
