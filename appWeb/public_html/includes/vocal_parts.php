@@ -2098,13 +2098,20 @@ function vocalPartsRequirePlainFields(array $input, array $keys): void
  * gender or import id, and no line or word that one part sings and the other
  * echoes. Anything else stays as two parts. Call inside the merge transaction.
  *
+ * Both parts are locked first, so neither can be deleted half way through. A
+ * gender, import details or source that only the removed part (or part-line)
+ * had is copied to the kept one. A source of 'ihymns' counts as having one:
+ * copying an import's source onto a hand-made part would let a later import
+ * delete it.
+ *
  * @param list<int> $movedIds  parts the merge has just moved to `$musicianId`
- * @return int  parts combined away
+ * @return array<string,list<array<string,mixed>>>  the rows removed, by table,
+ *         as they were, for the merge report (#2599)
  */
-function vocalPartsCombineAfterMerge(\mysqli $db, array $movedIds, int $musicianId, string $name): int
+function vocalPartsCombineAfterMerge(\mysqli $db, array $movedIds, int $musicianId, string $name): array
 {
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'lyric_rounds.php';
-    $rows = static function (string $sql, string $types, int|string ...$args) use ($db): array {
+    $rows = static function (string $sql, string $types, int|string|null ...$args) use ($db): array {
         $stmt = $db->prepare($sql);
         bindParamSafe('vocalPartsCombineAfterMerge', $stmt, $types, ...$args);
         $stmt->execute();
@@ -2117,7 +2124,7 @@ function vocalPartsCombineAfterMerge(\mysqli $db, array $movedIds, int $musician
 
     $assigned = ['tblLyricLineVocalParts' => 'LineId', 'tblLyricWordVocalParts' => 'WordId'];
     $spans = vocalPartsSpansReady($db);
-    $combined = 0;
+    $removed = [];
     sort($movedIds);
     foreach ($movedIds as $dropId) {
         $drop = $one((int)$dropId);
@@ -2125,8 +2132,14 @@ function vocalPartsCombineAfterMerge(\mysqli $db, array $movedIds, int $musician
             continue;
         }
         $keepId = vocalPartsFindMatch($db, (int)$drop['LyricsId'], (string)$drop['PartKind'], $drop['Label'], $musicianId, $name, (int)$drop['Id'], false);
-        $keep = $keepId === null ? null : $one($keepId);
-        if ($keep === null
+        if ($keepId === null) {
+            continue;
+        }
+        /* Read both again with a lock: this sees a delete or edit made since. */
+        $both = array_column($rows('SELECT * FROM `tblVocalParts` WHERE `Id` IN (?, ?) ORDER BY `Id` FOR UPDATE', 'ii', (int)$drop['Id'], $keepId), null, 'Id');
+        $drop = $both[(int)$drop['Id']] ?? null;
+        $keep = $both[$keepId] ?? null;
+        if ($drop === null || $keep === null || (int)$keep['MusicianId'] !== $musicianId
             || !vocalPartsSameText($db, $keep['Label'], $drop['Label'])
             || ($keep['Gender'] !== null && $drop['Gender'] !== null && $keep['Gender'] !== $drop['Gender'])
             || ((string)$keep['TtmlAgentId'] !== '' && (string)$drop['TtmlAgentId'] !== '')) {
@@ -2137,15 +2150,27 @@ function vocalPartsCombineAfterMerge(\mysqli $db, array $movedIds, int $musician
         /* Table and column names below are the fixed ones above, never input. */
         foreach ($assigned as $table => $col) {
             if ($rows("SELECT 1 FROM `{$table}` a JOIN `{$table}` b ON b.`{$col}` = a.`{$col}`
-                        WHERE a.`VocalPartId` = ? AND b.`VocalPartId` = ? AND a.`IsBackground` <> b.`IsBackground` LIMIT 1", 'ii', $from, $to)) {
+                        WHERE a.`VocalPartId` = ? AND b.`VocalPartId` = ? AND a.`IsBackground` <> b.`IsBackground` LIMIT 1 FOR UPDATE", 'ii', $from, $to)) {
                 continue 2;
             }
         }
         foreach (array_keys($assigned) as $table) {
             /* IGNORE leaves a line both parts already cover; the delete below removes that spare row. */
             $rows("UPDATE IGNORE `{$table}` SET `VocalPartId` = ? WHERE `VocalPartId` = ?", 'ii', $to, $from);
+            foreach ($rows("SELECT * FROM `{$table}` WHERE `VocalPartId` = ? FOR UPDATE", 'i', $from) as $r) {
+                $removed[$table][] = $r;
+            }
         }
         if ($spans) {
+            $same = 'b.`LineId` = a.`LineId` AND b.`StartOffset` = a.`StartOffset` AND b.`EndOffset` = a.`EndOffset`
+                     AND b.`IsBackground` = a.`IsBackground`';
+            foreach ($rows("SELECT DISTINCT a.* FROM `tblLyricLineVocalSpans` a JOIN `tblLyricLineVocalSpans` b ON {$same}
+                             WHERE a.`VocalPartId` = ? AND b.`VocalPartId` = ? FOR UPDATE", 'ii', $from, $to) as $r) {
+                $removed['tblLyricLineVocalSpans'][] = $r;
+            }
+            $rows("UPDATE `tblLyricLineVocalSpans` b JOIN `tblLyricLineVocalSpans` a ON {$same}
+                      SET b.`MetaJson` = COALESCE(b.`MetaJson`, a.`MetaJson`), b.`Source` = IF(b.`Source` = '', a.`Source`, b.`Source`)
+                    WHERE a.`VocalPartId` = ? AND b.`VocalPartId` = ?", 'ii', $from, $to);
             $rows('DELETE a FROM `tblLyricLineVocalSpans` a JOIN `tblLyricLineVocalSpans` b
                        ON b.`LineId` = a.`LineId` AND b.`StartOffset` = a.`StartOffset` AND b.`EndOffset` = a.`EndOffset`
                           AND b.`IsBackground` = a.`IsBackground`
@@ -2155,13 +2180,16 @@ function vocalPartsCombineAfterMerge(\mysqli $db, array $movedIds, int $musician
         if (lyricRoundsReady($db)) {
             $rows('UPDATE `tblLyricRoundVoices` SET `VocalPartId` = ? WHERE `VocalPartId` = ?', 'ii', $to, $from);
         }
+        $removed['tblVocalParts'][] = $drop;
         $rows('DELETE FROM `tblVocalParts` WHERE `Id` = ?', 'i', $from);
+        /* After the delete, so the import id below cannot clash with it. */
+        $rows("UPDATE `tblVocalParts` SET `Gender` = COALESCE(`Gender`, ?), `MetaJson` = COALESCE(`MetaJson`, ?),
+                      `Source` = IF(`Source` = '', ?, `Source`) WHERE `Id` = ?", 'sssi', $drop['Gender'], $drop['MetaJson'], (string)$drop['Source'], $to);
         if ((string)$drop['TtmlAgentId'] !== '') {
             $rows('UPDATE `tblVocalParts` SET `TtmlAgentId` = ? WHERE `Id` = ?', 'si', (string)$drop['TtmlAgentId'], $to);
         }
-        $combined++;
     }
-    return $combined;
+    return $removed;
 }
 
 /** A typed singer name, ready to match or store: repeated spaces become one. */

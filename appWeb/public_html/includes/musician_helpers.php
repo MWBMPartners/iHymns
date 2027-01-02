@@ -2448,7 +2448,7 @@ function musicianReconcileCreditNameBytes(\mysqli $db): array
  * @param int     $sourceId tblMusicians.Id — the row that will be DELETED.
  * @param int     $targetId tblMusicians.Id — the row that survives.
  * @param array{keepLinkIds?:?list<int>,keepIpiIds?:?list<int>} $opts Left out or null = move all.
- * @return array{sourceName:string,targetName:string,affected:array<string,int>,linksKept:int,linksDropped:int,ipiKept:int,ipiDropped:int,aliasesMoved:int,relationsMoved:int,sourceNameAliased:bool,fieldsFilled:list<string>,removedRows:array<string,list<array<string,mixed>>>,removedRecord:array<string,mixed>}
+ * @return array{sourceName:string,targetName:string,affected:array<string,int>,linksKept:int,linksDropped:int,ipiKept:int,ipiDropped:int,aliasesMoved:int,relationsMoved:int,sourceNameAliased:bool,fieldsFilled:list<string>,removedRows:array<string,list<array<string,mixed>>>,removedRecord:array<string,mixed>,partsCombined:int}
  * @throws \InvalidArgumentException on any refusal (missing side / same id / not found).
  */
 function musicianMergeExecute(\mysqli $db, int $sourceId, int $targetId, array $opts = []): array
@@ -2601,6 +2601,7 @@ function musicianMergeExecute(\mysqli $db, int $sourceId, int $targetId, array $
         /* #2597 - singing parts that name the source move to the surviving
            musician BEFORE the delete, which would otherwise empty the link. */
         require_once __DIR__ . DIRECTORY_SEPARATOR . 'vocal_parts.php';
+        $combinedRows = [];
         if (vocalPartsTablesReady($db)) {
             $stmt = $db->prepare('SELECT `Id` FROM `tblVocalParts` WHERE `MusicianId` = ?');
             $stmt->bind_param('i', $sourceId);
@@ -2612,7 +2613,7 @@ function musicianMergeExecute(\mysqli $db, int $sourceId, int $targetId, array $
             $stmt->execute();
             $stmt->close();
             /* #2606 - two parts that are now the same singer become one. */
-            vocalPartsCombineAfterMerge($db, $movedParts, $targetId, $targetName);
+            $combinedRows = vocalPartsCombineAfterMerge($db, $movedParts, $targetId, $targetName);
         }
 
         /* #2599 - every other table that points at a musician, worked out from
@@ -2733,6 +2734,10 @@ function musicianMergeExecute(\mysqli $db, int $sourceId, int $targetId, array $
             $stmt->close();
         }
         $removedRows = array_map('array_values', $removedRows);
+        /* #2606 - what combining identical singing parts removed. */
+        foreach ($combinedRows as $tbl => $rows) {
+            $removedRows[$tbl] = array_merge($removedRows[$tbl] ?? [], $rows);
+        }
 
         /* Drop the source registry row. Cascade removes any child rows
            we chose not to migrate (links/IPI not kept, plus any alias/
@@ -2850,6 +2855,7 @@ function musicianMergeExecute(\mysqli $db, int $sourceId, int $targetId, array $
         'fieldsFilled'      => $fieldsFilled,
         // #2599 - what was not moved, as it was before the merge.
         'removedRows'       => $removedRows,
+        'partsCombined'     => count($combinedRows['tblVocalParts'] ?? []),
         'removedRecord'     => $removedRecord,
     ];
 }

@@ -276,6 +276,47 @@ vocalPartsUpsert($db, $s, ['musicianId' => $fi]);
 musicianMergeExecute($db, $ed, $fi);
 chk('parts with different wording stay two', count($parts($s)) === 2);
 
+/* nothing the removed part held is lost, and the report says what went */
+[$s, $l] = $newSong();
+$gi = $musician('Keep Source');
+$ha = $musician('Keep Target');
+$pa = vocalPartsUpsert($db, $s, ['kind' => 'lead', 'musicianId' => $gi, 'gender' => 'female']);
+$pb = vocalPartsUpsert($db, $s, ['kind' => 'lead', 'musicianId' => $ha]);
+$db->query("UPDATE `tblVocalParts` SET `MetaJson` = '{\"from\": \"part\"}' WHERE `Id` = {$pa['id']}");
+vocalPartsAssignLines($db, $s, [$l[0]], [$pa['id']]);
+vocalPartsAssignLines($db, $s, [$l[0]], [$pb['id']], 'add');
+vocalPartsSpanUpsert($db, $s, ['lineId' => $l[1], 'partId' => $pa['id'], 'start' => 0, 'end' => 3]);
+vocalPartsSpanUpsert($db, $s, ['lineId' => $l[1], 'partId' => $pb['id'], 'start' => 0, 'end' => 3]);
+$db->query("UPDATE `tblLyricLineVocalSpans` SET `MetaJson` = '{\"from\": \"span\"}' WHERE `VocalPartId` = {$pa['id']}");
+$report = musicianMergeExecute($db, $gi, $ha);
+$kept = $row($pb['id']);
+chk('the kept part takes the gender it did not have', $kept['Gender'] === 'female', (string)$kept['Gender']);
+chk('and the extra import details', str_contains((string)$kept['MetaJson'], 'part'), (string)$kept['MetaJson']);
+chk('and keeps its own source', $kept['Source'] === 'ihymns');
+$meta = (string)$db->query("SELECT `MetaJson` FROM `tblLyricLineVocalSpans` WHERE `VocalPartId` = {$pb['id']}")->fetch_row()[0];
+chk('a duplicate part-line hands over its details', str_contains($meta, 'span'), $meta);
+chk('the report counts the combined part', ($report['partsCombined'] ?? null) === 1);
+$gone = $report['removedRows'];
+chk('and lists the removed part', ($gone['tblVocalParts'][0]['Id'] ?? 0) == $pa['id'], json_encode(array_keys($gone)));
+chk('and the removed line row and part-line row', count($gone['tblLyricLineVocalParts'] ?? []) === 1 && count($gone['tblLyricLineVocalSpans'] ?? []) === 1);
+
+/* both parts are locked, so neither can be deleted half way through */
+[$s] = $newSong();
+$io = $musician('Lock Source');
+$ju = $musician('Lock Target');
+vocalPartsUpsert($db, $s, ['kind' => 'lead', 'musicianId' => $io]);
+$pb = vocalPartsUpsert($db, $s, ['kind' => 'lead', 'musicianId' => $ju]);
+$dropId = (int)$db->query("SELECT `Id` FROM `tblVocalParts` WHERE `MusicianId` = {$io}")->fetch_row()[0];
+$db->query("UPDATE `tblVocalParts` SET `MusicianId` = {$ju}, `SingerName` = 'Lock Target' WHERE `Id` = {$dropId}");
+$other = new mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME, (int)DB_PORT);
+$other->query('SET SESSION innodb_lock_wait_timeout = 1');
+$db->begin_transaction();
+vocalPartsCombineAfterMerge($db, [$dropId], $ju, 'Lock Target');
+try { $other->query("DELETE FROM `tblVocalParts` WHERE `Id` = {$pb['id']}"); $held = false; } catch (\mysqli_sql_exception $e) { $held = $e->getCode() === 1205; }
+$db->rollback();
+$other->close();
+chk('the kept part cannot be deleted while it is being combined', $held);
+
 /* a singer used only as a round voice joins Musicians */
 [$s, $l] = $newSong();
 $rv = vocalPartsUpsert($db, $s, ['singerName' => 'Round Only']);
