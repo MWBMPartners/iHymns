@@ -497,6 +497,17 @@ function _bulkImport_saveSong(\mysqli $db, array $song): array
            constant count (rule #5 — the only legitimate interpolation into
            SQL); every value is bound. SongbookName denorm column dropped
            (WS-E #1013 ph2). */
+        /* #2598 — store the songbook's own spelling ("Misc", not "MISC"): the
+           lookup ignores capitals. */
+        /* @disabled-visible: song creation (#1765) — a publicly disabled book is
+           still a valid place for an admin to import into. */
+        $abbrStmt = $db->prepare('SELECT Abbreviation FROM tblSongbooks WHERE Abbreviation = ? LIMIT 1');
+        $abbrStmt->bind_param('s', $songbookAbbr);
+        $abbrStmt->execute();
+        $abbrRow = $abbrStmt->get_result()->fetch_row();
+        $abbrStmt->close();
+        if ($abbrRow) { $songbookAbbr = (string)$abbrRow[0]; }
+
         $cols  = ['SongId', 'Number', 'Title', 'SongbookAbbr', 'Language',
                   'Copyright', 'TuneName', 'Ccli', 'Iswc', 'Verified',
                   'LyricsPublicDomain', 'MusicPublicDomain', 'HasAudio',
