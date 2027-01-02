@@ -1267,9 +1267,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') !=
                         // #1800 C2 — COALESCE-fill: which empty target fields got backfilled from the source.
                         'fields_filled'     => $report['fieldsFilled'],
                     ],
+                    // #2599 - the only copy of what the merge did not move.
+                    'removed_rows'   => $report['removedRows'],
+                    'removed_record' => $report['removedRecord'],
                 ]);
                 $totalRenamed = array_sum($report['affected']);
                 $success = "Merged '{$report['sourceName']}' → '{$report['targetName']}' ({$totalRenamed} song-credit row(s) re-pointed).";
+                $removedCount = array_sum(array_map('count', $report['removedRows']));
+                if ($removedCount > 0) {
+                    $success .= " {$removedCount} linked row(s) were not moved (the kept record already had its own, or it was unticked); a copy is in the activity log.";
+                }
                 if ($report['fieldsFilled']) {
                     $success .= ' ' . count($report['fieldsFilled']) . ' empty field(s) on the survivor filled from the merged record.';
                 }

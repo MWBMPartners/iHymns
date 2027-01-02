@@ -2448,7 +2448,7 @@ function musicianReconcileCreditNameBytes(\mysqli $db): array
  * @param int     $sourceId tblMusicians.Id — the row that will be DELETED.
  * @param int     $targetId tblMusicians.Id — the row that survives.
  * @param array{keepLinkIds?:list<int>,keepIpiIds?:list<int>} $opts
- * @return array{sourceName:string,targetName:string,affected:array<string,int>,linksKept:int,linksDropped:int,ipiKept:int,ipiDropped:int,aliasesMoved:int,relationsMoved:int,sourceNameAliased:bool,fieldsFilled:list<string>}
+ * @return array{sourceName:string,targetName:string,affected:array<string,int>,linksKept:int,linksDropped:int,ipiKept:int,ipiDropped:int,aliasesMoved:int,relationsMoved:int,sourceNameAliased:bool,fieldsFilled:list<string>,removedRows:array<string,list<array<string,mixed>>>,removedRecord:array<string,mixed>}
  * @throws \InvalidArgumentException on any refusal (missing side / same id / not found).
  */
 function musicianMergeExecute(\mysqli $db, int $sourceId, int $targetId, array $opts = []): array
@@ -2568,7 +2568,7 @@ function musicianMergeExecute(\mysqli $db, int $sourceId, int $targetId, array $
             $toMove = array_intersect($keepIpiIds, array_map('intval', $sourceIpiIds));
             if ($toMove) {
                 $upd = $db->prepare(
-                    'UPDATE tblMusicianIdentifiers SET MusicianId = ? WHERE Id = ? AND MusicianId = ?'
+                    'UPDATE IGNORE tblMusicianIdentifiers SET MusicianId = ? WHERE Id = ? AND MusicianId = ?'
                 );
                 foreach ($toMove as $iid) {
                     $upd->bind_param('iii', $targetId, $iid, $sourceId);
@@ -2580,54 +2580,58 @@ function musicianMergeExecute(\mysqli $db, int $sourceId, int $targetId, array $
         }
         $ipiDropped = max(0, count($sourceIpiIds) - $ipiKept);
 
-        /* #1785 C5 — carry the source's ALIASES + RELATIONS onto the
-           target BEFORE the DELETE below, instead of letting the
-           ON DELETE CASCADE on tblMusicianAliases /
-           tblMusicianRelations silently destroy them (the second
-           #1796 defect: today a merge quietly erases a source's AKA
-           names and any band/member relations with no way to recover
-           them). Both are existence-gated (rule #9) — an install that
-           hasn't run the aliases/relations migrations yet just skips
-           straight to the DELETE, unchanged from before this hardening. */
-        $aliasesMoved     = 0;
-        $relationsMoved   = 0;
+        /* #2597 - singing parts that name the source move to the surviving
+           musician BEFORE the delete, which would otherwise empty the link. */
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'vocal_parts.php';
+        if (vocalPartsTablesReady($db)) {
+            $stmt = $db->prepare('UPDATE `tblVocalParts` SET `MusicianId` = ?, `SingerName` = ? WHERE `MusicianId` = ?');
+            $stmt->bind_param('isi', $targetId, $targetName, $sourceId);
+            $stmt->execute();
+            $stmt->close();
+        }
+
+        /* #2599 - every other table that points at a musician, worked out from
+           the database's own foreign keys, so a new table is moved too. UPDATE
+           IGNORE leaves behind only a row that would clash with one the kept
+           record already has: the kept record's row wins. */
+        $refs  = musicianReferenceColumns($db);
+        $moved = [];
+        foreach ($refs as [$tbl, $col]) {
+            $key = strtolower($tbl);
+            if ($key === 'tblmusicianexternallinks' || $key === 'tblmusicianidentifiers') {
+                continue; // the curator chose these above
+            }
+            if ($key === 'tblmusicianduplicatesdismissed') {
+                /* "These two are different people" is stored as a pair, lower id
+                   first, so the pair is written again for the kept record. */
+                $other = $col === 'MusicianIdA' ? 'MusicianIdB' : 'MusicianIdA';
+                $stmt = $db->prepare(
+                    "INSERT IGNORE INTO `{$tbl}` (`MusicianIdA`, `MusicianIdB`, `DismissedBy`, `DismissedAt`, `Reason`)
+                     SELECT LEAST(`{$other}`, ?), GREATEST(`{$other}`, ?), `DismissedBy`, `DismissedAt`, `Reason`
+                       FROM `{$tbl}` WHERE `{$col}` = ? AND `{$other}` <> ?"
+                );
+                $stmt->bind_param('iiii', $targetId, $targetId, $sourceId, $targetId);
+            } elseif ($key === 'tblmusicianrelations') {
+                /* A relation between the two records would become a musician
+                   related to themselves, so it is not moved. */
+                $other = $col === 'SubjectMusicianId' ? 'ObjectMusicianId' : 'SubjectMusicianId';
+                $stmt = $db->prepare(
+                    "UPDATE IGNORE `{$tbl}` SET `{$col}` = ? WHERE `{$col}` = ? AND `{$other}` NOT IN (?, ?)"
+                );
+                $stmt->bind_param('iiii', $targetId, $sourceId, $sourceId, $targetId);
+            } else {
+                $stmt = $db->prepare("UPDATE IGNORE `{$tbl}` SET `{$col}` = ? WHERE `{$col}` = ?");
+                $stmt->bind_param('ii', $targetId, $sourceId);
+            }
+            $stmt->execute();
+            $moved[$key] = ($moved[$key] ?? 0) + $stmt->affected_rows;
+            $stmt->close();
+        }
+        $aliasesMoved      = $moved['tblmusicianaliases'] ?? 0;
+        $relationsMoved    = $moved['tblmusicianrelations'] ?? 0;
         $sourceNameAliased = false;
 
         if (musicianAliasesTableExists($db)) {
-            /* Existing target alias NAMES, for uq_musician_name
-               (MusicianId, Name) collision-checking — a source alias
-               whose Name the target already carries is left to
-               cascade-delete with the source row rather than throwing
-               under mysqli's STRICT reporting. */
-            $stmt = $db->prepare('SELECT Name FROM tblMusicianAliases WHERE MusicianId = ?');
-            $stmt->bind_param('i', $targetId);
-            $stmt->execute();
-            $targetAliasNames = array_column($stmt->get_result()->fetch_all(MYSQLI_ASSOC), 'Name');
-            $stmt->close();
-            $targetAliasNameSet = array_flip($targetAliasNames);
-
-            $stmt = $db->prepare('SELECT Id, Name FROM tblMusicianAliases WHERE MusicianId = ?');
-            $stmt->bind_param('i', $sourceId);
-            $stmt->execute();
-            $sourceAliases = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
-            $stmt->close();
-
-            if ($sourceAliases) {
-                $moveAlias = $db->prepare('UPDATE tblMusicianAliases SET MusicianId = ? WHERE Id = ?');
-                foreach ($sourceAliases as $al) {
-                    $alName = (string)$al['Name'];
-                    if (isset($targetAliasNameSet[$alName])) {
-                        continue; // uq_musician_name collision on the target — skip, cascades away with the source
-                    }
-                    $alId = (int)$al['Id'];
-                    $moveAlias->bind_param('ii', $targetId, $alId);
-                    $moveAlias->execute();
-                    $aliasesMoved += $moveAlias->affected_rows;
-                    $targetAliasNameSet[$alName] = true; // source's own aliases are already unique (uq_musician_name), but stay defensive
-                }
-                $moveAlias->close();
-            }
-
             /* Item 4 — preserve the SOURCE's canonical name as a target
                alias, so a curator who remembers the pre-merge spelling
                can still find this person by it (names outlive rows, the
@@ -2656,92 +2660,26 @@ function musicianMergeExecute(\mysqli $db, int $sourceId, int $targetId, array $
             }
         }
 
-        if (musicianMembersTableExists($db)) {
-            /* Existing target SUBJECT-side relations, for
-               uq_subject_object_rel (SubjectMusicianId, ObjectMusicianId,
-               RelationType, DateFrom) collision-checking. A NULL DateFrom
-               is never a collision key — MySQL/MariaDB treat every NULL
-               as distinct inside a UNIQUE key (schema.sql's own comment
-               on this index), so an undated relation can always move. */
-            $stmt = $db->prepare('SELECT ObjectMusicianId, RelationType, DateFrom FROM tblMusicianRelations WHERE SubjectMusicianId = ?');
-            $stmt->bind_param('i', $targetId);
-            $stmt->execute();
-            $targetSubjectKeys = [];
-            foreach ($stmt->get_result()->fetch_all(MYSQLI_ASSOC) as $r) {
-                if ($r['DateFrom'] === null) { continue; }
-                $targetSubjectKeys[$r['ObjectMusicianId'] . "\x1f" . $r['RelationType'] . "\x1f" . $r['DateFrom']] = true;
-            }
-            $stmt->close();
+        /* #2599 - whatever still points at the source is about to be removed or
+           unlinked (a clash, or a link the curator unticked). Read it first, with
+           the record itself, so the report and the activity log hold a copy. */
+        $stmt = $db->prepare('SELECT * FROM tblMusicians WHERE Id = ?');
+        $stmt->bind_param('i', $sourceId);
+        $stmt->execute();
+        $removedRecord = $stmt->get_result()->fetch_assoc() ?: [];
+        $stmt->close();
 
-            $stmt = $db->prepare('SELECT ObjectMusicianId, RelationType, DateFrom FROM tblMusicianRelations WHERE ObjectMusicianId = ?');
-            $stmt->bind_param('i', $targetId);
-            $stmt->execute();
-            $targetObjectKeys = [];
-            foreach ($stmt->get_result()->fetch_all(MYSQLI_ASSOC) as $r) {
-                if ($r['DateFrom'] === null) { continue; }
-                $targetObjectKeys[$r['SubjectMusicianId'] . "\x1f" . $r['RelationType'] . "\x1f" . $r['DateFrom']] = true;
-            }
-            $stmt->close();
-
-            /* Subject-side: source is the Group/subject of a relation
-               (e.g. source IS a group whose members need to carry over
-               onto the target). */
-            $stmt = $db->prepare('SELECT Id, ObjectMusicianId, RelationType, DateFrom FROM tblMusicianRelations WHERE SubjectMusicianId = ?');
+        $removedRows = [];
+        foreach ($refs as [$tbl, $col]) {
+            $stmt = $db->prepare("SELECT * FROM `{$tbl}` WHERE `{$col}` = ?");
             $stmt->bind_param('i', $sourceId);
             $stmt->execute();
-            $sourceSubjectRows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
-            $stmt->close();
-            if ($sourceSubjectRows) {
-                $moveSubject = $db->prepare('UPDATE tblMusicianRelations SET SubjectMusicianId = ? WHERE Id = ?');
-                foreach ($sourceSubjectRows as $r) {
-                    // Re-pointing would create a self-relation (target <-> target) — skip, cascades away.
-                    if ((int)$r['ObjectMusicianId'] === $targetId) { continue; }
-                    if ($r['DateFrom'] !== null) {
-                        $key = $r['ObjectMusicianId'] . "\x1f" . $r['RelationType'] . "\x1f" . $r['DateFrom'];
-                        if (isset($targetSubjectKeys[$key])) { continue; } // uq_subject_object_rel collision
-                    }
-                    $relId = (int)$r['Id'];
-                    $moveSubject->bind_param('ii', $targetId, $relId);
-                    $moveSubject->execute();
-                    $relationsMoved += $moveSubject->affected_rows;
-                }
-                $moveSubject->close();
+            foreach ($stmt->get_result()->fetch_all(MYSQLI_ASSOC) as $r) {
+                $removedRows[$tbl][(int)$r['Id']] = $r;
             }
-
-            /* Object-side: source is an individual MEMBER/OBJECT of some
-               other group (e.g. source is a member whose group
-               memberships need to carry over onto the target). */
-            $stmt = $db->prepare('SELECT Id, SubjectMusicianId, RelationType, DateFrom FROM tblMusicianRelations WHERE ObjectMusicianId = ?');
-            $stmt->bind_param('i', $sourceId);
-            $stmt->execute();
-            $sourceObjectRows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
-            $stmt->close();
-            if ($sourceObjectRows) {
-                $moveObject = $db->prepare('UPDATE tblMusicianRelations SET ObjectMusicianId = ? WHERE Id = ?');
-                foreach ($sourceObjectRows as $r) {
-                    if ((int)$r['SubjectMusicianId'] === $targetId) { continue; } // would self-relate — skip
-                    if ($r['DateFrom'] !== null) {
-                        $key = $r['SubjectMusicianId'] . "\x1f" . $r['RelationType'] . "\x1f" . $r['DateFrom'];
-                        if (isset($targetObjectKeys[$key])) { continue; } // uq_subject_object_rel collision
-                    }
-                    $relId = (int)$r['Id'];
-                    $moveObject->bind_param('ii', $targetId, $relId);
-                    $moveObject->execute();
-                    $relationsMoved += $moveObject->affected_rows;
-                }
-                $moveObject->close();
-            }
-        }
-
-        /* #2597 - singing parts that name the source move to the surviving
-           musician BEFORE the delete, which would otherwise empty the link. */
-        require_once __DIR__ . DIRECTORY_SEPARATOR . 'vocal_parts.php';
-        if (vocalPartsTablesReady($db)) {
-            $stmt = $db->prepare('UPDATE `tblVocalParts` SET `MusicianId` = ?, `SingerName` = ? WHERE `MusicianId` = ?');
-            $stmt->bind_param('isi', $targetId, $targetName, $sourceId);
-            $stmt->execute();
             $stmt->close();
         }
+        $removedRows = array_map('array_values', $removedRows);
 
         /* Drop the source registry row. Cascade removes any child rows
            we chose not to migrate (links/IPI not kept, plus any alias/
@@ -2857,7 +2795,27 @@ function musicianMergeExecute(\mysqli $db, int $sourceId, int $targetId, array $
         // target field was already non-empty, or the source's own values
         // were all empty too).
         'fieldsFilled'      => $fieldsFilled,
+        // #2599 - what was not moved, as it was before the merge.
+        'removedRows'       => $removedRows,
+        'removedRecord'     => $removedRecord,
     ];
+}
+
+/**
+ * Every column that has a foreign key to tblMusicians.Id, as [table, column].
+ * Read from the database itself so that a new table is not forgotten (#2599).
+ *
+ * @return list<array{0:string,1:string}>
+ */
+function musicianReferenceColumns(\mysqli $db): array
+{
+    $res = $db->query(
+        "SELECT `TABLE_NAME`, `COLUMN_NAME` FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE
+          WHERE `TABLE_SCHEMA` = DATABASE() AND `REFERENCED_TABLE_SCHEMA` = DATABASE()
+            AND LOWER(`REFERENCED_TABLE_NAME`) = 'tblmusicians' AND LOWER(`REFERENCED_COLUMN_NAME`) = 'id'
+          ORDER BY `TABLE_NAME`, `COLUMN_NAME`"
+    );
+    return $res->fetch_all(MYSQLI_NUM);
 }
 
 /**

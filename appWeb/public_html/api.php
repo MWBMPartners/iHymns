@@ -22347,9 +22347,13 @@ if ($action !== null) {
                         // #1800 C2 — COALESCE-fill: which empty target fields got backfilled from the source.
                         'fields_filled'       => $fieldsFilled,
                     ],
+                    // #2599 - the only copy of what the merge did not move.
+                    'removed_rows'   => $report['removedRows'],
+                    'removed_record' => $report['removedRecord'],
                 ]);
 
                 sendJson([
+                    'removed_rows'          => $report['removedRows'], // #2599
                     'ok'                    => true,
                     'source_id'             => $sourceId,
                     'target_id'             => $targetId,

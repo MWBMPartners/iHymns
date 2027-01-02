@@ -15687,11 +15687,14 @@ paths:
       summary: Collapse two registry entries into one
       description: |
         Re-points every song-credit row from the source name to the
-        target name across all five song-credit tables, migrates the
-        chosen child rows from source → target, then deletes the
-        source registry row. The FK ON DELETE CASCADE on
-        `tblMusicianLinks` / `tblMusicianIPI` drops any
-        child rows the caller chose not to migrate.
+        target name, moves everything else that points at the source
+        musician (publishers, tune credits, songbook compilers, aliases,
+        relations and so on) to the target, then deletes the source
+        registry row. Only the links and identifiers listed in
+        `keep_link_ids` / `keep_ipi_ids` are moved. Where the target
+        already has a row that would clash, the target's is kept. Rows
+        not moved are returned in `removed_rows` and written to the
+        activity log.
       security:
         - bearerAuth: []
       parameters:
@@ -15739,6 +15742,7 @@ paths:
                   links_dropped:       { type: integer }
                   ipi_kept:            { type: integer }
                   ipi_dropped:         { type: integer }
+                  removed_rows:        { type: object, description: 'Rows of the source musician that were not moved, by table name, as they were before the merge.' }
         "400":
           description: Missing source_id / target_id, or they're equal
         "403":

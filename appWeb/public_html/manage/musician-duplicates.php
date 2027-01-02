@@ -178,6 +178,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                uses (plan §7 — "the existing key") so every merge, from
                either surface, shows up under one audit trail. */
             $logDupe('merge', (string)$survivorId, [
+                // #2599 - the only copy of what the merge did not move.
+                'removed_rows'   => $report['removedRows'],
+                'removed_record' => $report['removedRecord'],
                 'source' => ['id' => $duplicateId, 'name' => $report['sourceName']],
                 'target' => ['id' => $survivorId,  'name' => $report['targetName']],
                 'via'    => 'musician-duplicates-review',
