@@ -43,7 +43,8 @@ New `includes/room_keep.php`:
   Also `'no'` (the pass opens more than that right):
   - content lock on, the person's own licences lack `ccli`, and any song has a `require_licence: ccli` rule;
   - `song-media.php`: the entry check or the media-kind check refuses the person without the pass;
-  - `audio-media.php`, signing on: the entry check refuses the person without the pass.
+  - `audio-media.php`, signing on: the entry check or the level's audio right refuses the person without the pass;
+  - `bulk_audio`, content lock on: the level's audio right refuses the person without the pass.
 
   In every other case `'yes'`.
 - `roomKeepSend(?int $userId)`: gathers the facts through `pd_scope.php` and `access_context.php` (no second copy of

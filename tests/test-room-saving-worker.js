@@ -165,6 +165,16 @@ await scenario('audio, unchanged copy moved to a new address', {
     act: async (w) => w.message({ type: 'CACHE_AUDIO_URLS', urls: [ORIGIN + '/data/audio/MP-1.mp3?v=2'], songbook: 'MP' }),
 });
 
+console.log('a save that fails says so at once');
+for (const [keep, status, want] of [['no', 200, 1], ['yes', 500, 1], ['yes', 200, 0]]) {
+    const w = world(keep);
+    w.status['/api'] = status;
+    const replies = [];
+    w.handlers.message({ data: { type: 'CACHE_SONG', url: song, saved: true }, ports: [{ postMessage: (m) => replies.push(m) }], waitUntil() {}, source: null });
+    await settle();
+    ok(`CACHE_SONG answering "${keep}" with ${status}: ${want ? 'told it failed' : 'no failure sent'}`, replies.length === want, JSON.stringify(replies));
+}
+
 console.log('the fetch handler');
 await scenario('a song page that changed (manual updates)', {
     seed: async (w) => { await w.seed(n(w).SAVED_CACHE, song); },

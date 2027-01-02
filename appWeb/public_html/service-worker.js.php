@@ -2876,10 +2876,13 @@ self.addEventListener('message', (event) => {
         const isDeliberate = event.data.saved === true;
         const targetName = swSongCacheName(isDeliberate);
 
+        /* Save Offline sends a port: tell it at once when nothing was saved. */
+        const failed = () => event.ports?.[0]?.postMessage('failed');
+
         caches.open(targetName).then(async (cache) => {
             try {
                 const response = await fetch(event.data.url);
-                if (!response.ok || !swMayKeep(response)) return;
+                if (!response.ok || !swMayKeep(response)) { failed(); return; }
                 await cache.put(event.data.url, response);
 
                 if (isDeliberate) {
@@ -2900,6 +2903,7 @@ self.addEventListener('message', (event) => {
                 await Promise.all(doomed.map(k => cache.delete(k)));
             } catch (error) {
                 console.warn('[SW] Failed to cache song:', event.data.url, error.message);
+                failed();
             }
         });
     }

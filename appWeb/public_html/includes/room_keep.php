@@ -69,7 +69,7 @@ function roomKeepDecide(array $f): ?string
  * Does nothing when there is no room pass. Never throws.
  *
  * @param ?\Closure $allowedWithoutPass for a route that sends one file: its own checks run with no pass,
- *        true when they still allow it. Only asked when there is a pass.
+ *        true when they still allow it. Only asked when there is a pass and the church is licensed.
  */
 function roomKeepSend(?int $userId, ?\Closure $allowedWithoutPass = null): void
 {
@@ -83,9 +83,10 @@ function roomKeepSend(?int $userId, ?\Closure $allowedWithoutPass = null): void
             'pdRestricted'   => false,
             'lockOn'         => false,
             'lockOpens'      => false,
-            'passOpens'      => $allowedWithoutPass !== null && $allowedWithoutPass() !== true,
+            'passOpens'      => false,
         ];
         if ($facts['churchLicensed']) {
+            $facts['passOpens'] = $allowedWithoutPass !== null && $allowedWithoutPass() !== true;
             $facts['pdRuleOn'] = pdScopeRuleOn();
             if ($facts['pdRuleOn']) {
                 $facts['pdRestricted'] = pdScopeViewerState($userId, null) === 'restricted';

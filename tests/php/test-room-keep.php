@@ -204,6 +204,28 @@ if ($ctx === null) {
             $setting('audio_signing_enabled', '1');
             $file('A1: nor the signed audio file', $signed, 'no', $tokens['token2']);
             $setting('audio_signing_enabled', '0');
+            /* The whole-songbook audio list, and the signed file, for a level without audio. */
+            $db->query('UPDATE tblSongs SET HasAudio = 1 WHERE SongId = \'CP-2\'');
+            $list = static function (string $label, string $want, string $signedIn) use ($get): void {
+                $r = $get('/api.php?action=bulk_audio&songbook=CP', $signedIn);
+                $listed = count($r['data']['audio'] ?? []);
+                $ok = $listed > 0 && $r['keep'] === $want && ($want !== 'no' || $r['cache'] === 'private, no-store');
+                t($label . ($ok ? '' : ": $listed listed, said " . var_export($r['keep'], true) . ", {$r['cache']}"), $ok);
+            };
+            $rule(false);
+            $db->query("UPDATE tblUsers SET AccessTier = 'free' WHERE Id = 2");
+            foreach (['0' => 'signing off', '1' => 'signing on'] as $signing => $label) {
+                $setting('audio_signing_enabled', (string)$signing);
+                $list("free level, $label: the songbook audio list may not be kept", 'no', $tokens['token2']);
+            }
+            $file('free level, signing on: nor the signed audio file', $signed, 'no', $tokens['token2']);
+            $expect('free level, signing on: the words still may', 'yes', $tokens['token2']);
+            $db->query("UPDATE tblUsers SET AccessTier = 'premium' WHERE Id = 2");
+            $list('a level with audio, signing on: the list may be kept', 'yes', $tokens['token2']);
+            $file('a level with audio: and the signed file', $signed, 'yes', $tokens['token2']);
+            $setting('audio_signing_enabled', '0');
+            $list('a level with audio, signing off: the list may be kept', 'yes', $tokens['token2']);
+            $rule(true);
             $db->query('INSERT INTO tblOrganisationMembers (UserId, OrgId) VALUES (2, 1)');
             $expect('the same rule, a person with their own licence: yes', 'yes', $tokens['token2']);
             $file('and their audio: yes', $media, 'yes', $tokens['token2']);

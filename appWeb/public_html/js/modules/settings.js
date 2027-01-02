@@ -2112,14 +2112,17 @@ export class Settings {
            instead of the recency bucket the next song view would trim
            (#1597 RC1). */
         const apiUrl = `/api?page=song&id=${encodeURIComponent(songId)}`;
+        const reply = new MessageChannel();
+        let failed = false;
+        reply.port1.onmessage = () => { failed = true; };
         navigator.serviceWorker.controller.postMessage({
             type: 'CACHE_SONG',
             url: apiUrl,
             saved: true,
-        });
+        }, [reply.port2]);
 
         /* The service worker saves in its own time, so look every half second. Give up (and say so)
-           only after 20 seconds, so a slow connection is not told the save failed. */
+           when it says the save failed, or after 20 seconds, so a slow connection is not told it failed. */
         const deadline = Date.now() + 20000;
         const check = async () => {
             try {
@@ -2128,7 +2131,7 @@ export class Settings {
                     btn.classList.add('btn-success');
                     btn.innerHTML = '<i class="fa-solid fa-check me-1" aria-hidden="true"></i> <span>Saved Offline</span>';
                     btn.disabled = true;
-                } else if (Date.now() < deadline) {
+                } else if (!failed && Date.now() < deadline) {
                     setTimeout(check, 500);
                 } else {
                     btn.disabled = false;

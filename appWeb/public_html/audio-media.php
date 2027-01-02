@@ -133,10 +133,16 @@ if ($base === false
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_scope.php';
 pdScopeSetRequestUser(_audioMedia_resolveUserId());
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'room_keep.php';
-/* #2613: a web player signs in by cookie. With signing on, the song's rules are asked again without the
-   room pass; with it off this route checks no rule, so the pass opens nothing here. */
-roomKeepSend(_audioMedia_resolveUserId() ?? roomKeepSignedInUserId(), !audioSigningEnabled() ? null : static fn(): bool =>
-    (bool)checkContentAccess('song', contentAccessSongId($id), _audioMedia_resolveUserId(), 'PWA', null)['allowed']);
+/* #2613: a web player signs in by cookie. With signing on, the song's rules and the level's audio right
+   are asked again without the room pass; with it off this route checks neither, so the pass opens
+   nothing here. */
+roomKeepSend(_audioMedia_resolveUserId() ?? roomKeepSignedInUserId(), !audioSigningEnabled() ? null : static function () use ($id): bool {
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'content_gating.php';
+    $userId = _audioMedia_resolveUserId();
+    return (bool)checkContentAccess('song', contentAccessSongId($id), $userId, 'PWA', null)['allowed']
+        /* The level is the person's own, so a cookie sign-in counts here. */
+        && contentGatingMediaAllowed('audio', $userId ?? roomKeepSignedInUserId(), null);
+});
 try {
     $pdAllowed = pdScopeMediaAllowed(getDbMysqli(), $id);
 } catch (\Throwable $_e) {

@@ -2918,6 +2918,12 @@ if ($action !== null) {
                         if (!contentGatingMediaAllowed('audio', $audioUid, $audioPres)) {
                             $manifest = [];
                         }
+                        /* #2613 — where only the room pass brings audio, the list is not to be kept:
+                           the /data/audio/ files it names carry no header of their own. */
+                        if ($audioPres !== null) {
+                            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'room_keep.php';
+                            roomKeepSend($audioUid, static fn(): bool => contentGatingMediaAllowed('audio', $audioUid, null));
+                        }
                     }
 
                     /* #1358 — SEAL surviving audio URLs. When signing is ALSO on
