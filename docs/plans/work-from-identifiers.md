@@ -181,3 +181,98 @@ Neither question holds up the main fix.
 
 **Status (2 January 2027):** built for #2604 on branch `chore/llm-rules-v3.8.0` (owner answers D-258 and D-259). Not released.
 The database card "Work address redirects" must be run before pairs can be joined. The wiki database page is not yet updated.
+
+## 8. Remember which numbers came from a song (D-263) — plan, 2 January 2027, not built
+
+**The fault.** Row 10 replaces a Work's number when it equals the song's previous number. A song mistyped onto a Work with a
+hand-typed number passes that test, so correcting the song overwrites what the person typed, with no warning. The editor, the
+whole-song save and a Work holding only a CCLI number all take the same path.
+
+### The design
+
+**Keep the record on the link between the Work and the song, not on the Work.** Two nullable columns on `tblWorkSongs`:
+
+| Column | Holds |
+|---|---|
+| `IswcFromSong CHAR(15) NULL` | The ISWC that automatic linking put on this Work from this song |
+| `CcliFromSong VARCHAR(50) NULL` | The same for the CCLI number |
+
+**Extra condition for row 10:** every number being *replaced* must be recorded on this song's link, and the recorded value must
+be exactly the Work's value now. All of row 10's other conditions stay. Otherwise nothing changes and today's "Nothing was
+changed" warning is shown. If both numbers differ and only one came from the song, neither is changed.
+
+**Who writes it**
+
+- **Set** only by `_workAdminExecutePlan()`, when it puts a number on a Work (`create_work` or `fill_work`), and only for the
+  numbers written. Linking to a Work that already has the number records nothing.
+- **Cleared** whenever a Work is saved by a person, on Manage works or through `admin_work_update`, even if the number is
+  unchanged: saving counts as confirming. One place does it: `workPersistExtraFields()`, which both already call.
+
+**Why on the link**
+
+- Manage works deletes and re-adds a Work's links on every save. That wipes the record **even on sites still running older
+  code**, main included. Columns on `tblWorks` would not be wiped.
+- It belongs to one song. If that song leaves the Work, the record goes too, so another song's typo can never use it.
+- Joining pairs compares and copies whole `tblWorks` rows; new columns there would block joins and undo. These do not.
+
+### How each case is settled
+
+| Case | Result |
+|---|---|
+| Works that exist now | Both columns empty = unknown = treated as a person's. No backfill and no guessing |
+| Fresh install | Columns are in `schema.sql` |
+| Card not run yet | Columns are read as empty: nothing is replaced, only warned about. Nothing throws. So **D-258's following starts only after the card is run**, for numbers linked after that |
+| Older code making or filling a Work | Records nothing, so the number is treated as a person's |
+| Older code changing a Work's number | The recorded value no longer matches, so it is ignored |
+| Song ID changed (moved to another songbook) | The link row follows by its existing foreign key, record included |
+| Song removed and linked again; link made by hand | New row, empty record |
+| Restoring a song revision | Goes through the same linking and the same test |
+| Merging duplicate songs | A moved link keeps its record. The kept song must still have had that number itself |
+| Joining a pair, or undoing it | The ISWC moved by the person is not recorded, so it is theirs. The child's own CCLI record stays |
+| Imports, drafts, duplicated songs, linked-details copies | Same linking code, so numbers they put on a Work are recorded |
+| `backfill-works-from-iswc.php` | Records nothing; its numbers are never replaced automatically |
+
+**One gap while older code is live:** through the older `admin_work_update` **API** only, a person re-entering the *same* number
+leaves the record in place. A changed number is safe, and the Manage works page is safe. It closes as each site is updated.
+
+### Build steps (Sonnet, medium effort; review on Opus and by the other tool)
+
+1. **Failing tests first, decision** (`tests/php/test-work-link-plan.php`). Give the `m()` helper two optional last arguments,
+   `iswcFromSong` and `ccliFromSong` (default null), and pass matching values in the existing row 10 "follows" cases. Add, each
+   expecting nothing changed plus a warning: no record; a record of a different value; both numbers differ but one is recorded;
+   keys missing altogether. Add: a hand-typed ISWC with a song-filled CCLI number still follows a CCLI correction.
+2. **Failing tests first, database** (`tests/php/test-work-from-identifiers-db.php`). Each for one-field and whole-song saves:
+   - Hand-made Work with both numbers and no songs; mistype the CCLI onto it; correct it: both numbers stay, warning shown.
+   - The same for a Work with a CCLI number only, a Work with an ISWC only, and an ISWC slip.
+   - Whole-song save that fills the Work's empty ISWC and has the CCLI slip; then corrected: the hand-typed CCLI stays.
+   - A song makes the Work; a person saves it unchanged on Manage works (and, separately, by `admin_work_update`); the song's
+     number is then corrected: nothing changes.
+   - `admin_work_update` held open during the correction (`whileHolding()`): the person's number survives.
+   - Both columns dropped, in a server process started afterwards: linking still works, a correction only warns, no error.
+   - The existing "mistyped, then corrected" cases must still pass.
+3. **Database card.** `appWeb/.sql/migrate-work-song-number-source.php`, modelled on `migrate-work-redirects.php`: one `ALTER`
+   adding whichever of the two columns is missing, a `@migration-adds` line for each, and no change to any row. In the same
+   commit: identical columns in `schema.sql` and one `migration-registry.php` entry, `work-song-number-source`, whose probe is
+   "`tblWorkSongs` exists and either column is missing". No include from `/public_html/` (rule 41).
+4. **Read.** In `_workAdminReadPlanExecute()`, add both columns to the membership query if `_workAdminTableColumnExists()` finds
+   both, otherwise `NULL AS` each. Put that check in one helper, `workNumberSourceReady()`.
+5. **Decide.** In `workLinkPlan()`, `$corrected` also requires, for each differing number, a non-empty record equal to the
+   stored value (trimmed, otherwise exact). Nothing else in the function changes.
+6. **Write.** In `_workAdminExecutePlan()`, collect the Work and the numbers written, then after the last op set only those
+   columns on this song's link row. Skip if not ready.
+7. **Close the race.** When `_workAdminFillWork()` replaces a non-empty number, add to its `WHERE`: `EXISTS (SELECT 1 FROM
+   `tblWorkSongs` WHERE `WorkId` = ? AND `SongId` = ? AND `CcliFromSong` = ?)` (or `IswcFromSong`). A miss already means "read
+   again with locks and decide once more". Refuse a replacement outright when not ready.
+8. **Clear.** At the top of `workPersistExtraFields()`, before its early return, set both columns to NULL for that Work if ready.
+   Update its comment to say why.
+9. **Prove the tests can fail:** remove step 5's condition, step 7's `EXISTS` and step 8's clear, one at a time.
+10. **Documents:** row 10 in section 3; the `work_admin.php` header; `CHANGELOG.md`; the wiki's database page; #2604 with the
+    commit. `WHATS-NEW.md`: "Correcting a song's number never replaces a number someone entered on the work." Release note: run
+    the card.
+
+### Known case, not built: a mistyped first number files the song in someone else's Work
+
+- **When typed:** link as now, since a real match looks the same; name the Work in the save message so a slip is noticed.
+- **When corrected:** leave the song there, change neither Work, and warn with both names and a link to remove it (D-262: nothing
+  moves by itself).
+- **If the slip also filled that Work's empty number:** leave it and name it in the warning, so a person can clear it.
