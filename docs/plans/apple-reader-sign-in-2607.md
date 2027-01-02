@@ -220,7 +220,7 @@ None. D-252, D-257 and D-261 settle every choice here.
 
 ## 8. Nothing is saved while an unlicensed person follows a service (D-264)
 
-**State:** planned, not built. Plan and check by Opus; build by Sonnet, medium effort; one check at the end.
+**State:** built (steps A to C), not yet checked by Opus. Device checks under "Limits" are still to do.
 
 ### The rule
 

@@ -14,6 +14,7 @@ Plain-language notes for the iPhone, iPad, Mac, Apple TV, Apple Watch and Apple 
 
 - Browse songbooks, search by title, number or songbook, and narrow results by language. See a Song of the Day.
 - Only hymns confirmed as public domain are shown.
+- While you follow a church's live service, songs aren't saved to your device unless your own account can see them all. Songs you saved earlier stay.
 - If your account may see more, you see your full song list straight away after signing in, and songs, recordings and sheet music load for you.
 - Songs saved for offline reading are still there when you open the app again while signed in.
 - Signing out clears the song list held for your account, and a song withdrawn from the catalogue no longer stays in the offline list.
