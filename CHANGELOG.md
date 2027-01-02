@@ -1,5 +1,7 @@
 ## [unreleased] — alpha
 
+- fix(editor): a new song is stored with its songbook's own spelling (`Misc`, not `MISC`) (#2598).
+- fix(web): songs with six-digit IDs (saved without a number) open again (#2598).
 - fix(musicians): saving a musician changes only what you changed, so stored information is no longer lost; anything that cannot be saved as typed is refused in plain words, and Work notes and series descriptions keep their line breaks (#2582).
 - fix(api): the musician update actions change only what they are sent, and `[]` removes a list (#2582).
 - fix(web): musician, song, songbook and work pages show only web addresses as links (#2582).

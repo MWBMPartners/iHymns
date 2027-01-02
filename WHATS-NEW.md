@@ -12,6 +12,7 @@ with none of the behind-the-scenes technical detail.
 
 ## 1.8.0 — 24 December 2026
 
+- **Songs without a number open again** — They no longer show "Page not found", and new songs file under the right songbook.
 - **Changing your email address** — We now ask you to confirm it is you, and your account keeps your current address until you open the link we send to the new one and confirm it.
 
 ## 1.4.0 — 28 September 2026

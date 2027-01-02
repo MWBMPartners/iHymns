@@ -2340,9 +2340,10 @@ try {
             $sb = $db->prepare('SELECT Abbreviation FROM tblSongbooks WHERE Abbreviation = ? LIMIT 1');
             $sb->bind_param('s', $abbr);
             $sb->execute();
-            $sbOk = (bool)$sb->get_result()->fetch_row();
+            $sbRow = $sb->get_result()->fetch_row();
             $sb->close();
-            if (!$sbOk) { $db->rollback(); ed2_respond(['ok' => false, 'error' => "Songbook '{$abbr}' not found."], 400); }
+            if (!$sbRow) { $db->rollback(); ed2_respond(['ok' => false, 'error' => "Songbook '{$abbr}' not found."], 400); }
+            $abbr = (string)$sbRow[0];   // the songbook's own spelling ("Misc", not "MISC")
 
             $songId = ed2_allocateSongId($db, $abbr);
             $norm   = ed2_normalizeTitle($title);
