@@ -162,7 +162,9 @@ extension APIClient {
             let data: Data
             let response: URLResponse
             do {
-                (data, response) = try await session.data(for: request, delegate: Self.redirectCookieGuard)
+                // A room answer must not be left in the web cache (#2607, D-264).
+                let sender = request.value(forHTTPHeaderField: "Cookie") == nil ? session : roomSession
+                (data, response) = try await sender.data(for: request, delegate: Self.redirectCookieGuard)
             } catch is URLError {
                 // Every transport-level failure (no connectivity, DNS failure,
                 // timed out, connection lost mid-flight, ...) is surfaced as

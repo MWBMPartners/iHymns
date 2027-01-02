@@ -38,7 +38,7 @@ extension Endpoint {
         if !include.isEmpty {
             items.append(("include", include.joined(separator: ",")))
         }
-        return Endpoint(action: "song_detail", queryItems: items)
+        return Endpoint(action: "song_detail", queryItems: items, sendsRoomToken: true)
     }
 
     /// `?action=songbooks` — every songbook in the catalogue. Public, no
@@ -80,7 +80,7 @@ extension Endpoint {
         if let offset {
             items.append(("offset", String(offset)))
         }
-        return Endpoint(action: "search", queryItems: items)
+        return Endpoint(action: "search", queryItems: items, sendsRoomToken: true)
     }
 
     /// `?action=search_num&songbook=…&number=…` — exact by-number lookup
@@ -88,6 +88,6 @@ extension Endpoint {
     /// "wired for completeness, not the primary UX" posture as
     /// `search(query:...)` above.
     public static func searchByNumber(songbookAbbreviation: String, number: Int) -> Endpoint {
-        Endpoint(action: "search_num", queryItems: [("songbook", songbookAbbreviation), ("number", String(number))])
+        Endpoint(action: "search_num", queryItems: [("songbook", songbookAbbreviation), ("number", String(number))], sendsRoomToken: true)
     }
 }

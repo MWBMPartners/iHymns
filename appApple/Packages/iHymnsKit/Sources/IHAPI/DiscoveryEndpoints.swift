@@ -22,7 +22,7 @@ extension Endpoint {
     ///
     /// - Parameter id: The song to find counterparts for.
     public static func songLinks(id: SongID) -> Endpoint {
-        Endpoint(action: "song_links", queryItems: [("id", id.rawValue)])
+        Endpoint(action: "song_links", queryItems: [("id", id.rawValue)], sendsRoomToken: true)
     }
 
     /// `?action=related_songs&id=…` — songs matched server-side by shared
@@ -31,7 +31,7 @@ extension Endpoint {
     ///
     /// - Parameter id: The source song.
     public static func relatedSongs(id: SongID) -> Endpoint {
-        Endpoint(action: "related_songs", queryItems: [("id", id.rawValue)])
+        Endpoint(action: "related_songs", queryItems: [("id", id.rawValue)], sendsRoomToken: true)
     }
 
     /// `?action=song_of_the_day&hemisphere=…&country=…` — today's featured

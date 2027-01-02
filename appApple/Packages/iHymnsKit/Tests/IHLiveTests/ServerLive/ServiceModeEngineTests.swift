@@ -77,7 +77,7 @@ struct ServiceModeEngineTests {
             let fingerprint = await engine.presenceTokenFingerprint()
             #expect(fingerprint != nil)
 
-            let probe = APIClient.makeURLRequest(for: .songsIndex, in: .dev, presenceToken: await client.servicePresenceToken)
+            let probe = APIClient.makeURLRequest(for: .work(slug: "a"), in: .dev, presenceToken: await client.servicePresenceToken)
             #expect(probe.value(forHTTPHeaderField: "Cookie") == "ihymns_sf_presence_token=\(Self.presenceToken)")
 
             // PR-10 review FIX 2: wait on the SECOND event actually being

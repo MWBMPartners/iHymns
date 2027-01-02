@@ -77,6 +77,12 @@ public actor APIClient {
     /// congregant with zero backend change.
     private(set) var servicePresenceToken: String?
 
+    /// How many times the room key has been set or cleared (see `APIClient+Room.swift`).
+    private(set) var roomChanges = 0
+
+    /// Requests that carry the room key use this session, which keeps no web cache (#2607, D-264).
+    nonisolated let roomSession: URLSession
+
     /// An answer to a request that carried a sign-in said `licensed` since `takeHeardLicensed()` was
     /// last asked. See `APIClient+SignIn.swift`.
     var heardLicensed = false
@@ -118,6 +124,7 @@ public actor APIClient {
         self.signInKnown = !holdsSongsUntilSignInIsKnown
         self.environment = environment
         self.session = session
+        self.roomSession = Self.makeRoomSession(from: session)
         self.bearerToken = bearerToken
         self.retryBaseDelaySeconds = retryBaseDelaySeconds
     }
@@ -152,6 +159,7 @@ public actor APIClient {
     ///
     /// ELI5: "Here's the venue room-key" (or `nil` for "I've left the room").
     public func updateServicePresenceToken(_ token: String?) {
+        if token != servicePresenceToken { roomChanges += 1 }
         servicePresenceToken = token
     }
 
@@ -249,12 +257,9 @@ public actor APIClient {
             request.setValue("Bearer \(bearerToken)", forHTTPHeaderField: "Authorization")
         }
 
-        // PR-10 (#1427) D-6: attach the presence Cookie on every request
-        // (except `app_status`, #2607) while a Service Mode presence is active — mirroring a browser,
-        // which sends its cookie jar on every same-origin request; the
-        // server ignores it everywhere except the two gating reads
-        // (`song_detail`/`random`), so this is zero-drift for every other
-        // endpoint. Cookie handling is off on every request (set above), so
+        // PR-10 (#1427) D-6: attach the presence Cookie while a Service Mode
+        // presence is active, but only on reads whose answer is shown and not
+        // kept (`sendsRoomToken`, #2607 D-264). Cookie handling is off on every request (set above), so
         // `URLSession`'s shared `HTTPCookieStorage` never merges or keeps this
         // explicit header.
         if endpoint.sendsRoomToken, let presenceToken, Self.isValidPresenceTokenShape(presenceToken) {
@@ -321,8 +326,7 @@ public actor APIClient {
     /// ELI5: "Give me everything about this one song — including any
     /// translations, footnotes, or royalty ids it has."
     public func songDetail(id: SongID) async throws -> SongDetail {
-        let data = try await performIdempotentGET(.songDetail(id: id, include: Self.songDetailIncludeBlocks))
-        return try Self.decodeSongDetail(from: data)
+        try await songDetailAnswer(id: id).song
     }
 
     /// The `include=` block names `songDetail(id:)` always requests — kept

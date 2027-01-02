@@ -89,6 +89,7 @@ struct AppRootViewModelRoomAndUnknownTests {
             case "auth_enrol_key_redeem":
                 if redeem == 0 { throw URLError(.timedOut) }
                 return reply(redeem, "")
+            case "search": return reply(200, "{}")
             case "songbooks": return reply(200, #"{"songbooks":[]}"#)
             case "songs_index": return reply(200, #"{"songs":[]}"#)
             default: return reply(503, "")
@@ -133,7 +134,7 @@ struct AppRootViewModelRoomAndUnknownTests {
         let site = Site()
         let app = try await launch(site, remembered: .publicDomain, tokenStore: MemoryStore("own"))
         await app.apiClient.updateServicePresenceToken(Self.roomToken)
-        _ = try await app.apiClient.performIdempotentGET(.songbooks)
+        _ = try await app.apiClient.performIdempotentGET(.search(query: "a"))
 
         // Back to the front.
         await app.viewModel.pollSavingStatus()
@@ -142,7 +143,7 @@ struct AppRootViewModelRoomAndUnknownTests {
         #expect(app.memory.load() == .publicDomain)
         #expect(try await app.saved() == 1)
 
-        _ = try await app.apiClient.performIdempotentGET(.songbooks)
+        _ = try await app.apiClient.performIdempotentGET(.search(query: "a"))
         try await app.viewModel.sessionController.signOut()
         await app.viewModel.clearContentScopeAtSignOut()
         await app.viewModel.settleCatalogueWork()

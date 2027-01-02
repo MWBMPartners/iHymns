@@ -168,23 +168,26 @@ struct LiveSyncEndpointFactoryTests {
 struct LiveSyncPresenceCookieTests {
     private static let validToken = "ye82rBJlEBjg0EPn7Yax1xMs0o5xQ9CuHt7kmkbsoOE"
 
+    /// A read that carries the key (`song_detail`).
+    private static let shown = Endpoint(action: "song_detail", sendsRoomToken: true)
+
     @Test("A valid 43-char token attaches the Cookie header and disables cookie handling")
     func attachesCookieForValidToken() {
-        let request = APIClient.makeURLRequest(for: .songsIndex, in: .dev, presenceToken: Self.validToken)
+        let request = APIClient.makeURLRequest(for: Self.shown, in: .dev, presenceToken: Self.validToken)
         #expect(request.value(forHTTPHeaderField: "Cookie") == "ihymns_sf_presence_token=\(Self.validToken)")
         #expect(request.httpShouldHandleCookies == false)
     }
 
     @Test("nil presenceToken leaves the request byte-identical to pre-PR-10 behaviour")
     func nilTokenIsANoOp() {
-        let request = APIClient.makeURLRequest(for: .songsIndex, in: .dev)
+        let request = APIClient.makeURLRequest(for: Self.shown, in: .dev)
         #expect(request.value(forHTTPHeaderField: "Cookie") == nil)
         #expect(request.httpShouldHandleCookies == false) // #2607: never
     }
 
     @Test("A malformed token (wrong length) is dropped silently — never reaches the wire")
     func malformedLengthTokenIsDropped() {
-        let request = APIClient.makeURLRequest(for: .songsIndex, in: .dev, presenceToken: "too-short")
+        let request = APIClient.makeURLRequest(for: Self.shown, in: .dev, presenceToken: "too-short")
         #expect(request.value(forHTTPHeaderField: "Cookie") == nil)
         #expect(request.httpShouldHandleCookies == false) // #2607: never
     }
@@ -193,13 +196,13 @@ struct LiveSyncPresenceCookieTests {
     func malformedAlphabetTokenIsDropped() {
         // 43 characters, but one is a space — never a legal base64url char.
         let badToken = String(repeating: "a", count: 42) + " "
-        let request = APIClient.makeURLRequest(for: .songsIndex, in: .dev, presenceToken: badToken)
+        let request = APIClient.makeURLRequest(for: Self.shown, in: .dev, presenceToken: badToken)
         #expect(request.value(forHTTPHeaderField: "Cookie") == nil)
     }
 
     @Test("Presence cookie and Bearer header coexist on an auth endpoint")
     func presenceAndBearerCoexist() {
-        let endpoint = Endpoint(action: "song_detail", requiresAuth: true)
+        let endpoint = Endpoint(action: "song_detail", requiresAuth: true, sendsRoomToken: true)
         let request = APIClient.makeURLRequest(for: endpoint, in: .dev, bearerToken: "deadbeef", presenceToken: Self.validToken)
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer deadbeef")
         #expect(request.value(forHTTPHeaderField: "Cookie") == "ihymns_sf_presence_token=\(Self.validToken)")

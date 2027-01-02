@@ -71,7 +71,7 @@ extension Endpoint {
         if let token {
             items.append(("token", token))
         }
-        return Endpoint(action: "live_follow_poll", queryItems: items)
+        return Endpoint(action: "live_follow_poll", queryItems: items, sendsRoomToken: true)
     }
 
     /// `?action=service_join` — POST, anonymous (`api.php:14599`).
@@ -90,7 +90,10 @@ extension Endpoint {
     /// `?action=service_poll&presenceToken=&since=` — GET, anonymous
     /// (`api.php:14695`).
     static func servicePoll(presenceToken: String, since: Int) -> Endpoint {
-        Endpoint(action: "service_poll", queryItems: [("presenceToken", presenceToken), ("since", String(since))])
+        Endpoint(
+            action: "service_poll", queryItems: [("presenceToken", presenceToken), ("since", String(since))],
+            sendsRoomToken: true
+        )
     }
 
     /// `?action=service_leave` — POST, anonymous, ALWAYS 200s even for a

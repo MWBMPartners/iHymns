@@ -36,7 +36,7 @@ extension Endpoint {
     ///   the same value `DeepLink.work(slug:)`/`CanonicalURL.work(slug:)`
     ///   (`IHAppSupport`) carry.
     public static func work(slug: String) -> Endpoint {
-        Endpoint(action: "work", queryItems: [("slug", slug)])
+        Endpoint(action: "work", queryItems: [("slug", slug)], sendsRoomToken: true)
     }
 }
 
@@ -81,11 +81,11 @@ extension Endpoint {
     public static func creditPerson(_ lookup: CreditPersonLookup) -> Endpoint {
         switch lookup {
         case .slug(let slug):
-            Endpoint(action: "musician", queryItems: [("slug", slug)])
+            Endpoint(action: "musician", queryItems: [("slug", slug)], sendsRoomToken: true)
         case .id(let id):
-            Endpoint(action: "musician", queryItems: [("id", String(id))])
+            Endpoint(action: "musician", queryItems: [("id", String(id))], sendsRoomToken: true)
         case .name(let name):
-            Endpoint(action: "musician", queryItems: [("name", name)])
+            Endpoint(action: "musician", queryItems: [("name", name)], sendsRoomToken: true)
         }
     }
 }

@@ -103,8 +103,9 @@ public struct Endpoint: Sendable, Equatable {
     /// accepts a sign-in waits until the app knows who is signed in (#2607).
     public let waitsForSignIn: Bool
 
-    /// False only for `app_status`: its reader word must describe the person, and the Service Mode
-    /// room token would make the server answer for the room instead (#2607).
+    /// True only for reads that are shown and not kept: the server then answers for a live service's
+    /// room, not for the person. Everything that is kept on the device (the song list, favourites, set
+    /// lists) or describes the person (`app_status`) is asked without the room key (#2607, D-264).
     public let sendsRoomToken: Bool
 
     public init(
@@ -118,7 +119,7 @@ public struct Endpoint: Sendable, Equatable {
         capturesAuthReasons: Bool = false,
         contentType: String? = nil,
         waitsForSignIn: Bool = true,
-        sendsRoomToken: Bool = true
+        sendsRoomToken: Bool = false
     ) {
         self.action = action
         self.queryItems = queryItems
