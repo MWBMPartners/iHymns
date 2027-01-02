@@ -1627,6 +1627,21 @@ function linkedDetailsApply(\mysqli $db, array $request, ?int $userId): array
             return $no(409, 'not_as_previewed', 'This is not what the preview showed. Nothing was written. Preview again.');
         }
 
+        /* The numbers as they were: a Work only follows a correction of these. */
+        $numbersBefore = [];
+        foreach ($work as $sid => $changes) {
+            if (isset($changes['iswc']) || isset($changes['ccli'])) {
+                $sid = (string)$sid;
+                /* @deleted-visible: identifier read on an editor write path (#1694).
+                   @disabled-visible: same reasoning (#1765). */
+                $st = $db->prepare('SELECT `Ccli` AS `ccli`, `Iswc` AS `iswc` FROM `tblSongs` WHERE `SongId` = ?');
+                $st->bind_param('s', $sid);
+                $st->execute();
+                $numbersBefore[$sid] = $st->get_result()->fetch_assoc() ?: null;
+                $st->close();
+            }
+        }
+
         $result = linkedDetailsWriteAll($db, $work, $userId, 'linked', false);
         if ($result['missed'] !== []) {
             $db->rollback();
@@ -1667,7 +1682,7 @@ function linkedDetailsApply(\mysqli $db, array $request, ?int $userId): array
     /* After commit, as the editor does. Each of these keeps its own failures to itself. */
     foreach ($actions as $sid => $rows) {
         $sid = (string)$sid;
-        if (isset($rows['iswc']) || isset($rows['ccli'])) { ed2_songWorkAutolink($db, $sid); }
+        if (isset($rows['iswc']) || isset($rows['ccli'])) { ed2_songWorkAutolink($db, $sid, $numbersBefore[$sid] ?? null); }
         pdRecomputeForSong($db, $sid);
         logActivity('admin.song.linked_details', 'song', $sid,
             ['source' => $sourceId, 'batch' => $batchId, 'fields' => $rows], 'success', $userId);

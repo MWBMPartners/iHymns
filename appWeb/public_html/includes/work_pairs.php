@@ -131,7 +131,7 @@ function workPairBlockers(\mysqli $db, array $parent, array $child): array
     if (_workPairCount($db, 'tblWorkSongs', ['WorkId'], $pid) > 0) {
         $why[] = 'The parent work has songs of its own.';
     }
-    if ($text($parent, 'Notes') !== '') {
+    if ($text($parent, 'Notes') !== '' && !workNoteIsAutomatic($text($parent, 'Notes'))) {
         $why[] = 'The parent work has notes.';
     }
     if (_workPairCount($db, 'tblWorkExternalLinks', ['WorkId'], $pid) > 0) {

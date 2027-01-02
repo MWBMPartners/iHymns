@@ -1608,7 +1608,8 @@ function editorSaveSongCore(): array
                everything else is logged and swallowed). Canonical-member
                promotion is PRESERVED — it now lives in the ONE membership
                writer, workLinkSongRow(), so every entry route gets it. */
-            $workAutolink = workAutolinkSafe($db, $songId, (string)$ccli, (string)($iswc ?? ''), false);
+            $workAutolink = workAutolinkSafe($db, $songId, (string)$ccli, (string)($iswc ?? ''), false,
+                $prevRow === null ? null : ['ccli' => $prevRow['Ccli'] ?? '', 'iswc' => $prevRow['Iswc'] ?? '']);
             if ($workAutolink !== null && $workAutolink['linked'] && function_exists('logActivity')) {
                 logActivity('song.work_autolink', 'song', $songId, [
                     'workId'   => $workAutolink['workId'],

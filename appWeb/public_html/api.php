@@ -23462,7 +23462,7 @@ if ($action !== null) {
                 $stmt->execute();
                 $slugTaken = $stmt->get_result()->fetch_row() !== null;
                 $stmt->close();
-                if ($slugTaken) { sendJson(['error' => "Slug '{$slug}' already taken."], 409); break; }
+                if ($slugTaken || workSlugRetired($db, $slug)) { sendJson(['error' => "Slug '{$slug}' already taken."], 409); break; }
 
                 if ($iswc !== '') {
                     $stmt = $db->prepare('SELECT Id FROM tblWorks WHERE Iswc = ?');
@@ -23678,7 +23678,7 @@ if ($action !== null) {
                 $stmt->execute();
                 $slugTaken = $stmt->get_result()->fetch_row() !== null;
                 $stmt->close();
-                if ($slugTaken) { sendJson(['error' => "Slug '{$slug}' already taken by another Work."], 409); break; }
+                if ($slugTaken || workSlugRetired($db, $slug)) { sendJson(['error' => "Slug '{$slug}' already taken by another Work."], 409); break; }
 
                 if ($iswc !== '') {
                     $stmt = $db->prepare('SELECT Id FROM tblWorks WHERE Iswc = ? AND Id <> ?');

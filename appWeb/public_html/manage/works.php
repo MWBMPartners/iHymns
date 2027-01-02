@@ -433,7 +433,7 @@ if ($hasSchema && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 $stmt->execute();
                 $exists = $stmt->get_result()->fetch_row() !== null;
                 $stmt->close();
-                if ($exists) { $error = "Slug '{$slug}' already taken."; break; }
+                if ($exists || workSlugRetired($db, $slug)) { $error = "Slug '{$slug}' already taken."; break; }
 
                 /* ISWC uniqueness when supplied */
                 if ($iswc !== '') {
@@ -534,7 +534,7 @@ if ($hasSchema && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 $stmt->execute();
                 $dup = $stmt->get_result()->fetch_row() !== null;
                 $stmt->close();
-                if ($dup) { $error = "Slug '{$slug}' already taken by another Work."; break; }
+                if ($dup || workSlugRetired($db, $slug)) { $error = "Slug '{$slug}' already taken by another Work."; break; }
 
                 if ($iswc !== '') {
                     $stmt = $db->prepare('SELECT Id FROM tblWorks WHERE Iswc = ? AND Id <> ?');

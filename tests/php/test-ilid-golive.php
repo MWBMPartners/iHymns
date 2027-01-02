@@ -534,7 +534,7 @@ golive_check(
 );
 $coreRaw = (string)file_get_contents($repo . '/appWeb/public_html/includes/song_editor_core.php');
 golive_check(
-    str_contains($coreRaw, "workAutolinkSafe(\$db, \$songId, (string)(\$row['Ccli'] ?? ''), (string)(\$row['Iswc'] ?? ''), true)"),
+    str_contains($coreRaw, "workAutolinkSafe(\$db, \$songId, (string)(\$row['Ccli'] ?? ''), (string)(\$row['Iswc'] ?? ''), true, \$before)"),
     'B4c ed2_songWorkAutolink() passes the STORED numbers to workAutolinkSafe(), in its own transaction'
 );
 

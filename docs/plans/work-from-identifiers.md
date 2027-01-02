@@ -71,7 +71,8 @@ by its ISWC, so the new single Works suit it without a change.
 | 7 | I and C are the same Work | Link the song |
 | 8 | I and C differ, and C is under I | Link to C, as today |
 | 9 | I and C differ and are unrelated | Join nothing and change no parent. Keep the song where it is if it is in either; otherwise link to C. Warn |
-| 10 | The number was corrected on the song (question 1) | If the Work has only this song, the Work's number follows |
+| 10 | The number was corrected on the song (question 1), and the Work had the song's previous number | If the Work has only this song, the Work's number follows. If another Work already holds the new number, or other songs share the old Work, only this song moves; an emptied Work holding nothing else is removed |
+| 10a | The Work's number differs from the song's, but was not the song's previous one (set by hand, or not known) | Change nothing and warn |
 | 11 | Only one number entered | As today. Use row 1's "only Work" rule and row 10 too |
 
 - Row 4 keeps #1860's rule. It matters for hymns where one ISWC was copied to several arrangements. A curator can regroup them.

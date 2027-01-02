@@ -195,10 +195,13 @@ function ed2_songSharedFieldApply(\mysqli $db, string $songId, string $field, mi
  *
  * ELI5: after the numbers are saved, this files the song with other versions of the same work.
  *
+ * $before holds the numbers as they were, ['ccli'=>, 'iswc'=>]; without it no Work's
+ * number is ever replaced.
+ *
  * DETAILED: it reads the stored values back rather than trusting what the caller meant to
  * write (rule #35).
  */
-function ed2_songWorkAutolink(\mysqli $db, string $songId): ?array {
+function ed2_songWorkAutolink(\mysqli $db, string $songId, ?array $before = null): ?array {
     /* @deleted-visible: identifier read by direct SongId on an editor write path (#1694);
        a soft-deleted song is still a row the editor writes to. */
     /* @disabled-visible: same reasoning (#1765) — a song in a hidden book is still editable. */
@@ -207,7 +210,7 @@ function ed2_songWorkAutolink(\mysqli $db, string $songId): ?array {
     $s->execute();
     $row = $s->get_result()->fetch_assoc() ?: ['Ccli' => '', 'Iswc' => null];
     $s->close();
-    return workAutolinkSafe($db, $songId, (string)($row['Ccli'] ?? ''), (string)($row['Iswc'] ?? ''), true);
+    return workAutolinkSafe($db, $songId, (string)($row['Ccli'] ?? ''), (string)($row['Iswc'] ?? ''), true, $before);
 }
 
 /** Put one theme on one song. True when it was added; false when the song already had it, or

@@ -1992,6 +1992,17 @@ try {
                 require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_confirm.php';
                 $ed2PdPrev = pdConfirmFlagsFor($db, $songId);
             }
+            /* The numbers as they were: a Work only follows a correction of these. */
+            $numbersBefore = null;
+            if ($column === 'Ccli' || $column === 'Iswc') {
+                /* @deleted-visible: identifier read on an editor write path (#1694).
+                   @disabled-visible: same reasoning (#1765). */
+                $nb = $db->prepare('SELECT `Ccli` AS `ccli`, `Iswc` AS `iswc` FROM `tblSongs` WHERE `SongId` = ? FOR UPDATE');
+                $nb->bind_param('s', $songId);
+                $nb->execute();
+                $numbersBefore = $nb->get_result()->fetch_assoc() ?: null;
+                $nb->close();
+            }
             if ($isShared) {
                 ed2_songSharedFieldApply($db, $songId, $field, $value);
             } else {
@@ -2059,7 +2070,7 @@ try {
            diverge. own-transaction mode (true): THIS field's own txn is
            already committed above, so a swallowed link failure here still
            leaves the field save fully intact. */
-        $workAutolink = ($column === 'Ccli' || $column === 'Iswc') ? ed2_songWorkAutolink($db, $songId) : null;
+        $workAutolink = ($column === 'Ccli' || $column === 'Iswc') ? ed2_songWorkAutolink($db, $songId, $numbersBefore) : null;
 
         logActivity('song.metadata', 'song', $songId, ['field' => $field]);
         if ($followed !== null) { songTitlesFollowLog($followed); }
@@ -6212,7 +6223,7 @@ try {
             /* Lock the song so two restores (or a restore and a save) cannot interleave. */
             /* @deleted-visible: restore of a song by direct id (#1694), same posture as ed2_songExists(). */
             /* @disabled-visible: same reasoning, one predicate over (#1765). */
-            $lock = $db->prepare('SELECT Title, SongbookAbbr, Number FROM tblSongs WHERE SongId = ? LIMIT 1 FOR UPDATE');
+            $lock = $db->prepare('SELECT Title, SongbookAbbr, Number, Ccli, Iswc FROM tblSongs WHERE SongId = ? LIMIT 1 FOR UPDATE');
             $lock->bind_param('s', $songId);
             $lock->execute();
             $before = $lock->get_result()->fetch_assoc();
@@ -6244,7 +6255,7 @@ try {
         /* #1860 go-live — a restore can reintroduce identifiers a later save had cleared,
            or clear ones a linked work still reflects; re-run the Works auto-link
            post-commit so tblWorkSongs agrees with what the restore actually wrote. */
-        ed2_songWorkAutolink($db, $songId);
+        ed2_songWorkAutolink($db, $songId, ['ccli' => $before['Ccli'], 'iswc' => $before['Iswc']]);
         if (!empty($report['runningOrdersWas'])) {
             logActivity('song.running_order.changed', 'song', $songId, ['by' => 'revision_restore', 'was' => $report['runningOrdersWas']]);
         }
