@@ -34,6 +34,9 @@ const requests = [];
 globalThis.fetch = async (url, init) => {
     requests.push({ url: String(url), init });
     if (duringFetch) duringFetch();
+    if (String(url).includes('bulk_audio')) {
+        return new Response(JSON.stringify({ audio: [{ url: '/data/audio/MP-1.mp3' }] }), { status: 200, headers: keepHeader ? { 'X-iHymns-Keep': keepHeader } : {} });
+    }
     return new Response('<div class="page-song" data-song-id="MP-1" data-songbook="MP"><h1>One</h1></div>', { status: 200, headers: { 'Content-Type': 'text/html', ...(keepHeader ? { 'X-iHymns-Keep': keepHeader } : {}) } });
 };
 
@@ -124,6 +127,25 @@ console.log('the save buttons');
     clearPresenceCookie();
     await startDownload('MP', 'Mission Praise');
     ok('after the service, downloading works again', posted.length === 1);
+}
+
+console.log('an audio list that may name room-only songs is not handed to the worker (#2614)');
+{
+    const { queueAudioCacheForSongbooks } = await mod('modules/offline-ui.js');
+    const run = async (label, pass, keep, during, want) => {
+        clearPresenceCookie();
+        if (pass) join(pass);
+        if (pass) await answer('yes');
+        keepHeader = keep; duringFetch = during; posted.length = 0;
+        await queueAudioCacheForSongbooks(['MP']);
+        duringFetch = null;
+        ok(label, posted.some((m) => m.type === 'CACHE_AUDIO_URLS') === want, JSON.stringify(posted));
+    };
+    await run('no service: sent', null, null, null, true);
+    await run('joined while the list was loading: not sent', null, 'no', () => join('i'), false);
+    await run('the list says "no": not sent', 'j', 'no', null, false);
+    await run('the list says "no" and the service ended while it loaded: not sent', 'k', 'no', () => clearPresenceCookie(), false);
+    clearPresenceCookie();
 }
 
 console.log('joining then leaving empties nothing');

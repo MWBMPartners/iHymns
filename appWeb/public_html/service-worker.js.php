@@ -698,21 +698,24 @@ function swMediaShouldRevalidate(dateHeader, nowMs, ttlMs) {
  * https://developer.mozilla.org/en-US/docs/Web/API/Cache/keys
  *
  * @param {Array<Request|{url:string}>} keys All current keys in MEDIA_CACHE
- * @param {string} justCachedUrl The URL just written (kept, never returned)
+ * @param {string} justCachedUrl The URL just written (kept, never returned). It may be a short address
+ *   such as `/data/audio/MP-1.mp3`, as `bulk_audio` returns them; the cache lists full ones, so both sides
+ *   are made full before they are compared (#2614: comparing the text removed the copy just saved).
  * @returns {Array} The subset of `keys` to delete
  */
 function swMediaSupersededKeys(keys, justCachedUrl) {
-    let justPath;
+    let just;
     try {
-        justPath = new URL(justCachedUrl, self.location.origin).pathname;
+        just = new URL(justCachedUrl, self.location.origin);
     } catch {
         return [];
     }
     return keys.filter((k) => {
         const url = (k && k.url) ? k.url : k;
-        if (url === justCachedUrl) return false; /* the entry we just wrote */
         try {
-            return new URL(url, self.location.origin).pathname === justPath;
+            const held = new URL(url, self.location.origin);
+            if (held.href === just.href) return false; /* the entry we just wrote */
+            return held.pathname === just.pathname;
         } catch {
             return false;
         }

@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- fix(web): audio saved for offline use is kept again: the service worker was removing each recording straight after saving it, because it compared a short web address with a full one; an audio list fetched while a followed service does not allow saving is no longer sent to be stored (#2614)
 - fix(web): while a church's licence is what lets a person see songs in a followed service, nothing of them is saved on the device (offline copies, downloads, audio, recently viewed, view count); a running download pauses; nothing saved earlier is removed (#2613, D-264, D-266).
 - fix(apple): while an unlicensed person follows a church's live service nothing is written to the device (saved songs, files, recently viewed, view history, the TV's recently shown), and the room key goes only on reads that are shown and not kept, without a web cache (#2607, D-264).
 - feat(admin): no book is read into the import inbox until the alpha, beta and main sites have all recorded that they have the rule which stops an unfinished imported book being switched on; open any admin page on each once after updating (#2459).

@@ -135,7 +135,6 @@ async function scenario(label, run, opts) {
 const song = '/api?page=song&id=MP-1';
 const n = (w) => w.names;
 
-/* Audio addresses are given in full here: how the worker tidies older copies of a short address is a separate matter. */
 console.log('messages from the page');
 await scenario('Save Offline (CACHE_SONG saved)', {
     seed: async (w) => { await w.seed(n(w).RECENT_CACHE, song); },
@@ -218,6 +217,39 @@ for (const keep of ['no', 'yes', null]) {
     await w.deps.onJobDone({ songbook: 'MP' });
     const page = await w.open(w.names.PAGES_CACHE).match('/api?page=songbook&id=MP');
     ok(`songbook page warm-up after a download (${keep})`, keep === 'no' ? !page : !!page);
+}
+
+console.log('audio saved by a short address stays saved (#2614)');
+{
+    /* The page sends the short addresses bulk_audio returns; the cache lists them in full. */
+    const held = (w) => [...(w.stores.get(w.names.MEDIA_CACHE) ?? new Map()).keys()].map((u) => u.slice(ORIGIN.length)).sort();
+    const save = (w, ...urls) => w.message({ type: 'CACHE_AUDIO_URLS', urls, songbook: 'MP' });
+    const is = (l, w, want) => ok(l, JSON.stringify(held(w)) === JSON.stringify(want.sort()), JSON.stringify(held(w)));
+    const old = { ETag: '"old"' };
+
+    let w = world(null);
+    const urls = ['/data/audio/MP-1.mp3', '/data/audio/MP-2.mp3', '/audio/MP-3.mp3?exp=1&sig=a', '/song-media/9?song=MP-4&v=1'];
+    await save(w, ...urls);
+    is('four recordings of each address shape are all kept', w, urls);
+    await save(w, ...urls);
+    is('saving the same ones again keeps them', w, urls);
+
+    w = world(null);
+    await w.seed(w.names.MEDIA_CACHE, '/data/audio/MP-1.mp3?v=1', old);
+    await w.seed(w.names.MEDIA_CACHE, '/data/audio/MP-2.mp3?v=1', old);
+    await save(w, '/data/audio/MP-1.mp3?v=2');
+    is('a newer rendition replaces only its own older copy', w, ['/data/audio/MP-1.mp3?v=2', '/data/audio/MP-2.mp3?v=1']);
+
+    w = world(null);
+    w.status['/data/audio/MP-1.mp3'] = 304;
+    await w.seed(w.names.MEDIA_CACHE, '/data/audio/MP-1.mp3?v=1', old);
+    await save(w, '/data/audio/MP-1.mp3?v=2');
+    is('an unchanged copy moved to a new short address is kept there', w, ['/data/audio/MP-1.mp3?v=2']);
+
+    w = world(null);
+    await w.seed(w.names.MEDIA_CACHE, '/data/audio/MP-1.mp3', old);
+    await save(w, '/data/audio/MP-1.mp3');
+    is('a stored recording the server re-sends is kept', w, ['/data/audio/MP-1.mp3']);
 }
 
 console.log('from the tree: every store in the worker asks first');

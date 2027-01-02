@@ -288,6 +288,9 @@ export async function queueAudioCacheForSongbooks(songbooks, force = false) {
             const r = await apiFetch(`/api?action=bulk_audio&songbook=${encodeURIComponent(songbook)}`);
             if (!r.ok) continue;
             const data = await r.json();
+            /* #2613 / #2614 — ask again: a service may have been joined (or left) while the list loaded, and
+               the /data/audio/ files themselves are sent without the header the worker checks. */
+            if (r.headers?.get('X-iHymns-Keep') === 'no' || !mayKeepSongs()) { setDownloadNotice({ text: ROOM_SAVING_MESSAGE }); return; }
             const urls = (data.audio || []).map(a => a.url).filter(Boolean);
             if (urls.length === 0) continue;
             worker.postMessage({ type: 'CACHE_AUDIO_URLS', urls, songbook });
