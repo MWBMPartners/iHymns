@@ -852,6 +852,7 @@ declare(strict_types=1);
                         <li>No account is required to join — a green <strong>Following the service live</strong> bar appears at the bottom of the screen while you're connected.</li>
                         <li>Tap <strong>Leave</strong> on that bar to stop following at any time.</li>
                         <li>Following ends automatically once the service is over, or if the code's session expires.</li>
+                        <li>If the church's licence is what lets you see a song while you follow, nothing of it is saved on your device: it is not kept for offline use, added to recently viewed or included in downloads, and a download already running pauses until you resume it. Songs you saved earlier stay.</li>
                         <li>If the code is refused, read the <strong>current</strong> code off the screen and try again — and make sure you're on the same iHymns site address as your church.</li>
                     </ul>
                     <p class="small text-muted mb-0">
@@ -1074,7 +1075,7 @@ declare(strict_types=1);
                         <li>Downloads continue if you move to another page in iHymns, while iHymns stays open. If you close it, the download carries on next time you open iHymns</li>
                         <li>Estimated storage sizes are shown for each songbook</li>
                     </ul>
-                    <p>Songs you view are also automatically cached for offline use. The <strong>Popular Songs</strong> section on the home page works offline using your local viewing history.</p>
+                    <p>Songs you view are also automatically cached for offline use (but not while a church service you follow is what opens them &mdash; see <em>Following a Live Service</em>). The <strong>Popular Songs</strong> section on the home page works offline using your local viewing history.</p>
                     <p><strong>Auto-update:</strong> Enable <em>Auto-update offline songs</em> in Settings to keep your saved songs up to date when connected.</p>
                 </div>
             </div>

@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- fix(web): while a church's licence is what lets a person see songs in a followed service, nothing of them is saved on the device (offline copies, downloads, audio, recently viewed, view count); a running download pauses; nothing saved earlier is removed (#2613, D-264, D-266).
 - fix(apple): while an unlicensed person follows a church's live service nothing is written to the device (saved songs, files, recently viewed, view history, the TV's recently shown), and the room key goes only on reads that are shown and not kept, without a web cache (#2607, D-264).
 - feat(admin): no book is read into the import inbox until the alpha, beta and main sites have all recorded that they have the rule which stops an unfinished imported book being switched on; open any admin page on each once after updating (#2459).
 - fix(works): saving a Work by hand while a song's number is being corrected can no longer deadlock (both now take the song links before the Work); re-spelling a song's songbook code leaves a home row that names another book alone (#2604, #2600)

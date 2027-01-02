@@ -105,6 +105,8 @@ No account needed — just:
 
 Codes rotate roughly every 30 seconds, so if one is refused, just read the **current** code off the screen and try again — the latest one on the screen always works.
 
+**Saving songs while you follow:** if your church's licence is what lets you see a song, nothing of it is saved on your device. It is not kept for use offline, not added to recently viewed, and not included in downloads; a download that is already running pauses, and you can resume it afterwards. Songs you saved earlier are still there. If you could see the songs anyway, nothing changes.
+
 **For church leaders:** before your congregation can use church services, your site administrator needs to run a one-off setup step (a couple of buttons under Database Setup — this only needs doing once per site), and your church needs a venue set up in the admin console. Once that's done, an administrator or Service leader starts the service and shows the code on the Church service screen, or drives it from a phone with Lead a church service. A service started without a scheduled time runs for 2 hours (or the length you choose, 15 minutes to 8 hours). A scheduled service ends at its planned end, but carries on while you keep changing songs, and ends after 30 quiet minutes, or 3 hours after the planned end at the latest. The leader's screen shows when it ends and has an **Add 30 minutes** button; people following are warned shortly before it ends rather than being dropped without a word. You cannot start a service whose time has already passed.
 
 ---
