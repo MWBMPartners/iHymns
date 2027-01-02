@@ -1812,14 +1812,9 @@ function ed2_allocateSongId(\mysqli $db, string $abbr): string {
        getSongById() matches exactly before it consults the redirect layer, so an
        old bookmark then resolves to a DIFFERENT song — 200 OK with the wrong
        content, which is worse than the 404 the redirect existed to prevent.
-       The 6-digit tail here (vs the mint's 4) is why the CHECK is shared and the
-       loop is not. */
-    for ($i = 0; $i < 8; $i++) {
-        $candidate = sprintf('%s-%06d', $abbr, $next);
-        if (!songRelocateIdTaken($db, $candidate)) { return $candidate; }
-        $next++;
-    }
-    throw new \RuntimeException('Could not allocate a unique SongId.');
+       The loop is shared too (#2600): there is no limit on the tries, because
+       moved songs can reserve any number of IDs in a row. */
+    return songRelocateFirstFreeId($db, $abbr, $next, 6)[0];
 }
 
 /**

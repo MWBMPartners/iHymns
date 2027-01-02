@@ -124,10 +124,13 @@ $db->commit();
 chk('"MISC" for a song already in "Misc" is not a move', $rel['renamed'] === false && $where('Misc-0040') === ['Misc-0040', 'Misc'], $show($where('Misc-0040')));
 
 $seed('MISC-0041', 'MISC');
+$db->query("INSERT INTO tblSongbookEntries (SongbookAbbr, SongId, IsHome) VALUES ('MISC', 'MISC-0041', 1)");
 $db->begin_transaction();
 $rel = songRelocate($db, 'MISC-0041', 'Misc', null);
 $db->commit();
 chk('a song stored as "MISC" is re-spelled "Misc" and keeps its id', $rel['renamed'] === false && $where('MISC-0041') === ['MISC-0041', 'Misc'], $show($where('MISC-0041')));
+$home = $db->query("SELECT SongbookAbbr FROM tblSongbookEntries WHERE SongId = 'MISC-0041' AND IsHome = 1")->fetch_row()[0] ?? '';
+chk('and its home row in tblSongbookEntries is re-spelled too', $home === 'Misc', $home);
 
 echo "the whole-song save (editorSaveSongCore)\n";
 $save = static function (array $song): array {

@@ -9,6 +9,8 @@ declare(strict_types=1);
  * ELI5: a song saved without a number has a six-digit id (MISC-000005). The
  * ingest used to treat the longest id as the latest, so one such id made it
  * try the same few numbers for ever. This makes many songs with one there.
+ * A song moved to another book leaves its old id reserved, so making a new id
+ * must also keep counting past any number of those.
  *
  *   IHYMNS_TEST_DSN="host=127.0.0.1;port=3306;user=root;pass=" php tests/php/test-lyrics-ingest-songid.php
  *
@@ -66,6 +68,43 @@ try {
 chk('twelve songs were created after a six-digit id (made ' . count($made) . ')', count($made) === 12);
 $numbers = array_map(static fn(string $id): int => (int)substr($id, 5), $made);
 chk('numbered on from the highest number part: ' . implode(',', $numbers), $numbers === range(6, 17));
+
+echo "ids kept by moved songs\n";
+require_once $web . '/includes/song_editor_core.php';
+require_once $web . '/includes/song_relocate.php';
+$db->query("INSERT IGNORE INTO tblSongbooks (Abbreviation, Name, SongCount) VALUES ('CP','Chorus Praise',0), ('ED','Editor',0)");
+$move = static function (array $ids) use ($db): void {
+    foreach ($ids as $id) {
+        $db->begin_transaction();
+        songRelocate($db, $id, 'CP', null);
+        $db->commit();
+    }
+};
+$again = [];
+try {
+    for ($i = 1; $i <= 8; $i++) { $again[] = lyricsIngest_createSong($db, ['title' => "Second batch {$i}"], "more {$i}"); }
+    $move(array_slice($again, -6));
+    $new = lyricsIngest_createSong($db, ['title' => 'After the move'], 'after');
+    chk('ingest creates a song after the last 6 of 8 moved away: ' . $new, !in_array($new, $again, true) && (int)substr($new, 5) === 26);
+} catch (\Throwable $e) {
+    chk('ingest creates a song after the last 6 of 8 moved away', false);
+    echo '        ' . $e->getMessage() . "\n";
+}
+try {
+    $ids = [];
+    for ($i = 1; $i <= 12; $i++) {
+        $ids[] = $id = sprintf('ED-%06d', $i);
+        $db->query("INSERT INTO tblSongs (SongId, Number, Title, SongbookAbbr) VALUES ('{$id}', NULL, 'Editor {$i}', 'ED')");
+    }
+    $move(array_slice($ids, 1));
+    $db->begin_transaction();
+    $new = ed2_allocateSongId($db, 'ED');
+    $db->commit();
+    chk('the editor counts past 11 reserved ids: ' . $new, $new === 'ED-000013');
+} catch (\Throwable $e) {
+    chk('the editor counts past 11 reserved ids', false);
+    echo '        ' . $e->getMessage() . "\n";
+}
 
 echo $fail === 0 ? "\nAll passed\n" : "\n{$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

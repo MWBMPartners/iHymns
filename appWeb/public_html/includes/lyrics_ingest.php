@@ -1559,49 +1559,38 @@ function lyricsIngest_createSong(\mysqli $db, array $payload, string $lyricsText
     $db->begin_transaction();
     try {
         /* Generate a unique SongId of the form MISC-NNNN (Misc carries NULL
-           Numbers, so derive the suffix from the max existing id). Retry on the
-           rare race.
+           Numbers, so derive the suffix from the max existing id).
 
            #1679 A9 — "unique" means unclaimed by tblSongs OR by a live
-           tblSongRedirects row, which is what the shared songRelocateIdTaken()
-           answers. This loop used to ask tblSongs only. Since a songbook move
-           re-keys a song and leaves a permanent redirect behind, an id that no
-           song holds can still be one an old bookmark is being forwarded away
-           from — and getSongById() matches exactly before it consults the
-           redirect layer, so re-issuing it serves that bookmark a DIFFERENT
-           song with 200 OK. Misc is the very book a move is most likely to have
-           emptied a slot in. The seed / retry shape is untouched; only the
-           definition of "taken" is shared. */
+           tblSongRedirects row. Since a songbook move re-keys a song and leaves
+           a permanent redirect behind, an id that no song holds can still be
+           one an old bookmark is being forwarded away from — and getSongById()
+           matches exactly before it consults the redirect layer, so re-issuing
+           it serves that bookmark a DIFFERENT song with 200 OK. #2600 — moved
+           songs can reserve any number of ids in a row, so the shared loop
+           counts on until one is free, with no limit on the tries. */
         require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_relocate.php';
-        $songId = '';
-        for ($try = 0; $try < 5; $try++) {
-            /* @deleted-visible: id MINT SEED (#1694) — a hidden song keeps
-               its id reserved; songRelocateIdTaken() below shares the same
-               contract.
-               @disabled-visible: same reasoning, one predicate over (#1765) —
-               a song's id stays reserved regardless of whether its songbook
-               has been disabled; this is a number-slot-occupancy question,
-               not a visibility one. */
-            /* #2600 — order by the NUMBER part, as ed2_allocateSongId() does.
-               Ids come in two widths (Misc-0001, MISC-000001), so "longest
-               first" always picked a six-digit one and never moved on. */
-            $st = $db->prepare('SELECT SongId FROM tblSongs WHERE SongId REGEXP ? ORDER BY CAST(SUBSTRING(SongId, ?) AS UNSIGNED) DESC LIMIT 1');
-            $regex     = '^' . $abbr . '-[0-9]+$';
-            $tailStart = strlen($abbr) + 2;   // 1-based, just after the hyphen
-            $st->bind_param('si', $regex, $tailStart);
-            $st->execute();
-            $row = $st->get_result()->fetch_assoc();
-            $st->close();
-            $next = 1;
-            if ($row !== null && preg_match('/-(\d+)$/', (string)$row['SongId'], $m)) {
-                $next = (int)$m[1] + 1 + $try;
-            }
-            $candidate = sprintf('%s-%04d', $abbr, $next);
-            if (!songRelocateIdTaken($db, $candidate)) { $songId = $candidate; break; }
+        /* @deleted-visible: id MINT SEED (#1694) — a hidden song keeps
+           its id reserved; songRelocateIdTaken() shares the same contract.
+           @disabled-visible: same reasoning, one predicate over (#1765) —
+           a song's id stays reserved regardless of whether its songbook
+           has been disabled; this is a number-slot-occupancy question,
+           not a visibility one. */
+        /* #2600 — order by the NUMBER part, as ed2_allocateSongId() does.
+           Ids come in two widths (Misc-0001, MISC-000001), so "longest
+           first" always picked a six-digit one and never moved on. */
+        $st = $db->prepare('SELECT SongId FROM tblSongs WHERE SongId REGEXP ? ORDER BY CAST(SUBSTRING(SongId, ?) AS UNSIGNED) DESC LIMIT 1');
+        $regex     = '^' . $abbr . '-[0-9]+$';
+        $tailStart = strlen($abbr) + 2;   // 1-based, just after the hyphen
+        $st->bind_param('si', $regex, $tailStart);
+        $st->execute();
+        $row = $st->get_result()->fetch_assoc();
+        $st->close();
+        $next = 1;
+        if ($row !== null && preg_match('/-(\d+)$/', (string)$row['SongId'], $m)) {
+            $next = (int)$m[1] + 1;
         }
-        if ($songId === '') {
-            throw new \RuntimeException('could not allocate a SongId');
-        }
+        [$songId] = songRelocateFirstFreeId($db, $abbr, $next, 4);
 
         /* #1343-B — mint a stable PublicId (IHUID) for the new song when the
            column has been migrated on this env. Gated so an un-migrated install

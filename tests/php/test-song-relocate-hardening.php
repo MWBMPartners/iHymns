@@ -637,8 +637,10 @@ echo "\nM1 — the mint will not re-issue an id a redirect still claims\n";
    create path and the canonical-id backfill migration issue ids too, each with a
    differently-shaped loop, and every one of them probed tblSongs only. The
    properties below are unchanged; they are now asserted where they live. */
+$free = $relocate['songRelocateFirstFreeId'] ?? EMPTY_UNIT;
 ok('the mint asks the shared claim check',
-   strpos($mint['code'], 'songRelocateIdTaken(') !== false,
+   strpos($mint['code'], 'songRelocateFirstFreeId(') !== false
+   && strpos($free['code'], 'songRelocateIdTaken(') !== false,
    'a mint that inlines its own "is this free?" probe is how the redirect half '
    . 'went missing from four of the five minting sites');
 ok('the claim check probes tblSongRedirects.OldSongId',

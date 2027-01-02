@@ -985,9 +985,26 @@ function songRelocateMintId(\mysqli $db, string $abbr): array
     /* Lazy require: song_importers.php is large and most requests never mint. */
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_importers.php';
 
-    $n         = _bulkImport_nextSongNumberFor($db, $abbr);
-    $candidate = sprintf('%s-%04d', $abbr, $n);
+    $n = _bulkImport_nextSongNumberFor($db, $abbr);
 
+    return songRelocateFirstFreeId($db, $abbr, $n, 4);
+}
+
+/**
+ * The first unclaimed song ID in a book, counting up from a number (#2600).
+ *
+ * ELI5: try the next number, and the next, until one is free.
+ *
+ * Detail: there is no try limit, on purpose. Every song moved out of a book
+ * leaves its old ID reserved by a redirect, so any number of them can sit in a
+ * row above the highest ID still in the book. The loop ends because only
+ * finitely many IDs are taken. Shared by the three allocators, which differ
+ * only in where they start and how wide the number is.
+ *
+ * @return array{0:string,1:int} [the free SongId, the number used]
+ */
+function songRelocateFirstFreeId(\mysqli $db, string $abbr, int $n, int $width): array
+{
     /* The claim check is the SHARED one (#1679 A9) — live corpus OR redirect.
        It replaced a private pair of prepared statements here whose redirect half
        was gated on the SWALLOWING `songRedirectsTableReady($db)`: a probe that
@@ -995,9 +1012,10 @@ function songRelocateMintId(\mysqli $db, string $abbr): array
        check on the one path (a draft promotion via save_song_core.php) that does
        not even get the cascade pre-check first. The shared helper probes
        strictly, so an unanswerable probe now aborts the mint instead (A13b). */
+    $candidate = sprintf('%s-%0*d', $abbr, $width, $n);
     while (songRelocateIdTaken($db, $candidate)) {
         $n++;
-        $candidate = sprintf('%s-%04d', $abbr, $n);
+        $candidate = sprintf('%s-%0*d', $abbr, $width, $n);
     }
 
     return [$candidate, $n];
@@ -1006,7 +1024,8 @@ function songRelocateMintId(\mysqli $db, string $abbr): array
 /**
  * Write a song's book with the book's own spelling (#2605).
  *
- * ELI5: "MISC" and "Misc" are the same book, so only the capitals are fixed.
+ * ELI5: "MISC" and "Misc" are the same book, so only the capitals are fixed,
+ * on the song and on its home row in tblSongbookEntries.
  *
  * Detail: the SongId does not change, so no child row has to cascade and the
  * re-key's pre-check (songRelocateAssertCascades()) does not apply. Never use
@@ -1018,6 +1037,13 @@ function songRelocateRespell(\mysqli $db, string $songId, string $abbr): void
     $stmt->bind_param('ss', $abbr, $songId);
     $stmt->execute();
     $stmt->close();
+
+    /* The junction is optional (#1044), and its number stays: nothing moved. */
+    if (!songRelocateTableExists($db, 'tblSongbookEntries')) { return; }
+    $home = $db->prepare('UPDATE tblSongbookEntries SET SongbookAbbr = ? WHERE SongId = ? AND IsHome = 1');
+    $home->bind_param('ss', $abbr, $songId);
+    $home->execute();
+    $home->close();
 }
 
 /**
