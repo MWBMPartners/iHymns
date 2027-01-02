@@ -286,7 +286,7 @@ function songRedirectReleaseRemoved(\mysqli $db, string $songId): void
         'note'       => (string)$row['Note'],
         'removed_by' => $row['CreatedBy'] === null ? null : (int)$row['CreatedBy'],
         'removed_at' => (string)$row['CreatedAt'],
-    ]);
+    ], exemptFromCap: true);   /* the row is gone: a large import must still record it */
 }
 
 /*

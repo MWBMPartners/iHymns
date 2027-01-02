@@ -251,7 +251,9 @@ function activityLogResolveUserId(?int $userId): ?int
  *                              up to 500 songs at once, and each confirmation
  *                              must be logged (D-019) — a change and its line
  *                              are saved together or not at all. Also the
- *                              empty-section clean-up, one per song (#2506).
+ *                              empty-section clean-up, one per song (#2506). And
+ *                              song.number_reused, the only record of a removed
+ *                              song's row an import deleted (D-268).
  * @param string|null $countedBy When set, repeats within 10 minutes by the same
  *                              caller add to one line. The text is what tells
  *                              two counted things apart; it is only hashed.

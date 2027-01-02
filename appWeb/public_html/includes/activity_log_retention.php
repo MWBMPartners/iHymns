@@ -105,6 +105,8 @@ const ACTIVITY_LOG_RETENTION_DETAIL_KEYS = [
     'targetId',
     /* a proposed correction: who sent it and who answered it (account numbers, #1766 step 3g) */
     'sentBy', 'answeredBy',
+    /* D-268: who removed the song whose number an import took again */
+    'removed_by',
 ];
 
 /** Keys that are a person's account number ONLY on a line about a user (on a merge line `target_id` is a song or tag id). */

@@ -19,6 +19,7 @@ require_once $repoRoot . '/appWeb/public_html/includes/song_importers.php';
 require_once $repoRoot . '/appWeb/public_html/includes/song_relocate.php';
 require_once $repoRoot . '/appWeb/public_html/includes/SongData.php';
 require_once $repoRoot . '/appWeb/public_html/includes/song_create.php';
+require_once $repoRoot . '/appWeb/public_html/includes/song_soft_delete.php';
 
 $passed = 0;
 $failed = 0;
@@ -223,6 +224,28 @@ try {
     songRedirectWrite($db, 'TB-0050', null, 'delete', null);
     $choice = _bulkImport_pp7ChooseBook($db, '50 (TB) - Harbour Engines.pro', 'Harbour Engines', []);
     $check('ProPresenter keeps a removed song\'s number', $choice['abbr'] === 'TB' && $choice['number'] === 50, json_encode($choice));
+    /* A real permanent removal, then an import onto the number. */
+    $save($of(60, 'Granite Tide', $hymn));
+    $hidden = songSoftDelete($db, 'TB-0060', null);
+    $purged = songPurge($db, 'TB-0060', null);
+    $check('set-up: a real purge left the number leading nowhere', ($purged['ok'] ?? false) && !$has('TB-0060')
+        && songRedirectResolve($db, 'TB-0060')['redirected'], json_encode([$hidden, $purged]));
+
+    /* The save fails after the old record was deleted: both are put back. */
+    $logged = static fn(string $id): int => (int)getDbMysqli()->query("SELECT COUNT(*) FROM `tblActivityLog`
+        WHERE `Action` = 'song.number_reused' AND `EntityId` = '{$id}'")->fetch_row()[0];
+    $db->query("CREATE TRIGGER `t2612_fail` BEFORE INSERT ON `tblSongComponents` FOR EACH ROW
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'forced failure'");
+    [$action] = $save($of(60, 'Cedar Flame', $other));
+    $db->query('DROP TRIGGER `t2612_fail`');
+    $check('a failed save keeps the removal record and writes no line', $action !== 'create' && !$has('TB-0060')
+        && songRedirectResolve($db, 'TB-0060')['redirected'] && $logged('TB-0060') === 0, $action . ' ' . $logged('TB-0060'));
+
+    /* A large import: the request has already used up its log limit. */
+    for ($i = 0; $i <= IHYMNS_LOG_PER_REQUEST_CAP; $i++) { logActivity('test.filler'); }
+    [$action] = $save($of(60, 'Cedar Flame', $other));
+    $check('the removal is still recorded past the log limit', $action === 'create' && $has('TB-0060')
+        && $logged('TB-0060') === 1, $action . ' ' . $logged('TB-0060'));
 } finally {
     try { $admin->query("DROP DATABASE IF EXISTS `{$name}`"); } catch (\Throwable $_) {}
     @unlink($logFile);
