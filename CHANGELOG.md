@@ -1,6 +1,7 @@
 ## [unreleased] — alpha
 
 - fix(apple): while an unlicensed person follows a church's live service nothing is written to the device (saved songs, files, recently viewed, view history, the TV's recently shown), and the room key goes only on reads that are shown and not kept, without a web cache (#2607, D-264).
+- feat(admin): no book is read into the import inbox until the alpha, beta and main sites have all recorded that they have the rule which stops an unfinished imported book being switched on; open any admin page on each once after updating (#2459).
 - fix(works): saving a Work by hand while a song's number is being corrected can no longer deadlock (both now take the song links before the Work); re-spelling a song's songbook code leaves a home row that names another book alone (#2604, #2600)
 - fix(works): correcting a song's number replaces a Work's number only when that song put it there, so a number a person typed or saved on Manage works is kept; needs the database card "Which work numbers came from a song" (two new columns on `tblWorkSongs`), and until it is run a correction only warns (#2604, D-263).
 - fix(ingest): a new song ID is found however many numbers moved songs have reserved (ingest and the editor stopped after 5 or 8 tries); putting a songbook code's capitals right also fixes the song's home row in `tblSongbookEntries` (#2600).

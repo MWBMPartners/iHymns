@@ -1193,6 +1193,9 @@ foreach ($sections as $s) {
                     <p>
                         Read an openly downloadable book from the Internet Archive into the <strong>import inbox</strong>. Nothing goes into a songbook until a person accepts each song.
                     </p>
+                    <p>
+                        Before any book can be read, the alpha, beta and main sites must all be up to date: after updating each one, open any admin page there once. The page says which is still missing.
+                    </p>
                     <ol>
                         <li><strong>Find the book:</strong> paste its archive.org link or ID, or type part of its title. A book the Archive only lends is refused.</li>
                         <li><strong>Songbook:</strong> choose the exact edition, or make a new one. A new one stays hidden until you are done.</li>

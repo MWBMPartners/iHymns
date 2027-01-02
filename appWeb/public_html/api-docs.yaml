@@ -19804,10 +19804,10 @@ paths:
         "403": { description: "`reason: forbidden` (or `csrf` for a cookie without the same-origin header)" }
         "404": { description: "`reason: no_source`" }
         "405": { description: "POST required" }
-        "409": { description: "`reason: not_checked`, `already_reading` (with `runId`) or `not_migrated`" }
+        "409": { description: "`reason: not_checked`, `already_reading` (with `runId`), `sites_not_ready` (with `sites`: the sites among alpha, beta and production not yet updated; `error` says what to do) or `not_migrated`" }
         "422": { description: "`reason: borrow_only`, `bad_source`, `bad_run` or `bad_request`" }
         "429": { description: "`reason: slow_down`, with `retryAfter` in seconds" }
-        "500": { description: "`reason: server_error`" }
+        "500": { description: "`reason: server_error`, or `check_failed` (the other sites could not be checked; nothing was started)" }
         "502": { description: "`reason: archive_unreachable`" }
   /api.php?action=admin_import_read_next:
     post:

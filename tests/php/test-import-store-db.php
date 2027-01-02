@@ -270,4 +270,20 @@ chk('…and both are flagged', str_contains($item($a7)['CheckFlags'], 'not_read_
 $r = importItemsStore($db, $go4(42), [$cut(3)]); /* 8 of 10 words */
 chk('a slightly shorter one still retires', ($r['body']['replaced'] ?? -1) >= 1 && $item($a7)['State'] === 'replaced', json_encode($r));
 
+echo "\nthe other two sites (#2459)\n";
+$stamp = static function (string $channel) use ($db): void {
+    $db->query("INSERT INTO tblAppSettings (SettingKey, SettingValue) VALUES ('site_ready_import_guard_{$channel}', '2027-01-02 00:00:00')");
+};
+$s9 = (int)importSourceCreate($db, ['kind' => 'ia', 'sourceKey' => 'invented-book-9', 'metadata' => ['metadata' => ['collection' => ['americana']]]], $uid)['body']['sourceId'];
+importCheckRecord($db, $s9, 'checked', ['ticked' => true], $uid);
+$runs = $count('tblImportRuns');
+$stamp('alpha');
+$a = importRunStart($db, $s9, ['route' => 'archive', 'clientRef' => $ref(901)], $uid);
+chk('a reading is refused until all three sites have the rule', $a['status'] === 409 && ($a['body']['reason'] ?? '') === 'sites_not_ready'
+    && ($a['body']['sites'] ?? null) === ['beta', 'production'] && $count('tblImportRuns') === $runs, json_encode($a['body']));
+$stamp('beta');
+$stamp('production');
+$a = importRunStart($db, $s9, ['route' => 'archive', 'clientRef' => $ref(901)], $uid);
+chk('with all three it starts', $a['status'] === 200 && $count('tblImportRuns') === $runs + 1, json_encode($a['body']));
+
 importTestDone();

@@ -40,6 +40,18 @@ if (!empty($GLOBALS['_ihymnsAccessEmbed'])) {
     return;
 }
 
+/* #2459: note that this site has the book import switch-on rule. Only here: a
+   signed-in person opening an admin page, not every request. Does nothing on a
+   copy that was not deployed, and writes only the first time. */
+if (!empty($currentUser)) {
+    try {
+        require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'site_ready.php';
+        siteReadyStamp(getDbMysqli(), 'import_guard');
+    } catch (\Throwable $e) {
+        error_log('[admin nav] site ready: ' . $e->getMessage());
+    }
+}
+
 $_activePage = $activePage ?? '';
 $_role       = $currentUser['role'] ?? null;
 $_displayName = $currentUser['display_name'] ?? $currentUser['username'] ?? 'admin';

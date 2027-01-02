@@ -162,6 +162,13 @@ $r = $post('admin_import_check', ['sourceId' => $sid, 'kind' => 'checked', 'tick
 chk('a tick that is not exactly true is refused', $r['status'] >= 400, $r['raw']);
 $is('the tick', 200, $post('admin_import_check', ['sourceId' => $sid, 'kind' => 'checked', 'ticked' => true])['status']);
 
+/* #2459: this server is the alpha site, so all three must have recorded the switch-on rule. */
+$r = $post('admin_import_read_start', ['sourceId' => $sid, 'clientRef' => '11111111-0000-0000-0000-000000000002']);
+chk('no reading while a site is behind', $r['status'] === 409 && ($r['data']['reason'] ?? '') === 'sites_not_ready'
+    && ($r['data']['sites'] ?? null) === ['alpha', 'beta', 'production'], $r['raw']);
+foreach (['alpha', 'beta', 'production'] as $channel) {
+    $db->query("INSERT INTO tblAppSettings (SettingKey, SettingValue) VALUES ('site_ready_import_guard_{$channel}', '2027-01-02 00:00:00')");
+}
 $r = $post('admin_import_read_start', ['sourceId' => $sid, 'clientRef' => '11111111-0000-0000-0000-000000000002']);
 $run = (int)($r['data']['runId'] ?? 0);
 chk('reading starts', $run > 0, $r['raw']);

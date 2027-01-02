@@ -25,6 +25,7 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'import_inbox.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'import_draft.php'; /* also loads the splitters and the scorer */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_match_index.php';   /* songMatchLoad() */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'site_ready.php';
 
 const IMPORT_CLAIM_MINUTES     = 15;
 const IMPORT_PAGES_PER_CALL    = 20;
@@ -93,6 +94,17 @@ function importRunStart(\mysqli $db, int $sourceId, array $data, int $userId): a
     }
     $engine = mb_substr((string)($data['engine'] ?? ''), 0, 100);
     $splitter = mb_substr((string)($data['splitter'] ?? ''), 0, 40);
+
+    /* #2459: a site without the switch-on rule could show a half-imported book. */
+    try {
+        $notReady = siteReadyMissing($db, 'import_guard');
+    } catch (\Throwable $e) {
+        error_log('[import inbox] site check: ' . $e->getMessage());
+        return importRefusal(500, 'check_failed', 'We could not check the other sites. Nothing was started.');
+    }
+    if ($notReady !== []) {
+        return importRefusal(409, 'sites_not_ready', siteReadySentence($notReady), ['sites' => $notReady]);
+    }
 
     $alone = ($data['oneAtATime'] ?? false) === true;
     return importTransaction($db, static function () use ($db, $sourceId, $route, $engine, $splitter, $ref, $from, $to, $userId, $alone): array {

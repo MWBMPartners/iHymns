@@ -41,6 +41,19 @@ $activePage = 'book-import';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'import_inbox.php';
 $ready = importInboxReady(getDbMysqli());
 
+/* #2459: say it before the Read button is pressed. The server is what refuses. */
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'site_ready.php';
+$siteWarning = '';
+try {
+    $notReady = siteReadyMissing(getDbMysqli(), 'import_guard');
+    if ($notReady !== []) {
+        $siteWarning = siteReadySentence($notReady);
+    }
+} catch (\Throwable $e) {
+    error_log('[book import] site check: ' . $e->getMessage());
+    $siteWarning = 'We could not check the other sites.';
+}
+
 $source = 0;
 if (is_string($_GET['source'] ?? null) && ctype_digit($_GET['source'])) {
     $source = (int)$_GET['source'];
@@ -217,6 +230,9 @@ $review = $modules . 'book-review.js';
                 <div id="bi-check"></div>
             </section>
 
+            <?php if ($siteWarning !== ''): ?>
+                <p class="alert alert-warning"><?= htmlspecialchars($siteWarning, ENT_QUOTES, 'UTF-8') ?></p>
+            <?php endif; ?>
             <section class="card-admin mb-3 p-3" aria-labelledby="bi-h-read">
                 <h2 class="h5" id="bi-h-read">4. Read the book</h2>
                 <p class="small">You can close this page and carry on later.</p>
