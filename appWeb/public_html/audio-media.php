@@ -132,6 +132,8 @@ if ($base === false
    cannot be gated this way (risk R3); the apps are never given those URLs. */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_scope.php';
 pdScopeSetRequestUser(_audioMedia_resolveUserId());
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'room_keep.php';
+roomKeepSend(_audioMedia_resolveUserId() ?? roomKeepSignedInUserId());   /* #2613: a web player signs in by cookie */
 try {
     $pdAllowed = pdScopeMediaAllowed(getDbMysqli(), $id);
 } catch (\Throwable $_e) {

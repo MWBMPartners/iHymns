@@ -267,6 +267,8 @@ if (!$row) {
    cookie never reaches a query. */
 $viewer   = _songMedia_resolveViewer();
 $userId   = $viewer['userId'];
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'room_keep.php';
+roomKeepSend($userId);   /* #2613: before every answer this route gives for the file */
 $presence = null;
 if (isset($_COOKIE['ihymns_sf_presence_token'])
     && preg_match('/^[A-Za-z0-9_\-]{43}$/', (string)$_COOKIE['ihymns_sf_presence_token'])) {

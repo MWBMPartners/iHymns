@@ -56,6 +56,15 @@ t("'none' => off everywhere",                                  pdScopeChannelLis
 t('tier ability unreadable (no database) => not allowed',      pdScopeTierAllowsCopyrighted('free') === false);
 t('empty tier name => not allowed',                            pdScopeTierAllowsCopyrighted('') === false);
 
+echo "2b. the room pass is ignored where the answer is about the person (#2613)\n";
+pdScopeReset();
+$_COOKIE['ihymns_sf_presence_token'] = str_repeat('a', 43);
+t('flag off => the pass is read',                              pdScopeRequestPresenceToken() === str_repeat('a', 43));
+pdScopeState('roomBlind', true);
+t('flag on => the pass reads as none',                         pdScopeRequestPresenceToken() === null);
+unset($_COOKIE['ihymns_sf_presence_token']);
+pdScopeReset();
+
 echo "3. a words-only song loses its music\n";
 $song = ['id' => 'MP-1', 'title' => 'T', 'tune' => ['n' => 1], 'tuneName' => 'HYFRYDOL', 'tuneId' => 5, 'media' => [['kind' => 'audio']],
          'arrangements' => [['x']], 'hasAudio' => true, 'hasSheetMusic' => true, 'translations' => ['fr'], 'annotations' => ['a'],

@@ -283,6 +283,8 @@ function pdScopeSetRequestUser(?int $userId): void
 /** The presence cookie, only when well-formed (same shape check api.php uses). */
 function pdScopeRequestPresenceToken(): ?string
 {
+    /* #2613: answers about the person (ROOM_BLIND_ACTIONS, room_keep.php) are worked out without the pass. */
+    if (pdScopeState('roomBlind') === true) { return null; }
     $c = $_COOKIE['ihymns_sf_presence_token'] ?? null;
     return (is_string($c) && preg_match('/^[A-Za-z0-9_\-]{43}$/', $c)) ? $c : null;
 }

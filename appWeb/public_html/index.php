@@ -348,6 +348,10 @@ header("Content-Security-Policy: " . implode('; ', $cspDirectives));
    header + <html lang> stay the UI language by design. */
 header('Content-Language: ' . $locale);
 
+/* #2613 (D-266) — a page opened while following a church's service says whether it may be kept on the device. */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'room_keep.php';
+roomKeepSend(roomKeepSignedInUserId());
+
 /* =========================================================================
  * OPEN GRAPH META TAGS — Dynamic per-page social sharing previews
  *

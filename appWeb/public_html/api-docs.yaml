@@ -32,6 +32,15 @@ info:
     (`YYYY-MM-DD HH:MM:SS`, or ISO 8601 where noted); only the web pages convert
     to the viewer's time zone for display (#2290).
 
+    **`X-iHymns-Keep` — may this answer be kept on the device? (#2613).** Sent
+    only when the request carries the live-service room pass
+    (`ihymns_sf_presence_token` cookie). `no`: the church's licence is what opens
+    songs to this person, or it could not be checked; store nothing from the
+    answer (it also carries `Cache-Control: private, no-store`) and delete
+    nothing already saved. `yes`: keep as usual. No header: no room pass, nothing
+    changes. Also sent on the page shell and by `/song-media`, `/audio` and
+    `/og-image`; never by `app_status`, `auth_me` or `song_history`.
+
     Further surfaces share the action-query pattern:
 
     - The granular **Editor API v2** (`/manage/editor/api2.php`, #1200) — a
@@ -7545,6 +7554,10 @@ paths:
                       Clients empty their saved song data when it changes.
                       Also left out when a database read behind it failed: a
                       missing value means "change nothing".
+                      It describes the PERSON only: the live-service room pass
+                      (`ihymns_sf_presence_token` cookie) is ignored here and in
+                      `auth_me` and `song_history` (#2613), so joining or leaving
+                      a service never changes it.
                   emailLoginEnabled:
                     type: boolean
                     description: True when an email service is configured (email_service != 'none').

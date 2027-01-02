@@ -97,6 +97,9 @@ try {
 header(pdScopeRuleOn()
     ? 'Cache-Control: private, no-store'
     : 'Cache-Control: public, max-age=86400');
+/* #2613 (D-266) — a card drawn for someone following a church's service says whether it may be kept. */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'room_keep.php';
+roomKeepSend(roomKeepSignedInUserId());
 header('Content-Type: image/png');
 
 /* =========================================================================

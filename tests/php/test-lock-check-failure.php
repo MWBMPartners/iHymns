@@ -237,14 +237,30 @@ try {
         $db->query($breaks['the access levels'][1]);
     }
     $db->query("INSERT INTO tblOrganisationLicences (OrganisationId, LicenceType, LicenceNumber) VALUES (1, 'ccli', '123456')");
-    ok(($follower('app_status', '')['data']['contentScope'] ?? null) === 'licensed', 'healthy: a follower is told "licensed"');
+    /* #2613 (D-266): app_status and auth_me answer about the PERSON and no longer read the room pass, so joining or
+       leaving a service never looks like a licence gained or lost. A follower is told their own word. */
+    /* auth_me needs a sign-in: the same follower signed in, with no right of their own (no premium level, no church). */
+    $db->query("UPDATE tblUsers SET AccessTier = 'free' WHERE Id = 2");
+    $db->query('DELETE FROM tblOrganisationMembers WHERE UserId = 2');
+    $db->query("UPDATE tblAccessTiers SET CanViewCopyrighted = 0 WHERE Name IN ('free', 'public')");
+    $signedInFollower = static function () use ($ctx, $token, $tokens): ?string {
+        $ch = curl_init($ctx['servers']['production'] . '/api.php?action=auth_me');
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20, CURLOPT_COOKIE => "ihymns_sf_presence_token=$token",
+            CURLOPT_HTTPHEADER => ['X-Requested-With: XMLHttpRequest', 'X-Test-Remote-Addr: 10.0.0.9', 'Authorization: Bearer ' . $tokens['token2']]]);
+        return json_decode((string)curl_exec($ch), true)['contentScope'] ?? null;
+    };
+    $own = static fn(): array => [$follower('app_status', '')['data']['contentScope'] ?? null, $signedInFollower()];
+    ok($own() === ['public-domain', 'public-domain'], 'healthy: a follower is told their own word, "public-domain"');
     $db->query('ALTER TABLE tblOrganisationLicences RENAME COLUMN LicenceNumber TO LicenceNumberX');
     try {
-        $r = $follower('app_status', '');
-        ok($r['data'] !== [] && !array_key_exists('contentScope', $r['data']), 'follower licence unreadable: contentScope left out');
+        /* The church licence is not read for these answers, so its failed read leaves nothing unknown: the field stays. */
+        ok($own() === ['public-domain', 'public-domain'], 'follower licence unreadable: the field is still sent, because the pass is not read');
     } finally {
         $db->query('ALTER TABLE tblOrganisationLicences RENAME COLUMN LicenceNumberX TO LicenceNumber');
     }
+    $db->query("UPDATE tblAccessTiers SET CanViewCopyrighted = 1 WHERE Name IN ('free', 'public')");
+    $db->query("UPDATE tblUsers SET AccessTier = 'premium' WHERE Id = 2");
+    $db->query('INSERT INTO tblOrganisationMembers (UserId, OrgId) VALUES (2, 1)');
     $setting('pd_scope_channels', 'none');
     /* The rule's own switch unreadable: it counts as on, but no client is told to drop anything. */
     $db->query('ALTER TABLE tblAppSettings RENAME COLUMN SettingValue TO SettingValueX');

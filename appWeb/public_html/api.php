@@ -728,6 +728,20 @@ if ($action === 'health') {
    answer this is (clients empty their caches when it changes) and tell every cache that the
    answer differs by it. Resolves the viewer once (memoised). Silent when the rule is off. */
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_scope.php';
+/* #2613 (D-266) — while someone follows a church's service, say whether this answer may be kept on their device.
+   Answers about the person ignore the room pass altogether, so this must come before the first scope check. */
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'room_keep.php';
+if ($page === null && in_array($action, ROOM_BLIND_ACTIONS, true)) {
+    pdScopeState('roomBlind', true);
+} elseif (pdScopeRequestPresenceToken() !== null) {
+    try {
+        $_roomUser = getAuthenticatedUser();
+        roomKeepSend($_roomUser ? (int)$_roomUser['Id'] : null);
+    } catch (\Throwable $_roomE) {
+        accessCheckFailed($_roomE);
+        roomKeepSend(null);   /* cannot tell who: judged as signed out */
+    }
+}
 try {
     if (pdScopeRuleOn()) {
         header('X-iHymns-Content-Scope: ' . pdScopeContentScopeLabel());
