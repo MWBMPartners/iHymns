@@ -71,6 +71,14 @@ $bad = ['id' => 'AB1-0002', 'title' => 'Empty', 'songbook' => 'AB1', 'components
 $noNumber = ['id' => 'AB1-0007', 'number' => null, 'title' => 'No Number'] + $row;
 $odd = ['id' => 'AB1-0009', 'components' => [['type' => 'mystery', 'number' => 1, 'lines' => ['x']]]] + $row;
 
+/* #2601 - the Misc book: its song IDs are written MISC-000005, the book's code Misc. */
+$misc = ['id' => 'MISC-000005', 'number' => null, 'title' => 'A Misc Song', 'songbook' => 'Misc', 'songbookName' => 'Miscellaneous'] + $row;
+$m = ihymnsInterchangeDocument([$misc], '1.2.3', '2026-12-29T00:00:00+00:00');
+chk('a Misc song is exported, not left out', $m['leftOut'] === [] && count($m['document']['songs']) === 1, json_encode($m['leftOut']));
+chk('with an ID that matches its songbook', ($m['document']['songs'][0]['id'] ?? '') === 'Misc-000005');
+[, $miscSongs, $miscErr] = _bulkImport_parseIHymnsJson((string)json_encode($m['document']));
+chk('and the importer accepts the file', $miscErr === null && count($miscSongs ?? []) === 1, (string)$miscErr);
+
 $out = ihymnsInterchangeDocument([$row, $bad, $noNumber, $odd], '1.2.3', '2026-12-29T00:00:00+00:00');
 $doc = $out['document'];
 chk('top level keys match the schema', schemaKeyProblems($doc, $schema) === [], implode(', ', schemaKeyProblems($doc, $schema)));

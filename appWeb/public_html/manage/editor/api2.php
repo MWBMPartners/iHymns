@@ -1067,6 +1067,15 @@ function ed2_baselineBeforeWrite(\mysqli $db, string $action, array $body, array
 $db = getDbMysqli();
 
 try {
+    /* #2606 - the voice and round actions refuse a list where one value belongs. */
+    if (str_starts_with($action, 'vocal_') || str_starts_with($action, 'round_')) {
+        try {
+            vocalPartsRequirePlainFields($body, ['songId', 'id', 'partId', 'mode', 'isBackground']);
+        } catch (\InvalidArgumentException $e) {
+            ed2_respond(['ok' => false, 'error' => $e->getMessage()], 400);
+        }
+    }
+
     /* #1601 — before any write: a song with no history gets its original saved first. */
     if ($method === 'POST') {
         try {

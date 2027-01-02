@@ -893,10 +893,12 @@ export function buildVoicesPanel(comp, ctx) {
         host.appendChild(actions);
 
         /* Names waiting to be added to Musicians. */
-        (data.parts || []).filter((p) => singerQueue && singerQueue.has(p.id) && !p.musicianId).forEach((p) => {
+        (data.parts || []).filter((p) => !p.musicianId && (p.nameShared || (singerQueue && singerQueue.has(p.id)))).forEach((p) => {
             const note = document.createElement('div');
             note.className = 'small text-muted mt-1';
-            note.textContent = p.personName + ' will be added to Musicians when you save, if they sing on a line and are not already there.';
+            note.textContent = p.nameShared
+                ? 'More than one musician is also known as ' + p.personName + ', so nobody is added or linked. Choose the musician from the list.'
+                : p.personName + ' will be added to Musicians when you save, if they sing on a line or in a round and are not already there.';
             host.appendChild(note);
         });
 
@@ -1030,11 +1032,16 @@ export function buildVoicesPanel(comp, ctx) {
         return { wrap: wrap, input: input, hidden: hidden };
     }
 
+    /** Is this part's typed name one that several musicians share (so nobody can be added)? */
+    function sharedName(partId) {
+        return (vp().parts || []).some((p) => p.id === partId && p.nameShared);
+    }
+
     /** Add a typed name to Musicians when Save is pressed (D-255, rule #58). */
     function queueSinger(part) {
         if (!singerQueue || !part) { return; }
         const partId = part.id;
-        if (part.musicianId || !part.personName) { singerQueue.cancel(partId); return; }
+        if (part.musicianId || !part.personName || sharedName(partId)) { singerQueue.cancel(partId); return; }
         singerQueue.queue(partId, () => api.registerVocalSinger(songId, partId).then((res) => {
             store.set('vocalParts', res.vocalParts);
             setTimeout(() => { if (!box.hidden) { renderBody(); } }, 0);   // the waiting note has gone
@@ -1057,8 +1064,8 @@ export function buildVoicesPanel(comp, ctx) {
         else if (name) { partInput.singerName = name; }
         const typed = !!partInput.singerName;
         const r = await api.upsertVocalPart(songId, partInput);
-        if (typed) { queueSinger(r.part); }
         store.set('vocalParts', r.vocalParts);
+        if (typed) { queueSinger(r.part); }
         return r.part.id;
     }
 
@@ -1517,6 +1524,8 @@ export function buildVoicesPanel(comp, ctx) {
         try {
             const res = await api.upsertRound(songId, payload);
             store.set('vocalParts', res.vocalParts);
+            /* A typed name used only in a round joins Musicians too (#2606). */
+            payload.voices.forEach((v) => queueSinger((res.vocalParts.parts || []).find((p) => p.id === v.partId)));
             roundForm = null;
             renderBody();
         } catch (err) { handleErr(err); }
@@ -1555,9 +1564,9 @@ export function buildVoicesPanel(comp, ctx) {
     function savePart(input, typed) {
         api.upsertVocalPart(songId, input).then((res) => {
             delete rowErrors[input.id];
+            store.set('vocalParts', res.vocalParts);
             if (typed) { queueSinger(res.part); }
             else if ('musicianId' in input && singerQueue) { singerQueue.cancel(input.id); }
-            store.set('vocalParts', res.vocalParts);
         }).catch((err) => {
             if (err && err.status === 400) { rowErrors[input.id] = err.message; renderBody(); return; }
             handleErr(err);

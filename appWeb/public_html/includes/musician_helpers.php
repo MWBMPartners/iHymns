@@ -2602,10 +2602,17 @@ function musicianMergeExecute(\mysqli $db, int $sourceId, int $targetId, array $
            musician BEFORE the delete, which would otherwise empty the link. */
         require_once __DIR__ . DIRECTORY_SEPARATOR . 'vocal_parts.php';
         if (vocalPartsTablesReady($db)) {
+            $stmt = $db->prepare('SELECT `Id` FROM `tblVocalParts` WHERE `MusicianId` = ?');
+            $stmt->bind_param('i', $sourceId);
+            $stmt->execute();
+            $movedParts = array_map('intval', array_column($stmt->get_result()->fetch_all(MYSQLI_ASSOC), 'Id'));
+            $stmt->close();
             $stmt = $db->prepare('UPDATE `tblVocalParts` SET `MusicianId` = ?, `SingerName` = ? WHERE `MusicianId` = ?');
             $stmt->bind_param('isi', $targetId, $targetName, $sourceId);
             $stmt->execute();
             $stmt->close();
+            /* #2606 - two parts that are now the same singer become one. */
+            vocalPartsCombineAfterMerge($db, $movedParts, $targetId, $targetName);
         }
 
         /* #2599 - every other table that points at a musician, worked out from
@@ -2962,6 +2969,7 @@ function musicianAliasesTableExists(\mysqli $db): bool
     } catch (\Throwable $_e) {
         /* Never swallow an error that has ended the caller's transaction. */
         if (songRelocateIsTransactionFatal($_e)) { throw $_e; }
+        /* @lock-check-ignore: only decides whether a musician's other names are looked up; no words are shown or removed by it */
         $cached = false;
     }
     return $cached;

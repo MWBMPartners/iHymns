@@ -1017,6 +1017,7 @@ function vocalPartsSpansReady(\mysqli $db): bool
  */
 function vocalPartsResolveLines(\mysqli $db, string $songId, array $lineIds): array
 {
+    vocalPartsRequirePlainFields($lineIds, array_keys($lineIds));
     $ids = array_values(array_unique(array_map('intval', $lineIds)));
     foreach ($ids as $id) {
         if ($id <= 0) {
@@ -2071,6 +2072,98 @@ function vocalPartsSameText(\mysqli $db, ?string $a, ?string $b): bool
     return $same;
 }
 
+/**
+ * ELI5: refuse a list where one value belongs (#2606). Without this a list was
+ * stored as the word "Array", or read as the number 1, with a PHP warning.
+ *
+ * @param array<string,mixed> $input  what was sent
+ * @param list<string>        $keys   the fields that hold one value each
+ * @throws \InvalidArgumentException
+ */
+function vocalPartsRequirePlainFields(array $input, array $keys): void
+{
+    foreach ($keys as $key) {
+        if (isset($input[$key]) && !is_scalar($input[$key])) {
+            throw new \InvalidArgumentException("{$key} must be a single value.");
+        }
+    }
+}
+
+/**
+ * ELI5: a musician merge can leave two parts that are now exactly the same
+ * singer. Put them together (#2606).
+ *
+ * Detail: only parts the merge moved are looked at. The two are combined only
+ * when nothing would be lost: same role, wording and person, no different
+ * gender or import id, and no line or word that one part sings and the other
+ * echoes. Anything else stays as two parts. Call inside the merge transaction.
+ *
+ * @param list<int> $movedIds  parts the merge has just moved to `$musicianId`
+ * @return int  parts combined away
+ */
+function vocalPartsCombineAfterMerge(\mysqli $db, array $movedIds, int $musicianId, string $name): int
+{
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'lyric_rounds.php';
+    $rows = static function (string $sql, string $types, int|string ...$args) use ($db): array {
+        $stmt = $db->prepare($sql);
+        bindParamSafe('vocalPartsCombineAfterMerge', $stmt, $types, ...$args);
+        $stmt->execute();
+        $result = $stmt->get_result();
+        $found = $result ? $result->fetch_all(MYSQLI_ASSOC) : [];
+        $stmt->close();
+        return $found;
+    };
+    $one = static fn(int $id): ?array => $rows('SELECT * FROM `tblVocalParts` WHERE `Id` = ?', 'i', $id)[0] ?? null;
+
+    $assigned = ['tblLyricLineVocalParts' => 'LineId', 'tblLyricWordVocalParts' => 'WordId'];
+    $spans = vocalPartsSpansReady($db);
+    $combined = 0;
+    sort($movedIds);
+    foreach ($movedIds as $dropId) {
+        $drop = $one((int)$dropId);
+        if ($drop === null) {
+            continue;
+        }
+        $keepId = vocalPartsFindMatch($db, (int)$drop['LyricsId'], (string)$drop['PartKind'], $drop['Label'], $musicianId, $name, (int)$drop['Id'], false);
+        $keep = $keepId === null ? null : $one($keepId);
+        if ($keep === null
+            || !vocalPartsSameText($db, $keep['Label'], $drop['Label'])
+            || ($keep['Gender'] !== null && $drop['Gender'] !== null && $keep['Gender'] !== $drop['Gender'])
+            || ((string)$keep['TtmlAgentId'] !== '' && (string)$drop['TtmlAgentId'] !== '')) {
+            continue;
+        }
+        $from = (int)$drop['Id'];
+        $to   = (int)$keep['Id'];
+        /* Table and column names below are the fixed ones above, never input. */
+        foreach ($assigned as $table => $col) {
+            if ($rows("SELECT 1 FROM `{$table}` a JOIN `{$table}` b ON b.`{$col}` = a.`{$col}`
+                        WHERE a.`VocalPartId` = ? AND b.`VocalPartId` = ? AND a.`IsBackground` <> b.`IsBackground` LIMIT 1", 'ii', $from, $to)) {
+                continue 2;
+            }
+        }
+        foreach (array_keys($assigned) as $table) {
+            /* IGNORE leaves a line both parts already cover; the delete below removes that spare row. */
+            $rows("UPDATE IGNORE `{$table}` SET `VocalPartId` = ? WHERE `VocalPartId` = ?", 'ii', $to, $from);
+        }
+        if ($spans) {
+            $rows('DELETE a FROM `tblLyricLineVocalSpans` a JOIN `tblLyricLineVocalSpans` b
+                       ON b.`LineId` = a.`LineId` AND b.`StartOffset` = a.`StartOffset` AND b.`EndOffset` = a.`EndOffset`
+                          AND b.`IsBackground` = a.`IsBackground`
+                    WHERE a.`VocalPartId` = ? AND b.`VocalPartId` = ?', 'ii', $from, $to);
+            $rows('UPDATE `tblLyricLineVocalSpans` SET `VocalPartId` = ? WHERE `VocalPartId` = ?', 'ii', $to, $from);
+        }
+        if (lyricRoundsReady($db)) {
+            $rows('UPDATE `tblLyricRoundVoices` SET `VocalPartId` = ? WHERE `VocalPartId` = ?', 'ii', $to, $from);
+        }
+        $rows('DELETE FROM `tblVocalParts` WHERE `Id` = ?', 'i', $from);
+        if ((string)$drop['TtmlAgentId'] !== '') {
+            $rows('UPDATE `tblVocalParts` SET `TtmlAgentId` = ? WHERE `Id` = ?', 'si', (string)$drop['TtmlAgentId'], $to);
+        }
+        $combined++;
+    }
+    return $combined;
+}
+
 /** A typed singer name, ready to match or store: repeated spaces become one. */
 function vocalPartsNormalizeNameInput(mixed $value): ?string
 {
@@ -2280,13 +2373,18 @@ function vocalPartsUpsertFields(\mysqli $db, array $input, ?array $existing, str
 }
 
 /**
- * ELI5: is this part actually sung somewhere: a line, part of a line, or a word?
+ * ELI5: is this part actually sung somewhere: a line, part of a line, a word,
+ * or a voice in a round (#2606)?
  */
 function vocalPartsIsOnALine(\mysqli $db, int $partId): bool
 {
     $tables = ['tblLyricLineVocalParts', 'tblLyricWordVocalParts'];
     if (vocalPartsSpansReady($db)) {
         $tables[] = 'tblLyricLineVocalSpans';
+    }
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'lyric_rounds.php';
+    if (lyricRoundsReady($db)) {
+        $tables[] = 'tblLyricRoundVoices';
     }
     foreach ($tables as $table) {
         /* $table is one of the fixed names above, never input. */
@@ -2309,7 +2407,7 @@ function vocalPartsIsOnALine(\mysqli $db, int $partId): bool
  *
  * Detail: a part that has gone, is already linked or has no typed name is left
  * alone (`musicianId` 0 or the existing link), so a late Save never fails. A
- * name that is new to Musicians is added only when the part is on a line, so a
+ * name that is new to Musicians is added only when the part is on a line or is a round voice, so a
  * corrected typing mistake never creates a public musician page. An alternative
  * name links its musician; one that several share links nobody. If linking would
  * make this part a copy of another one, the part keeps its typed name.
@@ -2388,6 +2486,7 @@ function vocalPartsRegisterSinger(\mysqli $db, string $songId, int $partId): arr
 function vocalPartsUpsert(\mysqli $db, string $songId, array $input, ?int $userId = null): array
 {
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'lyric_lines_sync.php';   // lyricLinesEnsurePrimaryVersion()
+    vocalPartsRequirePlainFields($input, ['id', 'kind', 'label', 'singerName', 'gender', 'musicianId', 'sortOrder']);
 
     $id = isset($input['id']) ? (int)$input['id'] : 0;
     $existing = null;
@@ -2619,6 +2718,7 @@ function vocalPartsAssignLines(
     bool $isBackground = false
 ): array {
     $mode = vocalPartsNormalizeAssignMode($mode);
+    vocalPartsRequirePlainFields($partIds, array_keys($partIds));
 
     $partIdsNorm = array_values(array_unique(array_map('intval', $partIds)));
     if (!$partIdsNorm) {
@@ -2763,6 +2863,7 @@ function vocalPartsSpanUpsert(\mysqli $db, string $songId, array $input): array
        never which version is "current". The actual primary-version pin for
        this write is applied a few lines down, via vocalPartsResolveLines(). */
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'line_enrichment.php';   // lineEnrichmentValidateOffsets()
+    vocalPartsRequirePlainFields($input, ['id', 'lineId', 'partId', 'start', 'end', 'isBackground', 'bg', 'sortOrder']);
 
     $id = isset($input['id']) ? (int)$input['id'] : 0;
     $existingSpan = null;
@@ -3262,7 +3363,14 @@ function vocalPartsForSong(\mysqli $db, string $songId): array
         'spansReady'      => $spansReady,
         'roundsReady'     => $roundsReady,
         'lyricsId'        => $lyricsId,
-        'parts'           => vocalPartsForVersion($db, $lyricsId),
+        'parts'           => array_map(static function (array $part) use ($db): array {
+            /* #2606 - a typed name that two or more musicians share: Save adds nobody, so the editor says so. */
+            if ($part['musicianId'] === null && $part['personName'] !== ''
+                && vocalPartsMusicianIdForName($db, $part['personName']) === -1) {
+                $part['nameShared'] = true;
+            }
+            return $part;
+        }, vocalPartsForVersion($db, $lyricsId)),
         'lineAssignments' => vocalPartsLinesMap($db, $lyricsId),
         'spans'           => $spansReady ? vocalPartsSpansMap($db, $lyricsId) : [],
         'rounds'          => $rounds,

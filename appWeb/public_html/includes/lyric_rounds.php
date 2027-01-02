@@ -244,6 +244,8 @@ function lyricRoundsValidateVoicesShape(array $voices): array
         if (!is_array($raw)) {
             throw new \InvalidArgumentException('Each voice must be an object.');
         }
+        vocalPartsRequirePlainFields($raw, ['number', 'partId', 'label', 'entryBasis', 'entryLines', 'entryBeats',
+            'entryMs', 'intervalSemitones', 'startLineId', 'endLineId', 'timesThrough']);
         $number = (int)($raw['number'] ?? 0);
         if ($number <= 0) {
             throw new \InvalidArgumentException('Each voice needs a positive whole-number "number".');
@@ -851,6 +853,12 @@ function lyricRoundUpsert(\mysqli $db, string $songId, array $input, ?int $userI
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'line_enrichment.php';   // lineEnrichmentNormalizeVocab()
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'lyric_lines_sync.php';  // lyricLinesEnsurePrimaryVersion()
 
+    vocalPartsRequirePlainFields($input, ['id', 'kind', 'label', 'endingMode', 'timesThrough', 'startLineId', 'endLineId',
+        'codaStartLineId', 'codaEndLineId', 'bpm', 'beatsPerBar', 'beatsPerLine', 'sortOrder']);
+    if (isset($input['voices']) && !is_array($input['voices'])) {
+        throw new \InvalidArgumentException('voices must be a list.');
+    }
+
     $id = isset($input['id']) ? (int)$input['id'] : 0;
     $existing = null;
     if ($id > 0) {
@@ -930,19 +938,19 @@ function lyricRoundUpsert(\mysqli $db, string $songId, array $input, ?int $userI
         }
     }
 
-    $bpm = array_key_exists('bpm', $input) && $input['bpm'] !== null ? (float)$input['bpm'] : ($existing['Bpm'] !== null ? (float)$existing['Bpm'] : null);
+    $bpm = array_key_exists('bpm', $input) && $input['bpm'] !== null ? (float)$input['bpm'] : (($existing['Bpm'] ?? null) !== null ? (float)$existing['Bpm'] : null);
     if ($bpm !== null && $bpm <= 0) {
         throw new \InvalidArgumentException('bpm must be greater than 0.');
     }
     $beatsPerBar = array_key_exists('beatsPerBar', $input) && $input['beatsPerBar'] !== null
         ? (int)$input['beatsPerBar']
-        : ($existing['BeatsPerBar'] !== null ? (int)$existing['BeatsPerBar'] : null);
+        : (($existing['BeatsPerBar'] ?? null) !== null ? (int)$existing['BeatsPerBar'] : null);
     if ($beatsPerBar !== null && ($beatsPerBar < 1 || $beatsPerBar > 16)) {
         throw new \InvalidArgumentException('beatsPerBar must be between 1 and 16.');
     }
     $beatsPerLine = array_key_exists('beatsPerLine', $input) && $input['beatsPerLine'] !== null
         ? (float)$input['beatsPerLine']
-        : ($existing['BeatsPerLine'] !== null ? (float)$existing['BeatsPerLine'] : null);
+        : (($existing['BeatsPerLine'] ?? null) !== null ? (float)$existing['BeatsPerLine'] : null);
     if ($beatsPerLine !== null && $beatsPerLine <= 0) {
         throw new \InvalidArgumentException('beatsPerLine must be greater than 0.');
     }

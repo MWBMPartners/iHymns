@@ -474,6 +474,22 @@ function swOfflinePageFragment(rawUrl) {
 }
 
 /**
+ * ELI5: a link typed with extra zeros (MP-00001) means the song saved as MP-0001 (#2601).
+ *
+ * Only for an ID that cannot be a real one: five digits or seven and more, starting with a
+ * zero. Six digits starting with zeros is a song without a number (MISC-000005), which is
+ * not MISC-0005.
+ * @param {string} rawUrl
+ * @returns {string|null} The saved song's key, or null
+ */
+function swTypedSongKey(rawUrl) {
+    const id = new URL(rawUrl, self.location.origin).searchParams.get('id') || '';
+    const m = id.match(/^([A-Za-z]+)-(0\d+)$/);
+    if (!m || m[2].length < 5 || m[2].length === 6) return null;
+    return `/api?page=song&id=${m[1].toUpperCase()}-${m[2].replace(/^0+/, '').padStart(4, '0')}`;
+}
+
+/**
  * Songbook abbreviation for a cached SONG PAGE key (`/api?page=song&id=MP-1008`).
  * @param {string} rawUrl
  * @returns {string|null} Upper-cased abbreviation, or null
@@ -1656,8 +1672,11 @@ self.addEventListener('fetch', (event) => {
                        rendering the red "Failed to load page" card, which is
                        what made even a complete download unbrowsable. */
                     if (isSongPage || offlinePage) {
-                        return caches.match(event.request).then(cached => {
+                        return caches.match(event.request).then(async cached => {
                             if (cached) return cached;
+                            const typed = isSongPage ? swTypedSongKey(event.request.url) : null;
+                            const saved = typed ? await caches.match(typed) : null;
+                            if (saved) return saved;
                             return new Response(
                                 JSON.stringify({ error: 'You appear to be offline.' }),
                                 { status: 503, headers: { 'Content-Type': 'application/json' } }

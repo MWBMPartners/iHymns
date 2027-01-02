@@ -32,6 +32,7 @@ require_once $web . '/includes/db_mysql.php';
 require_once $web . '/includes/line_enrichment.php';
 require_once $web . '/includes/lyric_lines_sync.php';
 require_once $web . '/includes/vocal_parts.php';
+require_once $web . '/includes/lyric_rounds.php';
 require_once $web . '/includes/musician_helpers.php';
 
 $admin = new mysqli($o['host'], $o['user'], $o['pass'], '', (int)$o['port']);
@@ -238,6 +239,83 @@ $before = $count('tblMusicians');
 $a = vocalPartsUpsert($db, $s, ['kind' => 'duet', 'singerName' => 'Shared Alias']);
 vocalPartsAssignLines($db, $s, [$l[1]], [$a['id']]);
 chk('an alias two musicians share links neither and adds nobody', !vocalPartsRegisterSinger($db, $s, $a['id'])['linked'] && $count('tblMusicians') === $before);
+
+/* 7 - smaller points (#2606) */
+/* a merge combines the two identical parts it would otherwise leave */
+[$s, $l] = $newSong();
+$ann = $musician('Merge Source');
+$bea = $musician('Merge Target');
+$pa = vocalPartsUpsert($db, $s, ['kind' => 'lead', 'musicianId' => $ann]);
+$pb = vocalPartsUpsert($db, $s, ['kind' => 'lead', 'musicianId' => $bea]);
+vocalPartsAssignLines($db, $s, [$l[0]], [$pa['id']]);
+vocalPartsAssignLines($db, $s, [$l[1]], [$pb['id']]);
+vocalPartsSpanUpsert($db, $s, ['lineId' => $l[1], 'partId' => $pa['id'], 'start' => 0, 'end' => 3]);
+lyricRoundUpsert($db, $s, ['startLineId' => $l[0], 'endLineId' => $l[1], 'voices' => [['number' => 1, 'partId' => $pa['id']], ['number' => 2, 'partId' => $pb['id'], 'entryLines' => 1]]]);
+musicianMergeExecute($db, $ann, $bea);
+$after = vocalPartsForSong($db, $s);
+chk('a merge leaves one part, not two identical ones', count($after['parts']) === 1 && $after['parts'][0]['id'] === $pb['id'], json_encode(array_column($after['parts'], 'id')));
+chk('and that part is still on both lines', ($after['lineAssignments'][$l[0]][0]['partId'] ?? 0) === $pb['id'] && ($after['lineAssignments'][$l[1]][0]['partId'] ?? 0) === $pb['id']);
+chk('and keeps the part of a line', (int)$db->query("SELECT COUNT(*) FROM `tblLyricLineVocalSpans` WHERE `VocalPartId` = {$pb['id']}")->fetch_row()[0] === 1);
+chk('and both round voices', (int)$db->query("SELECT COUNT(*) FROM `tblLyricRoundVoices` WHERE `VocalPartId` = {$pb['id']}")->fetch_row()[0] === 2);
+/* kept apart when combining would lose something: the same line sung and echoed */
+[$s, $l] = $newSong();
+$cy = $musician('Echo Source');
+$di = $musician('Echo Target');
+$pa = vocalPartsUpsert($db, $s, ['kind' => 'lead', 'musicianId' => $cy]);
+$pb = vocalPartsUpsert($db, $s, ['kind' => 'lead', 'musicianId' => $di]);
+vocalPartsAssignLines($db, $s, [$l[0]], [$pa['id']]);
+vocalPartsAssignLines($db, $s, [$l[0]], [$pb['id']], 'add', true);
+musicianMergeExecute($db, $cy, $di);
+chk('parts that sing and echo the same line stay two', count($parts($s)) === 2);
+/* kept apart when the wording differs */
+[$s] = $newSong();
+$ed = $musician('Word Source');
+$fi = $musician('Word Target');
+vocalPartsUpsert($db, $s, ['musicianId' => $ed, 'label' => 'Narrator']);
+vocalPartsUpsert($db, $s, ['musicianId' => $fi]);
+musicianMergeExecute($db, $ed, $fi);
+chk('parts with different wording stay two', count($parts($s)) === 2);
+
+/* a singer used only as a round voice joins Musicians */
+[$s, $l] = $newSong();
+$rv = vocalPartsUpsert($db, $s, ['singerName' => 'Round Only']);
+lyricRoundUpsert($db, $s, ['startLineId' => $l[0], 'endLineId' => $l[1], 'voices' => [['number' => 1, 'partId' => $rv['id']]]]);
+chk('a singer who is only a round voice is added', vocalPartsRegisterSinger($db, $s, $rv['id'])['linked']);
+
+/* a shared other name is said to be shared */
+[$s] = $newSong();
+vocalPartsUpsert($db, $s, ['kind' => 'duet', 'singerName' => 'Shared Alias']);
+vocalPartsUpsert($db, $s, ['singerName' => 'Nobody Yet']);
+$byName = array_column($parts($s), null, 'personName');
+chk('a name two musicians share is marked', ($byName['Shared Alias']['nameShared'] ?? false) === true);
+chk('any other name is not', !isset($byName['Nobody Yet']['nameShared']));
+
+/* a list where one value belongs is refused, with no warning */
+[$s, $l] = $newSong();
+$ok = vocalPartsUpsert($db, $s, ['kind' => 'lead']);
+$warnings = 0;
+set_error_handler(static function () use (&$warnings): bool { $warnings++; return true; });
+$bad = [
+    'part name'    => static fn() => vocalPartsUpsert($db, $s, ['singerName' => ['a']]),
+    'part wording' => static fn() => vocalPartsUpsert($db, $s, ['kind' => 'lead', 'label' => ['a']]),
+    'part role'    => static fn() => vocalPartsUpsert($db, $s, ['kind' => ['a']]),
+    'part gender'  => static fn() => vocalPartsUpsert($db, $s, ['kind' => 'lead', 'gender' => ['a']]),
+    'line id'      => static fn() => vocalPartsAssignLines($db, $s, [[$l[0]]], [$ok['id']]),
+    'part id'      => static fn() => vocalPartsAssignLines($db, $s, [$l[0]], [[$ok['id']]]),
+    'span start'   => static fn() => vocalPartsSpanUpsert($db, $s, ['lineId' => $l[0], 'partId' => $ok['id'], 'start' => [0], 'end' => 3]),
+    'round wording' => static fn() => lyricRoundUpsert($db, $s, ['label' => ['a'], 'startLineId' => $l[0], 'voices' => [['number' => 1]]]),
+    'round voices' => static fn() => lyricRoundUpsert($db, $s, ['startLineId' => $l[0], 'voices' => 'x']),
+    'voice wording' => static fn() => lyricRoundUpsert($db, $s, ['startLineId' => $l[0], 'voices' => [['number' => 1, 'label' => ['a']]]]),
+];
+foreach ($bad as $what => $fn) {
+    try { $said = refused($fn); } catch (\Throwable $e) { $said = ''; }
+    chk("a list as {$what} is refused", $said !== '');
+}
+restore_error_handler();
+chk('and none of it raises a PHP warning', $warnings === 0, (string)$warnings);
+chk('and nothing was stored', count($parts($s)) === 1);
+$api = (string)file_get_contents("$web/manage/editor/api2.php");
+chk('the voice and round actions check their plain values first', str_contains($api, 'vocalPartsRequirePlainFields($body'));
 
 echo "\n$pass passed, $fail failed\n";
 exit($fail ? 1 : 0);

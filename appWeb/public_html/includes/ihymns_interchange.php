@@ -60,9 +60,12 @@ function ihymnsInterchangeSong(array $row): array
     if (preg_match('/^([A-Za-z0-9]{1,10})-(\d+)$/', $id, $m) !== 1) {
         return $leftOut('its song ID is not in the SONGBOOK-NUMBER form');
     }
-    if ($m[1] !== $book) {
+    if (strcasecmp($m[1], $book) !== 0) {
         return $leftOut('its song ID does not match its songbook');
     }
+    /* #2601 - the Misc book's IDs are written MISC-000005. The importer wants the ID's
+       letters to equal the book code exactly, so the file carries the book's spelling. */
+    $id = $book . '-' . $m[2];
     if ($title === '') {
         return $leftOut('it has no title');
     }

@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- fix: merging two musicians no longer leaves the same singer twice in a song; a singer used only in a round joins Musicians; the Who sings panel says when a typed name belongs to several musicians; a list sent where one value belongs is refused; new rounds no longer log PHP warnings (#2606). The iHymns JSON export includes Misc songs, and a link typed with extra zeros finds the saved offline copy (#2601).
 - fix(import): an import no longer takes a song ID that an old link still forwards from: a number from a file is left out and reported, as for a number in use (this includes the number of a permanently removed song), and numbers the importer picks step past it; the musician merge window shows each link's type again (#2612).
 - fix(musicians): the merge window now offers tick boxes for other identifiers, the merge API moves all links and identifiers when the lists are left out, and an unticked link no longer returns from the older link table (#2599).
 - fix(musicians): merging two musicians now keeps the links from publishers, tune credits and songbook compilers (they were cleared or deleted), no longer fails when both have the same identifier or alias, and logs a copy of anything not moved (#2599).
