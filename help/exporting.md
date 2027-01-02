@@ -40,7 +40,7 @@ Tap **Export ▾** and pick a format from the dropdown. Your browser downloads a
 
 In the Export menu, **Lines per slide** sets how many lines of words go on each slide, or **Whole section**. At 2 lines or more you can choose what happens to a line left over: **On its own slide** (the usual choice), **Share lines out evenly**, or **Add it to the last slide**. A change stays until you leave the page, unless you make it your usual. You can also set it in Settings, under **Exporting**, and your church's owner or an administrator can set a default for members on **My Organisations**.
 
-- **OpenLP:** use the OpenLyrics / OpenLP file. Its slide breaks need OpenLP 2.9.5 or later.
+- **OpenLP:** use the OpenLyrics / OpenLP file. Its slide breaks need OpenLP 2.9.5 or later. A whole songbook downloads as a `.zip`. Unzip it, then in OpenLP choose File, Import, Song, OpenLyrics.
 - **Proclaim** is still experimental: the file has an empty line between slides, and we have not confirmed that Proclaim splits there.
 - **ChordPro** does not use slides.
 - We have not yet tried these slide breaks in the programs themselves, so check a song there first.

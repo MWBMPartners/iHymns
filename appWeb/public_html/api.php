@@ -14239,7 +14239,7 @@ if ($action !== null) {
 
         /* -----------------------------------------------------------------
          * Admin: bulk export (#314)
-         * Parameters: format (json|csv|xml|opensong|videopsalm)
+         * Parameters: format (json|csv|xml). opensong and videopsalm are retired (#2571): 410.
          * Requires: editor+ role
          * Streams download with Content-Disposition header.
          * ----------------------------------------------------------------- */
@@ -14251,7 +14251,13 @@ if ($action !== null) {
             }
 
             $format = mb_strtolower(trim($_GET['format'] ?? 'json'));
-            $validFormats = ['json', 'csv', 'xml', 'opensong', 'videopsalm'];
+            /* #2571 — the old OpenSong and VideoPsalm writers here ignored the shared slide settings and
+               nothing in iHymns called them. Gone, not merely unknown: 410 with a reason (rule #35). */
+            if (in_array($format, ['opensong', 'videopsalm'], true)) {
+                sendJson(['error' => 'OpenSong and VideoPsalm files are no longer made here. Use Export in the Song Editor or on Collections.', 'reason' => 'format_retired'], 410);
+                break;
+            }
+            $validFormats = ['json', 'csv', 'xml'];
             if (!in_array($format, $validFormats)) {
                 sendJson(['error' => 'Invalid format. Supported: ' . implode(', ', $validFormats)], 400);
                 break;
@@ -14264,17 +14270,14 @@ if ($action !== null) {
                @deleted-visible: admin_export deliberately includes soft-deleted
                rows — owner decision D4 (#1694): a full data export is a backup/
                audit artefact, and silently omitting hidden rows would make it
-               lie about the database. The `IsDeleted` output column marks them
-               (json/csv/xml only — OpenSong and VideoPsalm are FOREIGN format
-               contracts whose consumers would choke on an invented field).
+               lie about the database. The `IsDeleted` output column marks them.
                Column-existence-gated (#1228): on an un-migrated install the
                SELECT omits the column and the emitters omit the field, so the
                export is byte-identical to before the migration existed. */
             $exportHasDeleted = songSoftDeleteReady($db);
             $stmt = $db->prepare(
                 'SELECT s.SongId, s.Number, s.Title, s.SongbookAbbr, sb.Name AS SongbookName,
-                        s.Language, s.Copyright, s.Ccli, s.Verified, s.HasAudio, s.HasSheetMusic,
-                        s.LyricsText' . ($exportHasDeleted ? ', s.IsDeleted' : '') . '
+                        s.Language, s.Copyright, s.Ccli, s.Verified, s.HasAudio, s.HasSheetMusic' . ($exportHasDeleted ? ', s.IsDeleted' : '') . '
                  FROM tblSongs s
                  LEFT JOIN tblSongbooks sb ON sb.Abbreviation = s.SongbookAbbr
                  ORDER BY s.SongbookAbbr, s.Number'
@@ -14427,50 +14430,6 @@ if ($action !== null) {
                     echo $xml->asXML();
                     break;
 
-                case 'opensong':
-                    /* OpenSong format: one XML file per song, zipped */
-                    header('Content-Type: application/zip');
-                    header('Content-Disposition: attachment; filename="ihymns-opensong.zip"');
-                    $zipPath = tempnam(sys_get_temp_dir(), 'ihymns_opensong_');
-                    $zip = new \ZipArchive();
-                    $zip->open($zipPath, \ZipArchive::CREATE | \ZipArchive::OVERWRITE);
-                    foreach ($songs as $s) {
-                        $osXml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<song>\n";
-                        $osXml .= "  <title>" . htmlspecialchars($s['Title'], ENT_XML1) . "</title>\n";
-                        $osXml .= "  <author>" . htmlspecialchars(implode(', ', $writerMap[$s['SongId']] ?? []), ENT_XML1) . "</author>\n";
-                        $osXml .= "  <copyright>" . htmlspecialchars($s['Copyright'], ENT_XML1) . "</copyright>\n";
-                        $osXml .= "  <ccli>" . htmlspecialchars($s['Ccli'], ENT_XML1) . "</ccli>\n";
-                        /* Convert lyrics: OpenSong uses [V1], [C], etc. — simplify to plain text */
-                        $osXml .= "  <lyrics>" . htmlspecialchars($s['LyricsText'], ENT_XML1) . "</lyrics>\n";
-                        $osXml .= "</song>\n";
-                        $zip->addFromString($s['SongId'] . '.xml', $osXml);
-                    }
-                    $zip->close();
-                    readfile($zipPath);
-                    unlink($zipPath);
-                    break;
-
-                case 'videopsalm':
-                    header('Content-Type: application/json; charset=UTF-8');
-                    header('Content-Disposition: attachment; filename="ihymns-videopsalm.json"');
-                    $vpSongs = [];
-                    foreach ($songs as $s) {
-                        $vpSongs[] = [
-                            'Text'      => $s['Title'],
-                            'Author'    => implode(', ', $writerMap[$s['SongId']] ?? []),
-                            'Copyright' => $s['Copyright'],
-                            'CCLI'      => $s['Ccli'],
-                            'Verses'    => array_map(
-                                fn($line) => ['Text' => $line],
-                                array_filter(explode("\n\n", $s['LyricsText']))
-                            ),
-                        ];
-                    }
-                    echo json_encode(
-                        ['Songs' => $vpSongs],
-                        JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT
-                    );
-                    break;
             }
             break;
 

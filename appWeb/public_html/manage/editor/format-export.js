@@ -483,11 +483,12 @@
     }
 
     /* ====================================================================
-     *  OpenLyrics / OpenLP (.xml / .osz) — #1053
+     *  OpenLyrics / OpenLP (.xml / .zip) — #1053
      * ====================================================================
      * OpenLyrics is OpenLP's native per-song XML. A single song exports as a
-     * .xml; a songbook exports as an .osz (a zip of OpenLyrics files — the
-     * shape OpenLP reads). Round-trips with the iHymns OpenLP importer
+     * .xml; many songs export as a plain .zip of those files, to unzip and
+     * then import in OpenLP (#2576: OpenLP treats its own service-file
+     * ending as a saved service, which this is not). Round-trips with the iHymns OpenLP importer
      * (#1052): verse `name` letters (v/c/b/p/i/e + number) map back to the
      * same component types. */
 
@@ -827,7 +828,7 @@
         var stem = options.songbookName
             ? sanitizeFilename(options.songbookName + (options.songbookAbbr ? ' (' + options.songbookAbbr + ')' : ''))
             : (options.songbookAbbr ? sanitizeFilename(options.songbookAbbr) : 'OpenLP Export');
-        var zipName = stem + '.osz';
+        var zipName = stem + ' [OpenLyrics].zip';
         download(zip, zipName, 'application/zip');
         return { filename: zipName, size: zip.length, count: files.length };
     }

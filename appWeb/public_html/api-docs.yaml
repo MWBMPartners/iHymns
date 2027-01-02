@@ -407,8 +407,7 @@ tags:
       Rendered HTML fragments for SPA page-fragment hydration, routed via
       the `?page=<name>` query parameter (a separate dispatch from the
       `?action=<name>` JSON endpoints elsewhere in this file). The
-      alternate-format bulk exports (CSV / XML / JSON / OpenSong /
-      VideoPsalm) live under `?action=admin_export` (Admin — Maintenance
+      alternate-format bulk exports (CSV / XML / JSON) live under `?action=admin_export` (Admin — Maintenance
       tag) — see that tag's #1472 note.
   - name: Media
     description: |
@@ -13981,7 +13980,7 @@ paths:
     get:
       operationId: adminExport
       tags: [Admin — Maintenance]
-      summary: Bulk-export every song in one of five formats (#314)
+      summary: Bulk-export every song as JSON, CSV or XML (#314)
       description: |
         **#1472 correction:** this entry previously documented a `table`
         parameter and a "table CSV audit" export that does not exist
@@ -14004,13 +14003,13 @@ paths:
         - `csv` — columns id, number, title, songbook, writers, composers,
           copyright, language (writers/composers `; `-joined).
         - `xml` — `<songs><song id="…">…</song></songs>`.
-        - `opensong` — a `.zip` containing one OpenSong-format XML file
-          per song (`<SongId>.xml`: title/author/copyright/ccli/lyrics).
-        - `videopsalm` — `{Songs: [{Text, Author, Copyright, CCLI,
-          Verses: [{Text}]}]}`, one entry per song.
 
-        This is the single place these five formats are exposed — see
-        the **Pages** tag's #1472 note for the five now-removed
+        **#2571:** `opensong` and `videopsalm` are retired and answer `410`
+        with `reason: format_retired`. Those files are made by Export in
+        the Song Editor or on Collections.
+
+        This is the single place these three formats are exposed — see
+        the **Pages** tag's #1472 note for the removed
         `?action=<format>` entries that used to fictionally document
         them as separate single-song-by-id public routes.
       security:
@@ -14026,7 +14025,7 @@ paths:
           description: Export format. Defaults to `json` when omitted.
           schema:
             type: string
-            enum: [json, csv, xml, opensong, videopsalm]
+            enum: [json, csv, xml]
             default: json
       responses:
         "200":
@@ -14038,12 +14037,19 @@ paths:
               schema: { type: string }
             application/xml:
               schema: { type: string }
-            application/zip:
-              schema: { type: string, format: binary }
         "400":
-          description: "Invalid format (not one of: json, csv, xml, opensong, videopsalm)"
+          description: "Invalid format (not one of: json, csv, xml)"
         "403":
           description: Editor access required
+        "410":
+          description: "`opensong` or `videopsalm`: retired (#2571)"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error: { type: string }
+                  reason: { type: string, enum: [format_retired] }
 
   /api.php?action=admin_organisations:
     get:

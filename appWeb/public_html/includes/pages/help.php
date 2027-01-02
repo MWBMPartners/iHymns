@@ -496,7 +496,9 @@ declare(strict_types=1);
                     </p>
                     <ul>
                         <li>For OpenLP, use the <strong>OpenLyrics / OpenLP</strong> file.
-                            OpenLP 2.9.5 or later is needed for the slide breaks.</li>
+                            OpenLP 2.9.5 or later is needed for the slide breaks.
+                            A whole songbook downloads as a <code>.zip</code>. Unzip it, then in OpenLP
+                            choose File, Import, Song, OpenLyrics.</li>
                         <li>ChordPro does not use slides. Proclaim export is still experimental,
                             and we have not confirmed that it splits at the empty lines.</li>
                         <li>We have not yet tried these slide breaks

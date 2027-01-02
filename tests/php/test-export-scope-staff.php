@@ -60,8 +60,6 @@ foreach (['1', '0'] as $released) {
             'full export json'      => static fn(string $w): array => $full($w, 'json'),
             'full export csv'       => static fn(string $w): array => $full($w, 'csv'),
             'full export xml'       => static fn(string $w): array => $full($w, 'xml'),
-            'full export opensong'  => static fn(string $w): array => $full($w, 'opensong'),
-            'full export videopsalm'=> static fn(string $w): array => $full($w, 'videopsalm'),
         ];
         /* These formats hold titles only of what they list; "Song 2" is the title of a song an editor may not take. */
         echo $released === '1' ? "with the export rule on\n" : "as released today (the rule not yet in force)\n";
@@ -78,6 +76,16 @@ foreach (['1', '0'] as $released) {
                 ok($e['status'] === 200 && $has($et) && !str_contains($e['raw'], '"not_licensed"'), "$name: unchanged for an editor (" . $e['status'] . ')');
             }
         }
+
+        /* The two old slide writers are gone (#2571): the answer says so, with a reason a program can test. */
+        foreach (['opensong', 'videopsalm', 'OpenSong'] as $old) {
+            $r = $full($admin, $old);
+            $d = json_decode($r['raw'], true);
+            ok($r['status'] === 410 && ($d['reason'] ?? null) === 'format_retired' && str_contains((string)($d['error'] ?? ''), 'Collections') && !str_starts_with($r['raw'], 'PK'),
+                "full export $old: 410 format_retired (" . $r['status'] . ' ' . substr($r['raw'], 0, 120) . ')');
+        }
+        ok($full('nobody', 'opensong')['status'] === 403, 'a retired format still asks who you are first');
+        ok($full($admin, 'nonsense')['status'] === 400, 'an unknown format is still 400');
 
         /* export_songs: what the editors ask before they build a file from their own copy (#2439 step 8). */
         $ask = static function (string $who, array $body) use ($ctx): array {
