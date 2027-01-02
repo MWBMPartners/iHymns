@@ -28,6 +28,11 @@ public final class SongbooksViewModel {
 
     private let rootViewModel: AppRootViewModel
 
+    /// Whose answer is on screen, and which load is the latest (#2607): an earlier person's answer
+    /// that arrives late is not written.
+    private var loadedFor = 0
+    private var loadNumber = 0
+
     public init(rootViewModel: AppRootViewModel) {
         self.rootViewModel = rootViewModel
     }
@@ -39,7 +44,8 @@ public final class SongbooksViewModel {
     ///
     /// ELI5: "Get the hymnal list, but only if we don't already have it."
     public func loadIfNeeded() async {
-        guard case .idle = loadState else { return }
+        // Also when the person has changed since what is shown was read (#2607).
+        if case .idle = loadState {} else if loadedFor == rootViewModel.readerChange { return }
         await load()
     }
 
@@ -48,13 +54,19 @@ public final class SongbooksViewModel {
     ///
     /// ELI5: "Go get the hymnal list right now, even if we already tried."
     public func load() async {
+        loadedFor = rootViewModel.readerChange
+        loadNumber += 1
+        let mine = loadNumber
         loadState = .loading
         do {
             let books = try await rootViewModel.songbooks()
+            guard mine == loadNumber else { return }
             loadState = .loaded(books)
         } catch let error as APIError {
+            guard mine == loadNumber else { return }
             loadState = .error(error.userFacingMessage)
         } catch {
+            guard mine == loadNumber else { return }
             loadState = .error("Something went wrong loading songbooks. Please try again.")
         }
     }

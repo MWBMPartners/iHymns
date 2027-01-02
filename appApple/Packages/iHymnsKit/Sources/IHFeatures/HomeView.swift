@@ -65,7 +65,8 @@ public struct HomeView: View {
         .ihStandaloneDestination(for: SongID.self) { songId in
             SongDetailView(songId: songId, rootViewModel: rootViewModel)
         }
-        .task { await viewModel.loadIfNeeded() }
+        // Again when the person changes (#2607): signed in, signed out, or a different account.
+            .task(id: rootViewModel.readerChange) { await viewModel.loadIfNeeded() }
         .numberEntrySheet(isPresented: $isEnteringNumber, rootViewModel: rootViewModel)
         .shuffleToolbar(rootViewModel: rootViewModel)
         .homeSectionButtons()

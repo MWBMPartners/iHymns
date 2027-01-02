@@ -42,6 +42,11 @@ public final class HomeViewModel {
 
     private let rootViewModel: AppRootViewModel
 
+    /// Whose answer is on screen, and which load is the latest (#2607): an earlier person's answer
+    /// that arrives late is not written.
+    private var loadedFor = 0
+    private var loadNumber = 0
+
     /// #1457 — injectable purely for test isolation (a throwaway
     /// `UserDefaults` suite), mirroring `UsageStatsViewModel`'s identical
     /// `store:` parameter; the real app always uses the default.
@@ -70,19 +75,27 @@ public final class HomeViewModel {
     /// ELI5: "Get today's featured song, but only if we don't already have
     /// it."
     public func loadIfNeeded() async {
-        guard case .idle = songOfTheDayState else { return }
+        // Also when the person has changed since what is shown was read (#2607).
+        if case .idle = songOfTheDayState {} else if loadedFor == rootViewModel.readerChange { return }
         await load()
     }
 
     /// Forces a Song-of-the-Day (re)fetch regardless of current state — the
     /// hook a future manual "retry"/pull-to-refresh action calls into.
     public func load() async {
+        loadedFor = rootViewModel.readerChange
+        loadNumber += 1
+        let mine = loadNumber
         songOfTheDayState = .loading
         do {
-            songOfTheDayState = .loaded(try await rootViewModel.songOfTheDay())
+            let song = try await rootViewModel.songOfTheDay()
+            guard mine == loadNumber else { return }
+            songOfTheDayState = .loaded(song)
         } catch let error as APIError {
+            guard mine == loadNumber else { return }
             songOfTheDayState = .error(error.userFacingMessage)
         } catch {
+            guard mine == loadNumber else { return }
             songOfTheDayState = .error("Something went wrong loading today's song. Please try again.")
         }
     }

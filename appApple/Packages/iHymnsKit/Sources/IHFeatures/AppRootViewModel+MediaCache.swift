@@ -95,10 +95,13 @@ extension AppRootViewModel {
         for detail: SongDetail,
         fetcher: @Sendable (URL) async throws -> Data
     ) async {
+        // Nothing more is written once the person has signed out (#2603).
+        let session = syncMonitor.sessionNumber
         for asset in detail.media {
             guard let url = mediaURL(forStreamPath: asset.streamUrl) else { continue }
             do {
                 let data = try await fetcher(url)
+                guard session == syncMonitor.sessionNumber else { return }
                 guard !data.isEmpty else { continue }
                 try await cacheMediaForOffline(songId: detail.songId, asset: asset, data: data)
             } catch {

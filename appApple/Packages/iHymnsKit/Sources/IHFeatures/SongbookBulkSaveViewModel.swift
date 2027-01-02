@@ -163,8 +163,10 @@ public final class SongbookBulkSaveViewModel {
             return
         }
 
+        // A sign-out starts a new session: the download was for the earlier person (#2603).
+        let session = rootViewModel.syncMonitor.sessionNumber
         runTask = Task { [weak self] in
-            await self?.run(songs: songs, includeMedia: includeMedia)
+            await self?.run(songs: songs, includeMedia: includeMedia, session: session)
         }
     }
 
@@ -182,13 +184,15 @@ public final class SongbookBulkSaveViewModel {
     /// The actual sequential save loop — see this file's header for why
     /// sequential (not concurrent) and why a `Task` cancellation alone is
     /// enough to abort promptly.
-    private func run(songs: [SongSummary], includeMedia: Bool) async {
+    private func run(songs: [SongSummary], includeMedia: Bool, session: Int) async {
+        var stopped: Bool { Task.isCancelled || session != rootViewModel.syncMonitor.sessionNumber }
         for song in songs {
-            guard !Task.isCancelled else { break }
+            guard !stopped else { break }
             do {
                 let detail = try await rootViewModel.songDetail(id: song.songId)
+                guard !stopped else { break }
                 try await rootViewModel.saveSongForOffline(detail)
-                if includeMedia {
+                if includeMedia, !stopped {
                     await rootViewModel.cacheAllMedia(for: detail, fetcher: mediaFetcher)
                 }
             } catch {
@@ -197,12 +201,12 @@ public final class SongbookBulkSaveViewModel {
                 // per-song failure worth reporting — falling through to
                 // `failures.append` here would misreport "cancelled mid-fetch"
                 // as "this song is broken."
-                guard !Task.isCancelled else { break }
+                guard !stopped else { break }
                 failures.append(Failure(id: song.songId, title: song.title, message: Self.message(for: error)))
             }
             completedCount += 1
         }
-        phase = Task.isCancelled ? .cancelled : .finished
+        phase = stopped ? .cancelled : .finished
     }
 
     /// Renders any thrown error as short, user-facing copy for one failed

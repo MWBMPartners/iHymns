@@ -89,7 +89,8 @@ public struct SongbooksView: View {
             .ihStandaloneDestination(for: SongPagerRequest.self) { request in
                 SongPagerView(initialSongId: request.songId, context: request.context, rootViewModel: rootViewModel, setlistId: request.setlistId, slot: request.slot)
             }
-            .task { await viewModel.loadIfNeeded() }
+            // Again when the person changes (#2607): signed in, signed out, or a different account.
+            .task(id: rootViewModel.readerChange) { await viewModel.loadIfNeeded() }
     }
 
     @ViewBuilder
