@@ -156,6 +156,30 @@ function contentAccessPresenceHoldsCcli(\mysqli $db, string $presenceToken): boo
 }
 
 /**
+ * Does any song carry a "needs a CCLI licence" rule? (#2613) Those are the rules a room pass satisfies.
+ *
+ * ELI5: "is there any song that the church's licence, and nothing less, would unlock?"
+ *
+ * A table that was never created holds no rules; any other error is thrown, so the caller can keep
+ * things locked (D-176).
+ */
+function contentAccessAnySongNeedsCcli(\mysqli $db): bool
+{
+    try {
+        $res = $db->query(
+            "SELECT 1 FROM `tblContentRestrictions`
+              WHERE `EntityType` = 'song' AND `RestrictionType` = 'require_licence' AND `TargetId` = 'ccli' LIMIT 1"
+        );
+        return $res->fetch_row() !== null;
+    } catch (\mysqli_sql_exception $e) {
+        /* @lock-check-ignore: anything but a table that was never created is thrown again, to a caller that locks. */
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_check_failure.php';
+        if (!accessCheckTableMissing($e)) { throw $e; }
+        return false;
+    }
+}
+
+/**
  * Does a restriction whose AppliesToAction = $ruleAction govern the requested
  * $action? (#1120) CCLI (and most licences) separate DISPLAY from REPRODUCTION,
  * so a rule can target one action without gating the others:

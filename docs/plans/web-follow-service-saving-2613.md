@@ -2,7 +2,8 @@
 
 **Date:** 2 January 2027. **Decision:** D-266 (same rule as D-264 for the Apple apps).
 **Who does what:** plan and check by Opus; build by Sonnet, medium effort; one check at the end.
-**State:** planned, not built.
+**State:** built (commits `62618927`..`6181b591`). A later check found the pass opens more than the
+right to view copyrighted words (a song's own licence rule, and audio); fixed as section 3 now says.
 
 Words used here: the **room pass** is the cookie `ihymns_sf_presence_token` that the browser holds while it follows
 a service (or a Go Live session). The **worker** is `service-worker.js.php`, which keeps the offline copies.
@@ -38,6 +39,11 @@ New `includes/room_keep.php`:
   - public-domain rule on, and `pdScopeViewerState($userId, null)` is `restricted`; or
   - content lock on, and `accessViewerContext($userId, 'PWA', null)` has neither `bypass` nor the
     `view_copyrighted` ability.
+
+  Also `'no'` (the pass opens more than that right):
+  - content lock on, the person's own licences lack `ccli`, and any song has a `require_licence: ccli` rule;
+  - `song-media.php`: the entry check or the media-kind check refuses the person without the pass;
+  - `audio-media.php`, signing on: the entry check refuses the person without the pass.
 
   In every other case `'yes'`.
 - `roomKeepSend(?int $userId)`: gathers the facts through `pd_scope.php` and `access_context.php` (no second copy of

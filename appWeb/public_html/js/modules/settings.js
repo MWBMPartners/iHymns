@@ -2118,15 +2118,18 @@ export class Settings {
             saved: true,
         });
 
-        /* Brief delay then check if cached (SW caches asynchronously) */
-        setTimeout(async () => {
+        /* The service worker saves in its own time, so look every half second. Give up (and say so)
+           only after 20 seconds, so a slow connection is not told the save failed. */
+        const deadline = Date.now() + 20000;
+        const check = async () => {
             try {
-                const match = await caches.match(apiUrl);
-                if (match) {
+                if (await caches.match(apiUrl)) {
                     btn.classList.remove('btn-outline-secondary');
                     btn.classList.add('btn-success');
                     btn.innerHTML = '<i class="fa-solid fa-check me-1" aria-hidden="true"></i> <span>Saved Offline</span>';
                     btn.disabled = true;
+                } else if (Date.now() < deadline) {
+                    setTimeout(check, 500);
                 } else {
                     btn.disabled = false;
                     btn.innerHTML = originalHtml;
@@ -2136,7 +2139,8 @@ export class Settings {
                 btn.disabled = false;
                 btn.innerHTML = originalHtml;
             }
-        }, 1500);
+        };
+        setTimeout(check, 500);
     }
 
     /**

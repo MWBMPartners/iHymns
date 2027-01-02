@@ -22,6 +22,10 @@ if (!defined('DB_HOST') && getenv('LH_DB_NAME') !== false && getenv('LH_DB_NAME'
     if (isset($_SERVER['HTTP_X_TEST_REMOTE_ADDR'])) {
         $_SERVER['REMOTE_ADDR'] = (string)$_SERVER['HTTP_X_TEST_REMOTE_ADDR'];
     }
+    /* #2613: a test key, so signed audio links can be exercised (the real one is a file outside the web root). */
+    if (getenv('LH_AUDIO_KEY') !== false && getenv('LH_AUDIO_KEY') !== '') {
+        define('AUDIO_SIGNING_KEY', (string)getenv('LH_AUDIO_KEY'));
+    }
     /* #2439: lets a test run the export rule before it is part of a release (includes/export_settings.php). */
     if (getenv('LH_EXPORT_RULE') === '1') {
         $GLOBALS['ihymnsExportRuleReleased'] = true;

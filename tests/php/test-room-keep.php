@@ -31,6 +31,10 @@ foreach ([false, true] as $pdOn) { foreach ([false, true] as $pdRestricted) { fo
 }}}}}}}
 t('all 128 combinations: ' . count($bad) . ' wrong ' . ($bad[0] ?? ''), $bad === []);
 t('a pass and nothing else known => no', roomKeepDecide(['pass' => true]) === 'no');
+$open = ['pass' => true, 'failed' => false, 'churchLicensed' => true, 'pdRuleOn' => false, 'pdRestricted' => false, 'lockOn' => false, 'lockOpens' => false];
+t('a file or a song rule that refuses the person without the pass => no', roomKeepDecide($open) === 'yes'
+    && roomKeepDecide($open + ['passOpens' => true]) === 'no'
+    && roomKeepDecide(['passOpens' => true, 'churchLicensed' => false] + $open) === 'no');
 
 echo "2. never throws\n";
 $threw = false;
@@ -77,6 +81,7 @@ t('api.php sets the room-blind flag before its first scope check', $blind !== fa
 t('the blind list', ROOM_BLIND_ACTIONS === ['app_status', 'auth_me', 'song_history']);
 
 require_once __DIR__ . '/lib/live_http_harness.php';
+putenv('LH_AUDIO_KEY=' . str_repeat('k', 32));   /* section 6: signed audio links */
 $ctx = lh_boot('ihymns_t_room_keep');
 if ($ctx === null) {
     echo "  SKIP (NOT RUN): sections 4 and 5, no IHYMNS_TEST_DSN or database unreachable.\n";
@@ -157,6 +162,70 @@ if ($ctx === null) {
         t('auth_me gives the person\'s own word', ($get('/api.php?action=auth_me', $tokens['token2'])['data']['contentScope'] ?? null) === 'public-domain');
         t('while the same person\'s song answer still rides the pass, and is not kept', $get('/api.php?action=song_detail&id=CP-2', $tokens['token2'])['keep'] === 'no');
         $db->query("UPDATE tblUsers SET AccessTier = 'premium' WHERE Id = 2");
+
+        echo "6. what the pass opens beyond the right to view copyrighted words\n";
+        $db->query("INSERT INTO tblSongMedia (Id, SongId, Kind, StorageBackend, FileName, MimeType, SizeBytes, Sha256, Content)
+                    VALUES (1, 'CP-2', 'audio', 'database', 'a.mp3', 'audio/mpeg', 3, REPEAT('a', 64), 'abc')");
+        $audioDir = $root . '/data/audio';
+        $madeDirs = [];
+        foreach ([$root . '/data', $audioDir] as $d) { if (!is_dir($d)) { mkdir($d); array_unshift($madeDirs, $d); } }
+        $madeFile = !is_file("$audioDir/CP-2.mp3");
+        if ($madeFile) { file_put_contents("$audioDir/CP-2.mp3", 'abc'); }
+        try {
+            $exp = time() + 600;
+            $signed = "/audio-media.php?id=CP-2&exp=$exp&sig=" . hash_hmac('sha256', "CP-2|$exp", str_repeat('k', 32));
+            $file = static function (string $label, string $path, string $want, ?string $signedIn = null) use ($get): void {
+                $r = $get($path, $signedIn);
+                $ok = $r['raw'] === 'abc' && $r['keep'] === $want && ($want !== 'no' || $r['cache'] === 'private, no-store');
+                t($label . ($ok ? '' : ': sent ' . var_export($r['raw'], true) . ', said ' . var_export($r['keep'], true) . ", {$r['cache']}"), $ok);
+            };
+            $rule = static function (bool $on) use ($db): void {
+                $db->query('DELETE FROM tblContentRestrictions');
+                if ($on) {
+                    $db->query("INSERT INTO tblContentRestrictions (EntityType, EntityId, RestrictionType, TargetType, TargetId) VALUES ('song', 'CP-2', 'require_licence', 'licence_type', 'ccli')");
+                }
+            };
+            $media = '/song-media.php?id=1';
+            $setting('pd_scope_channels', 'none');
+            $setting('content_gating_channels', 'production');
+            $db->query("UPDATE tblAccessTiers SET CanViewCopyrighted = 1, CanPlayAudio = 1 WHERE Name = 'premium'");
+
+            $rule(false);
+            $file('no rule, a level with audio: the file may be kept', $media, 'yes', $tokens['token2']);
+            $db->query("UPDATE tblAccessTiers SET CanViewCopyrighted = 1, CanPlayAudio = 0 WHERE Name = 'free'");
+            $db->query("UPDATE tblUsers SET AccessTier = 'free' WHERE Id = 2");
+            $expect('free level, no rule: the words may still be kept', 'yes', $tokens['token2']);
+            $file('A2: free level without audio: the file may not', $media, 'no', $tokens['token2']);
+
+            $db->query("UPDATE tblUsers SET AccessTier = 'premium' WHERE Id = 2");
+            $rule(true);
+            $expect('A1: right to view but no licence, song needs one: the words may not be kept', 'no', $tokens['token2']);
+            $file('A1: nor the audio', $media, 'no', $tokens['token2']);
+            $setting('audio_signing_enabled', '1');
+            $file('A1: nor the signed audio file', $signed, 'no', $tokens['token2']);
+            $setting('audio_signing_enabled', '0');
+            $db->query('INSERT INTO tblOrganisationMembers (UserId, OrgId) VALUES (2, 1)');
+            $expect('the same rule, a person with their own licence: yes', 'yes', $tokens['token2']);
+            $file('and their audio: yes', $media, 'yes', $tokens['token2']);
+            $db->query('DELETE FROM tblOrganisationMembers WHERE UserId = 2');
+
+            $setting('content_gating_channels', 'none');
+            $file('A3: locking off, song needs a licence: the file may not be kept', $media, 'no');
+            $rule(false);
+            $file('locking off, no rule: yes', $media, 'yes');
+
+            $setting('content_gating_channels', 'production');
+            $db->query('ALTER TABLE tblContentRestrictions RENAME COLUMN RestrictionType TO RestrictionTypeX');
+            try {
+                t('the rules cannot be read: no', $get('/api.php?action=song_detail&id=CP-2', $tokens['token2'])['keep'] === 'no');
+            } finally {
+                $db->query('ALTER TABLE tblContentRestrictions RENAME COLUMN RestrictionTypeX TO RestrictionType');
+            }
+            $setting('content_gating_channels', 'none');
+        } finally {
+            if ($madeFile) { @unlink("$audioDir/CP-2.mp3"); }
+            foreach ($madeDirs as $d) { @rmdir($d); }
+        }
 
         $db->query('DELETE FROM tblOrganisationLicences');
         $db->query("UPDATE tblOrganisations SET LicenceType = '', LicenceNumber = '' WHERE Id = 1");

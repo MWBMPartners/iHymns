@@ -18,6 +18,12 @@ declare(strict_types=1);
  * Neither rule is written a second time here: the public-domain rule is asked of pd_scope.php and
  * the content lock of access_context.php, once WITHOUT the pass. A failed check answers 'no'.
  *
+ * The pass also opens more than the right to view copyrighted words: it satisfies a song's own
+ * "needs a CCLI licence" rule and opens audio. So a person without their own licence is told 'no'
+ * while any song has such a rule, and the media routes run their own two checks again without the
+ * pass and hand the result in. Not added to `lockOpens`: that would stop people keeping words they
+ * may already see.
+ *
  * For 'no', Cache-Control is replaced with `private, no-store` just before the answer leaves, so a
  * header() call made later in the request cannot undo it.
  *
@@ -43,14 +49,15 @@ const ROOM_BLIND_ACTIONS = ['app_status', 'auth_me', 'song_history'];
 /**
  * PURE: the decision. Any missing fact counts as "no".
  *
- * @param array{pass?:bool,failed?:bool,churchLicensed?:bool,pdRuleOn?:bool,pdRestricted?:bool,lockOn?:bool,lockOpens?:bool} $f
- *        pdRestricted / lockOpens describe the person WITHOUT the pass.
+ * @param array{pass?:bool,failed?:bool,churchLicensed?:bool,pdRuleOn?:bool,pdRestricted?:bool,lockOn?:bool,lockOpens?:bool,passOpens?:bool} $f
+ *        pdRestricted / lockOpens describe the person WITHOUT the pass. passOpens: a check is already
+ *        known to refuse them without it (a song rule, or this file).
  * @return ?string null (no pass: say nothing) | 'yes' | 'no'
  */
 function roomKeepDecide(array $f): ?string
 {
     if (empty($f['pass'])) { return null; }
-    if (($f['failed'] ?? true) !== false) { return 'no'; }
+    if (($f['failed'] ?? true) !== false || !empty($f['passOpens'])) { return 'no'; }
     if (($f['churchLicensed'] ?? true) === false) { return 'yes'; }   /* the pass opens nothing */
     $closedByPd   = ($f['pdRuleOn'] ?? true) !== false && ($f['pdRestricted'] ?? true) !== false;
     $closedByLock = ($f['lockOn'] ?? true) !== false && ($f['lockOpens'] ?? false) !== true;
@@ -60,8 +67,11 @@ function roomKeepDecide(array $f): ?string
 /**
  * Gather the facts and send the header. Call it after the person is known, before any output.
  * Does nothing when there is no room pass. Never throws.
+ *
+ * @param ?\Closure $allowedWithoutPass for a route that sends one file: its own checks run with no pass,
+ *        true when they still allow it. Only asked when there is a pass.
  */
-function roomKeepSend(?int $userId): void
+function roomKeepSend(?int $userId, ?\Closure $allowedWithoutPass = null): void
 {
     try {
         $token = pdScopeRequestPresenceToken();
@@ -73,6 +83,7 @@ function roomKeepSend(?int $userId): void
             'pdRestricted'   => false,
             'lockOn'         => false,
             'lockOpens'      => false,
+            'passOpens'      => $allowedWithoutPass !== null && $allowedWithoutPass() !== true,
         ];
         if ($facts['churchLicensed']) {
             $facts['pdRuleOn'] = pdScopeRuleOn();
@@ -85,6 +96,10 @@ function roomKeepSend(?int $userId): void
                 require_once __DIR__ . DIRECTORY_SEPARATOR . 'access_context.php';
                 $viewer = accessViewerContext($userId, 'PWA', null);
                 $facts['lockOpens'] = !empty($viewer['bypass']) || !empty($viewer['caps']['view_copyrighted']);
+                if (!in_array('ccli', (array)($viewer['licences'] ?? []), true)) {   /* their own, never the church's */
+                    require_once __DIR__ . DIRECTORY_SEPARATOR . 'content_access.php';
+                    $facts['passOpens'] = $facts['passOpens'] || contentAccessAnySongNeedsCcli(getDbMysqli());
+                }
             }
         }
         $facts['failed'] = accessCheckFailed();   /* the readers above note a failed question here (D-176) */

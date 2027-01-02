@@ -133,7 +133,10 @@ if ($base === false
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'pd_scope.php';
 pdScopeSetRequestUser(_audioMedia_resolveUserId());
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'room_keep.php';
-roomKeepSend(_audioMedia_resolveUserId() ?? roomKeepSignedInUserId());   /* #2613: a web player signs in by cookie */
+/* #2613: a web player signs in by cookie. With signing on, the song's rules are asked again without the
+   room pass; with it off this route checks no rule, so the pass opens nothing here. */
+roomKeepSend(_audioMedia_resolveUserId() ?? roomKeepSignedInUserId(), !audioSigningEnabled() ? null : static fn(): bool =>
+    (bool)checkContentAccess('song', contentAccessSongId($id), _audioMedia_resolveUserId(), 'PWA', null)['allowed']);
 try {
     $pdAllowed = pdScopeMediaAllowed(getDbMysqli(), $id);
 } catch (\Throwable $_e) {
