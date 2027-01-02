@@ -12,6 +12,7 @@ with none of the behind-the-scenes technical detail.
 
 ## 0.5250.0 — 29 December 2026
 
+- **Songs without a number open again** — They no longer show "Page not found", and new songs file under the right songbook.
 - **Safer merging of duplicate songs** — For song editors. If the song you keep has no words, it takes the other one's. If merging would delete any words, they are listed and you are asked first.
 - **Editing verses is safer** — In the song editor, deleting or moving a verse or chorus no longer makes your next change land on the wrong one, and a custom verse order now moves with the verses.
 - **ProPresenter slides show their words again** — Songs and songbooks exported
