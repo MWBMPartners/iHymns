@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- feat(admin): a database setup card, Songbook code capitals, gives stored songbook codes (`MISC`) the book's own spelling (`Misc`) in songs, songbook entries, import candidates, kept usage records and songbook access rules; IDs and numbers are unchanged. Run by hand after a backup (#2598, D-260).
 - fix(works): a Work's number is replaced only when it was the song's previous one, so a number corrected on Manage works is not put back by a later save; linking never deletes a Work or takes a song out of one, and a clash with another Work changes nothing and is reported (also by the whole-song save, as `workWarning`); the old backfill note no longer blocks joining a pair, and a retired Work address cannot be reused (#2604).
 - fix(ingest): sent-in lyrics keep creating songs once a book holds a six-digit song ID; the next ID follows the highest number (#2600).
 - fix(editor): moving a song or saving a whole song stores the songbook code with the book's own spelling, and a difference in capitals alone no longer re-keys the song; an editor link such as `?songbook=Misc&number=5` finds the song that is already there (#2605).

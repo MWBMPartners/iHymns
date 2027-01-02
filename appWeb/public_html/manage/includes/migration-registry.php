@@ -5731,4 +5731,21 @@ return [
             return _migProbe_tableExists($db, 'tblWorks') && !_migProbe_tableExists($db, 'tblWorkRedirects');
         },
     ],
+    /* #2598, D-260: capitals of stored songbook codes. Data only; the owner runs it after a backup. */
+    'songbook-code-capitals' => [
+        'script' => 'migrate-songbook-code-capitals.php',
+        'manual' => true,
+        'manualNote' => 'back up the database, then run it by hand',
+        'card' => [
+            'title'  => 'Songbook code capitals (#2598)',
+            'body'   => 'Some songs were saved with their songbook code in the wrong capitals (MISC where the book is'
+                      . ' Misc). This gives those the songbook\'s own spelling. <strong>Only capitals change: every'
+                      . ' song keeps its ID and number.</strong> Back up first. Safe to re-run.',
+            'button' => 'Tidy Songbook Code Capitals',
+        ],
+        'probe' => static function (\mysqli $db): bool {
+            require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'songbook_code_capitals.php';
+            return songbookCodeCapitalsPending($db);
+        },
+    ],
 ];

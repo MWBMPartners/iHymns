@@ -27,6 +27,7 @@ $expected = [
     'appWeb/public_html/includes/song_alt_titles.php'    => [1, 0, 'a new alternative title: made for the language it is added with'],
     'appWeb/public_html/includes/song_editor_core.php'   => [1, 0, 'restore: title and language go back together, exactly as they were'],
     'appWeb/public_html/includes/duplicate_merge_words.php' => [1, 0, 'writes the words only (the column name is built, never Language)'],
+    'appWeb/public_html/includes/songbook_code_capitals.php' => [1, 0, 'writes songbook-code capitals only (the column name comes from SONGBOOK_CODE_COPIES, never Language)'],
     'appWeb/public_html/includes/song_title_store.php'   => [2, 0, 'writes titles and the tick only (the column names are built, never Language)'],
     'appWeb/.sql/migrate-derive-rights-facts.php'        => [1, 0, 'writes the two rights-facts columns only'],
     'appWeb/.sql/revert-derive-rights-facts.php'         => [1, 0, 'writes the two rights-facts columns only'],
