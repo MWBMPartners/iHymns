@@ -55,6 +55,8 @@ require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEP
    identical titles. */
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'work_admin.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'song_title_store.php';
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'work_pairs.php';   /* #2604 */
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'time_display.php';
 require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'ilyrics_id.php';   /* #1860 go-live — ilidStampNewRow() for the manual create below */
 
 adminRequireSignedIn();
@@ -691,6 +693,26 @@ if ($hasSchema && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 break;
             }
 
+            /* ---- Works split in two (#2604, D-259). Nothing is joined without one of these. ---- */
+            case 'pair_join': {
+                $r = workPairJoin($db, (int)($_POST['parent_id'] ?? 0), (int)($_POST['child_id'] ?? 0), (int)($currentUser['id'] ?? 0) ?: null);
+                if ($r['ok']) { $success = 'The two works are now one.'; } else { $error = $r['error']; }
+                break;
+            }
+
+            case 'pair_join_all': {
+                $r = workPairsJoinAll($db, (int)($currentUser['id'] ?? 0) ?: null);
+                $success = $r['joined'] . ' pair' . ($r['joined'] === 1 ? '' : 's') . ' joined.';
+                if ($r['refused']) { $error = 'Not joined: ' . implode(' ', $r['refused']); }
+                break;
+            }
+
+            case 'pair_undo': {
+                $r = workPairUndo($db, (int)($_POST['redirect_id'] ?? 0), (int)($currentUser['id'] ?? 0) ?: null);
+                if ($r['ok']) { $success = 'The join is undone: both works are back.'; } else { $error = $r['error']; }
+                break;
+            }
+
             case 'delete': {
                 $id = (int)($_POST['id'] ?? 0);
                 if ($id <= 0) { $error = 'Work id is required.'; break; }
@@ -858,6 +880,16 @@ if ($hasSchema) {
     }
 }
 
+/* #2604 — pairs left from before D-258. Reading only. */
+$pairs = ['ready' => false, 'exact' => [], 'other' => [], 'joined' => []];
+if ($hasSchema) {
+    try {
+        $pairs = workPairsList($db);
+    } catch (\Throwable $e) {
+        error_log('[works pairs] ' . $e->getMessage());
+    }
+}
+
 /* ----- Page render ----- */
 ?>
 <!DOCTYPE html>
@@ -905,6 +937,8 @@ if ($hasSchema) {
                 </a>
             </div>
         <?php else: ?>
+
+        <?php if ($pairs['exact'] || $pairs['other'] || $pairs['joined']) { require __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'partials' . DIRECTORY_SEPARATOR . 'work-pairs.php'; } ?>
 
         <!-- Works list -->
         <div class="card-admin p-3 mb-4">
@@ -973,7 +1007,7 @@ if ($hasSchema) {
                                 ? $worksByIdShort[$r['ParentWorkId']]['title']
                                 : '';
                         ?>
-                        <tr>
+                        <tr id="work-row-<?= $wid ?>">
                             <td data-col-priority="primary">
                                 <a href="/work/<?= htmlspecialchars((string)$r['Slug']) ?>"
                                    target="_blank" rel="noopener noreferrer"

@@ -6865,7 +6865,12 @@ class SongData
             $stmt->execute();
             $row = $stmt->get_result()->fetch_assoc();
             $stmt->close();
-            if (!$row) return null;
+            if (!$row) {
+                /* #2604 — the old address of a Work joined into another opens the kept one. */
+                require_once __DIR__ . DIRECTORY_SEPARATOR . 'work_pairs.php';
+                $kept = workRedirectTarget($this->db, $slugOrId);
+                return $kept !== null ? $this->getWork($kept) : null;
+            }
 
             $work = [
                 'id'        => (int)$row['Id'],

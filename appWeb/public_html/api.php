@@ -23742,6 +23742,58 @@ if ($action !== null) {
         }
 
         /* -----------------------------------------------------------------
+         * Admin: Works split in two (#2604, D-259). API twin of the section on
+         * /manage/works; both call includes/work_pairs.php.
+         * GET admin_work_pairs; POST admin_work_pair_join { parentId, childId }
+         * or { all: true }; POST admin_work_pair_undo { redirectId }.
+         * ----------------------------------------------------------------- */
+        case 'admin_work_pairs':
+        case 'admin_work_pair_join':
+        case 'admin_work_pair_undo': {
+            $isRead = $action === 'admin_work_pairs';
+            if ($_SERVER['REQUEST_METHOD'] !== ($isRead ? 'GET' : 'POST')) {
+                sendJson(['error' => ($isRead ? 'GET' : 'POST') . ' method required.'], 405);
+                break;
+            }
+            $authUser = getAuthenticatedUser();
+            if (!$authUser || !userHasEntitlement('manage_works', $authUser['Role'] ?? null)) {
+                sendJson(['error' => 'Admin access required.'], 403);
+                break;
+            }
+            if (!$isRead && apiTokenBearerHeaderValue() === null && !validateCsrfRequest(null)) {
+                sendJson(['error' => 'Request check failed. Reload the page and try again.'], 403);
+                break;
+            }
+
+            $db = getDbMysqli();
+            if (!workAdminReady($db)) {
+                sendJson(['error' => 'Works registry is not available on this environment yet.'], 503);
+                break;
+            }
+            require_once __DIR__ . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'work_pairs.php';
+            $body   = $isRead ? [] : (json_decode((string)file_get_contents('php://input'), true) ?: []);
+            $userId = (int)($authUser['Id'] ?? 0) ?: null;
+
+            try {
+                if ($isRead) {
+                    sendJson(workPairsList($db));
+                } elseif ($action === 'admin_work_pair_undo') {
+                    $r = workPairUndo($db, (int)($body['redirectId'] ?? 0), $userId);
+                    sendJson($r, $r['ok'] ? 200 : (int)$r['status']);
+                } elseif (($body['all'] ?? false) === true) {
+                    sendJson(workPairsJoinAll($db, $userId));
+                } else {
+                    $r = workPairJoin($db, (int)($body['parentId'] ?? 0), (int)($body['childId'] ?? 0), $userId);
+                    sendJson($r, $r['ok'] ? 200 : (int)$r['status']);
+                }
+            } catch (\Throwable $e) {
+                error_log('[' . $action . '] ' . $e->getMessage());
+                sendJson(['error' => 'Could not complete that just now.'], 500);
+            }
+            break;
+        }
+
+        /* -----------------------------------------------------------------
          * Admin: delete a Work registry row.
          * POST body: { id (required) }
          * ----------------------------------------------------------------- */

@@ -16804,6 +16804,114 @@ paths:
         "503":
           description: Works registry not migrated on this environment yet
 
+  /api.php?action=admin_work_pairs:
+    get:
+      operationId: adminWorkPairs
+      tags: [Admin — Works]
+      summary: List Works that were split in two (#2604)
+      description: |
+        `exact` are pairs that can be joined (an empty parent Work holding the
+        ISWC, with one child holding the CCLI number); `other` are near-pairs,
+        each with its reasons; `joined` are earlier joins, with `canUndo`.
+        `ready` is false until the `work-redirects` database card has run.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [admin_work_pairs] }
+      responses:
+        "200":
+          description: The lists
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ready:  { type: boolean }
+                  exact:  { type: array, items: { type: object } }
+                  other:  { type: array, items: { type: object } }
+                  joined: { type: array, items: { type: object } }
+        "403":
+          description: The `manage_works` entitlement is required
+        "503":
+          description: Works registry not migrated on this environment yet
+
+  /api.php?action=admin_work_pair_join:
+    post:
+      operationId: adminWorkPairJoin
+      tags: [Admin — Works]
+      summary: Join one split pair, or every exact pair (#2604)
+      description: |
+        The child Work is kept and gets the ISWC; the empty parent is removed and
+        its address opens the kept Work. Send `{parentId, childId}`, or
+        `{all: true}`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [admin_work_pair_join] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                parentId: { type: integer }
+                childId:  { type: integer }
+                all:      { type: boolean }
+      responses:
+        "200":
+          description: Joined (with `all`, the count joined and any refusals)
+        "404":
+          description: A Work in the pair was not found
+        "409":
+          description: Not an exact pair (`reason`, `not_exact`), or the redirect table is missing (`not_ready`)
+        "403":
+          description: The `manage_works` entitlement is required
+        "503":
+          description: Works registry not migrated on this environment yet
+
+  /api.php?action=admin_work_pair_undo:
+    post:
+      operationId: adminWorkPairUndo
+      tags: [Admin — Works]
+      summary: Undo a join (#2604)
+      description: |
+        Puts both Works back exactly as they were, while the kept Work is
+        unchanged since the join.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: { type: string, enum: [admin_work_pair_undo] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [redirectId]
+              properties:
+                redirectId: { type: integer }
+      responses:
+        "200":
+          description: Both Works are back
+        "404":
+          description: No such join
+        "409":
+          description: The Work changed since the join (`reason`, `changed`), or `not_ready`
+        "403":
+          description: The `manage_works` entitlement is required
+        "503":
+          description: Works registry not migrated on this environment yet
+
   /api.php?action=admin_work_delete:
     post:
       operationId: adminWorkDelete

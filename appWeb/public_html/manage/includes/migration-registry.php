@@ -5718,4 +5718,17 @@ return [
                 || !_migProbe_tableExists($db, 'tblTitleCaseChanges');
         },
     ],
+    /* #2604, D-259: old addresses of Works joined by hand. Additive; changes no Work (rule #41). */
+    'work-redirects' => [
+        'script' => 'migrate-work-redirects.php',
+        'card' => [
+            'title'  => 'Work address redirects (#2604)',
+            'body'   => 'Adds the list that keeps old work addresses working after two works are joined on'
+                      . ' Manage works, and lets a join be undone. <strong>No work is changed.</strong> Safe to re-run.',
+            'button' => 'Run Work Redirects Migration',
+        ],
+        'probe' => static function (\mysqli $db): bool {
+            return _migProbe_tableExists($db, 'tblWorks') && !_migProbe_tableExists($db, 'tblWorkRedirects');
+        },
+    ],
 ];

@@ -248,6 +248,17 @@ function workSlugEnsureUnique(\mysqli $db, string $base, ?int $excludeId = null)
         $slug = substr($base, 0, 74) . '-' . $n;
     }
     $stmt->close();
+    /* A retired work's old address is kept for it (#2604): never give it to a new one. */
+    if (_workAdminTableColumnExists($db, 'tblWorkRedirects', 'OldSlug')) {
+        $old = $db->prepare('SELECT 1 FROM `tblWorkRedirects` WHERE `OldSlug` = ? LIMIT 1');
+        $old->bind_param('s', $slug);
+        $old->execute();
+        $kept = $old->get_result()->fetch_row() !== null;
+        $old->close();
+        if ($kept) {
+            return workSlugEnsureUnique($db, substr($base, 0, 72) . '-' . ($n + 1), $excludeId);
+        }
+    }
     return $slug;
 }
 

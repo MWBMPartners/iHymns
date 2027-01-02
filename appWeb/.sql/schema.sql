@@ -3658,6 +3658,34 @@ CREATE TABLE IF NOT EXISTS tblWorkComponents (
   COMMENT='Medley composition (#1860 §3.6): a medley Work CONTAINS independent constituent Works (M:N). App-level guards live in the write core, the DB cannot express them: MedleyWorkId <> ComponentWorkId, bounded-depth cycle reject. DORMANT until the /manage/works constituent editor lands (Phase 5).';
 
 
+-- ----------------------------------------------------------------------------
+-- tblWorkRedirects (#2604, D-259) — the old addresses of Works that were joined.
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS tblWorkRedirects (
+    Id            INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    OldWorkId     INT UNSIGNED NOT NULL COMMENT 'tblWorks.Id the retired work had (no foreign key: that row is gone)',
+    OldSlug       VARCHAR(80)  NOT NULL COMMENT 'Old /work/ address of the retired work',
+    OldIlId       VARCHAR(16)  NULL DEFAULT NULL COMMENT 'Old internal id (ILW...) of the retired work',
+    KeptWorkId    INT UNSIGNED NOT NULL COMMENT 'The work that took its place',
+    RetiredJson   MEDIUMTEXT   NOT NULL COMMENT 'Full copy of the retired tblWorks row, so the join can be undone',
+    KeptStateJson MEDIUMTEXT   NOT NULL COMMENT 'The kept row before and after the join: undo is offered only while it still matches',
+    JoinedBy      INT UNSIGNED NULL DEFAULT NULL,
+    JoinedAt      TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    INDEX idx_OldSlug  (OldSlug),
+    INDEX idx_OldIlId  (OldIlId),
+    INDEX idx_OldWork  (OldWorkId),
+    INDEX idx_KeptWork (KeptWorkId),
+    INDEX idx_JoinedBy (JoinedBy),
+
+    CONSTRAINT fk_WorkRedirects_Kept
+        FOREIGN KEY (KeptWorkId) REFERENCES tblWorks(Id) ON DELETE CASCADE,
+    CONSTRAINT fk_WorkRedirects_User
+        FOREIGN KEY (JoinedBy) REFERENCES tblUsers(Id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  COMMENT='Works joined into one by hand (#2604, D-259): old address, old id, kept work and a copy of the retired row. Written only by includes/work_pairs.php.';
+
+
 -- ============================================================================
 -- INTERCHANGE FIDELITY + INGEST HARDENING + IDENTITY MAP (#1066)
 -- One-pass forward-looking schema for the multi-format interchange, the

@@ -1062,6 +1062,9 @@ $MAPPING = [
     ],
 
     'works.php' => [
+        'pair_join'     => 'api:admin_work_pair_join',   // #2604 — Works split in two
+        'pair_join_all' => 'api:admin_work_pair_join',
+        'pair_undo'     => 'api:admin_work_pair_undo',
         'create' => 'api:admin_work_create',
         'delete' => 'api:admin_work_delete',
         'update' => 'api:admin_work_update',

@@ -132,6 +132,7 @@ $CLASS = [
     'tblSongUsageEvents'   => 'exempt: organisation licence usage log',
     'tblUserAuthProviders' => 'exempt: linked sign-in identities (sign-in)',
     'tblWebhookSubscriptions' => 'exempt: organisation administration',
+    'tblWorkRedirects'     => 'exempt: catalogue editing (who joined two works, attribution only)',
 ];
 
 /* Cases that write a gated table but are deliberately NOT gated. */
