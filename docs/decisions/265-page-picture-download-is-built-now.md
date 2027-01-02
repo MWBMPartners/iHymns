@@ -6,3 +6,4 @@
 **Rules out:** Waiting for the upload feature; leaving Archive pictures out.
 **Where:** #2457; plan `docs/plans/book-import-safety-2457-2459.md`. Not built yet.
 **Supersedes:** Nothing.
+**Superseded by:** D-267

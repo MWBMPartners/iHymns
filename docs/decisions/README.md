@@ -308,5 +308,6 @@ machine-detectable:
 | [D-262](262-differing-ccli-warns-only.md) | 2027-01-02 | A differing CCLI number warns only | In force |
 | [D-263](263-remember-which-work-numbers-came-from-a-song.md) | 2027-01-02 | Record which Work numbers came from a song | In force |
 | [D-264](264-nothing-is-saved-while-an-unlicensed-person-follows-a-service.md) | 2027-01-02 | Nothing is saved while an unlicensed person follows a service | In force |
-| [D-265](265-page-picture-download-is-built-now.md) | 2027-01-02 | The page-picture download is built now | In force |
+| [D-265](265-page-picture-download-is-built-now.md) | 2027-01-02 | The page-picture download is built now | Superseded by D-267 |
 | [D-266](266-the-website-follows-the-same-no-saving-rule.md) | 2027-01-02 | The website follows the same no-saving rule | In force |
+| [D-267](267-page-picture-download-waits-for-uploads.md) | 2027-01-02 | The page-picture download waits for uploads | In force |
