@@ -21,10 +21,29 @@ declare(strict_types=1);
 
 $repo = dirname(__DIR__, 2);
 $web  = $repo . '/appWeb/public_html';
+$fail = 0; $pass = 0;
+function chk(string $label, bool $cond, string $detail = ''): void
+{
+    global $fail, $pass;
+    if ($cond) { $pass++; } else { $fail++; }
+    echo ($cond ? '  PASS  ' : '  FAIL  ') . $label . ($cond || $detail === '' ? '' : " - $detail") . "\n";
+}
+
+/* The merge window must offer a tick box for every kind of identifier it will
+   otherwise remove; and the API must not read a left-out list as "none". These
+   read the source: the window itself is not run here. */
+$page = (string)file_get_contents($web . '/manage/musicians.php');
+chk('the merge window draws the "other identifiers" boxes',
+    preg_match('/otherid\.forEach\(r => \{.{0,700}?name="keep_ipi_ids\[\]".{0,200}?checked/s', $page) === 1);
+chk('and counts them in "nothing to migrate"', preg_match('/if \(links\.length === 0[^)]*otherid\.length === 0\)/', $page) === 1);
+$api = (string)file_get_contents($web . '/api.php');
+chk('the API passes a left-out list on as "not given"',
+    str_contains($api, "isset(\$body['keep_link_ids'])") && str_contains($api, "isset(\$body['keep_ipi_ids'])"));
+
 $dsn  = getenv('IHYMNS_TEST_DSN') ?: '';
 if ($dsn === '') {
     echo "  SKIP  no database - NOT RUN. Set IHYMNS_TEST_DSN; this is a gap, not a pass.\n";
-    exit(0);
+    exit($fail === 0 ? 0 : 1);
 }
 $o = ['host' => '127.0.0.1', 'port' => '3306', 'user' => 'root', 'pass' => ''];
 foreach (explode(';', $dsn) as $kv) { [$k, $v] = array_pad(explode('=', $kv, 2), 2, ''); $o[$k] = $v; }
@@ -41,14 +60,6 @@ $admin->query('CREATE DATABASE `' . DB_NAME . '` CHARACTER SET utf8mb4 COLLATE u
 register_shutdown_function(static function () use ($admin): void {
     $admin->query('DROP DATABASE IF EXISTS `' . DB_NAME . '`');
 });
-
-$fail = 0; $pass = 0;
-function chk(string $label, bool $cond, string $detail = ''): void
-{
-    global $fail, $pass;
-    if ($cond) { $pass++; } else { $fail++; }
-    echo ($cond ? '  PASS  ' : '  FAIL  ') . $label . ($cond || $detail === '' ? '' : " - $detail") . "\n";
-}
 
 $db = getDbMysqli();
 $db->multi_query((string)file_get_contents($repo . '/appWeb/.sql/schema.sql'));
@@ -132,6 +143,49 @@ foreach (['source wording', 'source note', 'source spelling', 'between the two',
     chk("the report lists the removed row: {$words}", str_contains($gone, $words));
 }
 chk('the report holds the removed musician', ($report['removedRecord']['Name'] ?? '') === 'Jo Source');
+
+/* Lists left out mean "move all"; an empty list means "move none". */
+$pair = static function (string $n) use ($musician, $add, $type): array {
+    $a = $musician("{$n} Source");
+    $b = $musician("{$n} Target");
+    $link = $add("INSERT INTO `tblMusicianExternalLinks` (`MusicianId`, `LinkTypeId`, `Url`) VALUES ({$a}, {$type}, 'https://example.test/{$n}')");
+    $id = $add("INSERT INTO `tblMusicianIdentifiers` (`MusicianId`, `IdentifierType`, `IdentifierValue`) VALUES ({$a}, 'viaf', '{$n}')");
+    $add("INSERT INTO `tblMusicianLinks` (`MusicianId`, `LinkType`, `Url`) VALUES ({$a}, 'web', 'https://example.test/{$n}')");
+    $add("INSERT INTO `tblMusicianLinks` (`MusicianId`, `LinkType`, `Url`) VALUES ({$a}, 'web', 'https://example.test/{$n}-older')");
+    return [$a, $b, $link, $id];
+};
+$legacy = static fn(int $m, string $u): int => $one("SELECT COUNT(*) FROM `tblMusicianLinks` WHERE `MusicianId` = {$m} AND `Url` = 'https://example.test/{$u}'");
+
+foreach (['omitted' => [], 'null' => ['keepLinkIds' => null, 'keepIpiIds' => null]] as $how => $opts) {
+    [$a, $b, $l, $i] = $pair("all-{$how}");
+    $r = musicianMergeExecute($db, $a, $b, $opts);
+    chk("lists {$how}: every link moves", $at('tblMusicianExternalLinks', $l) === $b && $r['linksKept'] === 1 && $r['linksDropped'] === 0);
+    chk("lists {$how}: every identifier moves", $at('tblMusicianIdentifiers', $i) === $b && $r['ipiKept'] === 1);
+    chk("lists {$how}: older link rows move", $legacy($b, "all-{$how}") === 1 && $legacy($b, "all-{$how}-older") === 1);
+}
+[$a, $b, $l, $i] = $pair('none');
+$r = musicianMergeExecute($db, $a, $b, ['keepLinkIds' => [], 'keepIpiIds' => []]);
+chk('empty lists: nothing chosen moves', $r['linksKept'] === 0 && $r['ipiKept'] === 0 && $one("SELECT COUNT(*) FROM `tblMusicianExternalLinks` WHERE `MusicianId` = {$b}") === 0);
+chk('an unticked link does not come back through the older table', $legacy($b, 'none') === 0);
+chk('an older link that was not unticked still moves', $legacy($b, 'none-older') === 1);
+chk('the older row left behind is in the report', in_array('https://example.test/none', array_column($r['removedRows']['tblMusicianLinks'] ?? [], 'Url'), true));
+
+/* A source with only older rows: they move as before. */
+$a = $musician('Old Only'); $b = $musician('Old Target');
+$add("INSERT INTO `tblMusicianLinks` (`MusicianId`, `LinkType`, `Url`) VALUES ({$a}, 'web', 'https://example.test/only')");
+musicianMergeExecute($db, $a, $b, ['keepLinkIds' => [], 'keepIpiIds' => []]);
+chk('a source with only older link rows keeps them', $legacy($b, 'only') === 1);
+
+/* Carried answers are not "removed"; who gave an answer is not copied out. */
+$user = $add("INSERT INTO `tblUsers` (`Username`, `Email`, `PasswordHash`) VALUES ('made', 'made@example.test', 'x')");
+$a = $musician('Dis Source'); $b = $musician('Dis Target'); $c = $musician('Dis Other'); $d = $musician('Dis Both');
+foreach ([[$a, $c, 'carried'], [$a, $d, 'source answer'], [$b, $d, 'target answer']] as [$x, $y, $why]) {
+    $add('INSERT INTO `tblMusicianDuplicatesDismissed` (`MusicianIdA`, `MusicianIdB`, `DismissedBy`, `Reason`) VALUES (' . min($x, $y) . ', ' . max($x, $y) . ", {$user}, '{$why}')");
+}
+$r = musicianMergeExecute($db, $a, $b);
+$rows = $r['removedRows']['tblMusicianDuplicatesDismissed'] ?? [];
+chk('only the answer that could not be carried is listed', array_column($rows, 'Reason') === ['source answer'], json_encode($rows));
+chk('who gave it is not copied', !str_contains((string)json_encode($r['removedRows']), 'DismissedBy'));
 
 echo "\n  {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- fix(musicians): the merge window now offers tick boxes for other identifiers, the merge API moves all links and identifiers when the lists are left out, and an unticked link no longer returns from the older link table (#2599).
 - fix(musicians): merging two musicians now keeps the links from publishers, tune credits and songbook compilers (they were cleared or deleted), no longer fails when both have the same identifier or alias, and logs a copy of anything not moved (#2599).
 - fix(web): following a service, nothing is kept where the church's licence is what satisfies a song's own licence rule or opens its audio, not only the right to view copyrighted words; "This song could not be saved" now waits up to 20 seconds, so a slow connection does not show it wrongly (#2613, D-264, D-266).
 - fix(web): audio saved for offline use is kept again: the service worker was removing each recording straight after saving it, because it compared a short web address with a full one; an audio list fetched while a followed service does not allow saving is no longer sent to be stored (#2614)

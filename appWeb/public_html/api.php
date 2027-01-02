@@ -22276,8 +22276,9 @@ if ($action !== null) {
             $body      = json_decode((string)file_get_contents('php://input'), true) ?: [];
             $sourceId  = (int)($body['source_id'] ?? 0);
             $targetId  = (int)($body['target_id'] ?? 0);
-            $keepLinks = array_map('intval', (array)($body['keep_link_ids'] ?? []));
-            $keepIpi   = array_map('intval', (array)($body['keep_ipi_ids']  ?? []));
+            /* Left out (or null) = move all; [] = move none (#2599). */
+            $keepLinks = isset($body['keep_link_ids']) ? array_map('intval', (array)$body['keep_link_ids']) : null;
+            $keepIpi   = isset($body['keep_ipi_ids'])  ? array_map('intval', (array)$body['keep_ipi_ids'])  : null;
 
             if ($sourceId <= 0 || $targetId <= 0) {
                 sendJson(['error' => 'source_id and target_id required.'], 400);

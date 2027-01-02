@@ -2535,18 +2535,19 @@ try {
                         </div>
 
                         <div id="mus-merge-children" class="d-none">
-                            <h6 class="small text-secondary mb-2">Source's links / IPI numbers</h6>
+                            <h6 class="small text-secondary mb-2">Source's links and identifiers</h6>
                             <p class="small text-secondary">
                                 Untick any rows you want to drop. Anything ticked moves to the target;
                                 anything unticked is removed when the source row is deleted.
-                                The target's own links / IPI are unaffected.
+                                The target's own links and identifiers are unaffected.
                             </p>
                             <div id="mus-merge-children-empty" class="alert alert-secondary py-2 small mb-2 d-none">
-                                Source has no links or IPI numbers — nothing to migrate.
+                                Source has no links or identifiers — nothing to migrate.
                             </div>
                             <div id="mus-merge-children-links"  class="mb-2"></div>
                             <div id="mus-merge-children-ipi"   class="mb-2"></div>
                             <div id="mus-merge-children-isni"></div>
+                            <div id="mus-merge-children-otherid"></div>
                         </div>
 
                         <div class="alert alert-warning py-2 small mb-2" role="alert">
@@ -4787,6 +4788,7 @@ try {
             const linksBox   = document.getElementById('mus-merge-children-links');
             const ipiBox     = document.getElementById('mus-merge-children-ipi');
             const isniBoxMerge = document.getElementById('mus-merge-children-isni');
+            const otherBoxMerge = document.getElementById('mus-merge-children-otherid');
             const submitBtn  = document.getElementById('mus-merge-submit');
 
             /* #1500 — server-driven target search. `currentExclude` holds
@@ -4969,18 +4971,20 @@ try {
                 labelToCandidate = new Map();
                 renderDisambig(null); // #1785 C8 — clear any stale comparison from a prior merge open
 
-                /* Source children — render each link + IPI + ISNI as a
-                   checkbox row (default checked = keep on target). IPI
-                   and ISNI both POST under keep_ipi_ids[] since they're
+                /* Source children — render each link and identifier as a
+                   checkbox row (default checked = keep on target). Every
+                   identifier type POSTs under keep_ipi_ids[] since they're
                    now the same `tblMusicianIdentifiers` table; the
                    wire-protocol field name is kept for back-compat. */
                 linksBox.innerHTML = '';
                 ipiBox.innerHTML   = '';
                 if (isniBoxMerge) isniBoxMerge.innerHTML = '';
+                if (otherBoxMerge) otherBoxMerge.innerHTML = '';
                 const links = person.links || [];
                 const ipi   = person.ipi   || [];
                 const isni  = person.isni  || [];
-                if (links.length === 0 && ipi.length === 0 && isni.length === 0) {
+                const otherid = person.otherid || [];
+                if (links.length === 0 && ipi.length === 0 && isni.length === 0 && otherid.length === 0) {
                     childrenEmpty.classList.remove('d-none');
                 } else {
                     childrenEmpty.classList.add('d-none');
@@ -5044,6 +5048,23 @@ try {
                                            + (r.notes ? '— ' + musEsc(r.notes) : '')
                                            + '</label>';
                             isniBoxMerge.appendChild(wrap);
+                        });
+                    }
+                    if (otherid.length && otherBoxMerge) {
+                        const head = document.createElement('div');
+                        head.className = 'small text-secondary mb-1 mt-2';
+                        head.textContent = 'Other identifiers (' + otherid.length + ')';
+                        otherBoxMerge.appendChild(head);
+                        otherid.forEach(r => {
+                            const wrap = document.createElement('div');
+                            wrap.className = 'form-check small';
+                            wrap.innerHTML = '<input class="form-check-input" type="checkbox" name="keep_ipi_ids[]" value="' + r.id + '" id="mus-merge-otherid-' + r.id + '" checked>'
+                                           + '<label class="form-check-label" for="mus-merge-otherid-' + r.id + '">'
+                                           + musEsc(r.type) + ' <code class="me-1">' + musEsc(r.number) + '</code>'
+                                           + (r.name_used ? '(as ' + musEsc(r.name_used) + ') ' : '')
+                                           + (r.notes ? '— ' + musEsc(r.notes) : '')
+                                           + '</label>';
+                            otherBoxMerge.appendChild(wrap);
                         });
                     }
                 }

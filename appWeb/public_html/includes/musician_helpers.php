@@ -2447,7 +2447,7 @@ function musicianReconcileCreditNameBytes(\mysqli $db): array
  * @param \mysqli $db       Live connection.
  * @param int     $sourceId tblMusicians.Id — the row that will be DELETED.
  * @param int     $targetId tblMusicians.Id — the row that survives.
- * @param array{keepLinkIds?:list<int>,keepIpiIds?:list<int>} $opts
+ * @param array{keepLinkIds?:?list<int>,keepIpiIds?:?list<int>} $opts Left out or null = move all.
  * @return array{sourceName:string,targetName:string,affected:array<string,int>,linksKept:int,linksDropped:int,ipiKept:int,ipiDropped:int,aliasesMoved:int,relationsMoved:int,sourceNameAliased:bool,fieldsFilled:list<string>,removedRows:array<string,list<array<string,mixed>>>,removedRecord:array<string,mixed>}
  * @throws \InvalidArgumentException on any refusal (missing side / same id / not found).
  */
@@ -2460,8 +2460,10 @@ function musicianMergeExecute(\mysqli $db, int $sourceId, int $targetId, array $
         throw new \InvalidArgumentException('Source and target must be different people.');
     }
 
-    $keepLinkIds = array_map('intval', $opts['keepLinkIds'] ?? []);
-    $keepIpiIds  = array_map('intval', $opts['keepIpiIds']  ?? []);
+    /* A list that is left out (or null) means "move all"; an empty list
+       means "move none" (#2599). */
+    $keepLinkIds = isset($opts['keepLinkIds']) ? array_map('intval', $opts['keepLinkIds']) : null;
+    $keepIpiIds  = isset($opts['keepIpiIds'])  ? array_map('intval', $opts['keepIpiIds'])  : null;
 
     /* #1800 C2 — which COALESCE-fill candidate columns actually exist on
        this install. BirthDate/DeathDate are part of tblMusicians' original
@@ -2545,6 +2547,22 @@ function musicianMergeExecute(\mysqli $db, int $sourceId, int $targetId, array $
         $sourceIpiIds = array_column($stmt->get_result()->fetch_all(MYSQLI_ASSOC), 'Id');
         $stmt->close();
 
+        $keepLinkIds ??= array_map('intval', $sourceLinkIds);
+        $keepIpiIds  ??= array_map('intval', $sourceIpiIds);
+
+        /* The addresses of links that are not being kept. Pages fall back to the
+           older link table, so a copy of one of these there must not move. */
+        $stmt = $db->prepare('SELECT Id, Url FROM tblMusicianExternalLinks WHERE MusicianId = ?');
+        $stmt->bind_param('i', $sourceId);
+        $stmt->execute();
+        $keptUrls = $droppedUrls = [];
+        foreach ($stmt->get_result()->fetch_all(MYSQLI_ASSOC) as $r) {
+            if (in_array((int)$r['Id'], $keepLinkIds, true)) { $keptUrls[] = trim((string)$r['Url']); }
+            else { $droppedUrls[] = trim((string)$r['Url']); }
+        }
+        $stmt->close();
+        $droppedUrls = array_diff($droppedUrls, $keptUrls);
+
         /* Re-point each kept child row. Anything from keepLinkIds that
            isn't actually on the source is silently ignored — the form
            might be stale. */
@@ -2611,6 +2629,18 @@ function musicianMergeExecute(\mysqli $db, int $sourceId, int $targetId, array $
                        FROM `{$tbl}` WHERE `{$col}` = ? AND `{$other}` <> ?"
                 );
                 $stmt->bind_param('iiii', $targetId, $targetId, $sourceId, $targetId);
+                $stmt->execute();
+                $stmt->close();
+                /* An answer that now stands for the kept record has not been
+                   removed, so it is not listed as removed below. */
+                $stmt = $db->prepare(
+                    "DELETE s FROM `{$tbl}` s JOIN `{$tbl}` k
+                         ON k.`MusicianIdA` = LEAST(s.`{$other}`, ?) AND k.`MusicianIdB` = GREATEST(s.`{$other}`, ?)
+                        AND k.`Reason` = s.`Reason` AND k.`DismissedAt` = s.`DismissedAt`
+                        AND k.`DismissedBy` <=> s.`DismissedBy`
+                      WHERE s.`{$col}` = ? AND s.`{$other}` <> ?"
+                );
+                $stmt->bind_param('iiii', $targetId, $targetId, $sourceId, $targetId);
             } elseif ($key === 'tblmusicianrelations') {
                 /* A relation between the two records would become a musician
                    related to themselves, so it is not moved. */
@@ -2619,6 +2649,21 @@ function musicianMergeExecute(\mysqli $db, int $sourceId, int $targetId, array $
                     "UPDATE IGNORE `{$tbl}` SET `{$col}` = ? WHERE `{$col}` = ? AND `{$other}` NOT IN (?, ?)"
                 );
                 $stmt->bind_param('iiii', $targetId, $sourceId, $sourceId, $targetId);
+            } elseif ($key === 'tblmusicianlinks' && $droppedUrls) {
+                $stmt = $db->prepare("SELECT `Id`, `Url` FROM `{$tbl}` WHERE `{$col}` = ?");
+                $stmt->bind_param('i', $sourceId);
+                $stmt->execute();
+                $older = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+                $stmt->close();
+                $stmt = $db->prepare("UPDATE IGNORE `{$tbl}` SET `{$col}` = ? WHERE `Id` = ?");
+                foreach ($older as $r) {
+                    if (in_array(trim((string)$r['Url']), $droppedUrls, true)) { continue; }
+                    $linkId = (int)$r['Id'];
+                    $stmt->bind_param('ii', $targetId, $linkId);
+                    $stmt->execute();
+                }
+                $stmt->close();
+                continue;
             } else {
                 $stmt = $db->prepare("UPDATE IGNORE `{$tbl}` SET `{$col}` = ? WHERE `{$col}` = ?");
                 $stmt->bind_param('ii', $targetId, $sourceId);
@@ -2675,6 +2720,7 @@ function musicianMergeExecute(\mysqli $db, int $sourceId, int $targetId, array $
             $stmt->bind_param('i', $sourceId);
             $stmt->execute();
             foreach ($stmt->get_result()->fetch_all(MYSQLI_ASSOC) as $r) {
+                unset($r['DismissedBy']); // which curator answered is not copied out
                 $removedRows[$tbl][(int)$r['Id']] = $r;
             }
             $stmt->close();
