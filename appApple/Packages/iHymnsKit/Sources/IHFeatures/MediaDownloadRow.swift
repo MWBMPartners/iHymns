@@ -29,13 +29,14 @@ struct MediaDownloadRow: View {
     let url: URL
     let label: String
     let systemImage: String
+    let fetcher: @Sendable (URL) async throws -> Data
 
     var body: some View {
         HStack {
             Label(label, systemImage: systemImage)
                 .foregroundStyle(.primary)
             Spacer()
-            MediaDownloadControl(asset: asset, url: url)
+            MediaDownloadControl(asset: asset, url: url, fetcher: fetcher)
         }
     }
 }
@@ -58,7 +59,13 @@ struct MediaDownloadControl: View {
     /// Owned per-control (not shared across rows) so downloading one MIDI
     /// file never affects another row's state — mirrors `SongMediaSection`
     /// owning its OWN `SongAudioPlayerViewModel` per screen.
-    @State private var viewModel = MediaDownloadViewModel()
+    @State private var viewModel: MediaDownloadViewModel
+
+    init(asset: SongMediaAsset, url: URL, fetcher: @escaping @Sendable (URL) async throws -> Data) {
+        self.asset = asset
+        self.url = url
+        _viewModel = State(initialValue: MediaDownloadViewModel(fetcher: fetcher))
+    }
 
     var body: some View {
         switch viewModel.state {

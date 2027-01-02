@@ -152,7 +152,7 @@ public struct RootContainerView: View {
     @State var settingsViewModel = SettingsViewModel()
 
     /// The ONE `NowPlayingViewModel` this app run uses (#1441).
-    @State private var nowPlayingViewModel = NowPlayingViewModel()
+    @State private var nowPlayingViewModel: NowPlayingViewModel
 
     /// #190 — whether `OnboardingView` should currently be showing. Seeded
     /// from `IHSettingsStore.hasSeenOnboarding` at first `body` evaluation
@@ -170,6 +170,10 @@ public struct RootContainerView: View {
     ) {
         self.viewModel = viewModel
         self.navigationState = navigationState
+        // The player streams from a web address, so it is given the sign-in as a cookie (#2607).
+        _nowPlayingViewModel = State(initialValue: NowPlayingViewModel(player: SongAudioPlayerViewModel(
+            engine: AVFoundationAudioPlaybackEngine(cookie: viewModel.mediaCookieProvider)
+        )))
         _incomingDeepLink = incomingDeepLink
     }
 

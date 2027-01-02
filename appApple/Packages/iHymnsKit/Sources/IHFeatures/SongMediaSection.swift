@@ -93,13 +93,13 @@ struct SongMediaSection: View {
 
             ForEach(detail.midiAssets) { asset in
                 if let url = mediaURL(for: asset) {
-                    MediaDownloadRow(asset: asset, url: url, label: "MIDI File", systemImage: "pianokeys")
+                    MediaDownloadRow(asset: asset, url: url, label: "MIDI File", systemImage: "pianokeys", fetcher: rootViewModel.mediaFetcher)
                 }
             }
 
             ForEach(detail.musicXmlAssets) { asset in
                 if let url = mediaURL(for: asset) {
-                    MediaDownloadRow(asset: asset, url: url, label: "MusicXML File", systemImage: "doc.plaintext")
+                    MediaDownloadRow(asset: asset, url: url, label: "MusicXML File", systemImage: "doc.plaintext", fetcher: rootViewModel.mediaFetcher)
                 }
             }
         }
@@ -221,10 +221,10 @@ struct SongMediaSection: View {
             // than inside a second full `MediaDownloadRow` (which would
             // duplicate the "Sheet Music" label already shown by the button
             // above it).
-            MediaDownloadControl(asset: asset, url: url)
+            MediaDownloadControl(asset: asset, url: url, fetcher: rootViewModel.mediaFetcher)
         }
         .sheet(isPresented: $isPresentingSheetMusic) {
-            SheetMusicView(asset: asset, url: url)
+            SheetMusicView(asset: asset, url: url, fetcher: rootViewModel.mediaFetcher)
         }
     }
 }

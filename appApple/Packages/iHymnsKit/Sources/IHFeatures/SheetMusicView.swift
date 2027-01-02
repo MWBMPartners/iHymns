@@ -31,12 +31,13 @@ import PDFKit
 struct SheetMusicView: View {
     let asset: SongMediaAsset
     let url: URL
+    let fetcher: @Sendable (URL) async throws -> Data
 
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
-            SheetMusicPane(url: url)
+            SheetMusicPane(url: url, fetcher: fetcher)
                 .navigationTitle("Sheet Music")
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
@@ -52,7 +53,12 @@ struct SheetMusicView: View {
 /// the reading spread (#2283).
 struct SheetMusicPane: View {
     let url: URL
-    @State private var viewModel = SheetMusicViewModel()
+    @State private var viewModel: SheetMusicViewModel
+
+    init(url: URL, fetcher: @escaping @Sendable (URL) async throws -> Data) {
+        self.url = url
+        _viewModel = State(initialValue: SheetMusicViewModel(fetcher: fetcher))
+    }
 
     var body: some View {
         content

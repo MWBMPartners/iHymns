@@ -113,21 +113,19 @@ public final class SongDetailViewModel {
 
     /// #1460 — the SEPARATE conditional-GET fetcher `MediaCacheRevalidator`
     /// uses ONLY for an asset that already has a stored ETag; defaults to
-    /// `MediaCacheRevalidator.defaultConditionalFetcher` (real `URLSession`).
+    /// `AppRootViewModel.mediaConditionalFetcher`.
     private let mediaConditionalFetcher: MediaConditionalFetcher
 
     public init(
         songId: SongID,
         rootViewModel: AppRootViewModel,
-        mediaFetcher: @escaping @Sendable (URL) async throws -> Data = { url in
-            try await URLSession.shared.data(from: url).0
-        },
-        mediaConditionalFetcher: @escaping MediaConditionalFetcher = MediaCacheRevalidator.defaultConditionalFetcher
+        mediaFetcher: (@Sendable (URL) async throws -> Data)? = nil,
+        mediaConditionalFetcher: MediaConditionalFetcher? = nil
     ) {
         self.songId = songId
         self.rootViewModel = rootViewModel
-        self.mediaFetcher = mediaFetcher
-        self.mediaConditionalFetcher = mediaConditionalFetcher
+        self.mediaFetcher = mediaFetcher ?? rootViewModel.mediaFetcher
+        self.mediaConditionalFetcher = mediaConditionalFetcher ?? rootViewModel.mediaConditionalFetcher
     }
 
     /// Fetches everything, but only if it hasn't already been fetched (or

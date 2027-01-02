@@ -59,12 +59,10 @@ public final class MediaDownloadViewModel {
     private let temporaryDirectory: URL
 
     /// - Parameters:
-    ///   - fetcher: Defaults to a real `URLSession` fetch.
+    ///   - fetcher: `AppRootViewModel.mediaFetcher` in the app (#2607).
     ///   - temporaryDirectory: Defaults to the real system temp directory.
     public init(
-        fetcher: @escaping @Sendable (URL) async throws -> Data = { url in
-            try await URLSession.shared.data(from: url).0
-        },
+        fetcher: @escaping @Sendable (URL) async throws -> Data,
         temporaryDirectory: URL = FileManager.default.temporaryDirectory
     ) {
         self.fetcher = fetcher

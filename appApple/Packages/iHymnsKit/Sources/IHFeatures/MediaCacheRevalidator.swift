@@ -100,34 +100,6 @@ public typealias MediaConditionalFetcher = @Sendable (URL, _ ifNoneMatch: String
 /// in this package is also pinned to the main actor.
 @MainActor
 public enum MediaCacheRevalidator {
-    /// The real, production `MediaConditionalFetcher` (#1460) — builds a
-    /// `URLRequest` with `If-None-Match` set when `ifNoneMatch` is supplied,
-    /// and reads back a real `HTTPURLResponse`: a `304` maps to
-    /// `.notModified` (no body to parse); any other status is treated as a
-    /// fresh `200`-shaped body, capturing the response's OWN `ETag`/
-    /// `Last-Modified` headers (never re-using the request's `ifNoneMatch`
-    /// value — the server's fresh answer is the only thing worth storing).
-    /// Tests inject a canned closure instead, mirroring `SongDetailViewModel
-    /// .mediaFetcher`'s identical injectable-fetcher pattern.
-    public static let defaultConditionalFetcher: MediaConditionalFetcher = { url, ifNoneMatch in
-        var request = URLRequest(url: url)
-        if let ifNoneMatch {
-            request.setValue(ifNoneMatch, forHTTPHeaderField: "If-None-Match")
-        }
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let httpResponse = response as? HTTPURLResponse else {
-            return .replaced(data: data, etag: nil, lastModified: nil)
-        }
-        if httpResponse.statusCode == 304 {
-            return .notModified
-        }
-        return .replaced(
-            data: data,
-            etag: httpResponse.value(forHTTPHeaderField: "ETag"),
-            lastModified: httpResponse.value(forHTTPHeaderField: "Last-Modified")
-        )
-    }
-
     /// Revalidates every asset THIS song already has cached — a no-op (no
     /// I/O at all beyond the initial `cachedMedia(forSong:)` read) for a
     /// song with nothing cached, which is the common case for most song
@@ -142,16 +114,15 @@ public enum MediaCacheRevalidator {
     ///   - fetcher: The SAME injectable byte-fetcher `SongDetailViewModel`
     ///     already threads through `cacheMediaForOffline(_:)` — used ONLY
     ///     for the sizeBytes-fallback path (an asset with no stored `etag`
-    ///     yet); real `URLSession` in production, a canned closure in tests.
+    ///     yet); `AppRootViewModel.mediaFetcher` in the app, a canned closure in tests.
     ///   - conditionalFetcher: #1460's real conditional-GET fetcher, used
-    ///     ONLY for an asset that already has a stored `etag`. Defaults to
-    ///     `defaultConditionalFetcher`; tests inject a canned closure.
+    ///     ONLY for an asset that already has a stored `etag`.
     ///   - rootViewModel: Reached for every read/write, exactly like every
     ///     other `IHFeatures` orchestration type in this package.
     static func revalidate(
         detail: SongDetail,
         fetcher: @Sendable (URL) async throws -> Data,
-        conditionalFetcher: MediaConditionalFetcher = MediaCacheRevalidator.defaultConditionalFetcher,
+        conditionalFetcher: MediaConditionalFetcher,
         rootViewModel: AppRootViewModel
     ) async {
         let cachedAssets = await rootViewModel.cachedMedia(forSong: detail.songId)

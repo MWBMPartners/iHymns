@@ -51,6 +51,10 @@ extension AppRootViewModel {
     /// this change has zero effect on `swift test`.
     @MainActor
     public static func makeLive(environment: APIEnvironment) -> AppRootViewModel {
+        // An earlier version's file fetches could leave the website's sign-in cookie behind, which
+        // would answer for whoever was signed in then (#2607).
+        HTTPCookieStorage.shared.cookies?.filter { $0.name == "ihymns_auth" }
+            .forEach { HTTPCookieStorage.shared.deleteCookie($0) }
         let apiClient = APIClient(environment: environment)
         // PR 3b (I2a, #2180): the device's OWN sign-in lives in a this-device-only
         // Keychain item built by `AuthStorage.live()`, which is the one place the

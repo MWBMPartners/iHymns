@@ -87,11 +87,17 @@ public final class AVFoundationAudioPlaybackEngine: SongAudioPlaybackEngine {
     /// repeat calls once the first one has (successfully or not) happened.
     private var hasConfiguredAudioSession = false
 
-    public init() {}
+    private let cookie: @Sendable (URL) async -> HTTPCookie?
+
+    /// - Parameter cookie: The sign-in cookie for one address, or nil (`APIClient.mediaCookie`).
+    public init(cookie: @escaping @Sendable (URL) async -> HTTPCookie? = { _ in nil }) {
+        self.cookie = cookie
+    }
 
     public func prepareToPlay(url: URL) async throws {
         configureAudioSessionIfNeeded()
-        let asset = AVURLAsset(url: url)
+        let options: [String: Any]? = await cookie(url).map { [AVURLAssetHTTPCookiesKey: [$0]] }
+        let asset = AVURLAsset(url: url, options: options)
         let isPlayable = try await asset.load(.isPlayable)
         guard isPlayable else { throw SongAudioPlaybackError.notPlayable }
         let item = AVPlayerItem(asset: asset)

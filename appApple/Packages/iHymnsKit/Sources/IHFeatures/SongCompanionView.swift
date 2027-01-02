@@ -82,7 +82,7 @@ struct SongCompanionView: View {
         switch SongCompanionPlan.resolved(chosen, in: kinds) {
         case .sheetMusic:
             if let asset = detail.sheetMusicAsset, let url = rootViewModel.mediaURL(forStreamPath: asset.streamUrl) {
-                SheetMusicPane(url: url)
+                SheetMusicPane(url: url, fetcher: rootViewModel.mediaFetcher)
             }
         case .translation:
             SongCompanionTranslationView(translations: translations, textScale: 1, rootViewModel: rootViewModel)

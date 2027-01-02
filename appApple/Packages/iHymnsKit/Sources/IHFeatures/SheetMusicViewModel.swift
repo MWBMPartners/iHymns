@@ -30,18 +30,11 @@ import Foundation
 public final class SheetMusicViewModel {
     public private(set) var state: LoadState<Data> = .idle
 
-    /// Fetches raw bytes for a URL — the real implementation is a plain
-    /// `URLSession.shared.data(from:)` call; injectable so tests substitute
-    /// a fake that never touches the network (this task's explicit "do not
-    /// require real network... hardware" test requirement).
+    /// Fetches raw bytes for a URL: the app passes `AppRootViewModel.mediaFetcher`, which says who
+    /// is asking (#2607); tests pass a fake that never touches the network.
     private let fetcher: @Sendable (URL) async throws -> Data
 
-    /// - Parameter fetcher: Defaults to a real `URLSession` fetch. Tests
-    ///   inject a stub returning canned bytes or throwing, to drive
-    ///   `state`'s loading/loaded/error transitions deterministically.
-    public init(fetcher: @escaping @Sendable (URL) async throws -> Data = { url in
-        try await URLSession.shared.data(from: url).0
-    }) {
+    public init(fetcher: @escaping @Sendable (URL) async throws -> Data) {
         self.fetcher = fetcher
     }
 

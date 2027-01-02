@@ -137,12 +137,10 @@ public final class SongbookBulkSaveViewModel {
 
     public init(
         rootViewModel: AppRootViewModel,
-        mediaFetcher: @escaping @Sendable (URL) async throws -> Data = { url in
-            try await URLSession.shared.data(from: url).0
-        }
+        mediaFetcher: (@Sendable (URL) async throws -> Data)? = nil
     ) {
         self.rootViewModel = rootViewModel
-        self.mediaFetcher = mediaFetcher
+        self.mediaFetcher = mediaFetcher ?? rootViewModel.mediaFetcher
     }
 
     /// Starts saving `songs` for offline reading — one full `SongDetail`

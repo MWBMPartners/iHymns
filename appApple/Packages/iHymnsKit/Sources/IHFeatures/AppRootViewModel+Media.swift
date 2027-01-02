@@ -30,4 +30,33 @@ extension AppRootViewModel {
     public func mediaURL(forStreamPath path: String) -> URL? {
         apiClient.environment.mediaURL(forStreamPath: path)
     }
+
+    /// A song file's bytes, asked for as whoever is signed in (#2607). Throws on a refusal.
+    var mediaFetcher: @Sendable (URL) async throws -> Data {
+        let client = apiClient
+        return { url in
+            guard case .fetched(let data, _, _) = try await client.fetchMedia(url) else {
+                throw APIError.server(status: 304, message: nil)
+            }
+            return data
+        }
+    }
+
+    /// The same read with "only if it changed", for `MediaCacheRevalidator` (#1460).
+    var mediaConditionalFetcher: MediaConditionalFetcher {
+        let client = apiClient
+        return { url, ifNoneMatch in
+            switch try await client.fetchMedia(url, ifNoneMatch: ifNoneMatch) {
+            case .notModified: return .notModified
+            case .fetched(let data, let etag, let lastModified):
+                return .replaced(data: data, etag: etag, lastModified: lastModified)
+            }
+        }
+    }
+
+    /// The sign-in cookie the audio player needs for one address (#2607).
+    public var mediaCookieProvider: @Sendable (URL) async -> HTTPCookie? {
+        let client = apiClient
+        return { url in await client.mediaCookie(for: url) }
+    }
 }
