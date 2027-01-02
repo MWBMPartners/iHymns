@@ -43,7 +43,9 @@ extension AppRootViewModel {
     /// .toggleOfflineSave()` once a song has successfully loaded.
     ///
     /// ELI5: "Keep a full copy of this song on the device."
-    public func saveSongForOffline(_ detail: SongDetail) async throws {
+    /// Throws `NotSavedInService` while nothing may be saved (#2607, D-264).
+    public func saveSongForOffline(_ detail: SongDetail, fromRoom: Bool = false) async throws {
+        guard await mayKeepSongs(fromRoom: fromRoom) else { throw NotSavedInService() }
         try await offlineStore.saveSongForOffline(detail)
     }
 

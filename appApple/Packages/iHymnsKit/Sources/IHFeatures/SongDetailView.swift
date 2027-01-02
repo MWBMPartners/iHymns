@@ -194,6 +194,7 @@ public struct SongDetailView: View {
         #endif
         // #2283 — on a full side strip (iPhone Duo outer screen) keep the reading controls.
         .ihToolbarPrefers(.toolbarItems)
+        .songSaveProblemAlert(viewModel)
         .sheet(item: $selectedLine) { line in
             LyricLineEnrichmentSheet(
                 lineText: lineText(forLineId: line.id) ?? "",

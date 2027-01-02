@@ -54,7 +54,7 @@ struct TVHomeViewModelTests {
     private static func runScopeReset(_ suiteOwner: TVHomeViewModelTests) async throws {
         let suite = UserDefaults(suiteName: "ihtest.tvhome.\(UUID().uuidString)")!
         let (model, store) = try suiteOwner.make(defaults: suite)
-        model.recordProjected(SongID(songbookAbbreviation: "MP", number: 1))
+        await model.recordProjected(SongID(songbookAbbreviation: "MP", number: 1))
         #expect(model.recentlyProjected.count == 1)
         TVHomeSettings.setOwnTV(true, suite)
 
@@ -68,10 +68,10 @@ struct TVHomeViewModelTests {
 
     @Test("Until the catalogue is loaded Home shows no tiles")
     @MainActor
-    func noTilesBeforeCatalogue() throws {
+    func noTilesBeforeCatalogue() async throws {
         let suite = UserDefaults(suiteName: "ihtest.tvhome.\(UUID().uuidString)")!
         let (model, _) = try make(defaults: suite)
-        model.recordProjected(SongID(songbookAbbreviation: "MP", number: 1))
+        await model.recordProjected(SongID(songbookAbbreviation: "MP", number: 1))
         #expect(model.state == .loading)
         #expect(model.shelves(ownTV: true).isEmpty)
     }

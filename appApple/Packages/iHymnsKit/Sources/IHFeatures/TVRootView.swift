@@ -190,7 +190,7 @@ public struct TVRootView: View {
         }
         .onChange(of: projectionViewModel.song?.songId) { _, newId in
             // Whatever driver put a song on this TV's screen, write it in the "recently projected" notebook.
-            if let newId { homeViewModel.recordProjected(newId) }
+            if let newId { Task { await homeViewModel.recordProjected(newId) } }
         }
         .onChange(of: scenePhase) { _, newPhase in
             followCoordinator.setScenePhaseActive(newPhase == .active)

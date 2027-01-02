@@ -65,7 +65,7 @@ struct SongbookBulkSaveView: View {
             confirmationForm
         case .running:
             progressView
-        case .finished, .cancelled:
+        case .finished, .cancelled, .blocked:
             resultView
         }
     }
@@ -120,7 +120,11 @@ struct SongbookBulkSaveView: View {
     private var resultView: some View {
         List {
             Section {
-                LabeledContent("Saved", value: "\(viewModel.completedCount - viewModel.failures.count) of \(viewModel.totalCount)")
+                LabeledContent("Saved", value: "\(viewModel.savedCount) of \(viewModel.totalCount)")
+                if viewModel.phase == .blocked {
+                    Text(AppRootViewModel.notSavedInServiceMessage)
+                        .foregroundStyle(.secondary)
+                }
                 if viewModel.phase == .cancelled {
                     Text("Cancelled before every song was saved.")
                         .foregroundStyle(.secondary)
@@ -154,7 +158,7 @@ struct SongbookBulkSaveView: View {
             ToolbarItem(placement: .cancellationAction) {
                 EmptyView()
             }
-        case .finished, .cancelled:
+        case .finished, .cancelled, .blocked:
             ToolbarItem(placement: .confirmationAction) {
                 Button("Done") { dismiss() }
             }

@@ -78,7 +78,7 @@ import Observation
 public final class SongDetailViewModel {
     /// The current load state of this song's full record — the PRIMARY
     /// state; `.error` here is the whole screen's error state.
-    public private(set) var loadState: LoadState<SongDetail> = .idle
+    public internal(set) var loadState: LoadState<SongDetail> = .idle
 
     /// This song's cross-book counterparts (#807) — SECONDARY: a failure
     /// here never blocks or blanks the lyrics above, it just means the
@@ -93,23 +93,29 @@ public final class SongDetailViewModel {
     /// Whether THIS song currently has a full offline copy saved (#187) —
     /// `SongDetailToolbar`'s save/saved button reads this directly, mirroring
     /// `isFavorite`'s identical role for the heart button.
-    public private(set) var isSavedOffline = false
+    public internal(set) var isSavedOffline = false
 
     /// Whether `loadState`'s current `.loaded` value came from the offline
     /// cache (a network failure fell back to a saved copy) rather than a
     /// fresh network response — `SongDetailView`'s "Offline — showing saved
     /// copy" indicator reads this. `false` on every fresh network success,
     /// including a RETRY that succeeds after a previous cached fallback.
-    public private(set) var isServingCachedCopy = false
+    public internal(set) var isServingCachedCopy = false
+
+    /// Why the last "Save for Offline" did not happen, for the alert; `nil` when there is nothing to say.
+    public var saveProblem: String?
+
+    /// Whether the loaded song may be a followed service's room copy (#2607, D-264).
+    var loadedFromRoom = false
 
     private let songId: SongID
-    private let rootViewModel: AppRootViewModel
+    let rootViewModel: AppRootViewModel
 
     /// Fetches one media asset's raw bytes for offline caching (#1440) —
     /// defaults to a real `URLSession` fetch; tests inject a canned closure
     /// instead, mirroring `SheetMusicViewModel`/`MediaDownloadViewModel`'s
     /// identical injectable-fetcher pattern.
-    private let mediaFetcher: @Sendable (URL) async throws -> Data
+    let mediaFetcher: @Sendable (URL) async throws -> Data
 
     /// #1460 — the SEPARATE conditional-GET fetcher `MediaCacheRevalidator`
     /// uses ONLY for an asset that already has a stored ETag; defaults to
@@ -177,7 +183,9 @@ public final class SongDetailViewModel {
 
     private func fetchForReading() async {
         do {
-            loadState = .loaded(try await rootViewModel.songDetail(id: songId))
+            let answer = try await rootViewModel.songDetailAnswer(id: songId)
+            loadState = .loaded(answer.song)
+            loadedFromRoom = answer.fromRoom
         } catch let error as APIError {
             if Self.isOfflineLikeFailure(error), let cached = await rootViewModel.savedSongDetail(songId) {
                 loadState = .loaded(cached)
@@ -195,14 +203,19 @@ public final class SongDetailViewModel {
         // a song asked for by the person who left is then not recorded as opened.
         let session = rootViewModel.syncMonitor.sessionNumber
         do {
-            let detail = try await rootViewModel.songDetail(id: songId)
+            let answer = try await rootViewModel.songDetailAnswer(id: songId)
+            let detail = answer.song
             loadState = .loaded(detail)
+            loadedFromRoom = answer.fromRoom
             isServingCachedCopy = false
             guard session == rootViewModel.syncMonitor.sessionNumber else { return }
             // #183 — see this file's header comment for why this is the
             // "last opened song" hook, anchored to success rather than a
             // View-level `.onAppear`.
-            rootViewModel.recordRecentlyViewed(detail)
+            // #2607 (D-264): nothing is written while a service is followed by somebody unlicensed.
+            let keeps = await rootViewModel.mayKeepSongs(fromRoom: answer.fromRoom)
+            guard session == rootViewModel.syncMonitor.sessionNumber else { return }
+            if keeps { rootViewModel.recordRecentlyViewed(detail) }
             // #189 — same anchor as `recordRecentlyViewed` above: a still-
             // loading fetch was never actually "opened."
             IHAnalyticsService().songOpened(songId: songId.rawValue)
@@ -212,6 +225,7 @@ public final class SongDetailViewModel {
             // files server-side; see `MediaCacheRevalidator.swift`'s header
             // for the full "why only here, why this is still safe offline"
             // reasoning. A no-op for a song with nothing cached.
+            guard keeps else { return }
             await MediaCacheRevalidator.revalidate(detail: detail, fetcher: mediaFetcher, conditionalFetcher: mediaConditionalFetcher, rootViewModel: rootViewModel)
         } catch let error as APIError {
             // #187 — the request never reached/returned from the server at
@@ -224,9 +238,11 @@ public final class SongDetailViewModel {
             // masking that with a possibly-stale cached copy would hide it.
             if Self.isOfflineLikeFailure(error), let cached = await rootViewModel.savedSongDetail(songId) {
                 loadState = .loaded(cached)
+                loadedFromRoom = false
                 isServingCachedCopy = true
+                let keeps = await rootViewModel.mayKeepSongs()
                 guard session == rootViewModel.syncMonitor.sessionNumber else { return }
-                rootViewModel.recordRecentlyViewed(cached)
+                if keeps { rootViewModel.recordRecentlyViewed(cached) }
                 IHAnalyticsService().songOpened(songId: songId.rawValue)
                 return
             }
@@ -313,64 +329,5 @@ public final class SongDetailViewModel {
     /// alongside.
     private func refreshOfflineSavedState() async {
         isSavedOffline = await rootViewModel.isSongSavedOffline(songId)
-    }
-
-    /// Saves or removes THIS song's offline copy — `SongDetailToolbar`'s
-    /// save/saved button wires this the same way `onToggleFavorite` wires
-    /// `toggleFavorite()`.
-    ///
-    /// ELI5: "Tap the download button for the song I'm currently reading."
-    ///
-    /// DETAILED: A no-op while the primary load hasn't produced a `SongDetail`
-    /// yet (`loadState` isn't `.loaded`) — same defensive guard
-    /// `toggleFavorite()` already takes, and for the identical reason: there's
-    /// nothing to save WITH yet. Deliberately has NO `isSignedIn` gate —
-    /// unlike favourites/setlists, saving a song offline needs no account at
-    /// all (this file's header explains why in full).
-    public func toggleOfflineSave() async {
-        guard case .loaded(let detail) = loadState else { return }
-        if isSavedOffline {
-            try? await rootViewModel.removeSavedSong(detail.songId)
-            // #1440 — cached media has no reason to survive a song the user
-            // explicitly un-saved; leaving it behind would be an orphaned
-            // file with no `saved_song` row to associate it with.
-            try? await rootViewModel.removeAllCachedMedia(forSong: detail.songId)
-            isSavedOffline = false
-        } else {
-            try? await rootViewModel.saveSongForOffline(detail)
-            isSavedOffline = true
-            // #189 — only the SAVE path; "offline_save" measures the save
-            // action, not "offline storage state changed" in general.
-            IHAnalyticsService().offlineSaveToggled(songId: detail.songId.rawValue)
-            // #1440 — best-effort, AFTER the song text itself is already
-            // safely saved; see `cacheMediaForOffline(_:)`'s own comment for
-            // why a media download failure must never undo the save above.
-            await cacheMediaForOffline(detail)
-        }
-    }
-
-    // MARK: - Offline media caching (#1440)
-
-    /// Downloads and permanently caches every one of `detail.media`'s
-    /// attached files (audio/sheet-music/MIDI/MusicXML), alongside the
-    /// just-saved song record — `SongMediaSection`'s player/PDF viewer/
-    /// download rows then prefer these cached copies over a fresh network
-    /// fetch (`AppRootViewModel.cachedMediaURL(songId:mediaAssetId:)`).
-    ///
-    /// ELI5: "Now that the song text is saved, also grab its recording/
-    /// sheet music/MIDI/MusicXML so THOSE work offline too."
-    ///
-    /// DETAILED: A thin pass-through to `AppRootViewModel.cacheAllMedia(for:
-    /// fetcher:)` (#1439 extracted this method's own former per-asset loop
-    /// up into `AppRootViewModel+MediaCache.swift` so `SongbookBulkSaveViewModel`
-    /// could reuse the EXACT same best-effort download behaviour rather than
-    /// forking a second copy — see that method's own header for the full
-    /// "why extracted" reasoning). This wrapper still exists (rather than
-    /// every call site here reaching `rootViewModel.cacheAllMedia` directly)
-    /// purely so `toggleOfflineSave()` above reads as "save the text, then
-    /// cache the media" without an extra `mediaFetcher` parameter leaking
-    /// into that call site.
-    private func cacheMediaForOffline(_ detail: SongDetail) async {
-        await rootViewModel.cacheAllMedia(for: detail, fetcher: mediaFetcher)
     }
 }

@@ -60,7 +60,8 @@ extension AppRootViewModel {
     /// caller that actually supplies them.
     @discardableResult
     public func cacheMediaForOffline(songId: SongID, asset: SongMediaAsset, data: Data, etag: String? = nil, lastModified: String? = nil) async throws -> URL {
-        try await offlineStore.cacheMedia(songId: songId, asset: asset, data: data, etag: etag, lastModified: lastModified)
+        guard await mayKeepSongs() else { throw NotSavedInService() }
+        return try await offlineStore.cacheMedia(songId: songId, asset: asset, data: data, etag: etag, lastModified: lastModified)
     }
 
     /// Removes every media file cached for one song — called alongside
@@ -99,6 +100,8 @@ extension AppRootViewModel {
         let session = syncMonitor.sessionNumber
         for asset in detail.media {
             guard let url = mediaURL(forStreamPath: asset.streamUrl) else { continue }
+            // Asked first, so nothing is downloaded only to be refused (#2607, D-264).
+            guard await mayKeepSongs() else { return }
             do {
                 let data = try await fetcher(url)
                 guard session == syncMonitor.sessionNumber else { return }

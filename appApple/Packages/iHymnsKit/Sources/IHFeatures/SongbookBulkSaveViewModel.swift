@@ -91,7 +91,12 @@ public final class SongbookBulkSaveViewModel {
         case finished
         /// The user cancelled the run partway through.
         case cancelled
+        /// Stopped because nothing may be saved while a service is followed (#2607, D-264).
+        case blocked
     }
+
+    /// How many songs this run has saved.
+    public var savedCount: Int { completedCount - failures.count }
 
     /// See `Phase` above — `SongbookBulkSaveView` switches its whole body on
     /// this.
@@ -189,12 +194,22 @@ public final class SongbookBulkSaveViewModel {
         for song in songs {
             guard !stopped else { break }
             do {
-                let detail = try await rootViewModel.songDetail(id: song.songId)
-                guard !stopped else { break }
-                try await rootViewModel.saveSongForOffline(detail)
-                if includeMedia, !stopped {
-                    await rootViewModel.cacheAllMedia(for: detail, fetcher: mediaFetcher)
+                // Asked before each song is fetched, and again before it is written (#2607, D-264).
+                guard await rootViewModel.mayKeepSongs() else { throw NotSavedInService() }
+                var answer = try await rootViewModel.songDetailAnswer(id: song.songId)
+                if await !rootViewModel.mayKeepSongs(fromRoom: answer.fromRoom), await rootViewModel.mayKeepSongs() {
+                    // The service ended while it loaded: ask again as the person.
+                    answer = try await rootViewModel.songDetailAnswer(id: song.songId)
                 }
+                guard !stopped else { break }
+                try await rootViewModel.saveSongForOffline(answer.song, fromRoom: answer.fromRoom)
+                if includeMedia, !stopped {
+                    await rootViewModel.cacheAllMedia(for: answer.song, fetcher: mediaFetcher)
+                }
+            } catch is NotSavedInService {
+                guard !stopped else { break }
+                phase = .blocked
+                return
             } catch {
                 // A cancellation surfacing as a thrown error (rather than
                 // `Task.isCancelled` alone) is still a CANCELLATION, not a

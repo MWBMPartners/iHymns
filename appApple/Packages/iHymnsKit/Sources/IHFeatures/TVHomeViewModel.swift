@@ -110,7 +110,9 @@ public final class TVHomeViewModel {
     }
 
     /// Called when a song actually went on this TV's screen, by any driver (Siri Remote, phone, service).
-    public func recordProjected(_ id: SongID) {
+    /// Records nothing while a service is followed by somebody unlicensed (#2607, D-264).
+    public func recordProjected(_ id: SongID) async {
+        guard await rootViewModel.mayKeepSongs() else { return }
         store.record(id)
         recentlyProjected = store.load()
         publishTopShelf()
