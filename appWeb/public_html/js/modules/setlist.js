@@ -42,6 +42,7 @@ import { buildRunningOrder, findPlace, describePlace, stepPlace, reconcilePlace,
     buildServiceSequence, serviceCountNoun, unplacedWarning, cueProjectorText,
     readySongs, readySummary, readyHeadline } from './service-run.js';
 import { findSavedSongs, saveMissingSongs } from './service-ready.js';
+import { mayKeepSongs, ROOM_SAVING_MESSAGE } from './room-saving.js';
 import { setPresentCarryOnProvider, requestPresentReopen, consumePresentReopen, openPresentMode } from './present-mode.js';
 import { teardownServiceUi, renderTopStrip, renderBackStrip, openListSheet, openEndConfirm, showEdgePrompt, hideEdgePrompt, renderCueCard, openReadyDialog, openNotesDialog } from './service-mode.js';
 import { entryNote, withNote } from './leader-notes.js';
@@ -3961,6 +3962,8 @@ export class SetList {
         const match = (url) => caches.match(url);
         let sum = show(await findSavedSongs(songs.map((s) => s.id), match));
         const save = async () => {
+            /* #2613: following a service — say why, and do not start saving. */
+            if (!mayKeepSongs()) { dlg.update({ ...this._readyState(songs, sum), busy: false, note: ROOM_SAVING_MESSAGE }); return; }
             const worker = navigator.serviceWorker.controller;
             if (!worker) { dlg.update({ ...this._readyState(songs, sum), busy: false, note: 'Not ready to save yet. Reload the page and try again.' }); return; }
             dlg.update({ ...this._readyState(songs, sum), busy: true, note: 'Saving\u2026' });

@@ -52,6 +52,8 @@
 
 import { EVT_FETCH_FAILED, EVT_FETCH_SUCCEEDED, EVT_ACCOUNT_WRITES_OFF, ACCOUNT_WRITES_OFF_REASON, STORAGE_LANGUAGE_FILTER } from '../constants.js';
 import { usablePreferenceList } from './language-tags.js';
+import { readPresenceCookie } from './presence-identity.js';
+import { noteKeepAnswer } from '../modules/room-saving.js';
 
 /**
  * Resolve the request URL from any shape `fetch()` accepts, ALWAYS returning
@@ -234,6 +236,9 @@ export async function apiFetch(input, init = {}) {
     const nextInit = { ...rest };
     nextInit.headers = buildHeaders(input, rest, sameOrigin, auth);
 
+    /* #2613: the room pass this request goes out with, so its answer speaks only for that pass. */
+    const roomPass = sameOrigin ? readPresenceCookie() : null;
+
     let response;
     try {
         response = await fetch(input, nextInit);
@@ -248,6 +253,8 @@ export async function apiFetch(input, init = {}) {
         })));
         throw err;
     }
+
+    noteKeepAnswer(roomPass, response);
 
     /* A 503 from this app is a deliberate, documented state — maintenance mode
        or a DB outage (WS-K #1021) — carrying Retry-After and, for actions, a

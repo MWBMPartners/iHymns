@@ -61,6 +61,7 @@ import { Notifications } from './modules/notifications.js';
 import { bootErrorMonitor } from './modules/error-monitor.js';
 import { escapeHtml } from './utils/html.js';
 import { setAuthHeaderProvider, apiFetch } from './utils/api-client.js';
+import { mayKeepSongs, ROOM_SAVING_MESSAGE } from './modules/room-saving.js';
 /* a11y audit M4 (2026-08-30): the quick-jump songbook picker had
    role="dialog" but no aria-modal, no focus move-in, no Tab trap and no
    focus restore — adopts the shared recipe. @see js/utils/dialog-a11y.js */
@@ -1380,6 +1381,7 @@ class iHymnsApp {
         const updateBtn = toastEl.querySelector('.btn-update-song');
         if (updateBtn) {
             updateBtn.addEventListener('click', () => {
+                if (!mayKeepSongs()) { this.showToast(ROOM_SAVING_MESSAGE, 'info', 5000); return; }   /* #2613 */
                 navigator.serviceWorker.controller?.postMessage({
                     type: 'UPDATE_SONG_CACHE',
                     songId: updateBtn.dataset.songId,

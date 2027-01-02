@@ -14,6 +14,7 @@
  *
  * Guards: tests/test-service-ready.js
  */
+import { mayKeepSongs } from './room-saving.js';
 import { readySongUrl } from './service-run.js';
 
 /**
@@ -38,6 +39,7 @@ export async function findSavedSongs(ids, match) {
  * @param {{postMessage:(m:object)=>void}} worker
  */
 export function requestSave(ids, worker) {
+    if (!mayKeepSongs()) return;   /* #2613 */
     for (const id of ids) worker.postMessage({ type: 'CACHE_SONG', url: readySongUrl(id), saved: true });
 }
 

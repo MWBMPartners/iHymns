@@ -22,6 +22,7 @@
 
 import { DOWNLOAD_MSG, STORAGE_OFFLINE_MOBILE_DATA, EVT_PROFILE_APPLIED } from '../constants.js';
 import { readOfflineSwitches } from './offline-alerts.js';
+import { mayKeepSongs, ROOM_SAVING_MESSAGE } from './room-saving.js';
 
 /** The three choices for the mobile-data setting, and the safe default. */
 export const MOBILE_DATA_CHOICES = Object.freeze(['words-any', 'all', 'wifi-only']);
@@ -122,9 +123,15 @@ async function worker() {
 }
 async function send(msg) { try { (await worker()).postMessage(msg); } catch { /* no worker: nothing to command */ } }
 
-export const startDownload  = (songbook, name, includeFiles = false) => send({ type: DOWNLOAD_MSG.START, songbook, name, includeFiles });
+export async function startDownload(songbook, name, includeFiles = false) {
+    if (!mayKeepSongs()) return setDownloadNotice({ text: ROOM_SAVING_MESSAGE });   /* #2613 */
+    return send({ type: DOWNLOAD_MSG.START, songbook, name, includeFiles });
+}
 export const pauseDownload  = (jobId) => send({ type: DOWNLOAD_MSG.PAUSE, jobId });
-export const resumeDownload = (jobId) => send({ type: DOWNLOAD_MSG.RESUME, jobId });
+export async function resumeDownload(jobId) {
+    if (!mayKeepSongs()) return setDownloadNotice({ text: ROOM_SAVING_MESSAGE });   /* #2613 */
+    return send({ type: DOWNLOAD_MSG.RESUME, jobId });
+}
 export const cancelDownload = (jobId) => send({ type: DOWNLOAD_MSG.CANCEL, jobId });
 export const removeSavedSongbook = (songbook) => send({ type: 'EVICT_SONGBOOK', songbook });
 

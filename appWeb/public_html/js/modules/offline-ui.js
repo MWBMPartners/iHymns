@@ -22,6 +22,7 @@ import {
     DOWNLOAD_MSG,
 } from '../constants.js';
 import { apiFetch } from '../utils/api-client.js';
+import { mayKeepSongs, ROOM_SAVING_MESSAGE } from './room-saving.js';
 import { downloadAllowedOnConnection, readMobileDataSetting, setDownloadNotice } from './downloads.js';
 
 /** Is this browser capable of offline caching? */
@@ -175,6 +176,7 @@ async function activeWorker() {
 
 /** Post a CACHE_ALL_SONGS message targeting a single songbook. */
 async function cacheSongbook(songbookId, totalSongs, name, force = false) {
+    if (!mayKeepSongs()) { setDownloadNotice({ text: ROOM_SAVING_MESSAGE }); return false; }   /* #2613 */
     /* D-128 answer 1 — the mobile-data setting. Song words go on any connection unless the person chose
        "Wi-Fi only"; a browser that cannot say which connection is in use cannot be held to it. */
     const gate = downloadAllowedOnConnection('words', readMobileDataSetting(), navigator.connection);
@@ -206,6 +208,7 @@ async function cacheSongbook(songbookId, totalSongs, name, force = false) {
  * deleted ~1,500 songs the user had deliberately downloaded.
  */
 async function cacheSong(songId) {
+    if (!mayKeepSongs()) { setDownloadNotice({ text: ROOM_SAVING_MESSAGE }); return; }   /* #2613 */
     const url = `/api?page=song&id=${encodeURIComponent(songId)}`;
     (await activeWorker()).postMessage({ type: 'CACHE_SONG', url, saved: true });
 }
@@ -263,6 +266,7 @@ function includeAudioPref() {
  */
 export async function queueAudioCacheForSongbooks(songbooks, force = false) {
     if (typeof navigator === 'undefined' || !navigator.serviceWorker) return;
+    if (!mayKeepSongs()) { setDownloadNotice({ text: ROOM_SAVING_MESSAGE }); return; }   /* #2613 */
     /* D-128 answer 1 — audio and sheet music wait for Wi-Fi unless the person allowed mobile data. */
     const gate = downloadAllowedOnConnection('media', readMobileDataSetting(), navigator.connection);
     if (!gate.allowed && !force) {
@@ -360,6 +364,7 @@ export function bootOfflineUi() {
         btn.addEventListener('click', async (ev) => {
             ev.preventDefault();
             ev.stopPropagation();
+            if (!mayKeepSongs()) { setDownloadNotice({ text: ROOM_SAVING_MESSAGE }); return; }   /* #2613: button unchanged */
             setButtonState(btn, 'downloading');
             try {
                 /* Deliberate intent → argue for persistent storage BEFORE
@@ -397,6 +402,7 @@ export function bootOfflineUi() {
         btn.addEventListener('click', async (ev) => {
             ev.preventDefault();
             ev.stopPropagation();
+            if (!mayKeepSongs()) { setDownloadNotice({ text: ROOM_SAVING_MESSAGE }); return; }   /* #2613: button unchanged */
             setButtonState(btn, 'downloading');
             try {
                 await requestPersistentStorage();   /* #1597 RC6 */

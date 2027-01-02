@@ -239,6 +239,8 @@ fs.mkdirSync(path.join(tmpDir, 'modules'), { recursive: true });
 fs.mkdirSync(path.join(tmpDir, 'utils'), { recursive: true });
 for (const f of ['constants.js']) fs.copyFileSync(path.join(JS, f), path.join(tmpDir, f));
 for (const f of fs.readdirSync(path.join(JS, 'utils'))) fs.copyFileSync(path.join(JS, 'utils', f), path.join(tmpDir, 'utils', f));
+/* utils/api-client.js imports this one module (#2613). */
+fs.copyFileSync(path.join(JS, 'modules', 'room-saving.js'), path.join(tmpDir, 'modules', 'room-saving.js'));
 let n = 0;
 async function mutated(find, repl) {
     if (!src.includes(find)) return null;

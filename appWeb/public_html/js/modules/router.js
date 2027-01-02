@@ -13,6 +13,7 @@
  * to index.php, and this router handles the rest client-side.
  */
 
+import { mayKeepSongs } from './room-saving.js';
 import { toTitleCase } from '../utils/text.js';
 import { announce } from '../utils/announce.js';
 import { escapeHtml } from '../utils/html.js';
@@ -575,6 +576,8 @@ export class Router {
 
         /** HTTP status of a failed answer (0 = none, e.g. no connection). */
         let failedStatus = 0;
+        /* #2613: what THIS page's own answer said about keeping it (`X-iHymns-Keep`). */
+        this._pageKeep = null;
 
         try {
             /* #864 — fetch FIRST, animate the swap second, so old and
@@ -644,6 +647,7 @@ export class Router {
             }
 
             const html = await response.text();
+            this._pageKeep = response.headers.get('X-iHymns-Keep');
 
             /* Hand the DOM swap to the transition runner. On modern
                browsers (View Transitions API), the browser snapshots
@@ -1122,8 +1126,13 @@ export class Router {
                 });
             }
 
+            /* #2613: while a church's service is what opens songs, nothing about this one is kept: no offline copy,
+               no recently viewed, no view count. Asked of this page's own answer too, in case the service ended
+               while it was loading. */
+            const keepThisPage = this._pageKeep !== 'no' && mayKeepSongs();
+
             /* Precache this song for offline access (#105) */
-            if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+            if (keepThisPage && 'serviceWorker' in navigator && navigator.serviceWorker.controller) {
                 const songApiUrl = this.buildApiUrl('song', params);
                 navigator.serviceWorker.controller.postMessage({
                     type: 'CACHE_SONG',
@@ -1139,7 +1148,7 @@ export class Router {
                 const title = titleEl ? titleEl.textContent.trim() : '';
                 const songbook = songPage.dataset.songbook || '';
                 const number = parseInt(songPage.dataset.songNumber, 10) || 0;
-                if (songId) {
+                if (songId && keepThisPage) {
                     this.app.history.recordView(songId, title, songbook, number);
                     if (songbook) this.trackRecentSongbook(songbook);
 
@@ -1381,7 +1390,7 @@ export class Router {
         /* Initialise songbook index (#111) and track visit (#121) */
         if (page === 'songbook') {
             this.app.songbookIndex.initSongbookPage();
-            this.trackRecentSongbook(params.id);
+            if (this._pageKeep !== 'no' && mayKeepSongs()) this.trackRecentSongbook(params.id);
 
             /* Export ▾ dropdown (#1565) — same router-driven wiring as the
                song page above: the fragment's own inline <script> was

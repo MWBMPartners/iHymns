@@ -60,6 +60,7 @@ import {
     formatBytes,
     queueAudioCacheForSongbooks,
 } from './offline-ui.js';
+import { mayKeepSongs, ROOM_SAVING_MESSAGE } from './room-saving.js';
 import { MOBILE_DATA_CHOICES, MOBILE_DATA_DEFAULT, readMobileDataSetting, downloadAllowedOnConnection, sendDownloadSettings } from './downloads.js';
 import { mountPp7AlbumSetting } from './pp7-options.js';   /* #2486 — Settings, Exporting */
 import { mountSlideLines } from './slide-lines-control.js';   /* #2569 — Settings, Exporting */
@@ -1544,6 +1545,7 @@ export class Settings {
         const statusEl = document.getElementById('download-songs-status');
         const progressWrap = document.getElementById('download-songs-progress');
 
+        if (!mayKeepSongs()) { this.app.showToast(ROOM_SAVING_MESSAGE, 'info', 5000); return; }   /* #2613 */
         if (!btn || !('serviceWorker' in navigator) || !navigator.serviceWorker.controller) {
             this.app.showToast('Offline downloads require an active service worker. Please reload and try again.', 'warning');
             return;
@@ -1617,6 +1619,7 @@ export class Settings {
      * @param {HTMLElement} btn The clicked button element
      */
     async downloadSongbook(songbookId, btn) {
+        if (!mayKeepSongs()) { this.app.showToast(ROOM_SAVING_MESSAGE, 'info', 5000); return; }   /* #2613 */
         if (!('serviceWorker' in navigator) || !navigator.serviceWorker.controller) {
             this.app.showToast('Offline downloads require an active service worker.', 'warning');
             return;
@@ -2091,6 +2094,7 @@ export class Settings {
      * @param {HTMLElement} btn The clicked button
      */
     async saveSongOffline(songId, btn) {
+        if (!mayKeepSongs()) { this.app.showToast(ROOM_SAVING_MESSAGE, 'info', 5000); return; }   /* #2613 */
         if (!('serviceWorker' in navigator) || !navigator.serviceWorker.controller) {
             this.app.showToast('Service worker not ready. Please reload.', 'warning');
             return;
@@ -2126,6 +2130,7 @@ export class Settings {
                 } else {
                     btn.disabled = false;
                     btn.innerHTML = originalHtml;
+                    this.app.showToast('This song could not be saved.', 'warning', 4000);
                 }
             } catch {
                 btn.disabled = false;

@@ -868,6 +868,8 @@ const PRECACHE_ASSETS = [
     '/js/utils/text.js',
     '/js/utils/song-existence.js',
     '/js/modules/router.js',
+    '/js/modules/room-saving.js',
+    '/js/utils/presence-identity.js',
     '/js/modules/transitions.js',
     '/js/modules/settings.js',
     '/js/modules/search.js',
