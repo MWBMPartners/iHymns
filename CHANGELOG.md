@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- fix(works): saving a Work by hand while a song's number is being corrected can no longer deadlock (both now take the song links before the Work); re-spelling a song's songbook code leaves a home row that names another book alone (#2604, #2600)
 - fix(works): correcting a song's number replaces a Work's number only when that song put it there, so a number a person typed or saved on Manage works is kept; needs the database card "Which work numbers came from a song" (two new columns on `tblWorkSongs`), and until it is run a correction only warns (#2604, D-263).
 - fix(ingest): a new song ID is found however many numbers moved songs have reserved (ingest and the editor stopped after 5 or 8 tries); putting a songbook code's capitals right also fixes the song's home row in `tblSongbookEntries` (#2600).
 - fix(apple): the saved sign-in is found before the site is asked for songs; every request (recordings and sheet music included) says who is asking, and an answer is used only for the person it was asked for (#2607, #2603, D-261). Following a licensed church's live service no longer counts as the person being licensed (so it empties nothing), and a sign-in that could not be read or checked at launch is not treated as signed out.

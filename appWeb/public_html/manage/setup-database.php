@@ -2403,7 +2403,7 @@ if ($action !== '') {
                             echo "\nDry run only: nothing was changed, so this card stays pending. Run it again with &confirm=1 to apply.\n";
                         } elseif (_migVerify_stillPending($singleConn, $singleProbe) === true) {
                             $actionSuccess = false;
-                            echo "\n⚠ This migration ran but is STILL PENDING — its objects were not created"
+                            echo "\n⚠ This migration ran but is STILL PENDING — what it should have changed is not in place"
                                . " (the script caught an internal error above). Nothing was applied; see the"
                                . " [ERROR] line in the output above for the cause.\n";
                         }

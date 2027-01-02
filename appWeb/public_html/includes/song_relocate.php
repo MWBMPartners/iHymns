@@ -1040,8 +1040,11 @@ function songRelocateRespell(\mysqli $db, string $songId, string $abbr): void
 
     /* The junction is optional (#1044), and its number stays: nothing moved. */
     if (!songRelocateTableExists($db, 'tblSongbookEntries')) { return; }
-    $home = $db->prepare('UPDATE tblSongbookEntries SET SongbookAbbr = ? WHERE SongId = ? AND IsHome = 1');
-    $home->bind_param('ss', $abbr, $songId);
+    /* Only a home row that already names this book: capitals are all that change. */
+    $home = $db->prepare(
+        'UPDATE tblSongbookEntries SET SongbookAbbr = ? WHERE SongId = ? AND IsHome = 1 AND LOWER(SongbookAbbr) = LOWER(?)'
+    );
+    $home->bind_param('sss', $abbr, $songId, $abbr);
     $home->execute();
     $home->close();
 }

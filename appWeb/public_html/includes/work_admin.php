@@ -803,6 +803,21 @@ function _workAdminFillWork(\mysqli $db, string $songId, array $op): void
         $values  = array_merge($values, [$workId, $songId], $fromValues);
         $types  .= 'is' . str_repeat('s', count($fromValues));
     }
+    /* The song's link first, then the Work (see workClearNumberSource()). Only
+       a link that exists is locked: locking a missing one would hold a gap. */
+    if (workNumberSourceReady($db)) {
+        $link = $db->prepare('SELECT 1 FROM `tblWorkSongs` WHERE `WorkId` = ? AND `SongId` = ?');
+        $link->bind_param('is', $workId, $songId);
+        $link->execute();
+        $linked = $link->get_result()->fetch_row() !== null;
+        $link->close();
+        if ($linked) {
+            $lock = $db->prepare('SELECT 1 FROM `tblWorkSongs` WHERE `WorkId` = ? AND `SongId` = ? FOR UPDATE');
+            $lock->bind_param('is', $workId, $songId);
+            $lock->execute();
+            $lock->close();
+        }
+    }
     $stmt = $db->prepare(
         'UPDATE `tblWorks` SET ' . implode(', ', $sets) . ' WHERE `Id` = ? AND ' . implode(' AND ', $where)
     );
@@ -912,9 +927,6 @@ function _workAdminReadPlanExecute(\mysqli $db, string $songId, string $songTitl
         $stmt->close();
         return $row;
     };
-    $byIswc = $iswc !== '' ? $find('Iswc', $iswc) : null;
-    $byCcli = $ccli !== '' ? $find('Ccli', $ccli) : null;
-
     $medley = [];
     if ($hasComponents) {
         $medley[] = 'EXISTS(SELECT 1 FROM `tblWorkComponents` `wc` WHERE `wc`.`MedleyWorkId` = `w`.`Id` OR `wc`.`ComponentWorkId` = `w`.`Id`)';
@@ -942,6 +954,11 @@ function _workAdminReadPlanExecute(\mysqli $db, string $songId, string $songTitl
     $stmt->execute();
     $memberships = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
     $stmt->close();
+
+    /* Looked up after the memberships, so a locking re-read takes the song's
+       links before any Work (see workClearNumberSource()). */
+    $byIswc = $iswc !== '' ? $find('Iswc', $iswc) : null;
+    $byCcli = $ccli !== '' ? $find('Ccli', $ccli) : null;
 
     $plan = workLinkPlan($byIswc, $byCcli, $ccli, $iswc, $memberships, $before);
     $exec = _workAdminExecutePlan($db, $songId, $songTitle, $plan['ops']);
@@ -1827,6 +1844,25 @@ function workCheckExtraUniqueness(\mysqli $db, array $worksExtraCols, array $fie
 }
 
 /**
+ * A person is saving this Work, so its numbers are theirs now, even unchanged
+ * ones: forget that any song put them there (#2604, D-263).
+ *
+ * Call it inside the save's transaction and BEFORE the UPDATE of `tblWorks`.
+ * Everything that writes both takes the song links first and the Work second;
+ * the other order lets two saves each hold what the other waits for (deadlock).
+ */
+function workClearNumberSource(\mysqli $db, int $workId): void
+{
+    if (!workNumberSourceReady($db)) {
+        return;
+    }
+    $stmt = $db->prepare('UPDATE `tblWorkSongs` SET `IswcFromSong` = NULL, `CcliFromSong` = NULL WHERE `WorkId` = ?');
+    $stmt->bind_param('i', $workId);
+    $stmt->execute();
+    $stmt->close();
+}
+
+/**
  * ONE separate column-gated UPDATE persisting the 9 #1741 P1/D5 extra
  * fields + the MusicBrainzWorkMBID rider — extracted VERBATIM from
  * `manage/works.php`'s `$persistWorkExtraFields` closure (rule #22). Each
@@ -1841,21 +1877,9 @@ function workCheckExtraUniqueness(\mysqli $db, array $worksExtraCols, array $fie
  * @param array<string,true>   $worksExtraCols
  * @param int                  $workId
  * @param array<string,mixed>  $fields
- *
- * #2604, D-263: every person's save of a Work comes through here (Manage works
- * and `admin_work_create` / `_update`), and saving counts as confirming its
- * numbers, even unchanged ones. So the record that a song put them there is
- * cleared first, before the early return below.
  */
 function workPersistExtraFields(\mysqli $db, array $worksExtraCols, int $workId, array $fields): void
 {
-    if (workNumberSourceReady($db)) {
-        $stmt = $db->prepare('UPDATE `tblWorkSongs` SET `IswcFromSong` = NULL, `CcliFromSong` = NULL WHERE `WorkId` = ?');
-        $stmt->bind_param('i', $workId);
-        $stmt->execute();
-        $stmt->close();
-    }
-
     $sets  = [];
     $types = '';
     $vals  = [];

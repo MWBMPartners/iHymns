@@ -374,6 +374,77 @@ $r = whileHolding($db, api2Handle($ctx, $token, 'metadata_field_update', ['songI
     "UPDATE `tblWorkSongs` SET `IswcFromSong` = NULL, `CcliFromSong` = NULL WHERE `WorkId` = {$w}");
 chk('a person saving the Work during the correction: their number survives', $r['status'] === 200 && works($db) === [$w => ISWC_A . '|' . CCLI_B . '||CP-1'], [$r['raw'], works($db)]);
 
+/* Every save takes the song's link to the Work first and the Work second, so a
+   person's save and a correction cannot each hold what the other waits for. */
+
+/** Hold the Work's song links, start the request, and ask whether the Work row is still free. */
+function workStillFree(\mysqli $db, \CurlHandle $ch, int $w): array
+{
+    $db->begin_transaction();
+    $db->query("SELECT 1 FROM `tblWorkSongs` WHERE `WorkId` = {$w} FOR UPDATE");
+    $multi = curl_multi_init();
+    curl_multi_add_handle($multi, $ch);
+    $until = microtime(true) + 2.0;
+    do { curl_multi_exec($multi, $running); curl_multi_select($multi, 0.1); } while ($running && microtime(true) < $until);
+    $waiting = (bool)$running;
+    try {
+        $db->query("SELECT `Id` FROM `tblWorks` WHERE `Id` = {$w} FOR UPDATE NOWAIT")->free();
+        $free = true;
+    } catch (\mysqli_sql_exception $e) {
+        $free = false;
+    }
+    $db->commit();
+    $until = microtime(true) + 30.0;
+    do { curl_multi_exec($multi, $running); curl_multi_select($multi, 0.1); } while ($running && microtime(true) < $until);
+    $answer = answerOf($ch, (string)curl_multi_getcontent($ch));
+    curl_multi_remove_handle($multi, $ch);
+    return ['waiting' => $waiting, 'free' => $free] + $answer;
+}
+$holders = [
+    'Manage works' => static function (int $w, string $slug) use ($ctx, $token): \CurlHandle {
+        $url = $ctx['servers']['alpha'];
+        $ch = curl_init($url . '/manage/works.php');
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 30, CURLOPT_COOKIE => 'ihymns_auth=' . $token,
+            CURLOPT_HTTPHEADER => ['X-Requested-With: XMLHttpRequest', 'Origin: ' . $url, 'X-Test-Remote-Addr: 10.0.0.1'],
+            CURLOPT_POSTFIELDS => http_build_query(['action' => 'update', 'id' => $w, 'title' => 'Hymn 1', 'slug' => $slug,
+                'iswc' => ISWC_A, 'ccli' => CCLI_B, 'member_song_ids' => ['CP-1']])]);
+        return $ch;
+    },
+    'admin_work_update' => static function (int $w, string $slug) use ($ctx, $token): \CurlHandle {
+        $ch = curl_init($ctx['servers']['alpha'] . '/api.php?action=admin_work_update');
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 30,
+            CURLOPT_HTTPHEADER => ['X-Requested-With: XMLHttpRequest', 'Authorization: Bearer ' . $token, 'Content-Type: application/json', 'X-Test-Remote-Addr: 10.0.0.1'],
+            CURLOPT_POSTFIELDS => json_encode(['id' => $w, 'title' => 'Hymn 1', 'slug' => $slug, 'iswc' => ISWC_A])]);
+        return $ch;
+    },
+    'a correction' => static fn(int $w, string $slug): \CurlHandle
+        => api2Handle($ctx, $token, 'metadata_field_update', ['songId' => 'CP-1', 'field' => 'ccli', 'value' => CCLI_A]),
+];
+foreach ($holders as $where => $request) {
+    fresh($db); song($db, 'CP-1', 1);
+    $saveSong(ISWC_A, CCLI_B);
+    [$w, $slug] = array_values(rows($db, 'SELECT `Id`, `Slug` FROM `tblWorks`')[0]);
+    $r = workStillFree($db, $request((int)$w, (string)$slug), (int)$w);
+    chk("{$where}: waits for the song links before it takes the Work", $r['waiting'] && $r['free'] && $r['status'] === 200, [$r['waiting'], $r['free'], $r['status']]);
+}
+
+/* The same order when automatic linking only fills an empty number. */
+fresh($db); song($db, 'CP-1', 1);
+$saveSong('', CCLI_B);
+$w = (int)array_key_first(works($db));
+$r = workStillFree($db, api2Handle($ctx, $token, 'metadata_field_update', ['songId' => 'CP-1', 'field' => 'iswc', 'value' => ISWC_A]), $w);
+chk('a fill: waits for the song link before it takes the Work', $r['waiting'] && $r['free'] && works($db) === [$w => ISWC_A . '|' . CCLI_B . '||CP-1'], [$r['waiting'], $r['free'], $r['raw'], works($db)]);
+
+/* A person's save that has started (links first) while a correction arrives. */
+fresh($db); song($db, 'CP-1', 1);
+$saveSong(ISWC_A, CCLI_B);
+$w = (int)array_key_first(works($db));
+$r = whileHolding($db, api2Handle($ctx, $token, 'metadata_field_update', ['songId' => 'CP-1', 'field' => 'ccli', 'value' => CCLI_A]),
+    "UPDATE `tblWorkSongs` SET `IswcFromSong` = NULL, `CcliFromSong` = NULL WHERE `WorkId` = {$w}",
+    "UPDATE `tblWorks` SET `Title` = 'Confirmed' WHERE `Id` = {$w}");
+chk('the correction keeps the person\'s number', $r['status'] === 200 && works($db) === [$w => ISWC_A . '|' . CCLI_B . '||CP-1'], [$r['raw'], works($db)]);
+chk('...and the editor is still warned', str_contains((string)($r['data']['workAutolink']['conflict'] ?? ''), 'Nothing was changed'), $r['raw']);
+
 echo "before the database card is run\n";
 fresh($db); song($db, 'CP-1', 1);
 $db->query('ALTER TABLE `tblWorkSongs` DROP COLUMN `IswcFromSong`, DROP COLUMN `CcliFromSong`');

@@ -3,8 +3,9 @@
 **Goal.** Entering an ISWC and a CCLI number on a song gives **one Work with both numbers**, unless a Work already holds one of
 them; then that Work is used and its missing number is filled in.
 
-**Status:** plan only, 1 January 2027. Related: #1860 (Work identity), #1872 (the full backfill, not started). Two owner questions
-(section 7). Steps 1 to 4 need neither, except the one marked branch in step 1.
+**Status (2 January 2027):** built on branch `chore/llm-rules-v3.8.0` (#2604: steps 1 to 6, and section 8). Not released.
+Related: #1860 (Work identity), #1872 (the full backfill, not started). The two questions in section 7 were answered (D-258,
+D-259).
 
 **Words used.** A *Work* is the record that groups versions of one hymn. *ISWC* is the international code for a musical work.
 A *CCLI number* is a song's number in CCLI's SongSelect catalogue. A *child* Work is one filed under another as a version of it.
@@ -206,7 +207,8 @@ changed" warning is shown. If both numbers differ and only one came from the son
 - **Set** only by `_workAdminExecutePlan()`, when it puts a number on a Work (`create_work` or `fill_work`), and only for the
   numbers written. Linking to a Work that already has the number records nothing.
 - **Cleared** whenever a Work is saved by a person, on Manage works or through `admin_work_update`, even if the number is
-  unchanged: saving counts as confirming. One place does it: `workPersistExtraFields()`, which both already call.
+  unchanged: saving counts as confirming. One function does it: `workClearNumberSource()`, which both call before they
+  update `tblWorks`. Everything takes the song links first and the Work second, so two saves cannot deadlock.
 
 **Why on the link**
 
@@ -263,8 +265,8 @@ leaves the record in place. A changed number is safe, and the Manage works page 
 7. **Close the race.** When `_workAdminFillWork()` replaces a non-empty number, add to its `WHERE`: `EXISTS (SELECT 1 FROM
    `tblWorkSongs` WHERE `WorkId` = ? AND `SongId` = ? AND `CcliFromSong` = ?)` (or `IswcFromSong`). A miss already means "read
    again with locks and decide once more". Refuse a replacement outright when not ready.
-8. **Clear.** At the top of `workPersistExtraFields()`, before its early return, set both columns to NULL for that Work if ready.
-   Update its comment to say why.
+8. **Clear.** `workClearNumberSource()` sets both columns to NULL for that Work if ready. Both update actions call it inside
+   their transaction, before the UPDATE of `tblWorks`; automatic linking locks its link row before that UPDATE too.
 9. **Prove the tests can fail:** remove step 5's condition, step 7's `EXISTS` and step 8's clear, one at a time.
 10. **Documents:** row 10 in section 3; the `work_admin.php` header; `CHANGELOG.md`; the wiki's database page; #2604 with the
     commit. `WHATS-NEW.md`: "Correcting a song's number never replaces a number someone entered on the work." Release note: run

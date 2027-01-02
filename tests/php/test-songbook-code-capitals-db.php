@@ -95,6 +95,33 @@ chk('nothing is pending afterwards', !$pending());
 $out = $run();
 chk('a second run changes nothing', !str_contains($out, 'ERROR') && str_contains($out, 'Rows changed in all: 0'), $out);
 
+echo "With the song-count triggers present\n";
+require_once $repo . '/appWeb/.sql/lib/songcount-triggers.php';
+$made = ihymnsSongCountTriggersInstall($db, static function (string $line): void {});
+chk('the three triggers are installed', $made['created'] === 3 && !$made['denied'], $made);
+ihymnsSongCountRecompute($db, static function (string $line): void {}); /* as the triggers card does */
+$counts = static fn(): array => $col('SELECT CONCAT(`Abbreviation`, ":", `SongCount`) FROM `tblSongbooks` WHERE `Abbreviation` IN ("Misc", "CP") ORDER BY `Abbreviation`');
+$db->query("UPDATE `tblSongs` SET `SongbookAbbr` = 'MISC' WHERE `SongbookAbbr` = 'Misc'");
+$db->query("UPDATE `tblSongbookEntries` SET `SongbookAbbr` = 'MISC' WHERE `SongbookAbbr` = 'Misc'");
+$idsBefore = $col('SELECT CONCAT(`Id`, ":", `SongId`, ":", COALESCE(`Number`, "-")) FROM `tblSongs` ORDER BY `Id`');
+$out = $run();
+chk('the card still runs cleanly', !str_contains($out, 'ERROR') && str_contains($out, 'Done') && !$pending(), $out);
+chk('songs and entries carry the book\'s spelling', $col('SELECT DISTINCT BINARY `SongbookAbbr` FROM `tblSongs` WHERE `SongbookAbbr` = "Misc"') === ['Misc']
+    && $col('SELECT `SongbookAbbr` FROM `tblSongbookEntries` ORDER BY `Id`') === ['Misc', 'Misc']);
+chk('ids and numbers are unchanged with triggers', $col('SELECT CONCAT(`Id`, ":", `SongId`, ":", COALESCE(`Number`, "-")) FROM `tblSongs` ORDER BY `Id`') === $idsBefore);
+chk('the song counts are right', $counts() === ['CP:1', 'Misc:3'], $counts());
+
+echo "Re-spelling one song\n";
+require_once $repo . '/appWeb/public_html/includes/song_relocate.php';
+$home = static fn(): array => $col('SELECT `SongbookAbbr` FROM `tblSongbookEntries` WHERE `SongId` = "Misc-000006"');
+$db->query("INSERT INTO `tblSongbookEntries` (`SongbookAbbr`, `SongId`, `IsHome`) VALUES ('CP', 'Misc-000006', 1)");
+songRelocateRespell($db, 'Misc-000006', 'Misc');
+chk('a home row for another book is left alone', $home() === ['CP'], $home());
+$db->query("UPDATE `tblSongbookEntries` SET `SongbookAbbr` = 'MISC' WHERE `SongId` = 'Misc-000006'");
+songRelocateRespell($db, 'Misc-000006', 'Misc');
+chk('a home row for this book gets its spelling', $home() === ['Misc'], $home());
+$db->query("DELETE FROM `tblSongbookEntries` WHERE `SongId` = 'Misc-000006'");
+
 echo "An install without the optional tables\n";
 $db->query('DROP TABLE `tblIaImportCandidates`');
 $db->query("UPDATE `tblSongs` SET `SongbookAbbr` = 'MISC' WHERE `SongId` = 'MISC-000005'");

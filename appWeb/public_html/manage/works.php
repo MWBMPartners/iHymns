@@ -595,6 +595,7 @@ if ($hasSchema && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 
                 $db->begin_transaction();
                 try {
+                    workClearNumberSource($db, $id);   /* D-263: song links before the Work */
                     $stmt = $db->prepare(
                         'UPDATE tblWorks
                             SET ParentWorkId = ?, Iswc = NULLIF(?, ""),
