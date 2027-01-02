@@ -18,6 +18,8 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
     exit('Access denied.');
 }
 
+require_once dirname(__DIR__, 3) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'time_display.php';
+
 $workLink = static fn(string $slug, string $title): string => '<a href="/work/' . htmlspecialchars($slug)
     . '" target="_blank" rel="noopener noreferrer">' . htmlspecialchars($title) . '</a>';
 ?>
