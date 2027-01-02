@@ -133,6 +133,8 @@ echo "\n3. duplicate and restore\n";
 call($ctx, $token, 'tag_attach', ['songId' => 'TST-1', 'name' => 'grace']);
 /* Saves within 15 seconds share one history row, so clear it to get a row holding the state below. */
 $db->query("DELETE FROM tblSongRevisions WHERE SongId = 'TST-1'");
+/* Out of the Work the ISWC cases above left it in: a song in a numbered Work is not filed in a second (#2604). */
+$db->query("DELETE FROM tblWorkSongs WHERE SongId = 'TST-1'");
 field($ctx, $token, 'ccli', '22025');
 $dup = call($ctx, $token, 'duplicate_song', ['sourceId' => 'TST-1']);
 $new = (string)($dup['data']['songId'] ?? $dup['data']['id'] ?? $dup['data']['song']['id'] ?? '');

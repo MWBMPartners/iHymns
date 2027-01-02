@@ -44,9 +44,9 @@ declare(strict_types=1);
  * #35 — a client renders its badge from the SERVER's truth, never from
  * what it sent).
  *
- * THE ONE LINK PER SONG: a song linked to a child is dropped from the child's
- * parent (`unlink_song`, a move to the more specific Work, not an unlink on
- * clearing; clearing a number never removes any membership).
+ * LINKING NEVER REMOVES: it never deletes a Work and never takes a song out of
+ * one. A song already in a numbered Work is not filed in a second one; anything
+ * doubtful changes nothing and is reported for a person to sort out.
  *
  * WARNINGS NEVER BLOCK: a clash between the numbers and the Works is reported as
  * the `conflict` STRING on a 200 answer. A Work-link doubt must never cost a
@@ -290,8 +290,7 @@ function workSlugRetired(\mysqli $db, string $slug): bool
  *        (an old value of null/'' means "only while still empty"; anything
  *        else means "only while it still says this")
  *   ['op'=>'link_song', 'targetRef'=>'new'|null, 'targetId'=>?int]
- *   ['op'=>'unlink_song', 'workId'=>int]
- *   ['op'=>'delete_work', 'workId'=>int]   (a Work this song has just emptied)
+ * No op deletes a Work or takes a song out of one.
  *
  * @param ?array $byIswc Work found by ISWC: Id, ParentWorkId, Iswc, Ccli, Title,
  *                       plus HasCcliChild (bool).
@@ -301,8 +300,7 @@ function workSlugRetired(\mysqli $db, string $slug): bool
  * @param string $iswc   Canonical ISWC ('' = none).
  * @param array  $songMemberships One per Work the song is in: WorkId,
  *                       ParentWorkId, Iswc, Ccli, Title, ParentIswc, SongCount,
- *                       HasChildren, HasMedley, HoldsMore (notes, links or
- *                       other details beyond its numbers).
+ *                       HasChildren, HasMedley.
  * @param ?array $before The song's numbers before this change, ['ccli'=>, 'iswc'=>],
  *                       or null when the caller does not know them. A Work's number
  *                       is only ever replaced when it was the song's previous one.
@@ -310,12 +308,12 @@ function workSlugRetired(\mysqli $db, string $slug): bool
  */
 function workLinkPlan(?array $byIswc, ?array $byCcli, string $ccli, string $iswc, array $songMemberships = [], ?array $before = null): array
 {
-    $answer = static fn(array $ops, ?int $targetId, ?string $targetRef = null, ?string $conflict = null): array
+    $plain = static fn(array $ops, ?int $targetId, ?string $targetRef = null, ?string $conflict = null): array
         => ['ops' => $ops, 'conflict' => $conflict, 'targetId' => $targetId, 'targetRef' => $targetRef];
 
     /* Both empty: nothing. Clearing a number never changes a Work. */
     if ($iswc === '' && $ccli === '') {
-        return $answer([], null);
+        return $plain([], null);
     }
 
     $text   = static fn(?array $row, string $key): string => trim((string)($row[$key] ?? ''));
@@ -330,165 +328,103 @@ function workLinkPlan(?array $byIswc, ?array $byCcli, string $ccli, string $iswc
     };
     $name = static fn(?array $row): string => "'" . (string)($row['Title'] ?? '') . "'";
 
+    $wanted = ['iswc' => $iswc, 'ccli' => $ccli];
+    $was    = $before === null ? null
+        : ['iswc' => $iswcOf($before['iswc'] ?? ''), 'ccli' => $ccliOf($before['ccli'] ?? '')];
+
+    /* A song that is already in a Work is never filed in a second one by itself
+       when that Work has a number, or when a number on the song was changed:
+       change nothing and say so. */
+    $numbered = array_values(array_filter($songMemberships,
+        static fn(array $m): bool => $text($m, 'Iswc') !== '' || $text($m, 'Ccli') !== ''));
+    $changedOnSong = false;
+    foreach ($wanted as $key => $value) {
+        $changedOnSong = $changedOnSong || ($was !== null && $value !== '' && $was[$key] !== '' && $was[$key] !== $value);
+    }
+    $answer = static function (array $ops, ?int $targetId, ?string $targetRef = null, ?string $conflict = null)
+        use ($plain, $songMemberships, $numbered, $changedOnSong, $byIswc, $byCcli, $name): array {
+        $adds = array_filter($ops, static fn(array $o): bool => $o['op'] === 'link_song') !== [];
+        if (!$adds || $songMemberships === [] || ($numbered === [] && !$changedOnSong)) {
+            return $plain($ops, $targetId, $targetRef, $conflict);
+        }
+        $mine  = $numbered[0] ?? $songMemberships[0];
+        $other = null;
+        foreach ([$byCcli, $byIswc] as $row) {
+            if ($other === null && $row !== null && $targetId === (int)$row['Id']) {
+                $other = $row;
+            }
+        }
+        return $plain([], (int)$mine['WorkId'], null,
+            'This song is already in the work ' . $name($mine) . ($other === null
+                ? ', so it was not filed in another.'
+                : ', and these numbers point at the work ' . $name($other) . '.')
+            . ' Nothing was changed. You can join or change them in Manage works.');
+    };
+
     $memberIds = array_map(static fn(array $m): int => (int)$m['WorkId'], $songMemberships);
     $isMember  = static fn(int $id): bool => in_array($id, $memberIds, true);
 
-    /* Link unless already there; drop a direct membership of the parent. */
-    $link = static function (int $workId, ?int $parentId) use ($isMember): array {
-        $ops = $isMember($workId) ? [] : [['op' => 'link_song', 'targetRef' => null, 'targetId' => $workId]];
-        if ($parentId !== null && $isMember($parentId)) {
-            $ops[] = ['op' => 'unlink_song', 'workId' => $parentId];
-        }
-        return $ops;
-    };
+    /* Link unless already there. Linking never takes a song out of a Work. */
+    $link = static fn(int $workId): array
+        => $isMember($workId) ? [] : [['op' => 'link_song', 'targetRef' => null, 'targetId' => $workId]];
     $parentOf = static fn(array $row): ?int => $row['ParentWorkId'] !== null ? (int)$row['ParentWorkId'] : null;
 
-    /* The song's Works that hold a different number from the song. */
-    $was = $before === null ? null
-        : ['iswc' => $iswcOf($before['iswc'] ?? ''), 'ccli' => $ccliOf($before['ccli'] ?? '')];
-    $wanted  = ['iswc' => $iswc, 'ccli' => $ccli];
-    $folds   = ['iswc' => [$iswcOf, 'Iswc', $byIswc], 'ccli' => [$ccliOf, 'Ccli', $byCcli]];
+    /* A Work the song is in holds a different number from the song. The one case
+       that changes anything is D-258 (row 10): the number was this song's previous
+       one, the song is the Work's only song, the Work has no child Works or medley
+       links, and no other Work holds the new number. Otherwise nothing changes. */
     $numbers = ['iswc' => 'ISWC', 'ccli' => 'CCLI number'];
-    $corrected = [];   /* every differing number was the song's previous one */
+    $holders = ['iswc' => [$iswcOf, 'Iswc', $byIswc], 'ccli' => [$ccliOf, 'Ccli', $byCcli]];
+    $differing = [];
     foreach ($songMemberships as $m) {
         $differs = [];
-        $typo    = $was !== null;
-        $keep    = false;
-        foreach ($folds as $key => [$fold, $column]) {
+        foreach ($holders as $key => [$fold, $column]) {
             $has = $fold($text($m, $column));
-            if ($wanted[$key] === '' || $has === '' || $has === $wanted[$key]) {
-                continue;
-            }
-            $differs[] = $key;
-            if ($was !== null && $was[$key] === $has) {
-                continue;
-            }
-            $typo = false;
-            /* Not the song's doing (set by hand, or we cannot know). An unchanged
-               number never changes anything. A newly entered one follows the usual
-               rows only when other songs share the Work, or the Work already holds
-               the song's other number. */
-            $other        = $key === 'iswc' ? 'ccli' : 'iswc';
-            $holdsTheRest = $folds[$other][2] !== null && (int)$folds[$other][2]['Id'] === (int)$m['WorkId'];
-            if ($was === null || $was[$key] === $wanted[$key]
-                || ((int)$m['SongCount'] === 1 && !($was[$key] === '' && $holdsTheRest))) {
-                $keep = true;
+            if ($wanted[$key] !== '' && $has !== '' && $has !== $wanted[$key]) {
+                $differs[$key] = $has;
             }
         }
-        if ($keep) {
-            return $answer([], (int)$m['WorkId'], null,
-                'This song is in the work ' . $name($m) . ', which has a different ' . implode(' and ', array_map(static fn(string $k): string => $numbers[$k], $differs)) . '. Nothing was changed. Check it in Manage works.');
-        }
-        if ($differs !== [] && $typo) {
-            $corrected[] = [$m, $differs];
+        if ($differs !== []) {
+            $differing[] = [$m, $differs];
         }
     }
-    if (count($corrected) > 1) {
-        return $answer([], (int)$corrected[0][0]['WorkId'], null,
-            'This song is in more than one work with its old numbers. Nothing was changed. Check it in Manage works.');
-    }
-
-    /* A corrected number whose right Work already exists, or whose old Work is
-       shared: this song alone moves, and an emptied Work goes. */
-    if ($corrected !== []) {
-        [$m, $differs] = $corrected[0];
-        $id     = (int)$m['WorkId'];
-        $alone  = (int)$m['SongCount'] === 1;
-        $right  = false;
-        foreach ($folds as $key => [$fold, $column, $holder]) {
-            if ($wanted[$key] === '' || $holder === null || (int)$holder['Id'] === $id) {
-                continue;
-            }
-            /* Not the parent that holds the other half of an old pair. */
-            if ((int)$holder['Id'] === (int)($m['ParentWorkId'] ?? 0) && $fold($text($m, $column)) === '') {
-                continue;
-            }
-            $right = true;
-        }
-        if ($right || !$alone) {
-            $remove = $alone && empty($m['HasChildren']) && empty($m['HasMedley']) && empty($m['HoldsMore']);
-            foreach ($folds as $key => [$fold, $column, $holder]) {
-                $has = $fold($text($m, $column));
-                /* A number only this Work knows would be lost with it. */
-                if ($has !== '' && $has !== $wanted[$key] && !in_array($key, $differs, true)) {
-                    $remove = false;
-                }
-            }
-            $gone   = static fn(?array $row): ?array => $remove && $row !== null && (int)$row['Id'] === $id ? null : $row;
-            $others = array_values(array_filter($songMemberships, static fn(array $o): bool => (int)$o['WorkId'] !== $id));
-            $plan   = workLinkPlan($gone($byIswc), $gone($byCcli), $ccli, $iswc, $others, $before);
-            if ($plan['targetId'] === $id) {
-                return $answer([], $id, null,
-                    'The numbers on this song point at different works. Nothing was changed. Check them in Manage works.');
-            }
-            $ops = [['op' => 'unlink_song', 'workId' => $id]];
-            if ($remove) {
-                $ops[] = ['op' => 'delete_work', 'workId' => $id];
-            }
-            $warnings = array_filter([$plan['conflict']]);
-            if ($alone && !$remove) {
-                $warnings[] = 'The work ' . $name($m) . ' has no songs now, but holds other details, so it was kept. Check it in Manage works.';
-            }
-            return $answer(array_merge($ops, $plan['ops']), $plan['targetId'], $plan['targetRef'],
-                $warnings === [] ? null : implode(' ', $warnings));
-        }
-        if (!empty($m['HasChildren']) || !empty($m['HasMedley'])) {
-            return $answer([], $id, null,
-                'The work ' . $name($m) . ' is linked to other works. Nothing was changed. Check it in Manage works.');
-        }
-    }
-
-    /* Row 10 (D-258): a corrected number follows onto the Work when the song is
-       in it, no other song is, it has no child Works or medley links, no other
-       Work holds the new number, and the Work had the song's previous number. */
-    $candidates = [];
-    foreach ($songMemberships as $m) {
-        if ((int)$m['SongCount'] !== 1 || !empty($m['HasChildren']) || !empty($m['HasMedley'])) {
-            continue;
-        }
-        $id      = (int)$m['WorkId'];
-        $set     = [];
-        $changed = false;
-        $usable  = true;
-        foreach ([
-            ['iswc', 'oldIswc', $iswc, 'Iswc', $byIswc, $iswcOf],
-            ['ccli', 'oldCcli', $ccli, 'Ccli', $byCcli, $ccliOf],
-        ] as [$key, $oldKey, $wanted, $column, $holder, $fold]) {
-            if ($wanted === '') {
-                continue;
-            }
+    if ($differing !== []) {
+        [$m, $differs] = $differing[0];
+        $id    = (int)$m['WorkId'];
+        $other = null;   /* another Work that holds one of the song's numbers */
+        $fill  = [];
+        foreach ($holders as $key => [$fold, $column, $holder]) {
             $has = $fold($text($m, $column));
-            if ($holder !== null) {
-                /* Held already: by this Work, or by its parent (an old pair whose
-                   other number has not changed). Anything else is not a typo. */
-                $holderId = (int)$holder['Id'];
-                if ($holderId !== $id && !($holderId === (int)($m['ParentWorkId'] ?? 0) && $has === '')) {
-                    $usable = false;
+            if ($wanted[$key] === '') {
+                continue;
+            }
+            if ($holder !== null && (int)$holder['Id'] !== $id) {
+                /* The parent holding the other half of an old pair does not count. */
+                if (!((int)$holder['Id'] === (int)($m['ParentWorkId'] ?? 0) && $has === '')) {
+                    $other ??= $holder;
                 }
-                continue;
-            }
-            if ($has === $wanted) {
-                continue;
-            }
-            /* Replace a number only when it was this song's previous one. */
-            if ($has !== '' && ($was === null || $was[$key] !== $has)) {
-                $usable = false;
                 continue;
             }
             /* Never give a child an ISWC its parent disagrees with (row 5). */
-            if ($key === 'iswc' && $has === '' && $iswcOf($m['ParentIswc'] ?? null) !== '') {
+            if ($has === $wanted[$key] || ($key === 'iswc' && $has === '' && $iswcOf($m['ParentIswc'] ?? null) !== '')) {
                 continue;
             }
-            $set[$key]    = $wanted;
-            $set[$oldKey] = $m[$column];
-            $changed      = $changed || $has !== '';
+            $fill[$key] = $wanted[$key];
+            $fill['old' . ucfirst($key)] = $m[$column];
         }
-        if ($usable && $changed) {
-            $candidates[] = ['op' => 'fill_work', 'workId' => $id] + $set;
+        $corrected = $was !== null;
+        foreach ($differs as $key => $has) {
+            $corrected = $corrected && $was[$key] === $has;
         }
-    }
-    if (count($candidates) === 1) {
-        return $answer($candidates, $candidates[0]['workId']);
+        if (count($differing) === 1 && $corrected && $other === null && (int)$m['SongCount'] === 1
+            && empty($m['HasChildren']) && empty($m['HasMedley'])) {
+            return $plain([['op' => 'fill_work', 'workId' => $id] + $fill], $id);
+        }
+        $labels = implode(' and ', array_map(static fn(string $k): string => $numbers[$k], array_keys($differs)));
+        return $plain([], $id, null,
+            'This song is in the work ' . $name($m) . ', which has a different ' . $labels . '.'
+            . ($other === null ? '' : ' The work ' . $name($other) . ' has the number now on the song.')
+            . ' Nothing was changed. You can join or change them in Manage works.');
     }
 
     /* The song's only Work, with no numbers and no other songs (rows 1 and 11). */
@@ -526,14 +462,14 @@ function workLinkPlan(?array $byIswc, ?array $byCcli, string $ccli, string $iswc
                 return $answer([], $id);
             }
         }
-        return $answer($link($id, null), $id);
+        return $answer($link($id), $id);
     }
     if ($iswc === '') {
         if ($byCcli === null) {
             return $fresh();
         }
         $id = (int)$byCcli['Id'];
-        return $answer($link($id, null), $id);
+        return $answer($link($id), $id);
     }
 
     /* Both numbers. */
@@ -545,20 +481,16 @@ function workLinkPlan(?array $byIswc, ?array $byCcli, string $ccli, string $iswc
         $iId = (int)$byIswc['Id'];
         $has = $ccliOf($text($byIswc, 'Ccli'));
         if ($has === $ccli) {
-            return $answer($link($iId, null), $iId);
+            return $answer($link($iId), $iId);
         }
         if ($has === '' && empty($byIswc['HasCcliChild'])) {    /* row 2 */
             $ops = [['op' => 'fill_work', 'workId' => $iId, 'ccli' => $ccli, 'oldCcli' => null]];
-            return $answer(array_merge($ops, $link($iId, null)), $iId);
+            return $answer(array_merge($ops, $link($iId)), $iId);
         }
-        $ops = [                                                /* rows 3 and 4 */
+        return $answer([                                        /* rows 3 and 4 */
             ['op' => 'create_work', 'iswc' => null, 'ccli' => $ccli, 'parentId' => $iId],
             ['op' => 'link_song', 'targetRef' => 'new', 'targetId' => null],
-        ];
-        if ($isMember($iId)) {
-            $ops[] = ['op' => 'unlink_song', 'workId' => $iId];
-        }
-        return $answer($ops, null, 'new');
+        ], null, 'new');
     }
 
     $cId = (int)$byCcli['Id'];
@@ -568,32 +500,32 @@ function workLinkPlan(?array $byIswc, ?array $byCcli, string $ccli, string $iswc
         if ($has === '') {
             $parentIswc = $iswcOf($byCcli['ParentIswc'] ?? null);
             if ($parentIswc !== '' && $parentIswc !== $iswc) {  /* row 5, warned */
-                return $answer($link($cId, null), $cId, null,
+                return $answer($link($cId), $cId, null,
                     'This CCLI number belongs to the work ' . $name($byCcli) . ', which is filed under a work with a different ISWC. Nothing was changed. Check it in Manage works.');
             }
             $ops = [['op' => 'fill_work', 'workId' => $cId, 'iswc' => $iswc, 'oldIswc' => null]];
-            return $answer(array_merge($ops, $link($cId, null)), $cId);   /* row 5 */
+            return $answer(array_merge($ops, $link($cId)), $cId);   /* row 5 */
         }
         if ($has === $iswc) {
-            return $answer($link($cId, null), $cId);
+            return $answer($link($cId), $cId);
         }
-        return $answer($link($cId, null), $cId, null,           /* row 6 */
+        return $answer($link($cId), $cId, null,           /* row 6 */
             'This CCLI number belongs to the work ' . $name($byCcli) . ', which has a different ISWC. Nothing was changed. Check it in Manage works.');
     }
 
     $iId = (int)$byIswc['Id'];
     if ($cId === $iId) {
-        return $answer($link($cId, null), $cId);                /* row 7 */
+        return $answer($link($cId), $cId);                /* row 7 */
     }
     if ($parentOf($byCcli) === $iId) {
-        return $answer($link($cId, $iId), $cId);                /* row 8 */
+        return $answer($link($cId), $cId);                /* row 8 */
     }
     /* Row 9: two unrelated Works. Join nothing; leave the song where it is. */
     $warning = 'The ISWC and CCLI number on this song belong to two different works (' . $name($byIswc) . ' and ' . $name($byCcli) . '). Nothing was joined. Check them in Manage works.';
     if ($isMember($iId)) {
         return $answer([], $iId, null, $warning);
     }
-    return $answer($link($cId, null), $cId, null, $warning);
+    return $answer($link($cId), $cId, null, $warning);
 }
 
 /* ============================================================================
@@ -657,9 +589,8 @@ function workLinkSongRow(\mysqli $db, int $workId, string $songId): void
 
 /**
  * DELETE one `tblWorkSongs` membership row. The ONE place this exact
- * statement is written — both `workLinkPlan()`'s refinement `unlink_song`
- * ops and the manual `song_work_set` unlink action (the only manual-unlink
- * surface, §3.3.1) call this.
+ * statement is written. Only a person's `song_work_set` unlink calls it; the
+ * automatic linking never does.
  *
  * @param \mysqli $db
  * @param int     $workId
@@ -870,77 +801,16 @@ function workNoteIsAutomatic(string $note): bool
     return preg_match('/\A\s*Auto-created from ISWC [^\r\n]{1,20}? on \d{4}-\d{2}-\d{2} by backfill task #942\.\s*\z/', $note) === 1;
 }
 
-/** Does this Work hold anything beyond its title, address and numbers? Child
- *  works, medleys and sections are asked about separately. */
-function _workAdminHoldsMore(\mysqli $db, int $workId): bool
-{
-    $stmt = $db->prepare('SELECT * FROM `tblWorks` WHERE `Id` = ?');
-    $stmt->bind_param('i', $workId);
-    $stmt->execute();
-    $row = $stmt->get_result()->fetch_assoc() ?: [];
-    $stmt->close();
-    $skip = ['Id', 'ParentWorkId', 'Iswc', 'Ccli', 'Slug', 'IlId', 'CreatedAt', 'UpdatedAt', 'Title', 'TitleAsTyped', 'TitleTyped'];
-    foreach ($row as $column => $value) {
-        if (!in_array($column, $skip, true) && trim((string)$value) !== ''
-            && !($column === 'Notes' && workNoteIsAutomatic((string)$value))) {
-            return true;
-        }
-    }
-    foreach (['tblWorkExternalLinks' => 'WorkId', 'tblWorkExternalIds' => 'WorkId', 'tblWorkRedirects' => 'KeptWorkId'] as $table => $column) {
-        if (_workAdminTableColumnExists($db, $table, $column)) {
-            $stmt = $db->prepare("SELECT 1 FROM `{$table}` WHERE `{$column}` = ? LIMIT 1");
-            $stmt->bind_param('i', $workId);
-            $stmt->execute();
-            $found = $stmt->get_result()->fetch_row() !== null;
-            $stmt->close();
-            if ($found) {
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
-/**
- * Remove a Work the song has just been moved out of, only while it is still
- * empty, and keep a copy of it in the activity log.
- *
- * @throws WorkAdminStaleRead when a song or child Work has arrived since.
- */
-function _workAdminDeleteEmptied(\mysqli $db, string $songId, int $workId): void
-{
-    $stmt = $db->prepare('SELECT * FROM `tblWorks` WHERE `Id` = ? FOR UPDATE');
-    $stmt->bind_param('i', $workId);
-    $stmt->execute();
-    $row = $stmt->get_result()->fetch_assoc();
-    $stmt->close();
-    $stmt = $db->prepare(
-        'DELETE FROM `tblWorks` WHERE `Id` = ?
-            AND NOT EXISTS (SELECT 1 FROM `tblWorkSongs` WHERE `WorkId` = ?)
-            AND NOT EXISTS (SELECT 1 FROM (SELECT `Id` FROM `tblWorks` WHERE `ParentWorkId` = ?) AS `c`)'
-    );
-    $stmt->bind_param('iii', $workId, $workId, $workId);
-    $stmt->execute();
-    $deleted = $stmt->affected_rows;
-    $stmt->close();
-    if ($deleted !== 1) {
-        throw new WorkAdminStaleRead("tblWorks {$workId} was no longer empty.");
-    }
-    require_once __DIR__ . DIRECTORY_SEPARATOR . 'activity_log.php';
-    logActivity('work.delete', 'work', (string)$workId, ['songId' => $songId, 'why' => 'emptied by a corrected number', 'work' => $row]);
-}
-
 /**
  * Execute a `workLinkPlan()` op list inside the CALLER's transaction. The id a
  * `create_work` op makes is used by the later `link_song` op.
  *
- * @return array{newId:?int, created:bool, filled:bool, refined:bool}
+ * @return array{newId:?int, created:bool, filled:bool}
  */
 function _workAdminExecutePlan(\mysqli $db, string $songId, string $songTitle, array $ops): array
 {
-    $newId   = null;
-    $filled  = false;
-    $refined = false;
+    $newId  = null;
+    $filled = false;
 
     foreach ($ops as $op) {
         switch ($op['op']) {
@@ -966,19 +836,10 @@ function _workAdminExecutePlan(\mysqli $db, string $songId, string $songTitle, a
                 }
                 break;
             }
-            case 'unlink_song': {
-                workUnlinkSongRow($db, (int)$op['workId'], $songId);
-                $refined = true;
-                break;
-            }
-            case 'delete_work': {
-                _workAdminDeleteEmptied($db, $songId, (int)$op['workId']);
-                break;
-            }
         }
     }
 
-    return ['newId' => $newId, 'created' => $newId !== null, 'filled' => $filled, 'refined' => $refined];
+    return ['newId' => $newId, 'created' => $newId !== null, 'filled' => $filled];
 }
 
 /**
@@ -1037,11 +898,6 @@ function _workAdminReadPlanExecute(\mysqli $db, string $songId, string $songTitl
     $memberships = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
     $stmt->close();
 
-    foreach ($memberships as &$m) {
-        $m['HoldsMore'] = (int)$m['SongCount'] === 1 && _workAdminHoldsMore($db, (int)$m['WorkId']);
-    }
-    unset($m);
-
     $plan = workLinkPlan($byIswc, $byCcli, $ccli, $iswc, $memberships, $before);
     $exec = _workAdminExecutePlan($db, $songId, $songTitle, $plan['ops']);
 
@@ -1059,7 +915,7 @@ function _workAdminReadPlanExecute(\mysqli $db, string $songId, string $songTitl
         'createdParent' => false,   /* kept for API clients; no parent is made automatically now */
         'rehomed'       => false,   /* kept for API clients; no parent is changed automatically now */
         'filled'        => $exec['filled'],
-        'refined'       => $exec['refined'],
+        'refined'       => false,   /* kept for API clients; a song is never taken out of a Work */
         'conflict'      => $plan['conflict'],
     ];
 }

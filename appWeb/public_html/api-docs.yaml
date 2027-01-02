@@ -29168,6 +29168,7 @@ paths:
                   previousTitle: { type: string, description: "#2544. Present when a new language adjusted the title; `title` is the new one." }
                   titleCheck: { type: boolean, description: "#2544. Present when a new language's titles are kept as typed and a person should check the capitals." }
                   titleTyped: { type: string, description: "#2544. Present with `titleCheck` when there is typed wording that was not used." }
+                  workWarning: { type: string, description: "#2604. Present when the song's ISWC or CCLI number disagrees with the Works it is in or points at; no Work was changed because of it. Show it to the curator." }
                   action: { type: string, enum: [create, edit] }
                   assignedId: { type: string, description: Present only on a draft-id promotion or a songbook move. }
                   previousId: { type: string, description: Present alongside assignedId. }

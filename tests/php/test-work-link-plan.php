@@ -146,7 +146,7 @@ check('row 3: another child of I, I left alone', hasOp($p['ops'], ['op' => 'crea
 $p = workLinkPlan(w(1, null, $ISWC, $CCLI), null, $CCLI2, $ISWC, []);
 check('row 4: child with the new CCLI under I', hasOp($p['ops'], ['op' => 'create_work', 'ccli' => $CCLI2, 'parentId' => 1]) && hasOp($p['ops'], ['op' => 'link_song', 'targetRef' => 'new']) && opCount($p['ops'], 'fill_work') === 0);
 $p = workLinkPlan(w(1, null, $ISWC, $CCLI), null, $CCLI2, $ISWC, [m(1, $ISWC, $CCLI, 2)], was('', $ISWC));
-check('row 4: a direct membership of I is dropped', hasOp($p['ops'], ['op' => 'unlink_song', 'workId' => 1]));
+check('row 4: a song already in I stays there, warned', $p['ops'] === [] && $p['conflict'] !== null);
 
 /* Row 5 - only C, no ISWC: ISWC goes on C. */
 $p = workLinkPlan(null, w(2, null, null, $CCLI), $CCLI, $ISWC, []);
@@ -168,9 +168,11 @@ check('row 7: link only', count($p['ops']) === 1 && hasOp($p['ops'], ['op' => 'l
 $p = workLinkPlan($B, $B, $CCLI, $ISWC, [m(1, $ISWC, $CCLI)]);
 check('row 7: replay is a no-op', $p['ops'] === [] && $p['targetId'] === 1);
 
-/* Row 8 - C is under I: link to C. */
+/* Row 8 - C is under I: link to C; a song already in I stays there. */
+$p = workLinkPlan(w(1, null, $ISWC, null), w(2, 1, null, $CCLI, $ISWC), $CCLI, $ISWC, []);
+check('row 8: link to C', count($p['ops']) === 1 && hasOp($p['ops'], ['op' => 'link_song', 'targetId' => 2]) && $p['conflict'] === null && noParentMove($p));
 $p = workLinkPlan(w(1, null, $ISWC, null), w(2, 1, null, $CCLI, $ISWC), $CCLI, $ISWC, [m(1, $ISWC, null, 2, null, null, true)]);
-check('row 8: link to C, drop the direct I membership', hasOp($p['ops'], ['op' => 'link_song', 'targetId' => 2]) && hasOp($p['ops'], ['op' => 'unlink_song', 'workId' => 1]) && $p['conflict'] === null && noParentMove($p));
+check('row 8: a song in I is not taken out of it', $p['ops'] === [] && $p['targetId'] === 1 && $p['conflict'] !== null);
 
 /* Row 9 - I and C differ and are unrelated. */
 $I = w(1, null, $ISWC, null);
@@ -212,26 +214,27 @@ foreach ([
 $p = workLinkPlan($W, null, $CCLI2, $ISWC, [], was($CCLI, $ISWC));
 check('row 10: not when the song is not in the Work', opCount($p['ops'], 'fill_work') === 0);
 
-/* Correcting to a number another Work already holds: the song moves there. */
+/* Correcting to a number another Work already holds, or on a shared Work:
+   nothing is linked, moved, made or changed, and it says so. */
 $T = w(5, null, null, $CCLI2);
+foreach ([
+    'sole song, CCLI only'          => [null, $T, $CCLI2, '', m(3, null, $CCLI), was($CCLI, '')],
+    'sole song, both numbers'       => [w(3, null, $ISWC, $CCLI), $T, $CCLI2, $ISWC, m(3, $ISWC, $CCLI), was($CCLI, $ISWC)],
+    'sole song, ISWC slip'          => [w(5, null, $ISWC2, null), w(3, null, $ISWC, $CCLI), $CCLI, $ISWC2, m(3, $ISWC, $CCLI), was($CCLI, $ISWC)],
+    'shared Work, right one exists' => [null, $T, $CCLI2, '', m(3, null, $CCLI, 2), was($CCLI, '')],
+    'shared Work, nobody holds it'  => [null, null, $CCLI2, '', m(3, null, $CCLI, 2), was($CCLI, '')],
+] as $why => [$byI, $byC, $c, $i, $member, $old]) {
+    $p = workLinkPlan($byI, $byC, $c, $i, [$member], $old);
+    check("nothing changed: {$why}", $nothing($p) && $p['targetId'] === 3);
+}
 $p = workLinkPlan(null, $T, $CCLI2, '', [m(3, null, $CCLI)], was($CCLI, ''));
-check('move: sole song - linked to the right Work, out of the old, old removed',
-    hasOp($p['ops'], ['op' => 'link_song', 'targetId' => 5]) && hasOp($p['ops'], ['op' => 'unlink_song', 'workId' => 3])
-    && hasOp($p['ops'], ['op' => 'delete_work', 'workId' => 3]) && $p['conflict'] === null && $p['targetId'] === 5);
-$p = workLinkPlan(w(3, null, $ISWC, $CCLI), $T, $CCLI2, $ISWC, [m(3, $ISWC, $CCLI)], was($CCLI, $ISWC));
-check('move: the ISWC goes with the song once the old Work is gone',
-    hasOp($p['ops'], ['op' => 'delete_work', 'workId' => 3]) && hasOp($p['ops'], ['op' => 'fill_work', 'workId' => 5, 'iswc' => $ISWC]) && $p['conflict'] === null);
-$held = m(3, null, $CCLI); $held['HoldsMore'] = true;
-$p = workLinkPlan(null, $T, $CCLI2, '', [$held], was($CCLI, ''));
-check('move: the old Work holds other details - kept and reported',
-    opCount($p['ops'], 'delete_work') === 0 && hasOp($p['ops'], ['op' => 'unlink_song', 'workId' => 3]) && str_contains((string)$p['conflict'], 'kept'));
-$p = workLinkPlan(null, $T, $CCLI2, '', [m(3, null, $CCLI, 2)], was($CCLI, ''));
-check('move: shared old Work - only this song moves, no number changes',
-    hasOp($p['ops'], ['op' => 'link_song', 'targetId' => 5]) && hasOp($p['ops'], ['op' => 'unlink_song', 'workId' => 3])
-    && opCount($p['ops'], 'delete_work') === 0 && opCount($p['ops'], 'fill_work') === 0);
-$p = workLinkPlan(null, null, $CCLI2, '', [m(3, null, $CCLI, 2)], was($CCLI, ''));
-check('move: shared old Work, nobody holds the new number - a new Work, out of the old',
-    opCount($p['ops'], 'create_work') === 1 && hasOp($p['ops'], ['op' => 'unlink_song', 'workId' => 3]) && opCount($p['ops'], 'fill_work') === 0);
+check('the warning names both Works', str_contains((string)$p['conflict'], "'Work 3'") && str_contains((string)$p['conflict'], "'Work 5'"));
+
+/* Never a second Work for a song that already has a numbered one. */
+$p = workLinkPlan(w(5, null, $ISWC2, null), null, '', $ISWC2, [m(3, null, $CCLI)], was($CCLI, ''));
+check('a song in a numbered Work is not filed in another', $nothing($p) && $p['targetId'] === 3);
+$p = workLinkPlan($T, $T, $CCLI2, '', [m(7, null, null)], was($CCLI, ''));
+check('nor is one whose number was changed', $nothing(workLinkPlan(null, $T, $CCLI2, '', [m(7, null, null)], was($CCLI, ''))));
 
 /* Row 11 - one number only. */
 $p = workLinkPlan(null, null, '', $ISWC, []);
@@ -263,10 +266,6 @@ function applyPlan(array &$graph, array $plan, string $songId): void
             if (isset($op['ccli'])) { $graph['works'][$op['workId']]['Ccli'] = $op['ccli']; }
         } elseif ($op['op'] === 'link_song') {
             $graph['songs'][$songId][$op['targetId'] ?? $newId] = true;
-        } elseif ($op['op'] === 'unlink_song') {
-            unset($graph['songs'][$songId][$op['workId']]);
-        } elseif ($op['op'] === 'delete_work') {
-            unset($graph['works'][$op['workId']]);
         }
     }
 }

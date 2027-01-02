@@ -71,9 +71,12 @@ by its ISWC, so the new single Works suit it without a change.
 | 7 | I and C are the same Work | Link the song |
 | 8 | I and C differ, and C is under I | Link to C, as today |
 | 9 | I and C differ and are unrelated | Join nothing and change no parent. Keep the song where it is if it is in either; otherwise link to C. Warn |
-| 10 | The number was corrected on the song (question 1), and the Work had the song's previous number | If the Work has only this song, the Work's number follows. If another Work already holds the new number, or other songs share the old Work, only this song moves; an emptied Work holding nothing else is removed |
-| 10a | The Work's number differs from the song's, but was not the song's previous one (set by hand, or not known) | Change nothing and warn |
+| 10 | A number was corrected on the song (question 1), and the Work had the song's previous number | If the song is the Work's only song, the Work has no child or medley links and no other Work holds the new number, the Work's number follows |
+| 10a | Any other case where the song's Work has a different number from the song (set by hand, shared, or the new number is on another Work) | Change nothing and warn, naming both Works |
+| 10b | The song is already in a Work that has a number (or a number on it was changed), and rows 1 to 9 would file it in another | Change nothing and warn. This overrides rows 4, 8 and 9 |
 | 11 | Only one number entered | As today. Use row 1's "only Work" rule and row 10 too |
+
+Linking never deletes a Work and never takes a song out of a Work. Joining or moving is done by a person in Manage works.
 
 - Row 4 keeps #1860's rule. It matters for hymns where one ISWC was copied to several arrangements. A curator can regroup them.
 - A translation with its own ISWC gets its own single Work. Filing it under the original **does** make sense, but only a person

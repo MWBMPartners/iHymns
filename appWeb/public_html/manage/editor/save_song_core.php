@@ -1789,6 +1789,8 @@ function editorSaveSongCore(): array
             if ($was !== []) { logActivity('song.running_order.changed', 'song', $songId, ['by' => 'save_song', 'was' => $was]); }
             $orderNote = runningOrdersClearedNote($runningOrders);
             if ($orderNote !== null) { $respBody['runningOrderNote'] = $orderNote; }
+            /* #2604 — the numbers did not go onto a Work as the curator might expect. */
+            if (($workAutolink['conflict'] ?? null) !== null) { $respBody['workWarning'] = $workAutolink['conflict']; }
             if ($assignedId !== null) {
                 $respBody['assignedId'] = $assignedId;
                 $respBody['previousId'] = $previousId;

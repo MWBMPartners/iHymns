@@ -172,7 +172,7 @@ set($ctx, $token, 'CP-1', 'iswc', ISWC_A);
 chk('one Work has both: it is used', works($db) === [$w => $both . 'CP-1'], works($db));
 fresh($db); song($db, 'CP-1', 1); song($db, 'CP-2', 2);
 set($ctx, $token, 'CP-1', 'iswc', ISWC_A); set($ctx, $token, 'CP-1', 'ccli', CCLI_A);
-set($ctx, $token, 'CP-2', 'iswc', ISWC_A); set($ctx, $token, 'CP-2', 'ccli', CCLI_B);
+api2($ctx, $token, 'save_song', ['id' => 'CP-2', 'title' => 'Hymn 2', 'songbook' => 'CP', 'number' => 2, 'language' => 'en', 'ccli' => CCLI_B, 'iswc' => ISWC_A, 'components' => []]);
 $now = array_values(works($db));
 $first = (int)array_key_first(works($db));
 chk('the same ISWC with another CCLI number: a child', $now === [$both . 'CP-1', '|' . CCLI_B . "|{$first}|CP-2"], works($db));
@@ -198,7 +198,7 @@ fresh($db); song($db, 'CP-1', 1); song($db, 'CP-2', 2);
 set($ctx, $token, 'CP-1', 'ccli', CCLI_B);
 set($ctx, $token, 'CP-2', 'ccli', CCLI_B);
 set($ctx, $token, 'CP-1', 'ccli', CCLI_A);
-chk('a shared Work keeps its number and only this song moves out', array_values(works($db)) === ['|' . CCLI_B . '||CP-2', '|' . CCLI_A . '||CP-1'], works($db));
+chk('a shared Work is left alone: number and songs', array_values(works($db)) === ['|' . CCLI_B . '||CP-1,CP-2'], works($db));
 
 echo "a Work's number corrected by hand is not put back by a later save\n";
 $wholeSave = static fn(string $iswc, string $ccli): array => api2($ctx, $token, 'save_song', ['id' => 'CP-1', 'title' => 'Hymn 1, comma', 'songbook' => 'CP', 'number' => 1, 'language' => 'en', 'ccli' => $ccli, 'iswc' => $iswc, 'components' => []]);
@@ -213,31 +213,36 @@ chk('the whole-song save: nothing changed', array_values(works($db)) === [ISWC_A
 $r = api2($ctx, $token, 'song_work_autolink', ['songId' => 'CP-1']);
 chk('the browser asking: nothing changed', array_values(works($db)) === [ISWC_A . '|||CP-1'], [$r['raw'], works($db)]);
 
-echo "correcting to a number another Work already holds\n";
-fresh($db); song($db, 'CP-1', 1); song($db, 'CP-2', 2);
-set($ctx, $token, 'CP-1', 'ccli', CCLI_A); set($ctx, $token, 'CP-2', 'ccli', CCLI_B);
-$keep = (int)array_key_first(works($db));
-$r = set($ctx, $token, 'CP-2', 'ccli', CCLI_A);
-chk('the song moves and the emptied Work goes', works($db) === [$keep => '|' . CCLI_A . '||CP-1,CP-2'], [$r['raw'], works($db)]);
-chk('the removal is written to the activity log', (int)$db->query("SELECT COUNT(*) FROM `tblActivityLog` WHERE `Action` = 'work.delete'")->fetch_row()[0] > 0);
-fresh($db); song($db, 'CP-1', 1); song($db, 'CP-2', 2);
-set($ctx, $token, 'CP-1', 'iswc', ISWC_A); set($ctx, $token, 'CP-1', 'ccli', CCLI_A);
-set($ctx, $token, 'CP-2', 'iswc', ISWC_A); set($ctx, $token, 'CP-2', 'ccli', CCLI_B);
-$keep = (int)array_key_first(works($db));
-$r = set($ctx, $token, 'CP-2', 'ccli', CCLI_A);
-chk('a mistyped child is emptied and removed', works($db) === [$keep => ISWC_A . '|' . CCLI_A . '||CP-1,CP-2'], [$r['raw'], works($db)]);
-fresh($db); song($db, 'CP-1', 1); song($db, 'CP-2', 2);
-set($ctx, $token, 'CP-1', 'ccli', CCLI_A);
-set($ctx, $token, 'CP-2', 'iswc', ISWC_A); set($ctx, $token, 'CP-2', 'ccli', CCLI_B);
-$keep = (int)array_key_first(works($db));
-$r = api2($ctx, $token, 'save_song', ['id' => 'CP-2', 'title' => 'Hymn 2', 'songbook' => 'CP', 'number' => 2, 'language' => 'en', 'ccli' => CCLI_A, 'iswc' => ISWC_A, 'components' => []]);
-chk('the whole-song save does the same, and the ISWC goes with the song', works($db) === [$keep => $both . 'CP-1,CP-2'], [$r['raw'], works($db)]);
-fresh($db); song($db, 'CP-1', 1); song($db, 'CP-2', 2);
-set($ctx, $token, 'CP-1', 'ccli', CCLI_A); set($ctx, $token, 'CP-2', 'ccli', CCLI_B);
-$db->query("UPDATE `tblWorks` SET `Notes` = 'Checked by a curator' WHERE `Ccli` = '" . CCLI_B . "'");
-$r = set($ctx, $token, 'CP-2', 'ccli', CCLI_A);
-chk('an old Work holding other details is kept, and reported', array_values(works($db)) === ['|' . CCLI_A . '||CP-1,CP-2', '|' . CCLI_B . '||']
-    && str_contains((string)($r['data']['workAutolink']['conflict'] ?? ''), 'kept'), [$r['raw'], works($db)]);
+echo "a number mistyped as another Work's number, then put right\n";
+$saveSong = static fn(string $iswc, string $ccli): array => api2($ctx, $token, 'save_song', ['id' => 'CP-1', 'title' => 'Hymn 1', 'songbook' => 'CP', 'number' => 1, 'language' => 'en', 'ccli' => $ccli, 'iswc' => $iswc, 'components' => []]);
+$slips = [
+    'CCLI slip onto a Work with both numbers' => [[ISWC_B, CCLI_B], 'ccli'],
+    'CCLI slip onto a Work with a CCLI only'  => [[null, CCLI_B], 'ccli'],
+    'ISWC slip'                               => [[ISWC_B, null], 'iswc'],
+];
+foreach ($slips as $what => [[$theirIswc, $theirCcli], $field]) {
+    foreach (['one field', 'whole-song save'] as $how) {
+        fresh($db); song($db, 'CP-1', 1);
+        $saveSong(ISWC_A, CCLI_A);
+        work($db, 'Theirs', $theirIswc, $theirCcli);
+        $start = works($db);
+        $wrong = $field === 'ccli' ? [ISWC_A, CCLI_B] : [ISWC_B, CCLI_A];
+        if ($how === 'one field') {
+            $r = set($ctx, $token, 'CP-1', $field, $field === 'ccli' ? CCLI_B : ISWC_B);
+            $warning = (string)($r['data']['workAutolink']['conflict'] ?? '');
+        } else {
+            $r = $saveSong(...$wrong);
+            $warning = (string)($r['data']['workWarning'] ?? '');
+        }
+        chk("{$what}, {$how}: nothing changes on the slip", works($db) === $start, [$r['raw'], works($db)]);
+        chk('...the warning names both Works', str_contains($warning, "'Hymn 1'") && str_contains($warning, "'Theirs'"), $r['raw']);
+        $asked = api2($ctx, $token, 'song_work_autolink', ['songId' => 'CP-1']);
+        chk('...and the editor, asking, is told too', works($db) === $start && str_contains((string)($asked['data']['conflict'] ?? ''), "'Theirs'"), $asked['raw']);
+        $r = $how === 'one field' ? set($ctx, $token, 'CP-1', $field, $field === 'ccli' ? CCLI_A : ISWC_A) : $saveSong(ISWC_A, CCLI_A);
+        chk('...put right, all is as it started', works($db) === $start, [$r['raw'], works($db)]);
+    }
+}
+chk('linking has deleted nothing', (int)$db->query("SELECT COUNT(*) FROM `tblActivityLog` WHERE `Action` = 'work.delete'")->fetch_row()[0] === 0);
 
 echo "a retired Work address is not given to a new Work; the old backfill note does not block joining\n";
 require_once $ctx['repo'] . '/appWeb/public_html/includes/work_pairs.php';
