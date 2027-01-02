@@ -303,3 +303,5 @@ machine-detectable:
 | [D-257](257-the-apple-saved-songs-fault-is-fixed-now-with-one-rule.md) | 2027-01-01 | The Apple saved-songs fault is fixed now, with one rule | In force |
 | [D-258](258-a-works-number-follows-a-corrected-typo.md) | 2027-01-01 | A Work's number follows a corrected typo | In force |
 | [D-259](259-old-work-pairs-are-tidied-from-a-list.md) | 2027-01-01 | Old Work pairs are tidied from a list | In force |
+| [D-260](260-a-database-card-tidies-songbook-code-capitals.md) | 2027-01-02 | A database card tidies songbook code capitals | In force |
+| [D-261](261-the-apple-song-requests-fault-is-fixed-now-with-one-design.md) | 2027-01-02 | The Apple song-requests fault is fixed now, with one design | In force |
