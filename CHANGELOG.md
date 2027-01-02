@@ -1,5 +1,6 @@
 ## [unreleased] — alpha
 
+- fix(works): correcting a song's number replaces a Work's number only when that song put it there, so a number a person typed or saved on Manage works is kept; needs the database card "Which work numbers came from a song" (two new columns on `tblWorkSongs`), and until it is run a correction only warns (#2604, D-263).
 - fix(ingest): a new song ID is found however many numbers moved songs have reserved (ingest and the editor stopped after 5 or 8 tries); putting a songbook code's capitals right also fixes the song's home row in `tblSongbookEntries` (#2600).
 - fix(apple): the saved sign-in is found before the site is asked for songs; every request (recordings and sheet music included) says who is asking, and an answer is used only for the person it was asked for (#2607, #2603, D-261).
 - feat(admin): a database setup card, Songbook code capitals, gives stored songbook codes (`MISC`) the book's own spelling (`Misc`) in songs, songbook entries, import candidates, kept usage records and songbook access rules; IDs and numbers are unchanged. Run by hand after a backup (#2598, D-260).

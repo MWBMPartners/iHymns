@@ -65,10 +65,10 @@ function api2(array $ctx, string $token, string $action, ?array $body = null, ar
 }
 
 /** Send a request while this process holds a transaction open, then commit it. */
-function whileHolding(\mysqli $db, \CurlHandle $ch, string $sql): array
+function whileHolding(\mysqli $db, \CurlHandle $ch, string ...$sql): array
 {
     $db->begin_transaction();
-    $db->query($sql);
+    foreach ($sql as $one) { $db->query($one); }
     $multi = curl_multi_init();
     curl_multi_add_handle($multi, $ch);
     $until = microtime(true) + 2.0;
@@ -311,6 +311,79 @@ $r = whileHolding($db, api2Handle($ctx, $token, 'song_work_autolink', ['songId' 
     "UPDATE `tblWorks` SET `Ccli` = '" . CCLI_A . "' WHERE `Id` = {$w}");
 chk('the number filled by someone else first: it is kept, ours becomes a child',
     $r['status'] === 200 && array_values(works($db)) === [ISWC_A . '|' . CCLI_A . '||', '|' . CCLI_B . "|{$w}|CP-1"], [$r['raw'], works($db)]);
+
+echo "D-263: only a number a song put on a Work follows a correction\n";
+/** One Save of CP-1, by one field or the whole song; returns the warning shown. */
+$save = static function (string $how, string $field, string $iswc, string $ccli) use ($ctx, $token, $saveSong): string {
+    if ($how === 'one field') {
+        $r = set($ctx, $token, 'CP-1', $field, $field === 'ccli' ? $ccli : $iswc);
+        return (string)($r['data']['workAutolink']['conflict'] ?? '');
+    }
+    return (string)($saveSong($iswc, $ccli)['data']['workWarning'] ?? '');
+};
+$hows = ['one field', 'whole-song save'];
+$handMade = [
+    'a hand-made Work with both numbers' => [[ISWC_B, CCLI_B], 'ccli'],
+    'a hand-made Work with a CCLI only'  => [[null, CCLI_B], 'ccli'],
+    'a hand-made Work with an ISWC only' => [[ISWC_B, null], 'iswc'],
+    'an ISWC slip onto a Work with both' => [[ISWC_B, CCLI_B], 'iswc'],
+];
+foreach ($handMade as $what => [[$theirIswc, $theirCcli], $field]) {
+    foreach ($hows as $how) {
+        fresh($db); song($db, 'CP-1', 1);
+        $w = work($db, 'Theirs', $theirIswc, $theirCcli);
+        $typed = [$w => ($theirIswc ?? '') . '|' . ($theirCcli ?? '') . '||CP-1'];
+        $save($how, $field, $field === 'iswc' ? ISWC_B : '', $field === 'ccli' ? CCLI_B : '');
+        chk("{$what}, {$how}: the slip links the song and changes no number", works($db) === $typed, works($db));
+        $warning = $save($how, $field, $field === 'iswc' ? ISWC_A : '', $field === 'ccli' ? CCLI_A : '');
+        chk('...put right: the typed numbers stay', works($db) === $typed, works($db));
+        chk('...and it says so', str_contains($warning, 'Nothing was changed'), $warning);
+    }
+}
+fresh($db); song($db, 'CP-1', 1);
+$w = work($db, 'Theirs', null, CCLI_B);
+$saveSong(ISWC_A, CCLI_B);
+chk('a whole-song save fills the empty ISWC', works($db) === [$w => ISWC_A . '|' . CCLI_B . '||CP-1'], works($db));
+$saveSong(ISWC_A, CCLI_A);
+chk('...correcting the CCLI slip keeps the hand-typed CCLI', works($db) === [$w => ISWC_A . '|' . CCLI_B . '||CP-1'], works($db));
+
+/* A person saving the Work makes its numbers theirs, even when unchanged. */
+$confirm = [
+    'Manage works' => static fn(int $w, string $slug) => lh_page($ctx, 'alpha', '/manage/works.php', ['cookie' => $token, 'post' => [
+        'action' => 'update', 'id' => $w, 'title' => 'Hymn 1', 'slug' => $slug, 'iswc' => ISWC_A, 'ccli' => CCLI_B, 'member_song_ids' => ['CP-1']]]),
+    'admin_work_update' => static fn(int $w, string $slug) => lh_call($ctx, 'alpha', 'admin_work_update', ['bearer' => $token, 'body' => ['id' => $w, 'title' => 'Hymn 1', 'slug' => $slug, 'iswc' => ISWC_A]]),
+];
+foreach ($confirm as $where => $send) {
+    fresh($db); song($db, 'CP-1', 1);
+    $saveSong(ISWC_A, CCLI_B);
+    [$w, $slug] = array_values(rows($db, 'SELECT `Id`, `Slug` FROM `tblWorks`')[0]);
+    $recorded = static fn(): array => rows($db, 'SELECT `IswcFromSong`, `CcliFromSong` FROM `tblWorkSongs`');
+    chk("the song made the Work and it is recorded ({$where})", $recorded() === [['IswcFromSong' => ISWC_A, 'CcliFromSong' => CCLI_B]], $recorded());
+    $r = $send((int)$w, (string)$slug);
+    chk("{$where}, saved unchanged: the record is cleared", $recorded() === [['IswcFromSong' => null, 'CcliFromSong' => null]], [$r['status'], $recorded()]);
+    $warning = $save('one field', 'ccli', ISWC_A, CCLI_A);
+    chk('...so correcting the song changes nothing', array_values(works($db)) === [ISWC_A . '|' . CCLI_B . '||CP-1'] && str_contains($warning, 'Nothing was changed'), [works($db), $warning]);
+}
+
+/* The person's save holds the Work while the correction waits to write it. */
+fresh($db); song($db, 'CP-1', 1);
+$saveSong(ISWC_A, CCLI_B);
+$w = (int)array_key_first(works($db));
+$r = whileHolding($db, api2Handle($ctx, $token, 'metadata_field_update', ['songId' => 'CP-1', 'field' => 'ccli', 'value' => CCLI_A]),
+    "UPDATE `tblWorks` SET `Title` = 'Confirmed' WHERE `Id` = {$w}",
+    "UPDATE `tblWorkSongs` SET `IswcFromSong` = NULL, `CcliFromSong` = NULL WHERE `WorkId` = {$w}");
+chk('a person saving the Work during the correction: their number survives', $r['status'] === 200 && works($db) === [$w => ISWC_A . '|' . CCLI_B . '||CP-1'], [$r['raw'], works($db)]);
+
+echo "before the database card is run\n";
+fresh($db); song($db, 'CP-1', 1);
+$db->query('ALTER TABLE `tblWorkSongs` DROP COLUMN `IswcFromSong`, DROP COLUMN `CcliFromSong`');
+$a = $saveSong(ISWC_A, CCLI_B);
+chk('linking still works', array_values(works($db)) === [ISWC_A . '|' . CCLI_B . '||CP-1'], [$a['raw'], works($db)]);
+$r = set($ctx, $token, 'CP-1', 'ccli', CCLI_A);
+chk('a correction only warns', $r['status'] === 200 && array_values(works($db)) === [ISWC_A . '|' . CCLI_B . '||CP-1']
+    && str_contains((string)($r['data']['workAutolink']['conflict'] ?? ''), 'Nothing was changed'), $r['raw']);
+$r = lh_call($ctx, 'alpha', 'admin_work_update', ['bearer' => $token, 'body' => ['id' => (int)array_key_first(works($db)), 'title' => 'Hymn 1', 'slug' => 'hymn-1', 'iswc' => ISWC_A]]);
+chk('and saving a Work by hand still works', $r['status'] === 200, $r['raw']);
 
 echo "\n  {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

@@ -71,7 +71,7 @@ by its ISWC, so the new single Works suit it without a change.
 | 7 | I and C are the same Work | Link the song |
 | 8 | I and C differ, and C is under I | Link to C, as today |
 | 9 | I and C differ and are unrelated | Join nothing and change no parent. Keep the song where it is if it is in either; otherwise link to C. Warn |
-| 10 | A number was corrected on the song (question 1), and the Work had the song's previous number | If the song is the Work's only song, the Work has no child or medley links and no other Work holds the new number, the Work's number follows |
+| 10 | A number was corrected on the song (question 1), and the Work had the song's previous number | If this song put that number on the Work (section 8, D-263), the song is the Work's only song, the Work has no child or medley links and no other Work holds the new number, the Work's number follows |
 | 10a | Any other case where the song's Work has a different number from the song (set by hand, shared, or the new number is on another Work) | Change nothing and warn, naming both Works |
 | 10b | The song is already in a Work that has a number (or a number on it was changed), and rows 1 to 9 would file it in another | Change nothing and warn. This overrides rows 4, 8 and 9 |
 | 11 | Only one number entered | As today. Use row 1's "only Work" rule and row 10 too |
@@ -182,7 +182,7 @@ Neither question holds up the main fix.
 **Status (2 January 2027):** built for #2604 on branch `chore/llm-rules-v3.8.0` (owner answers D-258 and D-259). Not released.
 The database card "Work address redirects" must be run before pairs can be joined. The wiki database page is not yet updated.
 
-## 8. Remember which numbers came from a song (D-263) — plan, 2 January 2027, not built
+## 8. Remember which numbers came from a song (D-263) — plan of 2 January 2027
 
 **The fault.** Row 10 replaces a Work's number when it equals the song's previous number. A song mistyped onto a Work with a
 hand-typed number passes that test, so correcting the song overwrites what the person typed, with no warning. The editor, the
@@ -269,6 +269,10 @@ leaves the record in place. A changed number is safe, and the Manage works page 
 10. **Documents:** row 10 in section 3; the `work_admin.php` header; `CHANGELOG.md`; the wiki's database page; #2604 with the
     commit. `WHATS-NEW.md`: "Correcting a song's number never replaces a number someone entered on the work." Release note: run
     the card.
+
+**Status (2 January 2027):** steps 1 to 10 built for #2604 on branch `chore/llm-rules-v3.8.0`. Not released. Run the database
+card "Which work numbers came from a song" on each site; until then a correction only warns. The save message naming the
+Work (below) is not built.
 
 ### Known case, not built: a mistyped first number files the song in someone else's Work
 

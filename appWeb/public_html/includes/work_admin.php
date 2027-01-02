@@ -26,8 +26,11 @@ declare(strict_types=1);
  * on ONE `tblWorks` row. A Work that already holds one of them is used and its
  * missing number is filled in. A DIFFERENT CCLI number under a Work that has
  * one becomes a child of it (#1860). A corrected number follows onto the Work
- * only when this song is the Work's only song (D-258). Nothing here ever
- * changes a Work's parent.
+ * only when this song is the Work's only song (D-258) AND it was this song
+ * that put the old number there (D-263: `tblWorkSongs.IswcFromSong` /
+ * `CcliFromSong`, written only by the executor below and cleared whenever a
+ * person saves the Work). A number with no such record is a person's and is
+ * never replaced. Nothing here ever changes a Work's parent.
  *
  * The decision logic is split PURE-from-I/O, the same shape
  * `song_relocate.php`'s `songRelocateCascadeGaps()` / `…Verdict()` split
@@ -300,7 +303,8 @@ function workSlugRetired(\mysqli $db, string $slug): bool
  * @param string $iswc   Canonical ISWC ('' = none).
  * @param array  $songMemberships One per Work the song is in: WorkId,
  *                       ParentWorkId, Iswc, Ccli, Title, ParentIswc, SongCount,
- *                       HasChildren, HasMedley.
+ *                       HasChildren, HasMedley, IswcFromSong, CcliFromSong (the
+ *                       numbers this song put on the Work, or null).
  * @param ?array $before The song's numbers before this change, ['ccli'=>, 'iswc'=>],
  *                       or null when the caller does not know them. A Work's number
  *                       is only ever replaced when it was the song's previous one.
@@ -371,8 +375,9 @@ function workLinkPlan(?array $byIswc, ?array $byCcli, string $ccli, string $iswc
 
     /* A Work the song is in holds a different number from the song. The one case
        that changes anything is D-258 (row 10): the number was this song's previous
-       one, the song is the Work's only song, the Work has no child Works or medley
-       links, and no other Work holds the new number. Otherwise nothing changes. */
+       one, this song put it there (D-263), the song is the Work's only song, the
+       Work has no child Works or medley links, and no other Work holds the new
+       number. Otherwise nothing changes. */
     $numbers = ['iswc' => 'ISWC', 'ccli' => 'CCLI number'];
     $holders = ['iswc' => [$iswcOf, 'Iswc', $byIswc], 'ccli' => [$ccliOf, 'Ccli', $byCcli]];
     $differing = [];
@@ -414,7 +419,10 @@ function workLinkPlan(?array $byIswc, ?array $byCcli, string $ccli, string $iswc
         }
         $corrected = $was !== null;
         foreach ($differs as $key => $has) {
-            $corrected = $corrected && $was[$key] === $has;
+            /* D-263: each number being replaced is recorded as this song's, and still says the same. */
+            [, $column] = $holders[$key];
+            $recorded  = $text($m, $column . 'FromSong');
+            $corrected = $corrected && $was[$key] === $has && $recorded !== '' && $recorded === $text($m, $column);
         }
         if (count($differing) === 1 && $corrected && $other === null && (int)$m['SongCount'] === 1
             && empty($m['HasChildren']) && empty($m['HasMedley'])) {
@@ -764,6 +772,7 @@ function _workAdminFillWork(\mysqli $db, string $songId, array $op): void
 {
     $workId = (int)$op['workId'];
     $sets = []; $where = []; $setValues = []; $whereValues = []; $changes = [];
+    $fromSong = []; $fromValues = [];
     foreach (['iswc' => ['Iswc', 'oldIswc'], 'ccli' => ['Ccli', 'oldCcli']] as $key => [$column, $oldKey]) {
         if (!isset($op[$key])) {
             continue;
@@ -774,13 +783,26 @@ function _workAdminFillWork(\mysqli $db, string $songId, array $op): void
         if ($old === null || $old === '') {
             $where[] = "(`{$column}` IS NULL OR `{$column}` = '')";
         } else {
+            /* Replacing a number: only one this song put there (D-263). */
+            if (!workNumberSourceReady($db)) {
+                throw new WorkAdminStaleRead("tblWorks {$workId}: where its numbers came from is not recorded.");
+            }
             $where[] = "`{$column}` = ?";
             $whereValues[] = (string)$old;
+            $fromSong[] = "`{$column}FromSong` = ?";
+            $fromValues[] = (string)$old;
         }
         $changes[$key] = ['old' => (string)($old ?? ''), 'new' => (string)$op[$key]];
     }
     $values = array_merge($setValues, [$workId], $whereValues);
     $types  = str_repeat('s', count($setValues)) . 'i' . str_repeat('s', count($whereValues));
+    /* Asked inside the UPDATE itself, so a person who saves the Work while this
+       one waits for it (clearing the record) keeps their number. */
+    if ($fromSong !== []) {
+        $where[] = 'EXISTS (SELECT 1 FROM `tblWorkSongs` WHERE `WorkId` = ? AND `SongId` = ? AND ' . implode(' AND ', $fromSong) . ')';
+        $values  = array_merge($values, [$workId, $songId], $fromValues);
+        $types  .= 'is' . str_repeat('s', count($fromValues));
+    }
     $stmt = $db->prepare(
         'UPDATE `tblWorks` SET ' . implode(', ', $sets) . ' WHERE `Id` = ? AND ' . implode(' AND ', $where)
     );
@@ -811,11 +833,15 @@ function _workAdminExecutePlan(\mysqli $db, string $songId, string $songTitle, a
 {
     $newId  = null;
     $filled = false;
+    $wrote  = [];   /* [workId][column] = number put on a Work from this song (D-263) */
 
     foreach ($ops as $op) {
         switch ($op['op']) {
             case 'create_work': {
                 $newId = _workAdminCreateWork($db, $songTitle, $op['iswc'], $op['ccli'], $op['parentId']);
+                foreach (['IswcFromSong' => $op['iswc'], 'CcliFromSong' => $op['ccli']] as $column => $number) {
+                    if ($number !== null) { $wrote[$newId][$column] = $number; }
+                }
                 /* #2553: the work takes the song's title, so it keeps that title's typed wording too. */
                 require_once __DIR__ . DIRECTORY_SEPARATOR . 'song_title_store.php';
                 $held = songTitleStored($db, $songId);
@@ -827,6 +853,9 @@ function _workAdminExecutePlan(\mysqli $db, string $songId, string $songTitle, a
             case 'fill_work': {
                 _workAdminFillWork($db, $songId, $op);
                 $filled = true;
+                foreach (['IswcFromSong' => 'iswc', 'CcliFromSong' => 'ccli'] as $column => $key) {
+                    if (isset($op[$key])) { $wrote[(int)$op['workId']][$column] = (string)$op[$key]; }
+                }
                 break;
             }
             case 'link_song': {
@@ -836,6 +865,18 @@ function _workAdminExecutePlan(\mysqli $db, string $songId, string $songTitle, a
                 }
                 break;
             }
+        }
+    }
+
+    /* After the last op, when the link to a new Work exists. */
+    if ($wrote !== [] && workNumberSourceReady($db)) {
+        foreach ($wrote as $workId => $numbers) {
+            $sets   = implode(', ', array_map(static fn(string $c): string => "`{$c}` = ?", array_keys($numbers)));
+            $values = array_merge(array_values($numbers), [(int)$workId, $songId]);
+            $stmt = $db->prepare("UPDATE `tblWorkSongs` SET {$sets} WHERE `WorkId` = ? AND `SongId` = ?");
+            $stmt->bind_param(str_repeat('s', count($numbers)) . 'is', ...$values);
+            $stmt->execute();
+            $stmt->close();
         }
     }
 
@@ -882,11 +923,15 @@ function _workAdminReadPlanExecute(\mysqli $db, string $songId, string $songTitl
         $medley[] = 'EXISTS(SELECT 1 FROM `tblSongComponents` `sc` WHERE `sc`.`SourceWorkId` = `w`.`Id`)';
     }
     $medleySql = $medley ? '(' . implode(' OR ', $medley) . ')' : '0';
+    $fromSql = workNumberSourceReady($db)
+        ? '`ws`.`IswcFromSong`, `ws`.`CcliFromSong`'
+        : 'NULL AS `IswcFromSong`, NULL AS `CcliFromSong`';
     $stmt = $db->prepare(
         "SELECT `ws`.`WorkId`, `w`.`ParentWorkId`, `w`.`Iswc`, `w`.`Ccli`, `w`.`Title`, `p`.`Iswc` AS `ParentIswc`,
                 (SELECT COUNT(*) FROM `tblWorkSongs` `o` WHERE `o`.`WorkId` = `w`.`Id`) AS `SongCount`,
                 EXISTS(SELECT 1 FROM `tblWorks` `c` WHERE `c`.`ParentWorkId` = `w`.`Id`) AS `HasChildren`,
-                {$medleySql} AS `HasMedley`
+                {$medleySql} AS `HasMedley`,
+                {$fromSql}
            FROM `tblWorkSongs` `ws`
            JOIN `tblWorks` `w` ON `w`.`Id` = `ws`.`WorkId`
            LEFT JOIN `tblWorks` `p` ON `p`.`Id` = `w`.`ParentWorkId`
@@ -918,6 +963,13 @@ function _workAdminReadPlanExecute(\mysqli $db, string $songId, string $songTitl
         'refined'       => false,   /* kept for API clients; a song is never taken out of a Work */
         'conflict'      => $plan['conflict'],
     ];
+}
+
+/** Has the "which numbers came from a song" card been run (#2604, D-263)? Until then nothing is replaced. */
+function workNumberSourceReady(\mysqli $db): bool
+{
+    return _workAdminTableColumnExists($db, 'tblWorkSongs', 'IswcFromSong')
+        && _workAdminTableColumnExists($db, 'tblWorkSongs', 'CcliFromSong');
 }
 
 /** "Is this column there?", remembered per request (optional tables are web-run migrations). */
@@ -1789,9 +1841,21 @@ function workCheckExtraUniqueness(\mysqli $db, array $worksExtraCols, array $fie
  * @param array<string,true>   $worksExtraCols
  * @param int                  $workId
  * @param array<string,mixed>  $fields
+ *
+ * #2604, D-263: every person's save of a Work comes through here (Manage works
+ * and `admin_work_create` / `_update`), and saving counts as confirming its
+ * numbers, even unchanged ones. So the record that a song put them there is
+ * cleared first, before the early return below.
  */
 function workPersistExtraFields(\mysqli $db, array $worksExtraCols, int $workId, array $fields): void
 {
+    if (workNumberSourceReady($db)) {
+        $stmt = $db->prepare('UPDATE `tblWorkSongs` SET `IswcFromSong` = NULL, `CcliFromSong` = NULL WHERE `WorkId` = ?');
+        $stmt->bind_param('i', $workId);
+        $stmt->execute();
+        $stmt->close();
+    }
+
     $sets  = [];
     $types = '';
     $vals  = [];

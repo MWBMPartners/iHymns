@@ -3568,6 +3568,8 @@ CREATE TABLE IF NOT EXISTS tblWorkSongs (
     SortOrder    INT UNSIGNED NOT NULL DEFAULT 0,
     Note         VARCHAR(255) NULL,
     CreatedAt    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    IswcFromSong CHAR(15)     NULL DEFAULT NULL COMMENT 'The ISWC that automatic linking put on this work from this song (#2604, D-263). Empty: not known, so treated as typed by a person.',
+    CcliFromSong VARCHAR(50)  NULL DEFAULT NULL COMMENT 'The same for the CCLI number. Cleared whenever a person saves the work.',
 
     PRIMARY KEY (WorkId, SongId),
     INDEX idx_song (SongId),

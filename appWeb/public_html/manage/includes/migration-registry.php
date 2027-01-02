@@ -5731,6 +5731,22 @@ return [
             return _migProbe_tableExists($db, 'tblWorks') && !_migProbe_tableExists($db, 'tblWorkRedirects');
         },
     ],
+    /* #2604, D-263: which Work numbers came from a song. Two empty columns; changes no row (rule #41). */
+    'work-song-number-source' => [
+        'script' => 'migrate-work-song-number-source.php',
+        'card' => [
+            'title'  => 'Which work numbers came from a song (#2604)',
+            'body'   => 'Lets a corrected ISWC or CCLI number follow onto a work only when the song itself put the'
+                      . ' number there, so a number a person typed is never replaced. <strong>No work is changed.</strong>'
+                      . ' Safe to re-run.',
+            'button' => 'Run Work Number Source Migration',
+        ],
+        'probe' => static function (\mysqli $db): bool {
+            return _migProbe_tableExists($db, 'tblWorkSongs')
+                && (!_migProbe_columnExists($db, 'tblWorkSongs', 'IswcFromSong')
+                    || !_migProbe_columnExists($db, 'tblWorkSongs', 'CcliFromSong'));
+        },
+    ],
     /* #2598, D-260: capitals of stored songbook codes. Data only; the owner runs it after a backup. */
     'songbook-code-capitals' => [
         'script' => 'migrate-songbook-code-capitals.php',
